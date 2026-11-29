@@ -49,12 +49,12 @@ function putTray(g: ClawGame, i: number, id: ItemId) {
   return it;
 }
 
-test('第 1 关初始化：19 个物品、75 秒、进入游戏场景', () => {
+test('第 1 关初始化：19 个物品、45 秒、进入游戏场景', () => {
   const { g } = makeGame();
   g.startLevel(0);
   assert.equal(g.scene, 'play');
   assert.equal(g.items.length, 19);
-  assert.equal(g.timeLeft, 75);
+  assert.equal(g.timeLeft, 45);
   assert.ok(g.items.every(it => it.x >= CONFIG.pond.x0 && it.x <= CONFIG.pond.x1), '物品都在池塘内');
 });
 
@@ -192,6 +192,27 @@ test('滑落标记残留（确定性复现）：回到原位后必须清除', ()
   assert.equal(g.tray[0], cat, '团子正常入槽（没有滑落）');
 });
 
+test('滑落机制已关闭：无强力抓且 rng=0 时全部团子（含独角兽）均不滑落', () => {
+  for (const id of DOLL_IDS) {
+    const { g, events } = makeGame();
+    g.startLevel(0);
+    g.tutorT = 0;
+    g.powerLeft = 0;
+    const doll = new PondItem(id, 187, 360, 22);
+    doll.driftAmp = 0;
+    g.items = [doll];
+    g['rng'] = () => 0;
+    Object.assign(g.claw, { swingT: 0, x: 187, state: 'DROP' });
+    let guard = 0;
+    while (g.claw.state !== 'SWING' && guard++ < 400) pump(g, 0.02);
+    assert.equal(g.claw.slipAtY, null, `${id} 不应产生滑落点`);
+    pump(g, 0.6);
+    assert.equal(g.slipBanner, 0, `${id} 不应触发滑落横幅`);
+    assert.equal(events.some(e => e.type === 'sfx' && e.name === 'slip'), false, `${id} 不应播放滑落音效`);
+    assert.equal(g.tray[0], doll, `${id} 应正常入槽`);
+  }
+});
+
 test('每一关都能生成且物品不越界，第 8 关压测无异常', () => {
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 10);
@@ -211,7 +232,7 @@ test('新存档：初始金币 200 且四件套道具数量正确', () => {
   assert.deepEqual(g.props, { power: 2, shuffle: 2, wand: 1, hammer: 1 });
 });
 
-test('强力抓：必滑落种子下不滑落且判定范围扩大', () => {
+test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   const { g } = makeGame();
   g.startLevel(0);
   g.tutorT = 0;
@@ -347,6 +368,7 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
     const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds;
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
     assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
+    assert.ok(lv.time >= 45 && lv.time <= 70, `第 ${i + 1} 关限时在 45~70 秒 (${lv.time})`);
     assert.ok(
       g.items.every(it => it.y >= CONFIG.pond.y0 && it.y <= CONFIG.pond.y1),
       `第 ${i + 1} 关所有物品在池塘高度内`,
@@ -366,4 +388,89 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
     autoplay(g, seededRandom(idx + 7), 120);
     assert.ok(g.scene === 'win' || g.scene === 'fail', `第 ${idx + 1} 关正常结算: ${g.scene}`);
   });
+});
+
+test('团子全地图随机活动：覆盖四个象限及浅/深水区且不越界', () => {
+  const { g } = makeGame(42);
+  g.startLevel(7); // 第 8 关包含普通、稀有、传说与万能团子
+  const P = CONFIG.pond;
+  const midX = (P.x0 + P.x1) / 2;
+  const midY = (P.y0 + P.y1) / 2;
+  const roamers = g.items.filter(it => it.isRoamer());
+  assert.ok(roamers.length > 0, '存在可漫游团子');
+
+  const initPos = new Map(roamers.map(it => [it, { x: it.x, y: it.y }]));
+  const maxDisp = new Map(roamers.map(it => [it, 0]));
+  const quadrants = new Map<PondItem, Set<number>>(roamers.map(it => [it, new Set()]));
+  const allQuadrants = new Set<number>();
+  let reachedShallow = false;
+  let reachedDeep = false;
+
+  // 推进 60 秒并采样记录轨迹
+  const steps = Math.round(60 / FRAME);
+  for (let s = 0; s < steps; s++) {
+    g.timeLeft = 90; // 避免倒计时触发失败中断漫游采样
+    g.step(FRAME);
+    for (const it of roamers) {
+      assert.ok(
+        it.x >= P.x0 + it.r - 1e-6 && it.x <= P.x1 - it.r + 1e-6 &&
+        it.y >= P.y0 + it.r - 1e-6 && it.y <= P.y1 - it.r + 1e-6,
+        `${it.typeId} 坐标未越界 (${it.x.toFixed(1)}, ${it.y.toFixed(1)})`,
+      );
+      const start = initPos.get(it)!;
+      const d = Math.hypot(it.x - start.x, it.y - start.y);
+      if (d > maxDisp.get(it)!) maxDisp.set(it, d);
+      const q = (it.x >= midX ? 1 : 0) + (it.y >= midY ? 2 : 0);
+      quadrants.get(it)!.add(q);
+      allQuadrants.add(q);
+      if (it.y < P.y0 + 70) reachedShallow = true;
+      if (it.y > P.y1 - 70) reachedDeep = true;
+    }
+  }
+
+  for (const it of roamers) {
+    assert.ok(maxDisp.get(it)! > 80, `${it.typeId} 最大位移 ${maxDisp.get(it)!.toFixed(1)} > 80`);
+    assert.ok(quadrants.get(it)!.size >= 2, `${it.typeId} 至少跨越 2 个象限`);
+  }
+  assert.equal(allQuadrants.size, 4, '全体团子覆盖池塘全部 4 个象限');
+  assert.ok(reachedShallow, '团子可达浅水区');
+  assert.ok(reachedDeep, '团子可达深水区');
+});
+
+test('障碍物保持原地小幅漂浮且 driftAmp=0 兼容定身', () => {
+  const { g } = makeGame(77);
+  g.startLevel(7); // 含石头、河豚、时钟星
+  const fixedObs = g.items.filter(it => !it.isRoamer());
+  assert.ok(fixedObs.length > 0, '存在非漫游障碍物/时钟星');
+  const obsInit = new Map(fixedObs.map(it => [it, { ax: it.ax, ay: it.ay }]));
+
+  const frozenDoll = new PondItem('cat', 180, 350, 18, seededRandom(1));
+  frozenDoll.driftAmp = 0;
+  g.items.push(frozenDoll);
+
+  for (let s = 0; s < Math.round(10 / FRAME); s++) {
+    g.timeLeft = 90;
+    g.step(FRAME);
+    for (const it of fixedObs) {
+      const origin = obsInit.get(it)!;
+      assert.ok(Math.hypot(it.x - origin.ax, it.y - origin.ay) <= 20, `${it.typeId} 停留在初始锚点附近`);
+    }
+    assert.equal(frozenDoll.x, 180, 'driftAmp=0 时 x 保持静止');
+    assert.equal(frozenDoll.y, 350, 'driftAmp=0 时 y 保持静止');
+  }
+});
+
+test('凑对提示音效与魔法棒消除来源事件正确触发', () => {
+  const { g, events } = makeGame(13);
+  g.startLevel(0);
+  g.checkGoal = () => {};
+  putTray(g, 0, 'cat');
+  const second = new PondItem('cat', 0, 0, 20);
+  second.slotIdx = 1;
+  g.trayArrive(second);
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'pairHint' && e.arg === 1), '槽内凑齐 2 只同款时发出 pairHint 音效');
+
+  assert.equal(g.useProp('wand'), true);
+  assert.ok(events.some(e => e.type === 'merge' && e.source === 'wand'), '魔法棒消除携带 source=wand 元数据');
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'wand'), '魔法棒触发专属音效');
 });

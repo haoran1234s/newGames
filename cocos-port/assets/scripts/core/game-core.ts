@@ -21,21 +21,25 @@ export const CONFIG = {
   railY: 110,                // 钩子滑轨高度
   clawHomeY: 142,            // 钩子待机高度
   clawSwingAmplitude: 140,   // 摆动幅度 px
-  clawDropSpeed: 460,        // 下落速度 px/s
-  clawRiseBase: 340,         // 上升基准速度（实际速度 = 该值 / 物品重量）
-  closeAnimTime: 0.22,       // 闭合动画秒数
+  clawDropSpeed: 540,        // 下落速度 px/s
+  clawRiseBase: 400,         // 上升基准速度（实际速度 = 该值 / 物品重量）
+  closeAnimTime: 0.18,       // 闭合动画秒数
   hookLen: 26,               // 钩尖到爪头的距离（碰撞点偏移）
   pond: { x0: 22, x1: 353, y0: 248, y1: 512 } as PondRect,
   trayY: 626,                // 槽位中心高度
   traySlots: 7,              // 槽位数
   slotW: 46,                 // 单槽宽度
-  slipBase: 0.85,            // 滑落概率基数
-  deliverTime: 0.45,         // 物品飞入槽位动画秒数
+  slipBase: 0,               // 滑落概率基数（0 = 暂关闭滑落机制，后续需要再恢复）
+  deliverTime: 0.36,         // 物品飞入槽位动画秒数
   moveTime: 0.45,            // 洗牌移动动画秒数
   powerRiseMult: 2.5,        // 强力抓拉升速度倍率
   powerHooks: 3,             // 每次强力抓生效次数
   powerReach: 14,            // 强力抓额外判定半径 px
-  stunTime: 1.2,             // 河豚爆炸眩晕秒数
+  stunTime: 1.0,             // 河豚爆炸眩晕秒数
+  roamSpeedMin: 26,          // 团子最小巡航速度 px/s
+  roamSpeedMax: 48,          // 团子最大巡航速度 px/s
+  roamArriveDist: 12,        // 到达航点判定半径 px
+  roamTurnRate: 2.8,         // 转向平滑插值速率
 };
 
 /* ============================== 物品与关卡 ============================== */
@@ -57,14 +61,14 @@ export interface ItemType {
 
 /** 物品类型注册表 */
 export const ITEMS: Record<ItemId, ItemType> = {
-  cat:        { kind: 'doll', name: '奶猫团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0.08 },
-  rabbit:     { kind: 'doll', name: '灰灰兔团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0.08 },
-  bear:       { kind: 'doll', name: '云朵熊团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0.08 },
-  strawberry: { kind: 'doll', name: '草莓兔团',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0.45 },
-  shiba:      { kind: 'doll', name: '柴犬元宝',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0.42 },
-  unicorn:    { kind: 'doll', name: '彩虹独角兽', rarity: 'legend', score: 500, weight: 1.55, slippery: 0.68 },
+  cat:        { kind: 'doll', name: '奶猫团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  rabbit:     { kind: 'doll', name: '灰灰兔团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  bear:       { kind: 'doll', name: '云朵熊团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  strawberry: { kind: 'doll', name: '草莓兔团',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  shiba:      { kind: 'doll', name: '柴犬元宝',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  unicorn:    { kind: 'doll', name: '彩虹独角兽', rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
   rock:       { kind: 'rock',   name: '石头',     weight: 2.6, score: 10 },
-  puffer:     { kind: 'puffer', name: '河豚',     weight: 1.0 },
+  puffer:     { kind: 'puffer', name: '炸弹团子', weight: 1.0 },
   star:       { kind: 'star',   name: '时钟星',   weight: 0.8 },
   wild:       { kind: 'wild',   name: '万能团子', weight: 1.0, score: 150 },
 };
@@ -87,10 +91,10 @@ export interface PropDef {
 
 /** 道具注册表 */
 export const PROPS: Record<PropId, PropDef> = {
-  power:   { name: '强力抓', price: 60,  desc: '3 钩范围大、速度快、不滑落' },
+  power:   { name: '强力抓', price: 60,  desc: '3 钩范围大、拉升更快' },
   shuffle: { name: '洗牌',   price: 80,  desc: '槽里同款团子浮到最上层' },
   wand:    { name: '魔法棒', price: 120, desc: '自动凑齐一组并消除' },
-  hammer:  { name: '清障锤', price: 80,  desc: '敲碎全部石头和河豚' },
+  hammer:  { name: '清障锤', price: 80,  desc: '敲碎全部石头和炸弹团子' },
 };
 
 /** 经济与初始背包常量 */
@@ -125,22 +129,22 @@ export interface LevelDef {
 
 /* 设计原则：每关池塘过关后至少还能富余 2 组完整团子；分数关不靠连击也能稳过 */
 const BASE_LEVELS: LevelDef[] = [
-  { goal: { type: 'groups', n: 3 },  time: 75, swing: 1.5,
+  { goal: { type: 'groups', n: 3 },  time: 45, swing: 1.5,
     dolls: { cat: 6, rabbit: 6, bear: 6 }, rocks: 0, puffers: 0, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 4 },  time: 85, swing: 1.5, tip: '新朋友：石头很重，拉上来很慢',
+  { goal: { type: 'groups', n: 3 },  time: 50, swing: 1.55, tip: '新朋友：石头很重，拉上来很慢',
     dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 3, shiba: 3 }, rocks: 2, puffers: 0, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 5 },  time: 85, swing: 1.6, tip: '团子种类变多，想好再下钩',
+  { goal: { type: 'groups', n: 4 },  time: 55, swing: 1.6, tip: '团子种类变多，想好再下钩',
     dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6 }, rocks: 2, puffers: 0, stars: 1, wilds: 0 },
-  { goal: { type: 'score', n: 900 }, time: 85, swing: 1.6, tip: '小心河豚，钩到会爆炸',
-    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 6 }, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 6 },  time: 90, swing: 1.7, tip: '时间更紧，障碍更多',
-    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 3 }, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'score', n: 1300 }, time: 90, swing: 1.7, tip: '独角兽很滑，钩准正中心',
-    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 6, unicorn: 3 }, rocks: 3, puffers: 1, stars: 2, wilds: 0 },
-  { goal: { type: 'groups', n: 7 },  time: 90, swing: 1.8, tip: '彩虹团子可以替代任意一只',
-    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 6 }, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
-  { goal: { type: 'score', n: 1500 }, time: 95, swing: 1.9, tip: '最终考验：全员出动',
-    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 6, unicorn: 3 }, rocks: 4, puffers: 2, stars: 2, wilds: 2 },
+  { goal: { type: 'score', n: 600 }, time: 55, swing: 1.65, tip: '小心红色炸弹团子，钩到会爆炸',
+    dolls: { cat: 6, rabbit: 6, bear: 6, strawberry: 3, shiba: 3 }, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
+  { goal: { type: 'groups', n: 4 },  time: 55, swing: 1.7, tip: '时间更紧，障碍更多',
+    dolls: { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 3 }, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
+  { goal: { type: 'score', n: 800 }, time: 60, swing: 1.75, tip: '独角兽超值 500 分，但很重哦',
+    dolls: { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 3, unicorn: 3 }, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
+  { goal: { type: 'groups', n: 5 },  time: 60, swing: 1.8, tip: '彩虹团子可以替代任意一只',
+    dolls: { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 3 }, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
+  { goal: { type: 'score', n: 1000 }, time: 65, swing: 1.9, tip: '最终考验：全员出动',
+    dolls: { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 6, unicorn: 3 }, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
 ];
 
 /** 确定性生成第 9~30 关配置（锐齿难度曲线，保证至少富余 2 组完整团子） */
@@ -148,16 +152,18 @@ function genLevel(n: number): LevelDef {
   const saw = [0, 0.4, 0.8, 1.2, -0.3][(n - 1) % 5];
   const d = (n - 9) / 3 + saw;
   const six = n >= 15;   // 第 15 关起有独角兽
-  const dolls: Partial<Record<DollId, number>> = {
-    cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 6, ...(six ? { unicorn: 3 } : {}),
-  };
-  const G = six ? 11 : 10;
-  const total = six ? 1900 : 1400;
+  const dolls: Partial<Record<DollId, number>> = six
+    ? { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 6, unicorn: 3 }
+    : { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 3 };
+  const G = six ? 9 : 8;
+  const total = six ? 1700 : 1100;
   const dd = Math.max(0, d);
   const goal: LevelGoal = n % 2
-    ? { type: 'groups', n: Math.min(G - 2, 7 + Math.floor(dd / 3)) }
-    : { type: 'score', n: Math.floor(total * (G - 2) / G * Math.min(0.95, 0.8 + dd * 0.02) / 100) * 100 };
-  const time = Math.max(80, Math.min(100, Math.round(100 - d * 2)));
+    ? { type: 'groups', n: Math.min(6, 5 + Math.floor(dd / 4)) }
+    : { type: 'score', n: Math.floor(total * (G - 2) / G * Math.min(0.95, 0.85 + dd * 0.015) / 100) * 100 };
+  const baseTime = six && dd >= 4 ? 68 : 64;
+  const relaxBonus = n % 5 === 0 ? 4 : 0;
+  const time = Math.max(55, Math.min(70, Math.round(baseTime - d * 1.4 + relaxBonus)));
   const swing = Math.min(2.3, +(1.75 + dd * 0.06).toFixed(2));
   const rocks = Math.min(5, 2 + Math.floor(dd / 2));
   const puffers = Math.min(3, 1 + Math.floor(dd / 3));
@@ -166,7 +172,7 @@ function genLevel(n: number): LevelDef {
   const tip = n === 9
     ? '新章节：卡住了就用下面的道具'
     : n === 15
-      ? '独角兽回来了，用强力抓不会滑'
+      ? '独角兽回来了，用强力抓拉得更快'
       : n % 5 === 0
         ? '喘口气：这关轻松一点'
         : undefined;
@@ -214,9 +220,17 @@ export class PondItem {
   tx = 0; ty = 0;
   /** 滑落抛物线速度 */
   vx = 0; vy = 0;
+  /** 全图漫游状态：目标航点、当前速度、巡航速度、到达停留倒计时 */
+  wpX = 0; wpY = 0;
+  hasWaypoint = false;
+  mvx = 0; mvy = 0;
+  swimSpd: number;
+  pauseT: number;
+  private rng: Rng;
 
   constructor(typeId: ItemId, x: number, y: number, r: number, rng: Rng = Math.random) {
     const rand = (a: number, b: number) => a + rng() * (b - a);
+    this.rng = rng;
     this.type = ITEMS[typeId];
     this.typeId = typeId;
     this.ax = x; this.ay = y;
@@ -226,12 +240,104 @@ export class PondItem {
     this.driftSpd = rand(0.5, 1.1);
     this.rot = rand(-0.3, 0.3);
     this.blink = rand(0, 3);
+    this.swimSpd = rand(CONFIG.roamSpeedMin, CONFIG.roamSpeedMax);
+    this.pauseT = rand(0, 0.35);
+  }
+
+  /** 是否为可全图漫游的团子（普通团子或万能团子） */
+  isRoamer(): boolean {
+    return this.type.kind === 'doll' || this.type.kind === 'wild';
+  }
+
+  /** 在池塘有效区域内随机挑选下一个漫游航点 */
+  pickWaypoint(pond: PondRect, minDist = 60): void {
+    const pad = this.r + 4;
+    const rawX0 = pond.x0 + pad, rawX1 = pond.x1 - pad;
+    const rawY0 = pond.y0 + pad, rawY1 = pond.y1 - pad;
+    const x0 = rawX1 < rawX0 ? (pond.x0 + pond.x1) / 2 : rawX0;
+    const x1 = rawX1 < rawX0 ? x0 : rawX1;
+    const y0 = rawY1 < rawY0 ? (pond.y0 + pond.y1) / 2 : rawY0;
+    const y1 = rawY1 < rawY0 ? y0 : rawY1;
+    let tx = x0, ty = y0;
+    for (let i = 0; i < 4; i++) {
+      tx = x0 + this.rng() * (x1 - x0);
+      ty = y0 + this.rng() * (y1 - y0);
+      if (dist2(tx, ty, this.ax, this.ay) >= minDist ** 2) break;
+    }
+    this.wpX = tx;
+    this.wpY = ty;
+    this.hasWaypoint = true;
+  }
+
+  /** 重置漫游状态（洗牌、滑落入水等重新落位时调用） */
+  resetRoam(pond: PondRect, pauseMin = 0.25, pauseMax = 0.85): void {
+    this.mvx = 0;
+    this.mvy = 0;
+    this.pauseT = pauseMin + this.rng() * (pauseMax - pauseMin);
+    this.pickWaypoint(pond);
   }
 
   /** 每帧更新漂浮位置（仅 pond 状态） */
   drift(t: number): void {
     this.x = this.ax + Math.sin(t * this.driftSpd + this.phase) * this.driftAmp;
     this.y = this.ay + Math.sin(t * this.driftSpd * 1.3 + this.phase * 2) * 4;
+  }
+
+  /** 每帧更新全图漫游轨迹（非漫游物品退化为原地漂浮） */
+  roam(dt: number, t: number, pond: PondRect): void {
+    if (this.driftAmp <= 0) {
+      this.x = this.ax;
+      this.y = this.ay;
+      return;
+    }
+    if (!this.isRoamer()) {
+      this.drift(t);
+      return;
+    }
+    if (!this.hasWaypoint) this.pickWaypoint(pond);
+
+    const pad = this.r + 4;
+    const rawX0 = pond.x0 + pad, rawX1 = pond.x1 - pad;
+    const rawY0 = pond.y0 + pad, rawY1 = pond.y1 - pad;
+    const x0 = rawX1 < rawX0 ? (pond.x0 + pond.x1) / 2 : rawX0;
+    const x1 = rawX1 < rawX0 ? x0 : rawX1;
+    const y0 = rawY1 < rawY0 ? (pond.y0 + pond.y1) / 2 : rawY0;
+    const y1 = rawY1 < rawY0 ? y0 : rawY1;
+
+    if (this.pauseT > 0) {
+      this.pauseT = Math.max(0, this.pauseT - dt);
+      const damp = Math.exp(-6 * dt);
+      this.mvx *= damp;
+      this.mvy *= damp;
+    } else {
+      const dx = this.wpX - this.ax;
+      const dy = this.wpY - this.ay;
+      const dist = Math.hypot(dx, dy);
+      if (dist < CONFIG.roamArriveDist) {
+        this.pauseT = 0.2 + this.rng() * 0.7;
+        this.pickWaypoint(pond);
+      } else {
+        const arrive = Math.min(1, Math.max(0.4, dist / 45));
+        const spd = this.swimSpd * arrive;
+        const dvx = (dx / dist) * spd;
+        const dvy = (dy / dist) * spd;
+        const steer = Math.min(1, dt * CONFIG.roamTurnRate);
+        this.mvx += (dvx - this.mvx) * steer;
+        this.mvy += (dvy - this.mvy) * steer;
+      }
+    }
+
+    this.ax += this.mvx * dt;
+    this.ay += this.mvy * dt;
+    if (this.ax < x0) { this.ax = x0; this.mvx = Math.abs(this.mvx) * 0.5; }
+    else if (this.ax > x1) { this.ax = x1; this.mvx = -Math.abs(this.mvx) * 0.5; }
+    if (this.ay < y0) { this.ay = y0; this.mvy = Math.abs(this.mvy) * 0.5; }
+    else if (this.ay > y1) { this.ay = y1; this.mvy = -Math.abs(this.mvy) * 0.5; }
+
+    const bobX = Math.sin(t * this.driftSpd + this.phase) * 2.5;
+    const bobY = Math.sin(t * this.driftSpd * 1.3 + this.phase * 2) * 2.5;
+    this.x = Math.max(pond.x0 + this.r, Math.min(pond.x1 - this.r, this.ax + bobX));
+    this.y = Math.max(pond.y0 + this.r, Math.min(pond.y1 - this.r, this.ay + bobY));
   }
 }
 
@@ -256,7 +362,8 @@ export interface ClawState {
 /* ================================ 事件 ================================ */
 
 export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminate' | 'slip' | 'explode'
-  | 'star' | 'tick' | 'win' | 'fail' | 'rock' | 'splash' | 'starPop';
+  | 'star' | 'tick' | 'win' | 'fail' | 'rock' | 'splash' | 'starPop'
+  | 'tap' | 'coin' | 'power' | 'shuffle' | 'wand' | 'hammer' | 'rescue' | 'pairHint' | 'progressHit';
 
 /** 槽位消除时的单只团子 */
 export interface MergePoint { x: number; y: number; item: PondItem }
@@ -267,13 +374,13 @@ export interface MergePoint { x: number; y: number; item: PondItem }
 export type GameEvent =
   | { type: 'sfx'; name: SfxName; arg?: number }
   | { type: 'buzz'; ms: number }
-  | { type: 'burst'; preset: 'puffer' | 'clock' | 'land' | 'winConfetti' | 'winHearts' | 'revive'; x: number; y: number; item?: PondItem }
-  | { type: 'ring'; preset: 'puffer' | 'clock'; x: number; y: number }
+  | { type: 'burst'; preset: 'puffer' | 'clock' | 'land' | 'winConfetti' | 'winHearts' | 'revive' | 'hammer' | 'wand'; x: number; y: number; item?: PondItem }
+  | { type: 'ring'; preset: 'puffer' | 'clock' | 'hammer'; x: number; y: number }
   | { type: 'ripple'; x: number; y: number }
   | { type: 'text'; style: 'score' | 'scoreBig' | 'combo' | 'rock' | 'time' | 'boom'; x: number; y: number; text: string }
   | { type: 'hookHit'; item: PondItem }
   | { type: 'slotKick'; idx: number }
-  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number }
+  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand' }
   | { type: 'toast'; text: string }
   | { type: 'prop'; id: PropId }
   | { type: 'scene'; scene: SceneName };
@@ -498,7 +605,7 @@ export class ClawGame {
     this.timeLeft += 10;
     this.combo = 0;
     this.setScene('play');
-    this.sfx('win');
+    this.sfx('rescue');
     return true;
   }
 
@@ -567,7 +674,7 @@ export class ClawGame {
 
     if (id === 'power') {
       this.powerLeft = CONFIG.powerHooks;
-      this.sfx('star');
+      this.sfx('power');
     } else if (id === 'shuffle') {
       const pondItems = this.items.filter(it => it.state === 'pond');
       const trayDolls = this.tray
@@ -612,15 +719,16 @@ export class ClawGame {
       placeBand(wanted, [P.y0 + 22, P.y0 + 100]);
       placeBand(others, [P.y0 + 100, P.y1 - 62]);
       placeBand(obstacles, [P.y1 - 44, P.y1 - 22]);
-      this.sfx('splash');
+      this.sfx('shuffle');
       this.shake = Math.max(this.shake, 3);
     } else if (id === 'wand' && plan) {
-      this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, plan.pondItems);
-      this.sfx('star');
+      this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, plan.pondItems, 'wand');
+      this.sfx('wand');
     } else if (id === 'hammer') {
       const obstacles = this.items.filter(it => it.state === 'pond' && (it.type.kind === 'rock' || it.type.kind === 'puffer'));
       obstacles.forEach(it => {
-        this.emit({ type: 'burst', preset: 'clock', x: it.x, y: it.y });
+        this.emit({ type: 'burst', preset: 'hammer', x: it.x, y: it.y });
+        this.emit({ type: 'ring', preset: 'hammer', x: it.x, y: it.y });
         this.emit({ type: 'text', style: 'boom', x: it.x, y: it.y - 20, text: '咚！' });
         it.state = 'gone';
       });
@@ -628,7 +736,7 @@ export class ClawGame {
       this.shake = Math.max(this.shake, 10);
       this.hitStop = Math.max(this.hitStop, 0.08);
       this.buzz(40);
-      this.sfx('rock');
+      this.sfx('hammer');
     }
 
     inv[id] = inv[id] - 1;
@@ -651,7 +759,7 @@ export class ClawGame {
     inv[offer.id] = (inv[offer.id] ?? 0) + 1;
     this.props = inv;
     offer.sold = true;
-    this.sfx('deposit');
+    this.sfx('coin');
     return true;
   }
 
@@ -663,7 +771,7 @@ export class ClawGame {
     inv[picked] = (inv[picked] ?? 0) + 1;
     this.props = inv;
     if (this.scene === 'shop') this.shopAdUsed = true;
-    this.sfx('deposit');
+    this.sfx('star');
     this.emit({ type: 'toast', text: `演示：看完广告获得 1 个${PROPS[picked].name}` });
     return picked;
   }
@@ -727,7 +835,7 @@ export class ClawGame {
   }
 
   /** 消除一组：计分（连击倍率）、清槽，并通知表现层做吸拢动画 */
-  eliminate(idxs: number[], baseScore: number, extra: PondItem[] = []): void {
+  eliminate(idxs: number[], baseScore: number, extra: PondItem[] = [], source: 'match' | 'wand' = 'match'): void {
     const mult = Math.max(1, this.combo);
     const gained = baseScore * mult;
     this.score += gained;
@@ -742,7 +850,7 @@ export class ClawGame {
     pts.forEach(p => { p.item.state = 'gone'; });
     idxs.forEach(i => { this.tray[i] = null; });
     this.items = this.items.filter(x => x.state !== 'gone');
-    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult });
+    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source });
     this.emit({ type: 'text', style: mult > 1 ? 'scoreBig' : 'score', x: cx, y: CONFIG.trayY - 42, text: `+${gained}` });
     if (mult > 1) this.emit({ type: 'text', style: 'combo', x: cx, y: CONFIG.trayY - 66, text: `连击 x${mult}` });
     this.checkGoal();
@@ -783,11 +891,11 @@ export class ClawGame {
     this.buzz(15);
   }
 
-  /** 河豚爆炸：冲击波推开周围物品锚点 */
+  /** 炸弹团子爆炸：冲击波推开周围物品锚点 */
   private explodeAt(puffer: PondItem): void {
     puffer.state = 'gone';
     this.items = this.items.filter(x => x !== puffer);
-    this.emit({ type: 'burst', preset: 'puffer', x: puffer.x, y: puffer.y });
+    this.emit({ type: 'burst', preset: 'puffer', x: puffer.x, y: puffer.y, item: puffer });
     this.emit({ type: 'ring', preset: 'puffer', x: puffer.x, y: puffer.y });
     this.emit({ type: 'text', style: 'boom', x: puffer.x, y: puffer.y - 24, text: '砰！' });
     this.hitStop = Math.max(this.hitStop, 0.1);
@@ -799,14 +907,24 @@ export class ClawGame {
       if (d2 < 130 ** 2) {
         const d = Math.sqrt(d2) || 1;
         const push = (130 - d) * 0.5;
-        it.ax += (it.ax - puffer.x) / d * push;
-        it.ay += (it.ay - puffer.y) / d * push * 0.6;
+        const nx = (it.ax - puffer.x) / d;
+        const ny = (it.ay - puffer.y) / d;
+        it.ax += nx * push;
+        it.ay += ny * push * 0.6;
         it.ax = Math.max(P.x0 + it.r, Math.min(P.x1 - it.r, it.ax));
         it.ay = Math.max(P.y0 + it.r, Math.min(P.y1 - it.r, it.ay));
+        it.x = it.ax;
+        it.y = it.ay;
+        if (it.isRoamer()) {
+          it.mvx = nx * push * 1.4;
+          it.mvy = ny * push * 1.0;
+          it.pauseT = 0;
+          it.pickWaypoint(P);
+        }
       }
     });
     this.shake = 14;
-    this.sfx('explode');
+    this.sfx('explode', Math.round(puffer.x));
   }
 
   /** 物品被拉到顶后的分流：进槽 / 丢弃石头 / 加时间 */
@@ -851,7 +969,13 @@ export class ClawGame {
     this.buzz(8);
     this.combo++;                          // 先假设延续连击
     const groups = this.resolveTray();
-    if (groups === 0) this.combo = 0;      // 未消除 → 连击中断
+    if (groups === 0) {
+      this.combo = 0;                      // 未消除 → 连击中断
+      if (this.scene === 'play' && it.typeId !== 'wild') {
+        const pairCount = this.tray.filter(s => s && s.typeId === it.typeId).length;
+        if (pairCount === 2) this.sfx('pairHint', it.slotIdx);
+      }
+    }
     if (this.scene === 'play' && this.tray.every(s => s !== null)) this.endFail('full');
     if (this.scene === 'play' && this.tray.filter(Boolean).length >= 5 && this.storage.getItem('tt_hint_props') === null) {
       this.emit({ type: 'toast', text: '槽快满了，试试魔法棒' });
@@ -918,7 +1042,7 @@ export class ClawGame {
           if (it && this.powerLeft > 0) {
             claw.powered = true;
             this.powerLeft--;
-          } else if (it && it.type.slippery) {
+          } else if (CONFIG.slipBase > 0 && it && it.type.slippery) {
             const slipChance = CONFIG.slipBase * it.type.slippery * (1 - claw.accuracy) + 0.05 * it.type.weight;
             const at = this.rng() < slipChance ? claw.y - this.rand(60, 200) : null;
             claw.slipAtY = at !== null && at > CONFIG.clawHomeY ? at : null;
@@ -974,7 +1098,7 @@ export class ClawGame {
     const P = CONFIG.pond;
     // 遍历快照：入槽结算可能替换 this.items
     [...this.items].forEach(it => {
-      if (it.state === 'pond') it.drift(this.pondT);
+      if (it.state === 'pond') it.roam(dt, this.pondT, P);
       else if (it.state === 'deliver') {
         it.dt += dt / CONFIG.deliverTime;
         if (it.dt >= 1) this.trayArrive(it);
@@ -990,6 +1114,7 @@ export class ClawGame {
           it.state = 'pond';
           it.ax = it.tx; it.ay = it.ty;
           it.x = it.tx; it.y = it.ty;
+          if (it.isRoamer()) it.resetRoam(P, 0.9, 1.5);
           this.emit({ type: 'ripple', x: it.tx, y: it.ty });
         } else {
           const t = it.dt, e = t * (2 - t);
@@ -1002,7 +1127,9 @@ export class ClawGame {
         if (it.y >= P.y1 - it.r) {
           it.ay = P.y1 - it.r - this.rand(0, 30);
           it.ax = Math.max(P.x0 + it.r, Math.min(P.x1 - it.r, it.x));
+          it.x = it.ax; it.y = it.ay;
           it.state = 'pond';
+          if (it.isRoamer()) it.resetRoam(P, 0.3, 0.7);
           this.emit({ type: 'burst', preset: 'land', x: it.x, y: it.y });
           this.emit({ type: 'ripple', x: it.x, y: it.y });
         }

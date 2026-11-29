@@ -14,15 +14,27 @@ export const REF_R = 20;
 /** 槽内团子显示半径 */
 export const SLOT_R = 15;
 /** 凑三吸拢动画时长（秒） */
-export const MERGE_T = 0.2;
+export const MERGE_T = 0.26;
 
-/** 色板（十六进制，与原型 PAL 一一对应） */
+/** 色板（十六进制，与原型 PAL 一一对应，并补充方案 A 瞬时高光色） */
 export const PAL = {
   cream: '#FFF6E9', paper: '#FFFDF7', ink: '#5A3D31', ink2: '#8A6A5A', line: '#6B4A3A',
-  mint: '#BFE6DF', mintDeep: '#9FD6CC', honey: '#F3D9A8', butter: '#FFE7A8',
-  coral: '#FF7A8A', btnInk: '#4A2E24', danger: '#C8394F', blush: '#FFB3C1',
-  shadow: '#6B4A3A38', scoreInk: '#D94A60', timeInk: '#2E7F73', track: '#F1E6D6', gold: '#FFD873',
+  mint: '#BFE6DF', mintDeep: '#9FD6CC', mintSpark: '#7FD8C7',
+  honey: '#F3D9A8', butter: '#FFE7A8', warmGlow: '#FFF2C6',
+  coral: '#FF7A8A', berry: '#FF8FA3', lavender: '#CDBCF2',
+  btnInk: '#4A2E24', danger: '#C8394F', blush: '#FFB3C1',
+  shadow: '#6B4A3A38', scoreInk: '#D94A60', timeInk: '#2E7F73', track: '#F1E6D6',
+  gold: '#FFD873', goldDeep: '#E5A82B',
 } as const;
+
+/** 连击手账夸奖印章配置（高对比可可字压高光底） */
+export interface PraiseTier { minCombo: number; label: string; bg: string; tilt: number }
+export const PRAISE_TIERS: PraiseTier[] = [
+  { minCombo: 5, label: '团子大师！', bg: PAL.lavender, tilt: -0.05 },
+  { minCombo: 4, label: '超神啦！',   bg: PAL.berry,    tilt: 0.05 },
+  { minCombo: 3, label: '绝绝子！',   bg: PAL.gold,     tilt: -0.04 },
+  { minCombo: 2, label: '好棒！',     bg: PAL.butter,   tilt: 0.04 },
+];
 
 /** 纸屑配色 */
 export const CONFETTI = ['#FF7A8A', '#FFE7A8', '#BFE6DF', '#CDBCF2', '#FFFFFF', '#FFC9A8'];
