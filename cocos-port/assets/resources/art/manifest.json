@@ -954,11 +954,11 @@
     },
     "pond/frame": {
       "file": "screen/pond/frame.png",
-      "w": 1058,
-      "h": 1018,
-      "anchorX": -0.0312,
-      "anchorY": 1.6601,
-      "left": 11,
+      "w": 1057,
+      "h": 928,
+      "anchorX": -0.0322,
+      "anchorY": 1.7241,
+      "left": 11.333,
       "top": 224,
       "note": "静态：木框 + 渐变水体 + 叶子"
     },

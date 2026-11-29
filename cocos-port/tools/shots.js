@@ -21,6 +21,7 @@ const SCENES = [
   { name: '1-menu', wait: 700, setup: `localStorage.clear(); __game.goMenu();` },
   { name: '2-levels', wait: 600, setup: `
       localStorage.setItem('tt_unlock', '5');
+      localStorage.setItem('tt_coins', '260');
       localStorage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 2, 2: 3, 3: 1 }));
       __game.goLevels();` },
   { name: '3-play-tutorial', wait: 900, setup: `__view.startLevel(0);` },
@@ -37,9 +38,21 @@ const SCENES = [
       __view.startLevel(2); Object.assign(__game, { groupsDone: 6, maxCombo: 3, score: 1450, timeLeft: 50 });
       __game.endWin();` },
   { name: '7-fail', wait: 900, setup: `
+      localStorage.setItem('tt_props', JSON.stringify({ undo: 2, stash: 1, power: 2 }));
       __view.startLevel(3); ${PUT}
       ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.endFail('full');` },
+  { name: '8-shop', wait: 700, setup: `
+      localStorage.setItem('tt_coins', '240');
+      localStorage.setItem('tt_props', JSON.stringify({ undo: 2, stash: 1, power: 2 }));
+      __view.startLevel(0); __game.timeLeft = 40;
+      __game['endWin'](); __game.goShop();` },
+  { name: '9-props', wait: 900, setup: `
+      localStorage.setItem('tt_props', JSON.stringify({ undo: 2, stash: 1, power: 2 }));
+      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      ['cat', 'rabbit', 'bear', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
+      const s0 = new PI('unicorn', 0, 0, 20); s0.state = 'stash'; __game.stash[0] = s0; __game.items.push(s0);
+      __game.useProp('power');` },
 ];
 
 (async () => {

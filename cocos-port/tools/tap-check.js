@@ -15,7 +15,13 @@ const VW = 390, VH = 844;
   try {
     // 线上首次加载可能较慢（国内访问 GitHub Pages），最多等 60 秒
     for (let i = 0; i < 240 && !(await p.evaluate('!!globalThis.__game')); i++) await sleep(250);
-    await p.evaluate('localStorage.clear(); __game.goMenu()');
+    await p.evaluate(`
+      localStorage.clear();
+      localStorage.setItem('tt_coins', '200');
+      localStorage.setItem('tt_props', JSON.stringify({ undo: 2, stash: 1, power: 2 }));
+      localStorage.setItem('tt_init', '1');
+      __game.goMenu();
+    `);
     // SHOW_ALL：375×667 等比缩放到视口宽度，垂直居中
     const k = VW / 375, top = (VH - 667 * k) / 2;
     const tap = async (x, y) => {
@@ -29,10 +35,12 @@ const VW = 390, VH = 844;
     await tap(187.5, 457);
     check(await ev('__game.scene') === 'levels', '点「开始游戏」进入选关');
     await tap(250, 340);
-    check(await ev('__game.scene') === 'levels', '点未解锁的第 7 关没有反应');
-    await tap(62, 180);
+    check(await ev('__game.scene') === 'levels', '点未解锁关卡没有反应');
+    await tap(47, 170);
     check(await ev('__game.scene') === 'play', '点第 1 关进入游戏');
     await sleep(300);
+    await tap(238, 552);
+    check(await ev('__game.powerLeft') === 3, '点强力钩按钮生效（powerLeft === 3）');
     await tap(187, 400);
     check(['DROP', 'CLOSE', 'RISE'].includes(await ev('__game.claw.state')), '点屏幕放钩');
     // 多放几钩，确认会有团子入槽

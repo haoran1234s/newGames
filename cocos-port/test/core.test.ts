@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS,
+  ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS,
   type GameEvent, type ItemId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -203,4 +203,132 @@ test('每一关都能生成且物品不越界，第 8 关压测无异常', () =>
   g.startLevel(7);
   autoplay(g, seededRandom(3), 100);
   assert.ok(g.scene === 'win' || g.scene === 'fail');
+});
+
+test('新存档：初始金币 200 且道具数量正确', () => {
+  const { g } = makeGame();
+  assert.equal(g.coins, 200);
+  assert.deepEqual(g.props, { undo: 2, stash: 1, power: 2 });
+});
+
+test('放回去道具：移走最后入槽团子并在 0.6s 后落回池塘', () => {
+  const { g } = makeGame(3);
+  g.startLevel(0);
+  const items: PondItem[] = ['cat', 'rabbit', 'bear'].map((id, idx) => {
+    const it = new PondItem(id as ItemId, 0, 0, 20);
+    it.slotIdx = idx;
+    g.items.push(it);
+    g.trayArrive(it);
+    return it;
+  });
+  const last = items[2];
+  assert.equal(g.useProp('undo'), true);
+  assert.equal(g.props.undo, 1);
+  assert.equal(g.tray[2], null);
+  assert.equal(last.state, 'returning');
+  pump(g, 0.6);
+  assert.equal(last.state, 'pond');
+  assert.ok(last.x >= CONFIG.pond.x0 && last.x <= CONFIG.pond.x1);
+  assert.ok(last.y >= CONFIG.pond.y0 && last.y <= CONFIG.pond.y1);
+});
+
+test('收纳袋：取出 3 只暂存、不可重复叠加、点击收纳格放回并触发消除', () => {
+  const { g } = makeGame(4);
+  g.startLevel(0);
+  g.checkGoal = () => {};
+  ['cat', 'cat', 'rabbit', 'bear'].forEach((id, i) => putTray(g, i, id as ItemId));
+  assert.equal(g.useProp('stash'), true);
+  assert.equal(g.props.stash, 0);
+  assert.equal(g.stash.filter(Boolean).length, 3);
+  assert.equal(g.tray.filter(Boolean).length, 1);
+  assert.equal(g.useProp('stash'), false, '收纳袋未清空不能再次使用');
+
+  putTray(g, 0, 'cat');
+  assert.equal(g.tapStash(0), true);
+  assert.equal(g.tapStash(1), true);
+  assert.equal(g.groupsDone, 1, '放回两只奶猫后凑三消除');
+});
+
+test('强力钩：必滑落种子下使用强力钩不滑落且消耗 1 次', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  g.tutorT = 0;
+  const unicorn = new PondItem('unicorn', 187, 360, 22);
+  unicorn.driftAmp = 0;
+  g.items = [unicorn];
+  g['rng'] = () => 0;
+  assert.equal(g.useProp('power'), true);
+  assert.equal(g.powerLeft, 3);
+  Object.assign(g.claw, { swingT: 0, x: 187, state: 'DROP' });
+  let guard = 0;
+  while (g.claw.state !== 'SWING' && guard++ < 400) pump(g, 0.02);
+  assert.equal(g.claw.state, 'SWING');
+  assert.equal(g.powerLeft, 2);
+  pump(g, 0.6);
+  assert.equal(g.tray[0], unicorn, '独角兽未滑落，成功入槽');
+});
+
+test('满槽失败可用放回去救场，超时失败不可用道具救场', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'strawberry'].forEach((id, i) => {
+    const it = putTray(g, i, id as ItemId);
+    it.seq = i + 1;
+  });
+  g['endFail']('full');
+  assert.equal(g.scene, 'fail');
+  assert.equal(g.useProp('undo'), true);
+  assert.equal(g.scene, 'play');
+  assert.ok(g.tray.some(s => s === null), '救场后至少腾出一个空槽');
+
+  g['endFail']('time');
+  assert.equal(g.useProp('undo'), false);
+  assert.equal(g.useProp('stash'), false);
+});
+
+test('过关经济与小卖部：奖励金币、生成 3 条报价、购买与余额校验', () => {
+  const { g } = makeGame(12);
+  g.startLevel(0);
+  g.timeLeft = 40;
+  const coinsBefore = g.coins;
+  g['endWin']();
+  assert.equal(g.coins, coinsBefore + g.winCoins);
+  assert.equal(g.shopOffers.length, 3);
+  g.goShop();
+  assert.equal(g.scene, 'shop');
+  const firstOffer = g.shopOffers[0];
+  const countBefore = g.props[firstOffer.id];
+  const coinsBeforeBuy = g.coins;
+  assert.equal(g.buyOffer(0), true);
+  assert.equal(g.coins, coinsBeforeBuy - firstOffer.price);
+  assert.equal(g.props[firstOffer.id], countBefore + 1);
+  assert.equal(g.buyOffer(0), false, '已购报价不能重复购买');
+
+  g.coins = 0;
+  assert.equal(g.buyOffer(1), false, '金币不足时购买失败');
+});
+
+test('30 关全量校验与第 9/15/30 关试跑', () => {
+  assert.equal(LEVELS.length, 30);
+  LEVELS.forEach((lv, i) => {
+    const { g } = makeGame(i + 100);
+    g.startLevel(i);
+    const dollTotal = DOLL_IDS.reduce((sum, id) => sum + (lv.dolls[id] ?? 0), 0);
+    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds;
+    assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
+    assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
+    assert.ok(
+      g.items.every(it => it.y >= CONFIG.pond.y0 && it.y <= CONFIG.pond.y1),
+      `第 ${i + 1} 关所有物品在池塘高度内`,
+    );
+    if (lv.goal.type === 'groups') {
+      assert.ok(dollTotal >= lv.goal.n * 3 * 1.1, `第 ${i + 1} 关消除目标团子冗余充足`);
+    }
+  });
+  [8, 14, 29].forEach(idx => {
+    const { g } = makeGame(idx + 50);
+    g.startLevel(idx);
+    autoplay(g, seededRandom(idx + 7), 120);
+    assert.ok(g.scene === 'win' || g.scene === 'fail', `第 ${idx + 1} 关正常结算: ${g.scene}`);
+  });
 });

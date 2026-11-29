@@ -21,6 +21,10 @@ const URL = process.env.SHOT_URL ?? 'http://127.0.0.1:8321/';
 const OUT = path.resolve(__dirname, '../../cocos-port/assets/resources/art');
 const K = 3;
 const REF_R = 20;
+/** 仅重导指定素材名（逗号分隔），未设置时全量导出 */
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
+/** Cocos 版池塘缩高覆盖尺寸（不改原版 index.html） */
+const POND_OVERRIDE = { y1: 512 };
 /** 全屏尺寸的大图：单独成图，不进自动图集（图集上限 2048） */
 const SCREEN_SPRITES = ['bg/paper', 'pond/frame'];
 
@@ -151,7 +155,13 @@ const PAGE_SCRIPT = String.raw`(() => {
   ['normal', 'sweat', 'stun'].forEach(f => add('claw/head-' + f, () => drawClawHead(f)));
   add('claw/rail', () => drawRail(), {}, 'screen');
   // 7) 池塘
-  add('pond/frame', () => drawPondFrame(), { note: '静态：木框 + 渐变水体 + 叶子' }, 'screen');
+  const pondOverride = ${JSON.stringify(POND_OVERRIDE)};
+  add('pond/frame', () => {
+    const saved = { ...CONFIG.pond };
+    Object.assign(CONFIG.pond, pondOverride);
+    drawPondFrame();
+    Object.assign(CONFIG.pond, saved);
+  }, { note: '静态：木框 + 渐变水体 + 叶子' }, 'screen');
   add('pond/wave', () => {
     ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
     wavePath(-20, 0); ctx.stroke();
@@ -174,9 +184,16 @@ const PAGE_SCRIPT = String.raw`(() => {
   const page = await openPage(URL, { width: 400, height: 700, dpr: 1 });
   try {
     const total = await page.evaluate(PAGE_SCRIPT);
-    const sprites = {};
+    const manifestPath = path.join(OUT, 'manifest.json');
+    const existing = ONLY && fs.existsSync(manifestPath)
+      ? JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+      : null;
+    const sprites = existing?.sprites ? { ...existing.sprites } : {};
     const warnings = [];
+    let exported = 0;
     for (let i = 0; i < total; i++) {
+      const specName = await page.evaluate(`__specs[${i}].name`);
+      if (ONLY && !ONLY.includes(specName)) continue;
       const r = await page.evaluate(`(() => {
         const s = __specs[${i}];
         return { name: s.name, meta: s.meta, ...__shoot(s.draw, s.mode) };
@@ -188,16 +205,17 @@ const PAGE_SCRIPT = String.raw`(() => {
       const { data, name, meta, touchesEdge, ...geo } = r;
       if (touchesEdge) warnings.push(`${name} 触到导出画布边缘，可能被裁切`);
       sprites[name] = { file, ...geo, ...meta };
+      exported++;
     }
     const manifest = {
       generatedFrom: 'claw-machine-demo/index.html',
       scale: K,
       refR: REF_R,
-      count: total,
+      count: existing ? existing.count : total,
       sprites,
     };
-    fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    console.log(`✓ 导出 ${total} 张素材 → ${OUT}`);
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    console.log(`✓ 导出 ${exported} 张素材 → ${OUT}`);
     warnings.forEach(w => console.warn('⚠', w));
   } finally {
     page.close();
