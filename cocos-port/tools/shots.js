@@ -28,7 +28,7 @@ const SCENES = [
   { name: '4-play-mid', wait: 1600, setup: `
       __view.startLevel(5); __game.tutorT = 0; ${PUT}
       put(0, 'cat'); put(1, 'cat'); put(2, 'shiba');
-      __game.combo = 2; __game.score = 860;
+      __game.combo = 2; __game.comboT = 5; __game.score = 860;
       Object.assign(__game.claw, { state: 'DROP', x: 150, y: 200 });` },
   { name: '5-play-danger', wait: 1200, setup: `
       __view.startLevel(7); __game.tutorT = 0; ${PUT}
@@ -52,6 +52,18 @@ const SCENES = [
       __view.startLevel(4); __game.tutorT = 0; ${PUT}
       ['cat', 'rabbit', 'bear', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.useProp('power');` },
+  { name: '10-fever', wait: 1000, setup: `
+      __view.startLevel(8); __game.tutorT = 0; ${PUT}
+      put(0, 'cat'); put(1, 'cat'); put(2, 'shiba');
+      Object.assign(__game, { combo: 3, comboT: 7, feverT: 6, score: 1200, groupsDone: 3 });` },
+  { name: '11-crisis', wait: 900, setup: `
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      __view.startLevel(3); __game.tutorT = 0; ${PUT}
+      ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'strawberry'].forEach((id, i) => put(i, id));
+      __game.crisisT = 3;` },
+  { name: '12-clear', wait: 800, setup: `
+      __view.startLevel(2); __game.tutorT = 0;
+      Object.assign(__game, { groupsDone: 4, score: 700, timeLeft: 31, clearT: 1.6 });` },
 ];
 
 (async () => {

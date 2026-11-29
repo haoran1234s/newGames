@@ -9,6 +9,9 @@ import type { KVStorage, SfxName } from '../core/game-core';
 
 type AudioCtor = new () => AudioContext;
 
+/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
+export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick';
+
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
 const MUTE_KEY = 'tt_muted';
@@ -199,7 +202,7 @@ export class Sfx {
   }
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
-  play(name: SfxName, arg = 0, pan = 0): void {
+  play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted || !this.ac || !this.master) return;
     this.resume();
     switch (name) {
@@ -215,6 +218,8 @@ export class Sfx {
         this.noise({ dur: 0.18, vol: 0.11, filterType: 'bandpass', f0: 950, f1: 2400, q: 1.6, pan });
         this.tone({ f0: 360, f1: 680, dur: 0.09, type: 'sine', vol: 0.11, when: 0.02, pan });
         this.tone({ f0: 520, f1: 860, dur: 0.08, type: 'sine', vol: 0.08, when: 0.07, pan: pan + 0.12 });
+        // 入水后的闷音下潜
+        this.tone({ f0: 250, f1: 105, dur: 0.24, type: 'sine', vol: 0.07, when: 0.06, filterType: 'lowpass', filterFreq: 420, pan });
         break;
       case 'clamp':
         this.tone({ f0: 340, f1: 640, dur: 0.08, type: 'sine', vol: 0.15, attack: 0.005, pan });
@@ -301,9 +306,14 @@ export class Sfx {
         [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.22, type: 'sine', vol: 0.13, when: i * 0.05, pan: (i - 1.5) * 0.18 }));
         break;
-      case 'tick':
-        this.tone({ f0: 1046.5, dur: 0.05, type: 'triangle', vol: 0.075, attack: 0.003, pan: 0.35 });
+      case 'tick': {
+        // arg = 剩余秒数（10~1）：每秒升半音、略微加响，最后 3 秒改成双响
+        const left = arg > 0 ? Math.min(10, arg) : 10;
+        const f = 1046.5 * Math.pow(2, (10 - left) / 12);
+        this.tone({ f0: f, dur: 0.05, type: 'triangle', vol: 0.075 + (10 - left) * 0.004, attack: 0.003, pan: 0.35 });
+        if (left <= 3) this.tone({ f0: f * 1.5, dur: 0.05, type: 'triangle', vol: 0.08, when: 0.11, attack: 0.003, pan: 0.35 });
         break;
+      }
       case 'power':
         this.marimba(523.25, 0, 0.15, -0.15, true);
         this.marimba(783.99, 0.06, 0.16, 0.15, true);
@@ -347,6 +357,60 @@ export class Sfx {
         [440, 392, 349.23, 293.66].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.24, type: 'triangle', vol: 0.11, when: i * 0.12, filterType: 'lowpass', filterFreq: 1100 }));
         break;
+      case 'crisis':
+        // 槽满警报：两组急促下行 + 低频闷响
+        [880, 698.46, 880, 698.46].forEach((f, i) =>
+          this.tone({ f0: f, dur: 0.1, type: 'triangle', vol: 0.13, when: i * 0.11, attack: 0.004, filterType: 'lowpass', filterFreq: 2200 }));
+        this.tone({ f0: 150, f1: 60, dur: 0.3, type: 'sine', vol: 0.2, attack: 0.005 });
+        break;
+      case 'feverOn':
+        // 进入狂热：上扫气浪 + 五声音阶快速上行 + 高音闪光 + 一记底鼓
+        this.noise({ dur: 0.34, vol: 0.09, filterType: 'bandpass', f0: 500, f1: 4200, q: 1.2 });
+        PENTA.slice(2, 8).forEach((f, i) => this.marimba(f, i * 0.045, 0.16, (i - 2.5) * 0.16, true));
+        this.tone({ f0: 2093, dur: 0.4, type: 'sine', vol: 0.09, when: 0.28 });
+        this.tone({ f0: 110, f1: 55, dur: 0.22, type: 'sine', vol: 0.2, attack: 0.004 });
+        break;
+      case 'feverOff':
+        [783.99, 587.33].forEach((f, i) =>
+          this.tone({ f0: f, dur: 0.2, type: 'sine', vol: 0.08, when: i * 0.09, filterType: 'lowpass', filterFreq: 1800 }));
+        break;
+      case 'clear':
+        // 目标达成：三连上行 + 彩带脆响（比结算面板的 win 短，把高潮留给后面的逐星演出）
+        [659.25, 783.99, 1046.5].forEach((f, i) => this.marimba(f, i * 0.07, 0.18, (i - 1) * 0.2, true));
+        this.noise({ dur: 0.18, vol: 0.08, when: 0.16, filterType: 'highpass', f0: 2600 });
+        break;
+      case 'reel': {
+        // 收线棘轮「咔」：arg = 物品重量，越重越低沉
+        const w = Math.max(0.5, arg || 1);
+        this.tone({ f0: 760 / w, f1: 500 / w, dur: 0.028, type: 'square', vol: 0.028, attack: 0.002, filterType: 'lowpass', filterFreq: 2000 / w, pan });
+        break;
+      }
+      case 'heart': {
+        // 心跳「咚-咚」：arg 0 慢 / 1 快 / 2 危机，越紧张越响；叠一层二倍频让手机喇叭也听得见
+        const vol = 0.16 + Math.min(2, Math.max(0, arg)) * 0.04;
+        [0, 0.13].forEach((when, i) => {
+          const k = i ? 0.75 : 1;
+          this.tone({ f0: 66 - i * 8, f1: 40, dur: 0.12, type: 'sine', vol: vol * k, when, attack: 0.004 });
+          this.tone({ f0: 132 - i * 16, f1: 84, dur: 0.09, type: 'triangle', vol: vol * 0.4 * k, when, attack: 0.004, filterType: 'lowpass', filterFreq: 500 });
+        });
+        break;
+      }
+      case 'feverBeat': {
+        // 狂热节奏层：arg = 拍序号；每 4 拍一个底鼓，每拍轻琶音，反拍加沙锤
+        const i = Math.max(0, arg);
+        const note = PENTA[[0, 2, 4, 2, 5, 4, 2, 4][i % 8]];
+        this.tone({ f0: note, dur: 0.09, type: 'triangle', vol: 0.045, attack: 0.004, pan: i % 2 ? 0.3 : -0.3 });
+        if (i % 4 === 0) this.tone({ f0: 120, f1: 52, dur: 0.1, type: 'sine', vol: 0.15, attack: 0.003 });
+        if (i % 2 === 1) this.noise({ dur: 0.035, vol: 0.03, filterType: 'highpass', f0: 6000, q: 0.8 });
+        break;
+      }
+      case 'bonusTick': {
+        // 剩余时间结算：arg = 第几声，音高逐声上行（一个八度内封顶）
+        const f = 783.99 * Math.pow(2, Math.min(24, Math.max(0, arg)) / 24);
+        this.tone({ f0: f, dur: 0.07, type: 'sine', vol: 0.09, attack: 0.003, pan: 0.2 });
+        this.tone({ f0: f * 2, dur: 0.05, type: 'triangle', vol: 0.04, attack: 0.003, pan: 0.2 });
+        break;
+      }
     }
   }
 }

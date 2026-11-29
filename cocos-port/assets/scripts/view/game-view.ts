@@ -99,7 +99,9 @@ export class GameView extends Component {
           const id = PROP_IDS[propIdx];
           const b = PROP_BTN(propIdx);
           renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, true);
-          if ((game.props[id] ?? 0) <= 0) game.adReward(id);
+          // 危机时刻只有魔法棒能救场：其它道具即使数量为 0 也不弹广告领取，交给 useProp 给出提示
+          const crisisLocked = game.crisisT > 0 && id !== 'wand';
+          if ((game.props[id] ?? 0) <= 0 && !crisisLocked) game.adReward(id);
           else game.useProp(id);
           break;
         }

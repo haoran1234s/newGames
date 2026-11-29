@@ -95,11 +95,19 @@ interface Ring { x: number; y: number; maxR: number; color: string; width: numbe
 interface Ripple { x: number; y: number; life: number; maxLife: number }
 interface Trail { x: number; y: number; life: number; maxLife: number; color: string }
 interface Bubble { x: number; y: number; r: number; vy: number; ph: number }
-interface Merge { pts: MergePoint[]; cx: number; cy: number; mult: number; t: number; done: boolean; source?: 'match' | 'wand' }
+interface Merge {
+  pts: MergePoint[]; cx: number; cy: number; mult: number; t: number; done: boolean; source?: 'match' | 'wand';
+  /** 这次消除发生在狂热中 */
+  fever?: boolean;
+  /** 吸拢动画放完后要盖的大字印章（优先于连击夸奖） */
+  banner?: 'fever' | 'clear';
+}
 /** 三消飞向顶部进度条的流光星珠 */
 interface FlyOrb {
   sx: number; sy: number; cx: number; cy: number; tx: number; ty: number;
   delay: number; t: number; dur: number; color: string; idx: number; trail: [number, number][];
+  /** 安静模式：到达时只让分数弹一下，不触发进度条撞击反馈 */
+  quiet?: boolean;
 }
 /** 爆裂瞬间 4 芒星闪白 */
 interface FlashStar { x: number; y: number; maxR: number; color: string; life: number; maxLife: number }
@@ -209,6 +217,15 @@ export class Renderer {
   private scoreBumpT = 9;
   private panelKickT = 9;
   private toast: { text: string; life: number } | null = null;
+  /** 持续性情绪层的节拍累计：收线棘轮音 / 心跳 / 狂热节奏与金星 / 过关结算计数音与欢呼 */
+  private reelAcc = 9;
+  private heartAcc = 9;
+  private feverBeatAcc = 0;
+  private feverBeatN = 0;
+  private feverStarAcc = 0;
+  private bonusTickAcc = 0;
+  private bonusTickN = 0;
+  private cheerAcc = 0;
 
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
     this.sfx = new Sfx(storage);
@@ -305,7 +322,7 @@ export class Renderer {
         if (e.idx < CONFIG.traySlots - 1) this.slotRipple[e.idx + 1] = 0;
         break;
       case 'merge':
-        this.merges.push({ pts: e.pts, cx: e.cx, cy: e.cy, mult: e.mult, t: 0, done: false, source: e.source });
+        this.merges.push({ pts: e.pts, cx: e.cx, cy: e.cy, mult: e.mult, t: 0, done: false, source: e.source, fever: e.fever });
         if (e.source === 'wand') {
           const b = PROP_BTN(PROP_IDS.indexOf('wand'));
           this.wandArcs.push({ sx: b.x + b.w / 2, sy: b.y, tx: e.cx, ty: e.cy, life: 0.38, maxLife: 0.38, dustAcc: 0 });
@@ -342,8 +359,51 @@ export class Renderer {
         }
         break;
       }
+      case 'fever': {
+        // 进入狂热的大字印章等这次消除的吸拢动画放完再盖（否则会被连击夸奖顶掉）
+        if (!e.on) break;
+        const last = this.merges[this.merges.length - 1];
+        if (last && !last.banner) last.banner = 'fever';
+        else if (!last) this.startFeverFx();
+        break;
+      }
+      case 'crisis':
+        if (e.on) {
+          this.screenFlash = { color: PAL.danger, life: 0.3, maxLife: 0.3, alpha: REDUCED ? 0.1 : 0.22 };
+          this.heartAcc = 9;
+        }
+        break;
+      case 'clear': {
+        const last = this.merges[this.merges.length - 1];
+        if (last) last.banner = 'clear';
+        else this.startClearFx();
+        this.bonusTickAcc = 0;
+        this.bonusTickN = 0;
+        this.cheerAcc = 0;
+        break;
+      }
       case 'scene': break;
     }
+  }
+
+  /** 进入狂热：金色大字印章 + 全屏金闪 + 池塘两侧金星喷泉 */
+  private startFeverFx(): void {
+    const P = CONFIG.pond;
+    const colors = [PAL.gold, PAL.butter, '#FFFFFF'];
+    this.praise = { text: '狂热时刻！', bg: PAL.gold, tilt: -0.04, t: 0, dur: 1.25, stamped: false };
+    this.screenFlash = { color: PAL.gold, life: 0.32, maxLife: 0.32, alpha: REDUCED ? 0.12 : 0.3 };
+    this.spray(P.x0 + 12, P.y1 - 8, -1.4, -0.9, 240, 430, colors, 12, 'star', 380);
+    this.spray(P.x1 - 12, P.y1 - 8, -2.24, -1.74, 240, 430, colors, 12, 'star', 380);
+    this.feverBeatAcc = 0;
+    this.feverBeatN = 0;
+    buzz(30);
+  }
+
+  /** 达成目标：大字印章 + 两侧彩带 */
+  private startClearFx(): void {
+    this.praise = { text: '目标达成！', bg: PAL.mintSpark, tilt: 0.04, t: 0, dur: 1.3, stamped: false };
+    this.spray(24, 500, -1.35, -0.7, 240, 440, CONFETTI, 16, 'rect', 360);
+    this.spray(CONFIG.W - 24, 500, -2.44, -1.79, 240, 440, CONFETTI, 16, 'rect', 360);
   }
 
   /** 新开一关时调用：清空残留特效（复活不调用） */
@@ -370,6 +430,9 @@ export class Renderer {
     this.comboFlashT = 0;
     this.barSweepT = 9;
     this.toast = null;
+    this.reelAcc = 9; this.heartAcc = 9;
+    this.feverBeatAcc = 0; this.feverBeatN = 0; this.feverStarAcc = 0;
+    this.bonusTickAcc = 0; this.bonusTickN = 0; this.cheerAcc = 0;
   }
 
   private fxOf(it: PondItem): ItemFx {
@@ -419,7 +482,7 @@ export class Renderer {
 
   /** 计算顶部目标进度条当前的填充末端坐标（供能量飞珠瞄准） */
   private progressTarget(): [number, number] {
-    const lv = LEVELS[this.game.levelIdx];
+    const lv = this.game.level;
     const cur = lv.goal.type === 'groups' ? this.game.groupsDone : this.displayScore;
     const ratio = clamp01(cur / Math.max(1, lv.goal.n));
     return [82 + Math.max(14, 180 * ratio), 50];
@@ -527,7 +590,7 @@ export class Renderer {
       if (!m.done && m.t >= MERGE_T) {
         m.done = true;
         const pan = ((m.cx / CONFIG.W) * 2 - 1) * 0.55;
-        this.sfx.play('eliminate', m.mult, pan);
+        this.sfx.play('eliminate', m.mult + (m.fever ? 2 : 0), pan);   // 狂热中整体升两阶
         this.flashStars.push({ x: m.cx, y: m.cy, maxR: 32 + m.mult * 4, color: '#FFFFFF', life: 0.22, maxLife: 0.22 });
         this.addRing(m.cx, m.cy, 48 + m.mult * 8, PAL.coral, 4);
         this.addRing(m.cx, m.cy, 34 + m.mult * 6, PAL.gold, 3);
@@ -549,7 +612,9 @@ export class Renderer {
         }
         // 连击 ≥ 2 弹出手账夸奖印章
         const tier = PRAISE_TIERS.find(p => m.mult >= p.minCombo);
-        if (tier) {
+        if (m.banner === 'clear') this.startClearFx();
+        else if (m.banner === 'fever') this.startFeverFx();
+        else if (tier) {
           this.praise = { text: tier.label, bg: tier.bg, tilt: tier.tilt, t: 0, dur: 1.05, stamped: false };
         }
         if (m.mult >= 3 && !REDUCED) this.comboFlashT = 0.14;
@@ -566,11 +631,15 @@ export class Renderer {
       if (o.delay > 0) { o.delay -= raw; remainOrbs.push(o); return; }
       o.t += raw / o.dur;
       if (o.t >= 1) {
-        this.sfx.play('progressHit', o.idx);
-        this.barPulseT = 0;
-        this.barSweepT = 0;
-        this.barShine = 1;
-        this.burst(o.tx, o.ty, [o.color, '#FFFFFF'], 4, 'star', 240);
+        if (o.quiet) {
+          this.scoreBumpT = 0;
+        } else {
+          this.sfx.play('progressHit', o.idx);
+          this.barPulseT = 0;
+          this.barSweepT = 0;
+          this.barShine = 1;
+          this.burst(o.tx, o.ty, [o.color, '#FFFFFF'], 4, 'star', 240);
+        }
       } else {
         const tt = clamp01(o.t), u = 1 - tt;
         const ox = u * u * o.sx + 2 * u * tt * o.cx + tt * tt * o.tx;
@@ -723,7 +792,7 @@ export class Renderer {
         if (this.trail.length < 24) {
           this.trail.push({
             x: claw.x, y: tipY, life: 0.22, maxLife: 0.22,
-            color: (g.powerLeft > 0 || claw.powered) ? 'rgba(255,216,115,0.9)' : 'rgba(255,255,255,0.85)',
+            color: (g.powerLeft > 0 || claw.powered || g.feverT > 0) ? 'rgba(255,216,115,0.9)' : 'rgba(255,255,255,0.85)',
           });
         }
         if (this.prevTipY < CONFIG.pond.y0 && tipY >= CONFIG.pond.y0) {
@@ -766,6 +835,8 @@ export class Renderer {
     this.trail.forEach(p => { p.life -= raw; });
     this.trail = this.trail.filter(p => p.life > 0);
 
+    this.updateMoodFx(raw);
+
     // 池底气泡
     const P = CONFIG.pond;
     if (g.scene === 'play' && Math.random() < raw * 1.4) {
@@ -789,6 +860,80 @@ export class Renderer {
     }
   }
 
+  /** 持续性的情绪层：收线棘轮音、槽位心跳、狂热节奏与金星、过关结算计数音与欢呼 */
+  private updateMoodFx(raw: number): void {
+    const g = this.game;
+    const claw = g.claw;
+    const playing = g.scene === 'play';
+    const P = CONFIG.pond;
+
+    // 收线棘轮音：越重越慢、越低沉
+    if (playing && claw.state === 'RISE' && claw.grabbed && g.crisisT <= 0) {
+      const w = claw.powered ? 0.6 : claw.grabbed.type.weight;
+      this.reelAcc += raw;
+      if (this.reelAcc >= 0.05 + 0.035 * w) {
+        this.reelAcc = 0;
+        this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
+      }
+    } else {
+      this.reelAcc = 9;
+    }
+
+    // 槽位心跳：5 格慢跳、6 格快跳、危机时刻最快（狂热与过关收尾时不响）
+    const filled = g.tray.filter(Boolean).length;
+    const calm = !playing || g.clearT > 0 || (g.feverT > 0 && g.crisisT <= 0);
+    const heartGap = calm ? 0 : g.crisisT > 0 ? 0.36 : filled >= 6 ? 0.55 : filled >= 5 ? 0.9 : 0;
+    if (heartGap > 0) {
+      this.heartAcc += raw;
+      if (this.heartAcc >= heartGap) {
+        this.heartAcc = 0;
+        this.sfx.play('heart', g.crisisT > 0 ? 2 : filled >= 6 ? 1 : 0);
+        if (g.crisisT > 0) buzz(12);
+      }
+    } else {
+      this.heartAcc = 9;
+    }
+
+    // 狂热：节奏层 + 池底金星上升
+    if (playing && g.feverT > 0 && g.clearT <= 0 && g.crisisT <= 0) {
+      this.feverBeatAcc += raw;
+      if (this.feverBeatAcc >= 0.16) {
+        this.feverBeatAcc -= 0.16;
+        this.sfx.play('feverBeat', this.feverBeatN++);
+      }
+      this.feverStarAcc += raw;
+      if (!REDUCED && this.feverStarAcc >= 0.08) {
+        this.feverStarAcc = 0;
+        const life = rand(0.7, 1.1);
+        this.pushParticle({
+          x: rand(P.x0 + 10, P.x1 - 10), y: P.y1 - 6, vx: rand(-12, 12), vy: rand(-110, -60), gravity: -30,
+          life, maxLife: life, color: Math.random() < 0.6 ? PAL.gold : '#FFFFFF', shape: 'star', size: rand(3, 5), spin: rand(0, 3),
+        });
+      }
+    }
+
+    // 过关收尾：剩余时间逐格结算成分数（音高递增，金珠从倒计时飞向分数），池里团子头顶冒爱心
+    if (playing && g.clearT > 0) {
+      const k = 1 - g.clearT / CONFIG.clearTime;
+      this.bonusTickAcc += raw;
+      if (k > 0.12 && k < 0.88 && g.timeLeft >= 1 && this.bonusTickAcc >= 0.07) {
+        this.bonusTickAcc = 0;
+        this.sfx.play('bonusTick', this.bonusTickN++);
+        this.orbs.push({
+          sx: 296, sy: 56, cx: 210, cy: 98, tx: 112, ty: 74,
+          delay: 0, t: 0, dur: 0.28, color: PAL.gold, idx: 0, trail: [], quiet: true,
+        });
+      }
+      this.cheerAcc += raw;
+      if (!REDUCED && this.cheerAcc >= 0.16) {
+        this.cheerAcc = 0;
+        const dolls = g.items.filter(it => it.state === 'pond' && it.isRoamer());
+        const it = dolls[Math.floor(Math.random() * dolls.length)];
+        if (it) this.burst(it.x, it.y - it.r, [PAL.coral, PAL.gold, '#FFFFFF'], 2, Math.random() < 0.5 ? 'heart' : 'star', 260);
+      }
+    }
+  }
+
   /* ============================== 绘制 ============================== */
   render(): void {
     const { ctx, game } = this;
@@ -803,6 +948,7 @@ export class Renderer {
     else {
       ctx.spriteAt('pond/frame');
       this.drawPondWater();
+      if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
       ctx.spriteAt('claw/rail');
       this.drawTrail();
       const sortedItems = [...game.items].sort((a, b) => a.y - b.y);
@@ -832,6 +978,7 @@ export class Renderer {
       }
       this.particles.forEach(p => this.drawParticle(p));
       this.drawHUD();
+      if (game.crisisT > 0 && game.scene === 'play') this.drawCrisis();
       this.drawOrbs();
       this.texts.forEach(t => this.drawFloatText(t));
       if (this.praise) this.drawPraise();
@@ -1123,6 +1270,63 @@ export class Renderer {
     ctx.popClip();
   }
 
+  /** 狂热：池塘金色滤镜 + 呼吸金边（结束前半秒淡出） */
+  private drawFeverGlow(): void {
+    const { ctx, game } = this;
+    const P = CONFIG.pond, w = P.x1 - P.x0, h = P.y1 - P.y0;
+    const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(game.pondT * 9);
+    const fade = clamp01(game.feverT / 0.5);
+    ctx.save();
+    ctx.globalAlpha = (0.13 + 0.07 * pulse) * fade;
+    ctx.roundRect(P.x0 + 2, P.y0 + 2, w - 4, h - 4, 14);
+    ctx.fillStyle = PAL.gold; ctx.fill();
+    ctx.globalAlpha = (0.5 + 0.45 * pulse) * fade;
+    ctx.roundRect(P.x0 + 1.5, P.y0 + 1.5, w - 3, h - 3, 12);
+    ctx.lineWidth = 2.5 + pulse * 1.5; ctx.strokeStyle = PAL.gold; ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 槽满危机时刻：红色呼吸遮罩 + 提示卡与倒计时条 + 魔法棒按钮指引 */
+  private drawCrisis(): void {
+    const { ctx, game } = this;
+    const k = clamp01(game.crisisT / CONFIG.crisisTime);
+    const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(game.pondT * 14);
+    ctx.save();
+    ctx.globalAlpha = 0.1 + 0.08 * pulse;
+    ctx.fillStyle = PAL.danger;
+    ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
+    ctx.restore();
+
+    const hasWand = (game.props.wand ?? 0) > 0;
+    const pop = REDUCED ? 1 : 1 + spring(CONFIG.crisisTime - game.crisisT, 0.16);
+    const barW = CONFIG.W - 132;
+    ctx.save();
+    ctx.translate(CONFIG.W / 2, 330); ctx.scale(pop, pop); ctx.translate(-CONFIG.W / 2, -330);
+    this.card(48, 294, CONFIG.W - 96, 72, 18, PAL.paper, 4);
+    ctx.roundRect(66, 351, barW, 6, 3); ctx.fillStyle = PAL.track; ctx.fill();
+    if (k > 0) {
+      ctx.roundRect(66, 351, Math.max(6, barW * k), 6, 3);
+      ctx.fillStyle = PAL.danger; ctx.fill();
+    }
+    this.label('槽满啦！', CONFIG.W / 2, 314, { size: 19, weight: 800, color: PAL.danger });
+    this.label(hasWand ? '快点魔法棒消一组，还能继续' : '魔法棒用完了，点它看广告领一个', CONFIG.W / 2, 336, { size: 12, weight: 700 });
+    ctx.restore();
+
+    // 魔法棒按钮指引：呼吸描边 + 上方跳动箭头
+    const b = PROP_BTN(PROP_IDS.indexOf('wand'));
+    const bob = REDUCED ? 0 : Math.abs(Math.sin(game.pondT * 9)) * 6;
+    ctx.save();
+    ctx.globalAlpha = 0.6 + 0.4 * pulse;
+    ctx.roundRect(b.x - 4 - pulse * 2, b.y - 4 - pulse * 2, b.w + 8 + pulse * 4, b.h + 8 + pulse * 4, 15);
+    ctx.lineWidth = 3; ctx.strokeStyle = PAL.coral; ctx.stroke();
+    ctx.restore();
+    const ax = b.x + b.w / 2, ay = b.y - 8 - bob;
+    ctx.beginPath();
+    ctx.moveTo(ax - 9, ay - 11); ctx.lineTo(ax + 9, ay - 11); ctx.lineTo(ax, ay);
+    ctx.closePath();
+    this.fillStroke(PAL.coral);
+  }
+
   private drawTrail(): void {
     const { ctx } = this;
     this.trail.forEach(p => {
@@ -1290,8 +1494,11 @@ export class Renderer {
     if (it.state === 'gone' || it.state === 'tray') return;
     const { ctx, game } = this;
     const fx = this.fxOf(it);
+    // 过关收尾时池里团子原地蹦跳欢呼；狂热中也换上开心脸
+    const cheer = game.clearT > 0 && it.state === 'pond' && it.isRoamer();
+    const joyful = cheer || (game.feverT > 0 && it.state === 'pond');
     ctx.save();
-    ctx.translate(it.x, it.y);
+    ctx.translate(it.x, it.y - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0));
     const s = it.state === 'deliver'
       ? 1 + (SLOT_R / it.r - 1) * easeOutCubic(clamp01(it.dt))
       : 1;
@@ -1322,7 +1529,7 @@ export class Renderer {
     const k = it.type.kind;
     if (k === 'doll' || k === 'wild') {
       const face = it.state === 'falling' ? 'shock'
-        : (it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
+        : (joyful || it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
       this.drawDoll(it, face, 'dolls');
     } else if (k === 'rock') this.drawRock(it);
     else if (k === 'puffer') this.drawBombDoll(it);
@@ -1633,7 +1840,8 @@ export class Renderer {
     const items = PROP_IDS.map((id, i) => {
       const b = PROP_BTN(i);
       const cnt = inv[id] ?? 0;
-      const disabled = (id === 'power' && game.powerLeft > 0)
+      const disabled = (game.crisisT > 0 && id !== 'wand')
+        || (id === 'power' && game.powerLeft > 0)
         || (id === 'shuffle' && !game.hasPondDolls())
         || (id === 'wand' && !game.canWand())
         || (id === 'hammer' && !game.hasObstacles());
@@ -2075,17 +2283,25 @@ export class Renderer {
   /* ------------------------------- HUD ------------------------------- */
   private drawHUD(): void {
     const { ctx, game } = this;
-    const lv = LEVELS[game.levelIdx];
+    const lv = game.level;
     const isGroups = lv.goal.type === 'groups';
     const cur = isGroups ? game.groupsDone : Math.round(this.displayScore);
     const ratio = clamp01(cur / lv.goal.n);
     const barBounce = 1 + spring(this.barPulseT, 0.14);
     const sb = 1 + spring(this.scoreBumpT, 0.16);
     const cb = REDUCED ? 1 : 1 + spring(this.comboPopT, 0.22);
-    const tr = clamp01(game.timeLeft / lv.time);
-    const urgent = game.timeLeft <= 10;
+    // 过关收尾：剩余时间逐格折算成分数（仅显示层，结算数值由核心在收尾结束时写入）
+    const clearK = game.clearT > 0 ? easeOutCubic(clamp01((1 - game.clearT / CONFIG.clearTime - 0.12) / 0.76)) : 0;
+    const shownScore = Math.round(this.displayScore + Math.floor(game.timeLeft) * 10 * clearK);
+    const shownTime = game.timeLeft * (1 - clearK);
+    const tr = clamp01(shownTime / lv.time);
+    const urgent = game.clearT <= 0 && game.timeLeft <= 10;
     const tc = urgent ? PAL.danger : PAL.timeInk;
     const pulse = urgent ? 1 + 0.08 * Math.max(0, Math.sin(game.pondT * 12)) : 1;
+    // 连击胶囊：下沿是时间窗倒计时条；狂热时变金色，倒计时条换成狂热剩余时间
+    const fever = game.feverT > 0;
+    const comboOn = game.combo >= 1 && game.clearT <= 0;
+    const comboK = fever ? clamp01(game.feverT / CONFIG.feverTime) : clamp01(game.comboT / CONFIG.comboWindow);
 
     // 1) 纯矢量层：底卡 + 关卡圆章 + 进度条 + 连击胶囊 + 倒计时圆盘
     this.card(12, 12, CONFIG.W - 24, 80, 18);
@@ -2127,14 +2343,19 @@ export class Renderer {
     }
     ctx.restore();
 
-    if (game.combo > 1) {
+    if (comboOn) {
       ctx.save();
-      ctx.translate(234, 74);
+      ctx.translate(234, 72);
       ctx.scale(cb, cb);
-      ctx.roundRect(-30, -9, 60, 18, 9);
-      ctx.fillStyle = PAL.butter; ctx.fill();
+      ctx.roundRect(-32, -9, 64, 18, 9);
+      ctx.fillStyle = fever ? PAL.gold : PAL.butter; ctx.fill();
       ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
       ctx.restore();
+      ctx.roundRect(206, 84, 56, 3.5, 1.75); ctx.fillStyle = PAL.track; ctx.fill();
+      if (comboK > 0) {
+        ctx.roundRect(206, 84, Math.max(3.5, 56 * comboK), 3.5, 1.75);
+        ctx.fillStyle = fever ? PAL.goldDeep : comboK < 0.3 ? PAL.danger : PAL.coral; ctx.fill();
+      }
     }
 
     ctx.save();
@@ -2155,18 +2376,19 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(82, 74); ctx.scale(sb, sb);
-    this.label(`分数 ${Math.round(this.displayScore)}`, 0, 0, { size: 12, weight: 700, color: PAL.ink2, align: 'left' });
+    this.label(`分数 ${shownScore}`, 0, 0, { size: 12, weight: 700, color: PAL.ink2, align: 'left' });
     ctx.restore();
-    if (game.combo > 1) {
+    if (comboOn) {
+      const comboText = fever ? `狂热 x${game.combo}` : game.combo > 1 ? `连击 x${game.combo}` : '再消 x2';
       ctx.save();
-      ctx.translate(234, 74); ctx.scale(cb, cb);
-      this.label(`连击 x${game.combo}`, 0, 0.5, { size: 11, weight: 800, color: PAL.scoreInk });
+      ctx.translate(234, 72); ctx.scale(cb, cb);
+      this.label(comboText, 0, 0.5, { size: 11, weight: 800, color: fever ? PAL.btnInk : PAL.scoreInk });
       ctx.restore();
     }
 
     ctx.save();
     ctx.translate(322, 52); ctx.scale(pulse, pulse);
-    this.label(String(Math.ceil(game.timeLeft)), 0, -1, { size: 18, weight: 800, color: tc });
+    this.label(String(Math.ceil(shownTime)), 0, -1, { size: 18, weight: 800, color: tc });
     this.label('秒', 0, 14, { size: 9, weight: 700, color: PAL.ink2 });
     ctx.restore();
   }
@@ -2184,7 +2406,7 @@ export class Renderer {
 
   private drawTutor(): void {
     const { ctx, game } = this;
-    const lv = LEVELS[game.levelIdx];
+    const lv = game.level;
     const first = game.levelIdx === 0;
     const title = first ? '看准时机，点击屏幕放钩' : (lv.tip ?? `第 ${game.levelIdx + 1} 关 · 加油`);
     const sub = first ? '凑齐 3 只同款自动消除，7 格放满就输' : (lv.goal.type === 'groups' ? `目标：消除 ${lv.goal.n} 组` : `目标：拿到 ${lv.goal.n} 分`);
@@ -2374,8 +2596,18 @@ export class Renderer {
     });
     const shown = Math.round(game.winScore * easeOutCubic(clamp01((t - 0.35) / 0.8)));
     const coinsShown = Math.round(game.winCoins * easeOutCubic(clamp01((t - 0.55) / 0.6)));
-    this.label('本关得分', CONFIG.W / 2, 276, { size: 12, weight: 600, color: PAL.ink2 });
-    this.label(String(shown), CONFIG.W / 2, 304, { size: 32, weight: 800, color: PAL.scoreInk });
+    // 三项星级条件：达成的点亮金点
+    const critNames = ['时间充裕', '槽位从容', `连击 x${CONFIG.starCombo}`];
+    critNames.forEach((_, k) => {
+      ctx.beginPath(); ctx.arc(CONFIG.W / 2 + (k - 1) * 76 - 24, 266, 4, 0, 7);
+      ctx.fillStyle = game.winCrit[k] ? PAL.gold : PAL.track; ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = game.winCrit[k] ? PAL.line : 'rgba(107,74,58,0.35)'; ctx.stroke();
+    });
+    critNames.forEach((name, k) => {
+      this.label(name, CONFIG.W / 2 + (k - 1) * 76 + 5, 266.5, { size: 10, weight: 700, color: game.winCrit[k] ? PAL.ink : PAL.ink2 });
+    });
+    this.label('本关得分', CONFIG.W / 2, 284, { size: 11, weight: 600, color: PAL.ink2 });
+    this.label(String(shown), CONFIG.W / 2, 308, { size: 30, weight: 800, color: PAL.scoreInk });
     this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}`, CONFIG.W / 2, 338, { size: 13, weight: 700, color: PAL.ink });
     const coinPop = t > 0.55 ? 1 + spring(t - 0.55, 0.14) : 1;
     ctx.save();
