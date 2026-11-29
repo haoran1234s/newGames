@@ -3,11 +3,11 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, Component, input, Input, EventTouch, sys } from 'cc';
-import { CONFIG, ClawGame, LEVELS, PROP_IDS } from '../core/game-core';
+import { ClawGame, LEVELS, PROP_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
 import { Ctx2D } from './ctx2d';
-import { Renderer, BTN, PROP_BTN, STASH_HIT, SHOP_CARD, levelButtonCenter } from './renderer';
+import { Renderer, BTN, PROP_BTN, SHOP_CARD, levelButtonCenter } from './renderer';
 import type { Rect } from './renderer';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 
@@ -85,11 +85,6 @@ export class GameView extends Component {
           else game.useProp(id);
           break;
         }
-        const stashIdx = Array.from({ length: CONFIG.stashSlots }, (_, k) => k).findIndex(k => hitRect(x, y, STASH_HIT(k)));
-        if (stashIdx >= 0) {
-          game.tapStash(stashIdx);
-          break;
-        }
         game.tap();
         break;
       }
@@ -107,10 +102,8 @@ export class GameView extends Component {
         break;
       }
       case 'fail': {
-        const inv = game.props;
-        const canRescue = game.failReason === 'full' && ((inv.undo ?? 0) > 0 || (inv.stash ?? 0) > 0);
-        if (canRescue && hitRect(x, y, BTN.rescueUndo)) game.useProp('undo');
-        else if (canRescue && hitRect(x, y, BTN.rescueStash)) game.useProp('stash');
+        const canRescue = game.failReason === 'full' && (game.props.wand ?? 0) > 0;
+        if (canRescue && hitRect(x, y, BTN.rescueWand)) game.useProp('wand');
         else if (!game.reviveUsed && hitRect(x, y, BTN.revive)) game.revive();   // 正式版：看完激励视频后调用
         else if (hitRect(x, y, BTN.failRetry)) this.startLevel(game.levelIdx);
         else if (hitRect(x, y, BTN.failMenu)) game.goLevels();

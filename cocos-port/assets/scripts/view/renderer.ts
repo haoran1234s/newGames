@@ -5,7 +5,7 @@
  *  - 特效状态（粒子、飘字、涟漪、吸拢动画……）由核心事件驱动，只影响画面不影响玩法
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, slotX, stashX } from '../core/game-core';
+import { CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, slotX } from '../core/game-core';
 import type { ClawGame, PondItem, GameEvent, ItemId, PropId, MergePoint, SceneName } from '../core/game-core';
 import { PAL, CONFETTI, REF_R, SLOT_R, MERGE_T } from './theme';
 import { Sfx, buzz } from './audio';
@@ -47,10 +47,8 @@ interface ItemFx { sqT: number; flash: number }
 export interface Button { x: number; y: number; w: number; h: number; label: string; icon?: 'tv' }
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
-/** 第 i 个局内道具按钮矩形 */
-export const PROP_BTN = (i: number): Rect => ({ x: 14 + i * 84, y: 536, w: 80, h: 32 });
-/** 第 k 个收纳格点击矩形 */
-export const STASH_HIT = (k: number): Rect => ({ x: stashX(k) - 15, y: CONFIG.stashY - 16, w: 30, h: 32 });
+/** 第 i 个局内道具按钮矩形（4 个横排） */
+export const PROP_BTN = (i: number): Rect => ({ x: 12 + i * 89, y: 536, w: 83, h: 32 });
 /** 小卖部第 i 张报价卡片矩形 */
 export const SHOP_CARD = (i: number): Rect => ({ x: 40, y: 140 + i * 104, w: 295, h: 92 });
 
@@ -65,8 +63,7 @@ export const BTN: Record<string, Button> = {
   failMenu: { x: CONFIG.W / 2 - 90, y: 502, w: 180, h: 40, label: '选关' },
   shopAd: { x: CONFIG.W / 2 - 110, y: 478, w: 220, h: 44, label: '看广告免费领 1 个', icon: 'tv' },
   shopStart: { x: CONFIG.W / 2 - 90, y: 534, w: 180, h: 50, label: '开始下一关' },
-  rescueUndo: { x: 56, y: 334, w: 126, h: 36, label: '放回去' },
-  rescueStash: { x: 193, y: 334, w: 126, h: 36, label: '收纳袋' },
+  rescueWand: { x: CONFIG.W / 2 - 80, y: 334, w: 160, h: 36, label: '魔法棒' },
 };
 /** 选关圆钮中心（5 列 × 6 行，共 30 关） */
 export const levelButtonCenter = (i: number): [number, number] => [47 + (i % 5) * 70, 168 + Math.floor(i / 5) * 65];
@@ -354,30 +351,10 @@ export class Renderer {
     ctx.moveTo(cx - s * 0.3, cy - s * 0.38); ctx.lineTo(cx + s * 0.45, cy); ctx.lineTo(cx - s * 0.3, cy + s * 0.38);
     ctx.closePath(); ctx.fillStyle = color; ctx.fill();
   }
-  /** 矢量绘制道具图标（放回去/收纳袋/强力钩） */
+  /** 矢量绘制道具图标（强力抓/洗牌/魔法棒/清障锤） */
   private iconProp(id: PropId, cx: number, cy: number, s: number, color: string): void {
     const { ctx } = this;
-    if (id === 'undo') {
-      ctx.beginPath();
-      ctx.arc(cx + s * 0.05, cy + s * 0.1, s * 0.72, -Math.PI * 0.88, Math.PI * 0.55);
-      ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.stroke();
-      const ax = cx + s * 0.05 + Math.cos(-Math.PI * 0.88) * s * 0.72;
-      const ay = cy + s * 0.1 + Math.sin(-Math.PI * 0.88) * s * 0.72;
-      ctx.beginPath();
-      ctx.moveTo(ax - s * 0.25, ay + s * 0.3);
-      ctx.lineTo(ax - s * 0.05, ay - s * 0.32);
-      ctx.lineTo(ax + s * 0.42, ay + s * 0.08);
-      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
-    } else if (id === 'stash') {
-      ctx.beginPath();
-      ctx.arc(cx, cy - s * 0.36, s * 0.36, Math.PI, 0);
-      ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke();
-      ctx.roundRect(cx - s * 0.65, cy - s * 0.34, s * 1.3, s * 1.05, 4);
-      ctx.fillStyle = PAL.butter; ctx.fill();
-      ctx.lineWidth = 1.8; ctx.strokeStyle = color; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(cx - s * 0.42, cy - s * 0.04); ctx.lineTo(cx + s * 0.42, cy - s * 0.04);
-      ctx.lineWidth = 1.5; ctx.stroke();
-    } else {
+    if (id === 'power') {
       ctx.beginPath();
       ctx.moveTo(cx + s * 0.16, cy - s * 0.92);
       ctx.lineTo(cx - s * 0.48, cy + s * 0.08);
@@ -388,6 +365,41 @@ export class Renderer {
       ctx.closePath();
       ctx.fillStyle = PAL.gold; ctx.fill();
       ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.strokeStyle = color; ctx.stroke();
+    } else if (id === 'shuffle') {
+      // 两条交叉对角线 + 右端三角箭头
+      ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.72, cy - s * 0.48); ctx.lineTo(cx + s * 0.52, cy + s * 0.48);
+      ctx.moveTo(cx - s * 0.72, cy + s * 0.48); ctx.lineTo(cx + s * 0.52, cy - s * 0.48);
+      ctx.stroke();
+      [-1, 1].forEach(dir => {
+        const ax = cx + s * 0.68, ay = cy + dir * s * 0.48;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - s * 0.36, ay - dir * s * 0.24);
+        ctx.lineTo(ax - s * 0.2, ay + dir * s * 0.24);
+        ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+      });
+    } else if (id === 'wand') {
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.68, cy + s * 0.68);
+      ctx.lineTo(cx + s * 0.2, cy - s * 0.2);
+      ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.stroke();
+      this.starPath(cx + s * 0.34, cy - s * 0.34, s * 0.48);
+      ctx.fillStyle = PAL.gold; ctx.fill();
+      ctx.lineWidth = 1.6; ctx.strokeStyle = color; ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.62, cy + s * 0.66);
+      ctx.lineTo(cx + s * 0.16, cy - s * 0.18);
+      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.stroke();
+      ctx.save();
+      ctx.translate(cx + s * 0.2, cy - s * 0.22);
+      ctx.rotate(-0.78);
+      ctx.roundRect(-s * 0.48, -s * 0.26, s * 0.96, s * 0.52, 3);
+      ctx.fillStyle = PAL.honey; ctx.fill();
+      ctx.lineWidth = 1.8; ctx.strokeStyle = color; ctx.stroke();
+      ctx.restore();
     }
   }
   /** 右上角金币胶囊（rx 为右边缘 x，cy 为中心 y） */
@@ -480,7 +492,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y + 8);
     if (powerOn) {
-      const glowR = 16 + Math.sin(game.pondT * 8) * 2;
+      const glowR = 18 + Math.sin(game.pondT * 8) * 2;
       ctx.beginPath(); ctx.arc(0, 0, glowR, 0, 7);
       ctx.fillStyle = 'rgba(255,216,115,0.45)'; ctx.fill();
     }
@@ -506,16 +518,12 @@ export class Renderer {
 
   /* ------------------------------ 物品 ------------------------------ */
   private drawItem(it: PondItem): void {
-    if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash') return;
+    if (it.state === 'gone' || it.state === 'tray') return;
     const { ctx, game } = this;
     const fx = this.fxOf(it);
     ctx.save();
     ctx.translate(it.x, it.y);
-    const s = it.state === 'deliver'
-      ? 1 + (SLOT_R / it.r - 1) * easeOutCubic(clamp01(it.dt))
-      : it.state === 'returning'
-        ? SLOT_R / it.r + (1 - SLOT_R / it.r) * easeOutCubic(clamp01(it.dt))
-        : 1;
+    const s = it.state === 'deliver' ? 1 + (SLOT_R / it.r - 1) * easeOutCubic(clamp01(it.dt)) : 1;
     const q = spring(fx.sqT, 0.26);
     // 水中投影用精灵（与团子同一张图集，整个池塘可以合批）
     if (it.state === 'pond') ctx.sprite('fx/shadow', { scale: it.r / REF_R });
@@ -525,8 +533,8 @@ export class Renderer {
     ctx.scale(s * (1 + q), s * (1 - q));
     const k = it.type.kind;
     if (k === 'doll' || k === 'wild') {
-      const face = (it.state === 'falling' || it.state === 'returning') ? 'shock'
-        : (it.state === 'hooked' || it.state === 'deliver') ? 'happy' : 'normal';
+      const face = it.state === 'falling' ? 'shock'
+        : (it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
       this.drawDoll(it, face, 'dolls');
     } else if (k === 'rock') this.drawRock(it);
     else if (k === 'puffer') {
@@ -606,22 +614,24 @@ export class Renderer {
     });
   }
 
-  /** 局内道具栏（放回去/收纳袋/强力钩）与右侧 3 格收纳袋暂存栏 */
+  /** 局内道具栏（强力抓 / 洗牌 / 魔法棒 / 清障锤） */
   private drawPropBar(): void {
     const { ctx, game } = this;
     const inv = game.props;
-    const hasTray = game.tray.some(Boolean);
-    const hasStash = game.stash.some(Boolean);
+    const canShuffle = game.hasPondDolls();
+    const canWand = game.canWand();
+    const canHammer = game.hasObstacles();
     PROP_IDS.forEach((id, i) => {
       const b = PROP_BTN(i);
       const cnt = inv[id] ?? 0;
-      const disabled = (id === 'undo' && !hasTray)
-        || (id === 'stash' && (!hasTray || hasStash))
-        || (id === 'power' && game.powerLeft > 0);
+      const disabled = (id === 'power' && game.powerLeft > 0)
+        || (id === 'shuffle' && !canShuffle)
+        || (id === 'wand' && !canWand)
+        || (id === 'hammer' && !canHammer);
       ctx.save();
       if (disabled) ctx.globalAlpha = 0.5;
       this.card(b.x, b.y, b.w, b.h, 12, PAL.paper, 2);
-      this.iconProp(id, b.x + 17, b.y + b.h / 2, 7.5, PAL.ink);
+      this.iconProp(id, b.x + 16, b.y + b.h / 2, 7.5, PAL.ink);
       this.label(PROPS[id].name, b.x + 50, b.y + b.h / 2 + 1, { size: 12, weight: 800 });
       ctx.restore();
       // 右上角数量 / 广告角标（独立在 alpha 外，保证数字清晰）
@@ -630,23 +640,6 @@ export class Renderer {
       ctx.fillStyle = cnt > 0 ? PAL.coral : PAL.butter; ctx.fill();
       ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
       this.label(cnt > 0 ? String(cnt) : '+', bx, by + 1, { size: 10, weight: 800, color: PAL.btnInk });
-    });
-    // 右侧 3 格收纳格
-    Array.from({ length: CONFIG.stashSlots }, (_, k) => {
-      const sx = stashX(k), sy = CONFIG.stashY;
-      const it = game.stash[k];
-      ctx.roundRect(sx - 14, sy - 15, 28, 30, 8);
-      ctx.fillStyle = PAL.paper; ctx.fill();
-      ctx.lineWidth = it ? 1.8 : 1.4;
-      ctx.strokeStyle = it ? PAL.line : 'rgba(107,74,58,0.45)';
-      if (!it) ctx.setLineDash([3, 3]);
-      ctx.stroke(); ctx.setLineDash([]);
-      if (!it) return;
-      ctx.save();
-      ctx.translate(sx, sy + 2);
-      ctx.scale(11 / it.r, 11 / it.r);
-      this.drawDoll(it, 'normal', 'dolls-tray');
-      ctx.restore();
     });
   }
 
@@ -820,7 +813,7 @@ export class Renderer {
     ctx.fillStyle = PAL.butter; ctx.fill();
     this.label('团子捞捞乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
     this.label('钩子捞团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
-    this.label('30 个池塘关卡 · 3 种道具救场', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
+    this.label('30 个池塘关卡 · 4 种道具救场', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
     this.drawButton(BTN.start);
     this.label('Cocos 版 · 数值与原型一致', CONFIG.W / 2, CONFIG.H - 22, { size: 11, weight: 600, color: PAL.ink2 });
   }
@@ -922,13 +915,8 @@ export class Renderer {
     ctx.sprite(full ? 'ui/fail-rabbit-worried' : 'ui/fail-rabbit-shock');
     ctx.restore();
     const inv = game.props;
-    if (full && ((inv.undo ?? 0) > 0 || (inv.stash ?? 0) > 0)) {
-      if ((inv.undo ?? 0) <= 0) ctx.globalAlpha = 0.45;
-      this.drawButton({ ...BTN.rescueUndo, label: `放回去 ×${inv.undo}` }, false);
-      ctx.globalAlpha = 1;
-      if ((inv.stash ?? 0) <= 0) ctx.globalAlpha = 0.45;
-      this.drawButton({ ...BTN.rescueStash, label: `收纳袋 ×${inv.stash}` }, false);
-      ctx.globalAlpha = 1;
+    if (full && (inv.wand ?? 0) > 0) {
+      this.drawButton({ ...BTN.rescueWand, label: `魔法棒 ×${inv.wand}` }, false);
     } else {
       this.label('演示：复活按钮 = 激励视频点位（正式版接平台广告）', CONFIG.W / 2, 352, { size: 11, weight: 600, color: PAL.ink2 });
     }

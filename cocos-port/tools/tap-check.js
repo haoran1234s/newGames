@@ -18,8 +18,8 @@ const VW = 390, VH = 844;
     await p.evaluate(`
       localStorage.clear();
       localStorage.setItem('tt_coins', '200');
-      localStorage.setItem('tt_props', JSON.stringify({ undo: 2, stash: 1, power: 2 }));
-      localStorage.setItem('tt_init', '1');
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_init2', '1');
       __game.goMenu();
     `);
     // SHOW_ALL：375×667 等比缩放到视口宽度，垂直居中
@@ -39,8 +39,8 @@ const VW = 390, VH = 844;
     await tap(47, 170);
     check(await ev('__game.scene') === 'play', '点第 1 关进入游戏');
     await sleep(300);
-    await tap(238, 552);
-    check(await ev('__game.powerLeft') === 3, '点强力钩按钮生效（powerLeft === 3）');
+    await tap(53, 552);
+    check(await ev('__game.powerLeft') === 3, '点强力抓按钮生效（powerLeft === 3）');
     await tap(187, 400);
     check(['DROP', 'CLOSE', 'RISE'].includes(await ev('__game.claw.state')), '点屏幕放钩');
     // 多放几钩，确认会有团子入槽
