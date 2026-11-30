@@ -122,6 +122,34 @@ const SCENES = [
       localStorage.setItem('tt_unlock', '13');
       __game.goLevels(); localStorage.setItem('tt_winstreak', '3');
       __game.openPrep(6); __game.togglePrepBoost('time');` },
+  // 第二期：蜂蜜 / 磁铁团子、弹弹泡、订单干扰（第 22 关）
+  { name: '29-phase2', wait: 900, setup: `
+      __game.forceMod = null; __view.startLevel(21); __game.tutorT = 0;
+      const PI = __game.items[0].constructor;
+      const add = (id, x, y, k) => { const it = new PI(id, x, y, 19); it.driftAmp = 0; if (k) it[k] = true; __game.items.push(it); return it; };
+      add('cat', 120, 300, 'honey'); add('bear', 250, 310, 'magnet'); add('bubble', 190, 400);` },
+  { name: '30-honey-hook', wait: 400, setup: `
+      __view.startLevel(10); __game.tutorT = 0;
+      const PI = __game.items[0].constructor;
+      __game.items = __game.items.filter(it => it.type.kind !== 'doll' || it.y > 400);
+      const h = new PI('cat', 187, 300, 19); h.honey = true; h.driftAmp = 0; __game.items.push(h);
+      const m = new PI('rabbit', 212, 312, 19); m.driftAmp = 0; __game.items.push(m);
+      Object.assign(__game.claw, { x: 187, y: 142, state: 'DROP' });` },
+  { name: '31-codex2', wait: 900, setup: `__game.goCodex();` },
+  // 第三期：贴纸册 / 存钱罐 / 每日挑战 / 分享求助
+  { name: '32-levels-hub', wait: 700, setup: `
+      localStorage.setItem('tt_unlock', '12'); localStorage.setItem('tt_piggy', '320');
+      localStorage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 3, 2: 3, 3: 3, 4: 3, 5: 2 }));
+      __game.goLevels();` },
+  { name: '33-stickers', wait: 900, setup: `
+      localStorage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 3, 2: 2, 3: 1, 4: 1 }));
+      localStorage.setItem('tt_coins', '260'); __game.goStickers();` },
+  { name: '34-piggy', wait: 800, setup: `localStorage.setItem('tt_piggy', '320'); __game.goLevels(); __game.goPiggy();` },
+  { name: '35-daily', wait: 900, setup: `__view.startDaily();` },
+  { name: '36-fail-share', wait: 900, setup: `
+      __view.startLevel(9); ${PUT}
+      ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
+      __game.endFail('full');` },
 ];
 
 (async () => {

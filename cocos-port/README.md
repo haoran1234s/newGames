@@ -8,13 +8,16 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | 路径 | 说明 |
 |---|---|
 | `assets/main.scene` | 手写的空场景；相机、画布、所有节点由 `scripts/boot.ts` 在运行时创建，不依赖编辑器拖拽 |
-| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、5 种局内道具（含挪一挪暂存区）、金币/背包、开局连胜奖励、局前准备卡、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、30 关配置与生成器、连败保护，Node 可直接跑测试 |
+| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、5 种局内道具（含挪一挪暂存区）、金币/背包、开局连胜奖励、局前准备卡、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、蜂蜜 / 磁铁 / 泡泡团子与订单干扰、贴纸册、存钱罐、卡关分享、每日挑战（同日同种子）、30 关配置与生成器、连败保护、团子乐园（带回团子、合成、离线金币、闪光组），Node 可直接跑测试 |
 | `assets/scripts/view/ctx2d.ts` | Canvas 2D 兼容层：在 Graphics / Sprite / Label 上实现原型用到的绘制 API，保证 1:1 |
 | `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、五件套道具栏、暂存区、暂停卡片、局前准备卡、小卖部、章节翻页选关页、团子图鉴、签到卡片及特效 |
+| `assets/scripts/view/garden-view.ts` | 团子乐园界面：草地 4×4、篮子、拖拽 / 一键合成、团子散步与戳一戳、选关页小木屋徽章 |
+| `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
 | `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符） |
 | `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
-| `test/core.test.ts` | 玩法核心单元测试（58 项） |
+| `test/core.test.ts` | 玩法核心单元测试（68 项） |
+| `test/garden.test.ts` | 团子乐园单元测试（16 项） |
 | `tools/` | 构建、部署、截图对比、点击测试、关卡平衡模拟脚本 |
 | `tasks/` | 优化计划（`plan.md`）与任务清单（`todo.md`） |
 
@@ -29,7 +32,7 @@ node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
 
 # 截图对比与点击测试（先起服务：python -m http.server 8323 --directory build/web-mobile）
-node tools/shots.js                   # 28 个场景截图 → tools/shots/，并打印每个场景的 draw call
+node tools/shots.js                   # 36 个场景截图 → tools/shots/，并打印每个场景的 draw call
 node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
 

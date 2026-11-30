@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
-  PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, stashX,
+  PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, ECONOMY, STICKERS_PER_PAGE, STICKER_STARS, stashX,
+  CHAPTER_ROSTERS, rosterOf, newDollsOf,
   type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -225,7 +226,7 @@ test('滑落标记残留（确定性复现）：回到原位后必须清除', ()
   assert.equal(g.tray[0], cat, '团子正常入槽（没有滑落）');
 });
 
-test('滑落机制已关闭：无强力抓且 rng=0 时全部团子（含独角兽）均不滑落', () => {
+test('滑落机制已关闭：无强力抓且 rng=0 时全部团子（含火龙果）均不滑落', () => {
   for (const id of DOLL_IDS) {
     const { g, events } = makeGame();
     g.startLevel(0);
@@ -250,7 +251,9 @@ test('每一关都能生成且物品不越界，第 8 关压测无异常', () =>
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 10);
     g.startLevel(i);
-    const expected = Object.values(lv.dolls).reduce((a, b) => a + (b ?? 0), 0) + lv.rocks + lv.puffers + lv.stars + lv.wilds;
+    // 订单干扰关在订单外多 1 组，所以团子数按本局实际配比算
+    const expected = Object.values(g.level.dolls).reduce((a, b) => a + (b ?? 0), 0)
+      + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
   });
   const { g } = makeGame(8);
@@ -281,7 +284,7 @@ test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   assert.equal(g.claw.state, 'SWING');
   assert.equal(g.powerLeft, 2);
   pump(g, 0.6);
-  assert.equal(g.tray[0], unicorn, '独角兽未滑落，成功入槽');
+  assert.equal(g.tray[0], unicorn, '火龙果未滑落，成功入槽');
 
   // 判定范围扩大断言
   const g1 = makeGame(2);
@@ -373,7 +376,7 @@ test('同款磁吸：默认关闭；开启后槽里已成对时，池中同款�
 
 test('洗牌：槽内同款团子浮到最上层，障碍物沉到底部', () => {
   const { g } = makeGame(6);
-  g.startLevel(3);   // 第 4 关：含草莓兔团与石头
+  g.startLevel(3);   // 第 4 关：含草莓团子与石头
   putTray(g, 0, 'strawberry');
   assert.equal(g.useProp('shuffle'), true);
   pump(g, 0.6);
@@ -381,7 +384,7 @@ test('洗牌：槽内同款团子浮到最上层，障碍物沉到底部', () =>
   assert.ok(g.items.every(it => it.state === 'pond'), '洗牌后全部回到 pond 状态');
   assert.ok(
     g.items.filter(it => it.typeId === 'strawberry').every(it => it.ay <= P.y0 + 100 + 1),
-    '草莓兔团全部浮到上层',
+    '草莓团子全部浮到上层',
   );
   assert.ok(
     g.items.filter(it => it.typeId === 'rock').every(it => it.ay >= P.y1 - 44 - 1),
@@ -475,10 +478,10 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 100);
     g.startLevel(i);
-    const dollTotal = DOLL_IDS.reduce((sum, id) => sum + (lv.dolls[id] ?? 0), 0);
+    const dollTotal = DOLL_IDS.reduce((sum, id) => sum + (g.level.dolls[id] ?? 0), 0);
     const totalGroups = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3), 0);
     const totalScore = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3) * (ITEMS[id].score ?? 0), 0);
-    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds;
+    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
     assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
     assert.ok(lv.time >= 45 && lv.time <= 70, `第 ${i + 1} 关限时在 45~70 秒 (${lv.time})`);
@@ -766,7 +769,12 @@ test('配比随机化：每局款式与数量不同，但各稀有度的款数�
       const { g } = makeGame(i * 100 + k);
       g.startLevel(i);
       const dolls = g.level.dolls;
-      assert.deepEqual(tierOf(dolls), tierOf(lv.dolls), `第 ${i + 1} 关各稀有度的款数与组数`);
+      // 订单干扰关在订单外多 1 组：总组数比模板多 1，款数不变
+      const got = tierOf(dolls), want = tierOf(lv.dolls);
+      const extra = got.reduce((a, t) => a + t.groups, 0) - want.reduce((a, t) => a + t.groups, 0);
+      assert.equal(extra, lv.distract ? 1 : 0, `第 ${i + 1} 关总组数`);
+      if (!lv.distract) assert.deepEqual(got, want, `第 ${i + 1} 关各稀有度的款数与组数`);
+      else assert.deepEqual(got.map(t => t.kinds), want.map(t => t.kinds), `第 ${i + 1} 关各稀有度的款数`);
       assert.ok(DOLL_IDS.every(id => (dolls[id] ?? 0) % 3 === 0 && (dolls[id] ?? 0) <= 9), `第 ${i + 1} 关每款 3 的倍数且不超过 9 只`);
       DOLL_IDS.forEach(id => assert.equal(g.items.filter(it => it.typeId === id).length, dolls[id] ?? 0));
       seen.add(JSON.stringify(DOLL_IDS.map(id => dolls[id] ?? 0)));
@@ -1123,7 +1131,7 @@ test('挪一挪：槽里前 3 只挪到暂存区、剩下的往前靠，点暂�
   assert.equal(g.propReady('undo'), false, '暂存区满了不能再挪');
   assert.equal(g.stash[0]?.x, stashX(0));
 
-  // 放回两只奶猫 + 槽里再来一只 → 凑三消除
+  // 放回两只小猫 + 槽里再来一只 → 凑三消除
   assert.equal(g.unstash(0), true);
   assert.equal(g.stash[0], null);
   assert.equal(g.tray[2]?.typeId, 'cat');
@@ -1268,4 +1276,262 @@ test('局前准备卡：勾选加成扣金币、加时与多放万能团子，�
   assert.ok(events.some(e => e.type === 'toast' && e.text.includes('金币不够')));
   g.confirmPrep();
   assert.equal(g.level.time, ref.level.time);
+});
+
+/* ======================= 竞品对标第二期：物理连锁团子与订单干扰 ======================= */
+
+/** 把钩子放在 x 处直接开始下落（跳过摆动） */
+function dropAt(g: ClawGame, x: number) {
+  Object.assign(g.claw, { x, y: CONFIG.clawHomeY, state: 'DROP', swingT: 0 });
+}
+
+test('弹弹泡：钩子碰到被弹回（短暂眩晕、不占槽），泡泡被顶开；清障锤能敲掉', () => {
+  const { g, events } = makeGame(201);
+  g.startLevel(0);
+  g.tutorT = 0;
+  const bubble = still('bubble', 187, 320, 18);
+  g.items = [bubble];
+  dropAt(g, 187);
+  let guard = 0;
+  while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
+  assert.equal(g.claw.state, 'STUN', '碰到弹弹泡后钩子被弹回');
+  assert.ok(g.claw.stunT <= CONFIG.bubbleStun + 1e-9 && g.claw.stunT > 0, '眩晕比炸弹短');
+  assert.equal(bubble.state, 'pond', '泡泡留在池里');
+  assert.notEqual(bubble.ax, 187, '泡泡被顶开');
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'boing'));
+  assert.equal(g.tray.filter(Boolean).length, 0, '不占槽位');
+  assert.equal(g.hasObstacles(), true, '弹弹泡算障碍');
+  assert.equal(g.useProp('hammer'), true);
+  assert.equal(g.items.some(it => it.typeId === 'bubble'), false, '清障锤敲掉弹弹泡');
+});
+
+test('蜂蜜团子：粘住旁边一只一起上来、两只都进槽，拉升更慢；槽里只剩 1 格时另一只掉回池塘', () => {
+  const { g } = makeGame(202);
+  g.startLevel(0);
+  g.tutorT = 0;
+  const honey = still('cat', 187, 330, 18);
+  honey.honey = true;
+  const mate = still('rabbit', 220, 340, 18);
+  const far = still('bear', 60, 460, 18);
+  g.items = [honey, mate, far];
+  dropAt(g, 187);
+  let guard = 0;
+  while (g.claw.state !== 'RISE' && guard++ < 300) g.step(FRAME);
+  assert.equal(g.claw.buddy, mate, '粘住最近的一只');
+  assert.equal(mate.state, 'hooked');
+  while (g.claw.state !== 'SWING' && guard++ < 900) g.step(FRAME);
+  pump(g, 0.6);
+  assert.deepEqual(g.tray.filter(Boolean).map(it => it!.typeId).sort(), ['cat', 'rabbit'], '两只都进槽');
+  assert.equal(far.state, 'pond', '远处的不受影响');
+
+  // 槽里只剩 1 格：粘上来的那只掉回池塘，不会凭空消失
+  const b = makeGame(203);
+  b.g.startLevel(0);
+  b.g.tutorT = 0;
+  ['bear', 'strawberry', 'bear', 'strawberry', 'shiba', 'unicorn'].forEach((id, i) => putTray(b.g, i, id as ItemId));
+  const h2 = still('cat', 187, 330, 18);
+  h2.honey = true;
+  const m2 = still('rabbit', 215, 335, 18);
+  b.g.items = [...b.g.items.filter(it => it.state === 'tray'), h2, m2];
+  dropAt(b.g, 187);
+  let gd = 0;
+  while (b.g.claw.state !== 'SWING' && gd++ < 1200) b.g.step(FRAME);
+  pump(b.g, 1.5);
+  assert.equal(h2.state === 'tray' || h2.state === 'gone', true, '蜂蜜团子进槽');
+  assert.ok(['pond', 'falling'].includes(m2.state), `另一只掉回池塘（${m2.state}）`);
+  assert.ok(b.g.items.includes(m2), '没有凭空消失');
+});
+
+test('磁铁团子：被钩住时把池里最近的同款吸到浅水区', () => {
+  const { g, events } = makeGame(204);
+  g.startLevel(0);
+  g.tutorT = 0;
+  const mag = still('cat', 187, 320, 18);
+  mag.magnet = true;
+  const deep1 = still('cat', 80, 480, 18);
+  const deep2 = still('cat', 300, 470, 18);
+  const other = still('rabbit', 120, 480, 18);
+  g.items = [mag, deep1, deep2, other];
+  dropAt(g, 187);
+  let guard = 0;
+  while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
+  assert.equal(g.claw.grabbed, mag);
+  assert.equal(deep1.state, 'moving');
+  assert.equal(deep2.state, 'moving');
+  assert.ok(deep1.ty < CONFIG.pond.y0 + 80 && deep2.ty < CONFIG.pond.y0 + 80, '同款被吸到浅水区');
+  assert.equal(other.state, 'pond', '别的款不受影响');
+  assert.ok(events.some(e => e.type === 'ring' && e.preset === 'magnet'));
+});
+
+test('第二期元素按章节登场，每款团子总数始终是 3 的倍数', () => {
+  const at = (n: number) => LEVELS[n - 1];
+  assert.equal(at(10).honey ?? 0, 0, '第 10 关还没有蜂蜜');
+  assert.ok((at(11).honey ?? 0) > 0, '第 11 关起有蜂蜜团子');
+  assert.equal(at(16).bubbles ?? 0, 0);
+  assert.ok((at(17).bubbles ?? 0) > 0, '第 17 关起有弹弹泡');
+  assert.ok((at(21).magnets ?? 0) > 0, '第 21 关起有磁铁团子');
+  assert.equal(at(25).magnets ?? 0, 0, 'Boss 关不出磁铁');
+  assert.equal(!!at(17).distract, false);
+  assert.equal(!!at(22).distract, true, '第 22 关起订单干扰');
+  LEVELS.forEach((lv, i) => {
+    const { g } = makeGame(i + 300);
+    g.startLevel(i);
+    DOLL_IDS.forEach(id => {
+      assert.equal(g.items.filter(it => it.typeId === id).length % 3, 0, `第 ${i + 1} 关 ${id} 是 3 的倍数`);
+    });
+    assert.equal(g.items.filter(it => it.honey).length, lv.honey ?? 0, `第 ${i + 1} 关蜂蜜团子数`);
+    assert.equal(g.items.filter(it => it.magnet).length, lv.magnets ?? 0, `第 ${i + 1} 关磁铁团子数`);
+    assert.equal(g.items.some(it => it.honey && it.magnet), false, '同一只不会两样都有');
+  });
+});
+
+test('订单干扰：订单外多 1 组，且平时偏爱浅水区；槽位吃紧时让位给上浮辅助', () => {
+  const { g } = makeGame(205);
+  g.forceMod = null;
+  g.startLevel(21);
+  const order = g.level.goal.order ?? [];
+  const onOrder = (id: ItemId) => order.some(l => l.id === id);
+  const dolls = g.items.filter(it => it.type.kind === 'doll');
+  assert.ok(dolls.filter(it => !onOrder(it.typeId)).every(it => it.lift === 1), '订单外的团子偏爱浅水区');
+  assert.ok(dolls.filter(it => onOrder(it.typeId)).every(it => it.lift === 0), '订单上的团子全图漫游');
+});
+
+/* ======================= 竞品对标第三期：收集与留存 ======================= */
+
+/** 指定日期的游戏实例 */
+function makeDated(day: string, seed = 1, share?: (t: string) => boolean) {
+  const storage = new MemoryStorage();
+  let today = day;
+  const g = new ClawGame({ random: seededRandom(seed), storage, today: () => today, share });
+  return { g, storage, setDay: (d: string) => { today = d; } };
+}
+
+test('贴纸册：本章星星够了自动拥有，不够可以花金币换；贴满一页领一次奖励', () => {
+  const { g, storage } = makeGame(301);
+  storage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 3, 2: 1 }));   // 第 1 章 7 星
+  assert.equal(g.chapterStars(0), 7);
+  assert.deepEqual(Array.from({ length: STICKERS_PER_PAGE }, (_, k) => g.stickerOwned(k)), [true, true, false, false, false]);
+  g.goStickers();
+  assert.equal(g.claimPage(0), false, '没贴满不能领');
+  storage.setItem('tt_coins', String(ECONOMY.stickerPrice * 3));
+  [2, 3, 4].forEach(id => assert.equal(g.buySticker(id), true));
+  assert.equal(g.coins, 0);
+  assert.equal(g.buySticker(2), false, '已拥有的不能再买');
+  assert.equal(g.buySticker(5), false, '金币不够');
+  assert.equal(g.pageDone(0), true);
+  assert.equal(g.stickerClaimable, true, '底栏红点');
+  const wand = g.props.wand;
+  assert.equal(g.claimPage(0), true);
+  assert.equal(g.props.wand, wand + ECONOMY.pageReward.n);
+  assert.equal(g.claimPage(0), false, '每页只领一次');
+  assert.equal(g.stickerClaimable, false);
+  assert.equal(g.stickerCount, 5);
+  assert.equal(STICKER_STARS[STICKERS_PER_PAGE - 1], 15, '最后一张要满星');
+});
+
+test('存钱罐：过关时额外存一部分金币，攒够才能打开，到账后清零，有上限', () => {
+  const { g } = makeGame(302);
+  g.startLevel(0);
+  Object.assign(g, { groupsDone: 3, timeLeft: 30 });
+  (g as unknown as { endWin(): void }).endWin();
+  assert.equal(g.winPiggy, Math.floor(g.winCoins * CONFIG.piggyRate));
+  assert.equal(g.piggy, g.winPiggy);
+  g.goPiggy();
+  assert.equal(g.openPiggy(), false, '没攒够打不开');
+  (g as unknown as { piggy: number }).piggy = CONFIG.piggyCap + 500;
+  assert.equal(g.piggy, CONFIG.piggyCap, '不超过上限');
+  const coins = g.coins;
+  assert.equal(g.piggyReady, true);
+  assert.equal(g.openPiggy(), true);
+  assert.equal(g.coins, coins + CONFIG.piggyCap);
+  assert.equal(g.piggy, 0);
+});
+
+test('每日挑战：同一天开局完全一样，换一天不一样；不影响关卡进度与连胜，当天首次过关奖励多', () => {
+  const a = makeDated('2026-12-01', 1);
+  const b = makeDated('2026-12-01', 99);
+  a.g.startDaily();
+  b.g.startDaily();
+  const snap = (g: ClawGame) => JSON.stringify({ idx: g.levelIdx, mod: g.mod, items: g.items.map(it => [it.typeId, Math.round(it.x), Math.round(it.y)]) });
+  assert.equal(snap(a.g), snap(b.g), '同一天不同玩家开局一样');
+  assert.equal(a.g.daily, true);
+  assert.equal(a.g.levelLabel, '每日挑战');
+  assert.ok(a.g.levelIdx >= 8 && !LEVELS[a.g.levelIdx].kind, '用第 9 关以后的普通关做模板');
+  const c = makeDated('2026-12-02', 1);
+  c.g.startDaily();
+  assert.notEqual(snap(c.g), snap(a.g), '换一天不一样');
+
+  const { g, storage } = a;
+  storage.setItem('tt_winstreak', '2');
+  const unlock = g.unlock;
+  Object.assign(g, { groupsDone: 10, score: 5000, timeLeft: 10 });
+  g.startDaily();
+  assert.equal(g.powerLeft, 0, '每日挑战不吃连胜奖励');
+  g.groupsDone = 99; g.score = 99999;
+  (g as unknown as { endWin(): void }).endWin();
+  assert.equal(g.winCoins, CONFIG.dailyReward, '当天首次过关');
+  assert.equal(g.unlock, unlock, '不推进关卡进度');
+  assert.equal(g.winStreak, 2, '不影响连胜');
+  assert.equal(g.dailyRec.wins, 1);
+  assert.ok(g.dailyRec.best > 0);
+  g.restart();
+  assert.equal(g.daily, true, '重开还是每日挑战');
+  (g as unknown as { endWin(): void }).endWin();
+  assert.equal(g.winCoins, CONFIG.dailyRetryCoins, '当天再过关只给一点');
+  a.setDay('2026-12-03');
+  assert.equal(g.dailyRec.wins, 0, '第二天重新计');
+  g.startLevel(0);
+  assert.equal(g.daily, false, '开普通关退出每日挑战');
+});
+
+test('每日挑战失败不计入连败保护；中途退出不清连胜', () => {
+  const { g, storage } = makeDated('2026-12-01');
+  storage.setItem('tt_winstreak', '3');
+  g.startDaily();
+  (g as unknown as { endFail(r: string): void }).endFail('full');
+  g.goLevels();
+  assert.equal(g.winStreak, 3, '连胜保留');
+  assert.equal(storage.getItem('tt_streak'), null, '不计连败');
+});
+
+test('分享求助：调起平台分享，每天第一次送 1 个挪一挪', () => {
+  const titles: string[] = [];
+  const { g, setDay } = makeDated('2026-12-01', 1, t => { titles.push(t); return true; });
+  g.startLevel(4);
+  (g as unknown as { endFail(r: string): void }).endFail('full');
+  const undo = g.props.undo;
+  assert.equal(g.shareHelp(), true);
+  assert.equal(g.props.undo, undo + 1, '首次分享送挪一挪');
+  assert.ok(titles[0].includes('第 5 关') && titles[0].includes('只差'), titles[0]);
+  g.shareHelp();
+  assert.equal(g.props.undo, undo + 1, '当天第二次不送');
+  setDay('2026-12-02');
+  g.shareHelp();
+  assert.equal(g.props.undo, undo + 2, '第二天再送');
+  g.startLevel(0);
+  assert.equal(g.shareHelp(), false, '只有失败面板能分享');
+});
+
+test('章节名单：全部团子都有登场章节，每章名单够 SET6 用且不超过 10 款', () => {
+  const all = new Set(CHAPTER_ROSTERS.flat());
+  assert.deepEqual([...DOLL_IDS].filter(id => !all.has(id)), [], '每款团子都在某章名单里');
+  CHAPTER_ROSTERS.forEach((ids, ch) => {
+    const n = (r: string) => ids.filter(id => ITEMS[id].rarity === r).length;
+    assert.ok(n('common') >= 3 && n('rare') >= 2 && n('legend') >= 1, `第 ${ch + 1} 章稀有度够用`);
+    assert.ok(ids.length <= 10, `第 ${ch + 1} 章名单不超过 10 款`);
+    assert.equal(new Set(ids).size, ids.length, `第 ${ch + 1} 章名单无重复`);
+  });
+});
+
+test('按章节登场：每关只出本章名单里的团子，章节首关新团子优先露面', () => {
+  LEVELS.forEach((_, i) => {
+    Array.from({ length: 6 }, (_, k) => k).forEach(k => {
+      const { g } = makeGame(i * 37 + k);
+      g.startLevel(i);
+      const kinds = DOLL_IDS.filter(id => (g.level.dolls[id] ?? 0) > 0);
+      assert.ok(kinds.every(id => rosterOf(i).includes(id)), `第 ${i + 1} 关只出本章团子`);
+      assert.ok(kinds.length >= 3 && kinds.length <= 6, `第 ${i + 1} 关同屏 3~6 款`);
+      if (i > 0 && i % 5 === 0) assert.ok(kinds.some(id => newDollsOf(i).includes(id)), `第 ${i + 1} 关有新团子`);
+    });
+  });
 });

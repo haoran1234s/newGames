@@ -10,7 +10,7 @@ import type { KVStorage, SfxName } from '../core/game-core';
 type AudioCtor = new () => AudioContext;
 
 /** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
-export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick';
+export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke';
 
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
@@ -333,6 +333,62 @@ export class Sfx {
         // 从暂存区放回槽里：轻快的下行两音
         this.tone({ f0: 880, f1: 560, dur: 0.09, type: 'sine', vol: 0.12, attack: 0.004, pan });
         this.marimba(659.25, 0.04, 0.12, pan);
+        break;
+      case 'boing':
+        // 弹弹泡：橡皮筋似的上下弯音
+        this.tone({ f0: 300, f1: 720, dur: 0.12, type: 'sine', vol: 0.14, attack: 0.004 });
+        this.tone({ f0: 720, f1: 380, dur: 0.16, type: 'sine', vol: 0.1, when: 0.1 });
+        break;
+      case 'honey':
+        // 蜂蜜粘住：黏糊糊的低滑音 + 一声轻啵
+        this.tone({ f0: 420, f1: 260, dur: 0.18, type: 'triangle', vol: 0.1, attack: 0.01, filterType: 'lowpass', filterFreq: 1200 });
+        this.tone({ f0: 880, dur: 0.06, type: 'sine', vol: 0.08, when: 0.12 });
+        break;
+      case 'magnet':
+        // 磁铁：上扫嗡鸣 + 两声上行
+        this.tone({ f0: 220, f1: 660, dur: 0.22, type: 'sawtooth', vol: 0.05, filterType: 'lowpass', filterFreq: 1400 });
+        this.marimba(783.99, 0.08, 0.12);
+        this.marimba(1046.5, 0.15, 0.12, 0, true);
+        break;
+      case 'piggy':
+        // 存钱罐打开：一串金币哗啦
+        [1567.98, 1760, 2093, 1760, 2349.32, 2093].forEach((f, i) =>
+          this.tone({ f0: f, dur: 0.12, type: 'sine', vol: 0.1, when: i * 0.06, pan: (i % 2 ? 0.3 : -0.3) }));
+        this.noise({ dur: 0.3, vol: 0.05, filterType: 'highpass', f0: 4000 });
+        break;
+      case 'gardenMerge': {
+        // 乐园合成：五声音阶三连上行，arg = 合成后的等级，越高起音越高；4 级再加一段钢片琴上行
+        const base = Math.max(0, Math.min(6, (arg - 2) * 2 + 1));
+        [0, 1, 2].forEach(k => this.marimba(PENTA[base + k], k * 0.06, 0.17, (k - 1) * 0.2, k === 2));
+        this.noise({ dur: 0.14, vol: 0.05, when: 0.14, filterType: 'highpass', f0: 3000 });
+        if (arg >= 4) PENTA.slice(5).forEach((f, i) => this.tone({ f0: f * 2, dur: 0.3, type: 'sine', vol: 0.07, when: 0.22 + i * 0.05 }));
+        break;
+      }
+      case 'poke': {
+        // 乐园里戳团子：软糯「啵啾」，连戳越戳越高（arg = 第几下，1~5）
+        const f = PENTA[Math.max(0, Math.min(9, 2 + Math.round(arg * 1.4)))];
+        this.tone({ f0: f * 0.6, f1: f, dur: 0.07, type: 'sine', vol: 0.12, attack: 0.004 });
+        this.marimba(f, 0.04, 0.12, 0, arg >= 5);
+        break;
+      }
+      case 'gardenPlace':
+        // 团子落地：软软的「扑通」
+        this.tone({ f0: 300, f1: 180, dur: 0.12, type: 'sine', vol: 0.13, attack: 0.004 });
+        this.marimba(783.99, 0.05, 0.11);
+        break;
+      case 'gardenNo':
+        // 凑不齐：两声轻碰
+        this.tone({ f0: 520, f1: 440, dur: 0.07, type: 'triangle', vol: 0.09 });
+        this.tone({ f0: 440, f1: 380, dur: 0.08, type: 'triangle', vol: 0.08, when: 0.09 });
+        break;
+      case 'shiny':
+        // 闪光组出现：高音风铃一串
+        [1567.98, 2093, 2637, 3136].forEach((f, i) => this.tone({ f0: f, dur: 0.32, type: 'sine', vol: 0.07, when: i * 0.07, pan: (i - 1.5) * 0.25 }));
+        break;
+      case 'sticker':
+        // 贴贴纸：撕胶带的沙沙 + 一声轻敲
+        this.noise({ dur: 0.12, vol: 0.07, filterType: 'bandpass', f0: 2600, f1: 1200, q: 1.2 });
+        this.marimba(1046.5, 0.08, 0.14, 0, true);
         break;
       case 'wand':
         [783.99, 987.77, 1174.66, 1318.51, 1567.98, 2093.0].forEach((f, i) =>

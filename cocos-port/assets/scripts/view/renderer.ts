@@ -5,18 +5,26 @@
  *  - 特效状态由核心事件驱动，且做了数量上限与 prefers-reduced-motion 降级
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, slotX, stashX } from '../core/game-core';
+import {
+  ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
+  CHAPTER_ROSTERS, newDollsOf,
+  STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
+} from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
 import { PAL, CONFETTI, PRAISE_TIERS, REF_R, SLOT_R, MERGE_T } from './theme';
 import { Sfx, buzz } from './audio';
+import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
+import { GardenView } from './garden-view';
+import type { GardenKit } from './garden-view';
 
 /* ------------------------------ 缓动与工具 ------------------------------ */
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const clamp01 = (t: number) => clamp(t, 0, 1);
-const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 const easeInCubic = (t: number) => t * t * t;
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
-const easeOutBack = (t: number) => { const c = 1.70158; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; };
+/** 两个 #RRGGBB 颜色按 k（0~1）线性混合，返回 #RRGGBB */
+const mixHex = (a: string, b: string, k: number): string => {
+  const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * k).toString(16)).map(h => (h.length < 2 ? `0${h}` : h)).join('')}`;
+};
 const easeOutBounce = (t: number) => {
   const n1 = 7.5625, d1 = 2.75;
   if (t < 1 / d1) return n1 * t * t;
@@ -29,9 +37,6 @@ const easeOutElastic = (t: number) => {
   if (t >= 1) return 1;
   return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
 };
-/** 阻尼弹簧：t 为事件发生后的秒数 */
-const spring = (t: number, amp = 0.25) => amp * Math.exp(-7 * t) * Math.cos(22 * t);
-const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** 二阶动力学弹簧（f 频率 Hz，z 阻尼，r 初始响应） */
 class Spring1D {
@@ -71,13 +76,6 @@ class Spring1D {
 const LW = 2;
 /** 粒子上限，防止高连击下节点池与 draw call 暴涨 */
 const MAX_PARTICLES = 140;
-/** 系统「减少动态效果」 */
-const REDUCED = (() => {
-  try {
-    const mm = (globalThis as unknown as { matchMedia?: (q: string) => { matches: boolean } }).matchMedia;
-    return mm?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  } catch { return false; }
-})();
 
 /** 词条标签的色点颜色 */
 const MOD_COLOR: Record<ModId, string> = {
@@ -98,6 +96,13 @@ const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (
 /** 团子主体色（复活/消除粒子颜色） */
 const DOLL_BODY: Partial<Record<ItemId, string>> = {
   cat: '#FFF3E4', rabbit: '#CFCBE0', bear: '#DCEEFF', strawberry: '#FFB7C9', shiba: '#F7B24A', unicorn: '#E8D5FF',
+  // 新团子取贴图主体平均色
+  pig: '#E2BFB8', sheep: '#DBD0CB', mouse: '#D4C1C0', octopus: '#BCAFC9', blueberry: '#7079A1', cheese: '#E7C07D',
+  potato: '#D8AF93', avocado: '#D0D3A3', onion: '#DED1D2', octopus2: '#E3897B', eggplant: '#8F729E', corn: '#E3C454',
+  watermelon: '#A29263', persimmon: '#E38054', kiwi: '#AFB874', tangyuan: '#E2DBDA', chocolate: '#AC7461',
+  pomegranate: '#E79B9C', donut: '#E5CCC5', durian: '#D3C29D', carrot: '#E49261', cucumber: '#B4C484',
+  broccoli: '#D2D6B7', chestnut: '#936358', tomato: '#DB6048', mushroom: '#C0A397', pineapple: '#DDAE5B',
+  pumpkin: '#E39956', lotus: '#E0D4C9', cookie: '#DDAA8B', coconut: '#BB9D8A', matcha: '#CECFB0', melon: '#E4C9A2',
 };
 
 /* ------------------------------ 特效实体 ------------------------------ */
@@ -155,7 +160,7 @@ export interface Button { x: number; y: number; w: number; h: number; label: str
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
 /** 第 i 个局内道具按钮矩形（5 件套横向等距排布） */
-export const PROP_BTN = (i: number): Rect => ({ x: 10 + i * 72, y: 536, w: 67, h: 32 });
+export const PROP_BTN = (i: number): Rect => ({ x: 10 + i * 72, y: 610, w: 67, h: 36 });
 /** 「挪一挪」暂存区第 i 格的点击矩形（与槽位格同尺寸） */
 export const STASH_SLOT = (i: number): Rect => ({ x: stashX(i) - 20, y: CONFIG.stashY - 21, w: 40, h: 42 });
 /** 局前准备卡第 i 项加成的勾选行 */
@@ -180,7 +185,13 @@ export const SHOP_CARD = (i: number, n = 3): Rect => (
 
 export const BTN: Record<string, Button> = {
   start: { x: CONFIG.W / 2 - 90, y: 430, w: 180, h: 54, label: '开始游戏' },
-  hubPlay: { x: CONFIG.W / 2 - 110, y: 530, w: 220, h: 48, label: '继续闯关' },
+  hubPlay: { x: 20, y: 530, w: 206, h: 48, label: '继续闯关' },
+  hubDaily: { x: 234, y: 530, w: 121, h: 48, label: '每日挑战' },
+  stickerClaim: { x: CONFIG.W / 2 - 90, y: 470, w: 180, h: 46, label: '领取整页奖励' },
+  stickerBack: { x: CONFIG.W / 2 - 70, y: 532, w: 140, h: 40, label: '返回选关' },
+  piggyOpen: { x: CONFIG.W / 2 - 100, y: 402, w: 200, h: 50, label: '看广告砸开', icon: 'tv' },
+  piggyClose: { x: CONFIG.W / 2 - 70, y: 464, w: 140, h: 40, label: '关闭' },
+  failShare: { x: CONFIG.W / 2 - 90, y: 554, w: 180, h: 34, label: '分享求助 · 送挪一挪' },
   pauseResume: { x: CONFIG.W / 2 - 90, y: 318, w: 180, h: 50, label: '继续游戏' },
   pauseRetry: { x: CONFIG.W / 2 - 90, y: 380, w: 180, h: 44, label: '重新开始' },
   pauseLevels: { x: CONFIG.W / 2 - 90, y: 434, w: 180, h: 44, label: '返回选关' },
@@ -198,58 +209,107 @@ export const BTN: Record<string, Button> = {
   prepStart: { x: CONFIG.W / 2 - 90, y: 418, w: 180, h: 50, label: '开始' },
   prepClose: { x: CONFIG.W / 2 - 70, y: 478, w: 140, h: 38, label: '返回' },
 };
-/* ---------------------- 选关页（章节翻页手账）几何 ---------------------- */
-/** 每章（每页）的关卡数与章节总数 */
+/* ---------------------- 选关页（纵向溯流地图）几何 ---------------------- */
+/** 每章的关卡数与章节总数 */
 export const CHAPTER_SIZE = 5;
 export const CHAPTER_COUNT = Math.ceil(LEVELS.length / CHAPTER_SIZE);
-/** 章节页里 5 个关卡圆钮的中心（沿一条弯弯的小路从左上走到下方） */
-const NODE_POS: [number, number][] = [[96, 204], [236, 240], [116, 310], [262, 356], [150, 424]];
-/** 第 i 关圆钮在所属章节页里的中心与半径（Boss 关大一圈） */
-export const levelNode = (i: number): { x: number; y: number; r: number } => {
-  const [x, y] = NODE_POS[i % CHAPTER_SIZE];
+/** 地图排版：相邻两关的竖向间距 / 每章额外留给章节横幅的高度 / 地图顶部与底部留白 */
+const MAP_GAP = 96;
+const MAP_HEADER = 170;
+const MAP_TOP_PAD = 190;
+const MAP_BOTTOM_PAD = 200;
+/** 每章在地图上的高度与整张地图的高度（第 1 关在最底，往上溯流） */
+const CHAPTER_H = CHAPTER_SIZE * MAP_GAP + MAP_HEADER;
+export const MAP_H = MAP_TOP_PAD + CHAPTER_COUNT * CHAPTER_H + MAP_BOTTOM_PAD;
+/** 地图最大滚动距离（滚动值 = 屏幕顶边对应的地图 y） */
+export const MAP_MAX_SCROLL = Math.max(0, MAP_H - CONFIG.H);
+/** 地图上可以点关卡的竖向范围（顶栏以下、底部「继续闯关」以上） */
+export const MAP_VIEW_TOP = 70;
+export const MAP_VIEW_BOTTOM = 515;
+/**
+ * 第 i 关圆钮在地图上的中心与半径（地图坐标，未减滚动值）：
+ * x 沿正弦走 S 形，每章最后一关（Boss）居中；Boss 关大一圈
+ */
+const mapNode = (i: number): { x: number; y: number; r: number } => {
+  const ch = Math.floor(i / CHAPTER_SIZE), k = i % CHAPTER_SIZE;
+  const y = MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H - k * MAP_GAP - 40;
+  const x = k === CHAPTER_SIZE - 1 ? CONFIG.W / 2 : CONFIG.W / 2 + Math.sin(i * 1.15 + 0.4) * 100;
   return { x, y, r: LEVELS[i]?.kind === 'boss' ? 32 : 27 };
 };
-/** 章节标题两侧的翻页圆章（dir = -1 上一章，1 下一章） */
-export const PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 14 : 325, y: 80, w: 36, h: 36 });
-/** 选关页底栏入口（加新入口：这里加一项，并在 game-view 的点击分发里接上） */
-export type HubTabKey = 'shop' | 'codex' | 'sign';
-export const HUB_TABS: { key: HubTabKey; label: string }[] = [
-  { key: 'shop', label: '小卖部' }, { key: 'codex', label: '图鉴' }, { key: 'sign', label: '签到' },
-];
-/** 底栏第 i 个入口的矩形（一行等分） */
-export const HUB_TAB = (i: number): Rect => {
-  const gap = 10;
-  const w = (CONFIG.W - 40 - gap * (HUB_TABS.length - 1)) / HUB_TABS.length;
-  return { x: 20 + i * (w + gap), y: 592, w, h: 44 };
+/** 第 i 关圆钮在屏幕上的中心与半径（scroll 为地图当前滚动值） */
+export const levelNode = (i: number, scroll: number): { x: number; y: number; r: number } => {
+  const n = mapNode(i);
+  return { ...n, y: n.y - scroll };
 };
+/** 第 ch 章横幅的中心 y（地图坐标，位于本章 Boss 关上方，留出皇冠与吉祥物气泡的位置） */
+const chapterBannerY = (ch: number): number => MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H - CHAPTER_SIZE * MAP_GAP - 90;
+/** 地图坐标 y 属于第几章 */
+const chapterAt = (y: number): number =>
+  clamp(Math.floor((MAP_H - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, CHAPTER_COUNT - 1);
+/** 让第 i 关落在屏幕偏下（55%）位置时的滚动值 */
+export const scrollForLevel = (i: number): number => clamp(mapNode(i).y - CONFIG.H * 0.55, 0, MAP_MAX_SCROLL);
+/** 贴纸册标题两侧的翻页圆章（dir = -1 上一页，1 下一页） */
+export const PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 14 : 325, y: 80, w: 36, h: 36 });
+/** 「回到当前关」浮钮（当前关滚出视野时出现在右下角） */
+export const MAP_CUR_BTN: Rect = { x: CONFIG.W - 98, y: 478, w: 84, h: 30 };
+/** 选关页底栏入口（加新入口：这里加一项，并在 game-view 的点击分发里接上） */
+export type HubTabKey = 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy';
+export const HUB_TABS: { key: HubTabKey; label: string }[] = [
+  { key: 'shop', label: '小卖部' }, { key: 'stickers', label: '贴纸册' }, { key: 'piggy', label: '存钱罐' },
+  { key: 'codex', label: '图鉴' }, { key: 'sign', label: '签到' },
+];
+/** 底栏第 i 个入口的矩形（一行等分；图标在上、文字在下） */
+export const HUB_TAB = (i: number): Rect => {
+  const gap = 6;
+  const w = (CONFIG.W - 32 - gap * (HUB_TABS.length - 1)) / HUB_TABS.length;
+  return { x: 16 + i * (w + gap), y: 588, w, h: 52 };
+};
+/** 贴纸册：第 k 张贴纸格子（上 3 下 2） */
+export const STICKER_CELL = (k: number): Rect => (
+  k < 3 ? { x: 42 + k * 100, y: 170, w: 92, h: 116 } : { x: 92 + (k - 3) * 100, y: 298, w: 92, h: 116 }
+);
 /** 签到卡片里第 i 天的格子（上排 4 格、下排 3 格，最后一天是双倍宽的大奖格） */
 export const SIGN_CELL = (i: number): Rect => (
   { x: 44 + (i % 4) * 74, y: 204 + Math.floor(i / 4) * 86, w: i === SIGN_REWARDS.length - 1 ? 139 : 65, h: 76 }
 );
-/** 图鉴第 i 张卡片的矩形（两列） */
-const CODEX_CELL = (i: number): Rect => ({ x: 20 + (i % 2) * 172, y: 134 + Math.floor(i / 2) * 100, w: 163, h: 90 });
+/** 图鉴每页卡片数（两列六行） */
+export const CODEX_PER_PAGE = 12;
+/** 图鉴本页第 i 张卡片的矩形（两列） */
+const CODEX_CELL = (i: number): Rect => ({ x: 20 + (i % 2) * 172, y: 132 + Math.floor(i / 2) * 74, w: 163, h: 68 });
 
-/** 章节页的手账主题：章节名、吉祥物团子、标题胶带颜色 */
-interface Chapter { name: string; mascot: DollId; tape: string }
+/** 地图上的章节装饰贴纸种类 */
+type ChapterDeco = 'shell' | 'rainbow' | 'pier' | 'wave' | 'reed' | 'star';
+/** 章节主题：章节名、吉祥物团子、横幅胶带颜色、地图底色、装饰贴纸 */
+interface Chapter { name: string; mascot: DollId; tape: string; bg: string; deco: ChapterDeco }
 const CHAPTERS: Chapter[] = [
-  { name: '新手浅滩', mascot: 'cat', tape: PAL.coral },
-  { name: '彩虹小湾', mascot: 'rabbit', tape: PAL.butter },
-  { name: '订单码头', mascot: 'bear', tape: PAL.mintDeep },
-  { name: '潮汐海岸', mascot: 'strawberry', tape: PAL.blush },
-  { name: '迷雾深潭', mascot: 'shiba', tape: PAL.lavender },
-  { name: '星光秘境', mascot: 'unicorn', tape: PAL.gold },
+  { name: '新手浅滩', mascot: 'cat', tape: PAL.coral, bg: '#FFF3DC', deco: 'shell' },
+  // 第 2 章起吉祥物换成本章新登场的团子
+  { name: '彩虹小湾', mascot: 'sheep', tape: PAL.butter, bg: '#FFE9EE', deco: 'rainbow' },
+  { name: '订单码头', mascot: 'pig', tape: PAL.mintDeep, bg: '#E4F4EF', deco: 'pier' },
+  { name: '潮汐海岸', mascot: 'carrot', tape: PAL.blush, bg: '#FFE4DA', deco: 'wave' },
+  { name: '迷雾深潭', mascot: 'tangyuan', tape: PAL.lavender, bg: '#ECE5FA', deco: 'reed' },
+  { name: '星光秘境', mascot: 'pumpkin', tape: PAL.gold, bg: '#E2DCF8', deco: 'star' },
 ];
 /** 关卡圆钮右上角的目标类型角标（组数关不带角标） */
 const GOAL_BADGE: Partial<Record<LevelGoal['type'], string>> = { score: '分', order: '单', combo: '连' };
 
 /** 图鉴条目：标签（稀有度 / 类别）+ 两行说明，分值与重量取自物品注册表 */
-interface CodexEntry { id: ItemId; name: string; tag: string; tagColor: string; lines: [string, string] }
+interface CodexEntry { id: ItemId; name: string; tag: string; tagColor: string; lines: [string, string]; trait?: 'honey' | 'magnet' }
 const RARITY_TAG: Record<Rarity, [string, string]> = {
   common: ['普通', PAL.mint], rare: ['稀有', PAL.lavender], legend: ['传说', PAL.gold],
 };
 const weightHint = (w: number) => (w <= 1 ? '轻巧，拉得快' : w <= 1.3 ? '有点分量' : '很重，拉得慢');
+/** 每款团子首次登场的章节（0 起） */
+const DOLL_CHAPTER: Partial<Record<ItemId, number>> = Object.fromEntries(
+  CHAPTER_ROSTERS.flatMap((ids, ch) => ids.map(id => [id, ch] as const)).reverse(),
+);
+/** 图鉴里团子的排列：按登场章节，同章内按普通 → 稀有 → 传说 */
+const RARITY_ORDER: Record<Rarity, number> = { common: 0, rare: 1, legend: 2 };
+const CODEX_DOLLS = [...DOLL_IDS].sort((a, b) =>
+  (DOLL_CHAPTER[a] ?? 0) - (DOLL_CHAPTER[b] ?? 0)
+  || RARITY_ORDER[ITEMS[a].rarity ?? 'common'] - RARITY_ORDER[ITEMS[b].rarity ?? 'common']);
 const CODEX: CodexEntry[] = [
-  ...DOLL_IDS.map((id): CodexEntry => {
+  ...CODEX_DOLLS.map((id): CodexEntry => {
     const { name, rarity = 'common', score = 0, weight } = ITEMS[id];
     const [tag, tagColor] = RARITY_TAG[rarity];
     return { id, name, tag, tagColor, lines: [`一组 ${score} 分`, weightHint(weight)] };
@@ -258,12 +318,20 @@ const CODEX: CodexEntry[] = [
   { id: 'star', name: ITEMS.star.name, tag: '帮手', tagColor: PAL.butter, lines: ['钩上来加 5 秒', '不占槽位'] },
   { id: 'rock', name: ITEMS.rock.name, tag: '障碍', tagColor: PAL.track, lines: ['很重，拉得很慢', '还会打断连击'] },
   { id: 'puffer', name: ITEMS.puffer.name, tag: '障碍', tagColor: PAL.track, lines: ['钩到就爆炸', `钩子晕 ${CONFIG.stunTime} 秒`] },
+  { id: 'bubble', name: ITEMS.bubble.name, tag: '障碍', tagColor: PAL.track, lines: ['钩子碰到会被弹回', '清障锤能敲掉'] },
+  { id: 'cat', trait: 'honey', name: '蜂蜜团子', tag: '特性', tagColor: PAL.butter, lines: ['粘住旁边一只', '一钩上来两只'] },
+  { id: 'bear', trait: 'magnet', name: '磁铁团子', tag: '特性', tagColor: PAL.coral, lines: ['抓起时把同款', '吸到浅水区'] },
 ];
+
+/** 图鉴总页数 */
+export const CODEX_PAGES = Math.ceil(CODEX.length / CODEX_PER_PAGE);
 
 type LabelOpts = TextOpts;
 
-export class Renderer {
+export class Renderer implements GardenKit {
   readonly sfx: Sfx;
+  /** 团子乐园与选关页小屋 */
+  readonly garden: GardenView;
   private particles: Particle[] = [];
   private texts: FloatText[] = [];
   private rings: Ring[] = [];
@@ -329,15 +397,30 @@ export class Renderer {
   private flowX = 0;
   /** 待二次确认的道具与剩余确认时间（防误触：第一下只选中，再点一下才使用） */
   private propArm: { id: PropId; t: number } | null = null;
-  /** 选关页当前翻到第几章（0 起）与翻页后圆钮入场动画的计时 */
-  private levelPage = 0;
+  /** 选关地图滚动值（屏幕顶边对应的地图 y）、惯性速度（地图 px/秒）、平滑滚动目标、是否正被手指拖着 */
+  private mapScroll = MAP_MAX_SCROLL;
+  private mapVel = 0;
+  private mapTarget: number | null = null;
+  private mapDragging = false;
+  /** 进入选关页后圆钮入场动画的计时 / 贴纸册翻页后格子入场动画的计时 */
+  private mapT = 9;
   private pageT = 9;
+  /** 贴纸册当前页 */
+  private stickerPage = 0;
+  /** 图鉴当前页 */
+  private codexPage = 0;
   /** 暂停卡片弹出动画计时 / 上一帧是否暂停 */
   private pauseT = 9;
   private prevPaused = false;
 
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
     this.sfx = new Sfx(storage);
+    this.garden = new GardenView(ctx, game, this);
+  }
+
+  /** 飘一行字（乐园摘花 +1 等） */
+  floatText(x: number, y: number, text: string, color: string, size: number): void {
+    this.texts.push({ x, y, text, color, size, life: 1.1, maxLife: 1.1 });
   }
 
   /* ============================ 交互反馈 ============================ */
@@ -355,18 +438,89 @@ export class Renderer {
   /** 取消待确认的道具 */
   disarmProp(): void { this.propArm = null; }
 
-  /** 选关页当前章节页（0 起） */
-  get page(): number { return this.levelPage; }
-  /** 选关页翻页（dir = -1 上一章，1 下一章）；已经在第一章 / 最后一章时返回 false */
-  turnPage(dir: -1 | 1): boolean {
-    const next = this.levelPage + dir;
-    if (next < 0 || next >= CHAPTER_COUNT) return false;
-    this.levelPage = next;
+  /** 选关地图上正看着的章节（0 起，按屏幕中线所在位置算） */
+  get page(): number { return chapterAt(this.mapScroll + CONFIG.H * 0.5); }
+  /** 选关地图当前滚动值 */
+  get scroll(): number { return this.mapScroll; }
+  /** 第 i 关圆钮此刻在屏幕上的位置（点击判定与测试脚本共用） */
+  nodeOnScreen(i: number): { x: number; y: number; r: number } { return levelNode(i, this.mapScroll); }
+  /** 「继续闯关」对应的关卡（最新解锁的一关） */
+  private get mapCurIdx(): number { return Math.min(this.game.unlock, LEVELS.length) - 1; }
+  /** 当前关相对屏幕阅读位置（55% 处）的偏移：正数表示在下方 */
+  get mapCurOff(): number { return mapNode(this.mapCurIdx).y - (this.mapScroll + CONFIG.H * 0.55); }
+  /** 「回到当前关」浮钮是否显示：当前关离阅读位置太远 */
+  get showMapCurBtn(): boolean { return Math.abs(this.mapCurOff) > 240; }
+
+  /**
+   * 手指按下：接住正在惯性滑动的地图。
+   * 返回 true 表示这一下是「按停」（地图本来在快速滑动），抬手时不当作点击
+   */
+  beginMapDrag(): boolean {
+    const caught = Math.abs(this.mapVel) > 160 || this.mapTarget !== null;
+    this.mapDragging = true;
+    this.mapVel = 0;
+    this.mapTarget = null;
+    return caught;
+  }
+  /** 手指拖动：dy 为手指本次下移的距离（手指往下拖 → 看到上方的关卡，滚动值减小） */
+  dragMap(dy: number): void {
+    this.mapScroll = clamp(this.mapScroll - dy, 0, MAP_MAX_SCROLL);
+  }
+  /** 手指抬起：fingerVy 为抬手前手指的竖向速度（px/秒，向下为正），转成地图惯性 */
+  endMapDrag(fingerVy = 0): void {
+    this.mapDragging = false;
+    this.mapVel = REDUCED ? 0 : clamp(-fingerVy, -3200, 3200);
+  }
+  /** 把第 i 关滚到屏幕偏下的位置（smooth=false 时立即跳过去） */
+  focusLevel(i: number, smooth = false): void {
+    const s = scrollForLevel(i);
+    this.mapVel = 0;
+    if (smooth && !REDUCED) this.mapTarget = s;
+    else { this.mapScroll = s; this.mapTarget = null; }
+  }
+  /** 平滑滚回当前关（「回到当前关」浮钮） */
+  focusCurrent(): void { this.focusLevel(this.mapCurIdx, true); }
+  /** 第 i 关不在可点区域时才滚过去（准备卡背后保证能看到要开的那一关） */
+  private ensureLevelVisible(i: number): void {
+    const { y } = levelNode(i, this.mapScroll);
+    if (y < MAP_VIEW_TOP + 40 || y > MAP_VIEW_BOTTOM - 40) this.focusLevel(i);
+  }
+  /** 惯性滚动与平滑定位：每帧推进 */
+  private updateMapScroll(raw: number): void {
+    if (this.mapDragging) return;
+    if (this.mapTarget !== null) {
+      const d = this.mapTarget - this.mapScroll;
+      this.mapScroll += d * Math.min(1, raw * 9);
+      if (Math.abs(d) < 0.5) { this.mapScroll = this.mapTarget; this.mapTarget = null; }
+      return;
+    }
+    if (Math.abs(this.mapVel) < 8) { this.mapVel = 0; return; }
+    const next = this.mapScroll + this.mapVel * raw;
+    this.mapScroll = clamp(next, 0, MAP_MAX_SCROLL);
+    // 撞到地图两端立即停下；否则按指数衰减（约 0.6 秒降到 1/10）
+    this.mapVel = next !== this.mapScroll ? 0 : this.mapVel * Math.exp(-raw * 3.8);
+  }
+  /** 贴纸册当前页（0 起） */
+  get stickerPg(): number { return this.stickerPage; }
+  /** 贴纸册翻页；到头时返回 false */
+  /** 图鉴翻页；到头了返回 false */
+  turnCodexPage(dir: -1 | 1): boolean {
+    const next = this.codexPage + dir;
+    if (next < 0 || next >= CODEX_PAGES) return false;
+    this.codexPage = next;
     this.pageT = 0;
     return true;
   }
 
-  private btnScale(key: string): number {
+  turnStickerPage(dir: -1 | 1): boolean {
+    const next = this.stickerPage + dir;
+    if (next < 0 || next >= STICKER_PAGES) return false;
+    this.stickerPage = next;
+    this.pageT = 0;
+    return true;
+  }
+
+  btnScale(key: string): number {
     const t = this.btnKick.get(key);
     if (t === undefined || t >= 0.28 || REDUCED) return 1;
     // 前 60ms 快速压缩到 0.91，随后弹簧回弹至 1.0
@@ -396,6 +550,8 @@ export class Renderer {
           revive: [(e.item && DOLL_BODY[e.item.typeId]) ?? '#FFFFFF', 10, 'star'],
           hammer: [['#8A6A5A', '#C8BEB4', PAL.gold, '#FFFFFF'], 16, 'shard'],
           wand: [[PAL.gold, PAL.berry, PAL.lavender, '#FFFFFF'], 18, 'star'],
+          bubble: [['#BFE9FF', '#FFFFFF', PAL.mintSpark], 12, 'dot'],
+          honey: [[PAL.goldDeep, PAL.gold, PAL.butter], 10, 'dot'],
         };
         const [color, n, shape] = presets[e.preset];
         if (e.preset === 'hammer') {
@@ -420,6 +576,11 @@ export class Renderer {
           this.addRing(e.x, e.y, 52, '#FFFFFF', 3);
         } else if (e.preset === 'hammer') {
           // 交由 HammerStrike 砸落瞬间触发冲击波
+        } else if (e.preset === 'magnet') {
+          this.addRing(e.x, e.y, 70, PAL.coral, 3.5);
+          this.addRing(e.x, e.y, 46, '#FFFFFF', 2.5);
+        } else if (e.preset === 'bubble') {
+          this.addRing(e.x, e.y, 40, '#8ED3F5', 3);
         } else this.addRing(e.x, e.y, 44, '#F6C453', 3.5);
         break;
       case 'ripple': this.addRipple(e.x, e.y); break;
@@ -453,6 +614,10 @@ export class Renderer {
           pts: e.pts, cx: e.cx, cy: e.cy, mult: e.mult, t: 0, done: false, source: e.source, fever: e.fever, golden: e.golden,
           kind: e.pts.map(p => p.item).find(it => it.type.kind === 'doll')?.typeId,
         });
+        if (e.shiny) {
+          this.texts.push({ x: e.cx, y: CONFIG.trayY - 70, text: '闪光！带回 2 级团子', color: PAL.goldDeep, size: 15, life: 1.4, maxLife: 1.4 });
+          this.sfx.play('shiny');
+        }
         if (e.source === 'wand') {
           const b = PROP_BTN(PROP_IDS.indexOf('wand'));
           this.wandArcs.push({ sx: b.x + b.w / 2, sy: b.y, tx: e.cx, ty: e.cy, life: 0.38, maxLife: 0.38, dustAcc: 0 });
@@ -591,7 +756,7 @@ export class Renderer {
     this.particles.push(p);
   }
 
-  private burst(x: number, y: number, color: string | string[], n: number, shape: ParticleShape = 'rect', gravity = 500): void {
+  burst(x: number, y: number, color: string | string[], n: number, shape: ParticleShape = 'rect', gravity = 500): void {
     const count = REDUCED ? Math.max(2, Math.ceil(n * 0.45)) : n;
     for (let i = 0; i < count; i++) {
       const a = rand(0, Math.PI * 2), s = rand(60, 230);
@@ -618,7 +783,7 @@ export class Renderer {
     }
   }
 
-  private addRing(x: number, y: number, maxR: number, color: string, width = 4): void {
+  addRing(x: number, y: number, maxR: number, color: string, width = 4): void {
     this.rings.push({ x, y, maxR, color, width, life: 0.45, maxLife: 0.45 });
   }
   private addRipple(x: number, y: number): void {
@@ -649,12 +814,18 @@ export class Renderer {
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
       if (g.scene === 'levels' && (from === 'menu' || from === 'play' || from === 'win' || from === 'fail')) {
-        // 从首页进来翻到最新解锁的那一章，打完一关回来翻到刚玩的那一章；从小卖部 / 图鉴 / 签到回来保持原页
-        const focus = from === 'menu' ? Math.min(g.unlock, LEVELS.length) - 1 : g.levelIdx;
-        this.levelPage = Math.floor(focus / CHAPTER_SIZE);
-        this.pageT = 0;
+        // 从首页进来定位到最新解锁的一关；打完一关回来，若解锁了新关就定位到新关，否则停在刚玩的那一关；
+        // 从小卖部 / 图鉴 / 签到 / 准备卡回来保持原来的滚动位置
+        const focus = from === 'menu' ? this.mapCurIdx : Math.max(g.levelIdx, from === 'win' ? this.mapCurIdx : 0);
+        this.focusLevel(focus);
+        this.mapT = 0;
       }
-      if (g.scene === 'prep') this.levelPage = Math.floor(g.prepIdx / CHAPTER_SIZE);   // 准备卡背后翻到要开的那一章
+      if (g.scene === 'garden' && from !== 'codex') this.garden.enter();
+      if (g.scene === 'garden') g.takeFlyCatch();   // 直接进了乐园，就不用再飞进小屋了
+      if (g.scene === 'levels') this.garden.startFlights(g.takeFlyCatch());
+      if (g.scene === 'prep') this.ensureLevelVisible(g.prepIdx);   // 准备卡背后能看到要开的那一关
+      if (g.scene === 'stickers' && from === 'levels') this.stickerPage = this.page;   // 贴纸册翻到地图上正看着的那一章
+      if (g.scene === 'codex') { this.codexPage = 0; this.pageT = 0; }
       if (g.scene === 'win') {
         // 双侧彩带礼花炮开场狂欢
         this.spray(28, 560, -1.35, -0.7, 260, 480, CONFETTI, 22, 'rect', 360);
@@ -665,7 +836,10 @@ export class Renderer {
       }
     }
     this.sceneFadeT = Math.max(0, this.sceneFadeT - raw);
+    this.garden.update(raw);
     this.pageT += raw;
+    this.mapT += raw;
+    this.updateMapScroll(raw);
     if (g.paused !== this.prevPaused) {
       this.prevPaused = g.paused;
       if (g.paused) this.pauseT = 0;
@@ -1121,9 +1295,16 @@ export class Renderer {
     if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
     ctx.spriteAt('bg/paper');
     if (game.scene === 'menu') this.drawMenu();
-    else if (game.scene === 'levels' || game.scene === 'sign' || game.scene === 'prep') this.drawLevelSelect();
+    else if (game.scene === 'levels' || game.scene === 'sign' || game.scene === 'prep' || game.scene === 'piggy') this.drawLevelSelect();
+    else if (game.scene === 'stickers') this.drawStickers();
     else if (game.scene === 'shop') this.drawShop();
     else if (game.scene === 'codex') this.drawCodex();
+    else if (game.scene === 'garden') {
+      this.garden.draw();
+      this.drawRings();
+      this.particles.forEach(p => this.drawParticle(p));
+      this.texts.forEach(t => this.drawFloatText(t));
+    }
     else {
       ctx.spriteAt('pond/frame');
       this.drawPondWater();
@@ -1179,6 +1360,7 @@ export class Renderer {
     }
     if (game.scene === 'sign') this.drawSignPanel();
     if (game.scene === 'prep') this.drawPrepPanel();
+    if (game.scene === 'piggy') this.drawPiggyPanel();
     // 对局进行中右上角是暂停圆章（过关收尾时胜负已定，不显示）；其余时候是静音章
     if (game.scene === 'play' && !game.paused) {
       if (game.clearT <= 0) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
@@ -1198,16 +1380,16 @@ export class Renderer {
   }
 
   /* ---------------------------- 绘制基础工具 ---------------------------- */
-  private label(text: string, x: number, y: number, o: LabelOpts = {}): void {
+  label(text: string, x: number, y: number, o: LabelOpts = {}): void {
     this.ctx.text(text, x, y, { color: PAL.ink, ...o });
   }
-  private fillStroke(fill: string, lw = LW): void {
+  fillStroke(fill: string, lw = LW): void {
     const { ctx } = this;
     ctx.fillStyle = fill; ctx.fill();
     ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.line; ctx.stroke();
   }
   /** 带实色错位投影的圆角卡片 */
-  private card(x: number, y: number, w: number, h: number, r: number, fill: string = PAL.paper, shadowY = 4): void {
+  card(x: number, y: number, w: number, h: number, r: number, fill: string = PAL.paper, shadowY = 4): void {
     const { ctx } = this;
     ctx.roundRect(x, y + shadowY, w, h, r);
     ctx.fillStyle = PAL.shadow; ctx.fill();
@@ -1215,7 +1397,7 @@ export class Renderer {
     this.fillStroke(fill);
   }
   /** 和纸胶带 */
-  private washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void {
+  washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void {
     const { ctx } = this;
     ctx.save();
     ctx.translate(cx, cy); ctx.rotate(rot);
@@ -1229,7 +1411,7 @@ export class Renderer {
     });
     ctx.restore();
   }
-  private starPath(cx: number, cy: number, r: number, inner = 0.5): void {
+  starPath(cx: number, cy: number, r: number, inner = 0.5): void {
     const { ctx } = this;
     ctx.beginPath();
     Array.from({ length: 10 }, (_, i) => {
@@ -1372,7 +1554,7 @@ export class Renderer {
   }
 
   /** 右上角金币胶囊（rx 为右边缘 x，cy 为中心 y） */
-  private drawCoinPill(rx: number, cy: number, coins: number): void {
+  drawCoinPill(rx: number, cy: number, coins: number): void {
     const { ctx } = this;
     const shown = this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins;
     const sc = REDUCED ? 1 : 1 + spring(this.coinBumpT, 0.16);
@@ -1390,7 +1572,7 @@ export class Renderer {
   }
 
   /* ------------------------------ 团子精灵 ------------------------------ */
-  private drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     const { ctx } = this;
     const blinking = d.blink % 3 < 0.12 && (face === 'normal' || face === 'worried');
     const key = face === 'normal' ? (blinking ? 'blink' : 'normal') : face === 'worried' ? (blinking ? 'worried-blink' : 'worried') : face;
@@ -1684,6 +1866,16 @@ export class Renderer {
         ctx.globalAlpha = 1;
       });
     }
+    // 闪光团子：一圈金色描边，钩上来 / 飞进槽的路上也保留
+    items.forEach(it => {
+      if (!it.shiny || game.inFog(it) || (it.state !== 'pond' && it.state !== 'hooked' && it.state !== 'deliver')) return;
+      ctx.beginPath(); ctx.arc(it.x, it.y, it.r + 3, 0, 7);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
+      ctx.beginPath(); ctx.arc(it.x, it.y, it.r + 5.5, 0, 7);
+      ctx.globalAlpha = REDUCED ? 0.5 : 0.35 + 0.3 * Math.sin(game.pondT * 5 + it.phase);
+      ctx.lineWidth = 2; ctx.strokeStyle = PAL.gold; ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
     if (REDUCED) return;
     items.forEach(it => {
       if (it.state === 'pond' && pairWanted.has(it.typeId) && !game.inFog(it)) {
@@ -1778,6 +1970,7 @@ export class Renderer {
       const face = it.state === 'falling' ? 'shock'
         : (joyful || it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
       this.drawDoll(it, face, 'dolls');
+      if (it.shiny && !game.inFog(it)) this.drawShinySparkles(it.r, it.phase);
       if (it.typeId === game.goldenId && it.state === 'pond') {   // 金光团子头顶一颗闪烁金星
         ctx.save();
         ctx.translate(it.r * 0.78, -it.r * 0.92);
@@ -1787,6 +1980,54 @@ export class Renderer {
     } else if (k === 'rock') this.drawRock(it);
     else if (k === 'puffer') this.drawBombDoll(it);
     else if (k === 'star') this.drawClockItem(it);
+    else if (k === 'bubble') this.drawBubble(it);
+    if (k === 'doll' && (it.honey || it.magnet) && !game.inFog(it)) this.drawTraitBadge(it);
+    ctx.restore();
+  }
+
+  /** 闪光团子身上绕着转的两颗金星（原点 = 团子中心） */
+  private drawShinySparkles(r: number, phase: number): void {
+    const { ctx, game } = this;
+    [0, Math.PI].forEach((off, k) => {
+      const a = (REDUCED ? 0.8 : game.pondT * 2.2) + phase + off;
+      ctx.save();
+      ctx.globalAlpha = REDUCED ? 1 : 0.55 + 0.45 * Math.abs(Math.sin(game.pondT * 3.4 + k * 1.3 + phase));
+      ctx.translate(Math.cos(a) * r * 1.1, Math.sin(a) * r * 0.9);
+      ctx.sprite('fx/sparkle-gold', { scale: r * 0.3 / 8 });
+      ctx.restore();
+    });
+  }
+
+  /** 弹弹泡：IP 小幽灵贴图 + 呼吸缩放（原点 = 团子中心；happy 等表情由调用方传入） */
+  private drawBubble(it: Pick<PondItem, 'r' | 'phase'>, face: string = 'normal'): void {
+    const { ctx, game } = this;
+    const k = REDUCED ? 1 : 1 + 0.06 * Math.sin(game.pondT * 3 + it.phase);
+    ctx.sprite(`dolls/bubble-${face}`, { scale: it.r * k / REF_R });
+  }
+
+  /** 蜂蜜 / 磁铁团子头顶的小标记（原点 = 团子中心） */
+  private drawTraitBadge(it: PondItem): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(-it.r * 0.78, -it.r * 0.86);
+    if (it.honey) {
+      // 蜂蜜：一滴琥珀色蜜
+      ctx.beginPath();
+      ctx.moveTo(0, -7); ctx.quadraticCurveTo(6, 1, 0, 5); ctx.quadraticCurveTo(-6, 1, 0, -7);
+      ctx.fillStyle = PAL.goldDeep; ctx.fill();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
+      ctx.beginPath(); ctx.arc(-1.5, 0, 1.4, 0, 7); ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fill();
+    } else {
+      // 磁铁：红色 U 形
+      ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI);
+      ctx.lineWidth = 4; ctx.lineCap = 'butt'; ctx.strokeStyle = PAL.coral; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(-5, -4); ctx.moveTo(5, 0); ctx.lineTo(5, -4);
+      ctx.lineWidth = 4; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 7.2, 0, Math.PI);
+      ctx.moveTo(-7.2, 0); ctx.lineTo(-7.2, -4); ctx.moveTo(7.2, 0); ctx.lineTo(7.2, -4);
+      ctx.moveTo(-2.8, 0); ctx.lineTo(-2.8, -4); ctx.moveTo(2.8, 0); ctx.lineTo(2.8, -4);
+      ctx.lineWidth = 1.2; ctx.strokeStyle = PAL.line; ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1886,110 +2127,18 @@ export class Renderer {
     ctx.restore();
     ctx.restore();
 
-    // 3) 团子圆润红体（鲜红主色 + 底部弧形阴影 + 顶部高光斑 + 手账统一描边）
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, 7);
-    ctx.fillStyle = '#FF4D5E';
-    ctx.fill();
-    // 底部弧形阴影
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.46, r * 0.78, r * 0.42, 0, 0.15, Math.PI - 0.15);
-    ctx.fillStyle = '#D93349';
-    ctx.globalAlpha = 0.72;
-    ctx.fill();
-    ctx.restore();
-    // 心跳峰值时叠加微弱热红高光
+    // 3) 团子本体：IP 小魔鬼贴图（警戒惊讶 / 平时偶尔眨眼），心跳峰值叠加淡红热光
+    const blinking = !alert && it.blink % 3.2 < 0.12;
+    ctx.sprite(`dolls/puffer-${alert ? 'shock' : blinking ? 'blink' : 'normal'}`, { scale: r / REF_R });
     if (!REDUCED && beat > 0.35) {
       ctx.save();
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, 0, 7);
-      ctx.globalAlpha = (beat - 0.35) * (alert ? 0.28 : 0.16);
+      ctx.globalAlpha = (beat - 0.35) * (alert ? 0.22 : 0.12);
       ctx.fillStyle = '#FF8FA3';
       ctx.fill();
       ctx.restore();
     }
-    // 顶部高光斑与小高光点
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.34, -r * 0.46, r * 0.28, r * 0.14, -0.5, 0, 7);
-    ctx.fillStyle = '#FFB3BD';
-    ctx.globalAlpha = 0.82;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(-r * 0.1, -r * 0.62, r * 0.08, 0, 7);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.globalAlpha = 0.9;
-    ctx.fill();
-    ctx.restore();
-    // 统一外轮廓描边
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, 7);
-    ctx.lineWidth = LW;
-    ctx.strokeStyle = PAL.line;
-    ctx.stroke();
-
-    // 4) 可爱又危险的表情：紧皱怒眉 + 带高光圆眼 + 双颊腮红 + 憋气小嘴
-    ctx.save();
-    // 腮红
-    ctx.fillStyle = '#FF8B99';
-    ctx.globalAlpha = 0.75;
-    [-1, 1].forEach(s => {
-      ctx.beginPath();
-      ctx.ellipse(s * r * 0.46, r * 0.16, r * 0.16, r * 0.1, 0, 0, 7);
-      ctx.fill();
-    });
-    ctx.globalAlpha = 1;
-
-    // 眼睛（警戒时不眨眼）
-    const blinking = !alert && it.blink % 3.2 < 0.12;
-    ctx.strokeStyle = PAL.ink;
-    ctx.fillStyle = PAL.ink;
-    ctx.lineCap = 'round';
-    [-1, 1].forEach(s => {
-      const ex = s * r * 0.28;
-      const ey = -r * 0.02;
-      if (blinking) {
-        ctx.beginPath();
-        ctx.arc(ex, ey + r * 0.03, r * 0.11, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.lineWidth = Math.max(1.6, r * 0.1);
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(ex, ey, r * 0.115, 0, 7);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(ex - r * 0.035, ey - r * 0.035, r * 0.042, 0, 7);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fill();
-        ctx.fillStyle = PAL.ink;
-      }
-      // 紧皱八字怒眉
-      ctx.beginPath();
-      ctx.moveTo(ex - s * r * 0.15, ey - r * 0.24);
-      ctx.lineTo(ex + s * r * 0.1, ey - r * 0.13);
-      ctx.lineWidth = Math.max(1.8, r * 0.11);
-      ctx.stroke();
-    });
-
-    // 嘴：警戒时张口惊怒，平时憋气小嘟嘴
-    if (alert) {
-      ctx.beginPath();
-      ctx.ellipse(0, r * 0.26, r * 0.16, r * 0.14, 0, 0, 7);
-      ctx.fillStyle = '#7A202E';
-      ctx.fill();
-      ctx.lineWidth = Math.max(1.5, r * 0.08);
-      ctx.strokeStyle = PAL.ink;
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.14, r * 0.25);
-      ctx.quadraticCurveTo(0, r * 0.16, r * 0.14, r * 0.25);
-      ctx.lineWidth = Math.max(1.6, r * 0.095);
-      ctx.strokeStyle = PAL.ink;
-      ctx.stroke();
-    }
-    ctx.restore();
 
     // 5) 右上角跳动热气符号（3 条放射短线，随脉动闪现）
     if (!REDUCED && (alert || beat > 0.35)) {
@@ -2658,8 +2807,8 @@ export class Renderer {
       groups: '目标  凑齐三只消除', score: '目标  拿到分数',
       order: '订单  消除指定的团子', combo: `目标  连着消除 ${goal.n} 次`,
     };
-    this.label('第', 46, 39, { size: 9, weight: 700, color: PAL.btnInk });
-    this.label(String(game.levelIdx + 1), 46, 55, { size: 20, weight: 800, color: PAL.btnInk });
+    this.label(game.daily ? '每日' : '第', 46, 39, { size: 9, weight: 700, color: PAL.btnInk });
+    this.label(game.daily ? '挑战' : String(game.levelIdx + 1), 46, 55, { size: game.daily ? 13 : 20, weight: 800, color: PAL.btnInk });
     this.label(goalNames[goal.type], 82, 31, { size: 12, weight: 600, color: PAL.ink2, align: 'left' });
     this.label(`${Math.min(cur, goal.n)} / ${goal.n}`, 262, 31, { size: 12, weight: 800, color: PAL.ink, align: 'right' });
     order.forEach((l, i) => {
@@ -2821,7 +2970,7 @@ export class Renderer {
     ctx.globalAlpha = clamp01(game.slipBanner * 2);
     this.card(40, 166, CONFIG.W - 80, 58, 16);
     this.washiTape(CONFIG.W / 2, 166, 70, 14, 0.04, PAL.butter);
-    this.label('哎呀，独角兽滑走了', CONFIG.W / 2, 189, { size: 15, weight: 800 });
+    this.label('哎呀，火龙果滑走了', CONFIG.W / 2, 189, { size: 15, weight: 800 });
     this.label('激励视频点位：看广告可稳住钩子', CONFIG.W / 2, 209, { size: 11, weight: 600, color: PAL.ink2 });
     ctx.restore();
   }
@@ -2830,7 +2979,7 @@ export class Renderer {
     const { ctx, game } = this;
     const lv = game.level;
     const first = game.levelIdx === 0;
-    const title = first ? '看准时机，点击屏幕放钩' : (lv.tip ?? `第 ${game.levelIdx + 1} 关 · 加油`);
+    const title = first ? '看准时机，点击屏幕放钩' : game.daily ? '每日挑战：今天大家打的都是这一局' : (lv.tip ?? `第 ${game.levelIdx + 1} 关 · 加油`);
     const goalHints: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`,
       score: `目标：拿到 ${lv.goal.n} 分`,
@@ -2840,18 +2989,32 @@ export class Renderer {
     const sub = first ? '凑齐 3 只同款自动消除，7 格放满就输' : goalHints[lv.goal.type];
     // 有词条时多一行说明，卡片相应加高
     const mod = game.mod;
+    // 新章节第一关：再加一行，列出本章新登场且本局出现的团子头像
+    const fresh = !game.daily && game.levelIdx > 0 && game.levelIdx % CHAPTER_SIZE === 0
+      ? newDollsOf(game.levelIdx).filter(id => (lv.dolls[id] ?? 0) > 0) : [];
+    const freshY = mod ? 76 : 58;
     ctx.save();
     ctx.globalAlpha = clamp01(game.tutorT * 2);
     const y = 176 + (1 - easeOutCubic(clamp01((3.5 - game.tutorT) * 4))) * -8;
-    this.card(44, y, CONFIG.W - 88, mod ? 70 : 50, 25);
+    this.card(44, y, CONFIG.W - 88, (mod ? 70 : 50) + (fresh.length ? 28 : 0), 25);
     this.label(title, CONFIG.W / 2, y + 18, { size: 14, weight: 800 });
     this.label(sub, CONFIG.W / 2, y + 36, { size: 11, weight: 600, color: PAL.ink2 });
     if (mod) this.label(`词条「${MODS[mod].name}」 ${MODS[mod].desc}`, CONFIG.W / 2, y + 54, { size: 10.5, weight: 700, color: PAL.timeInk });
+    if (fresh.length) {
+      const x0 = CONFIG.W / 2 - (fresh.length * 24 + 52) / 2;
+      this.label('新朋友', x0 + 22, y + freshY, { size: 11, weight: 800, color: PAL.timeInk });
+      fresh.forEach((id, i) => {
+        ctx.save();
+        ctx.translate(x0 + 64 + i * 24, y + freshY);
+        ctx.sprite(`dolls-tray/${id}-happy`, { scale: 10 / REF_R });
+        ctx.restore();
+      });
+    }
     ctx.restore();
   }
 
   /* ------------------------------- 界面 ------------------------------- */
-  private drawButton(b: Button, primary = true, kickKey?: string): void {
+  drawButton(b: Button, primary = true, kickKey?: string): void {
     const { ctx } = this;
     const r = b.h / 2;
     const sc = kickKey ? this.btnScale(kickKey) : 1;
@@ -2918,7 +3081,7 @@ export class Renderer {
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 上一页 / 下一页 / 暂停 */
-  private drawRoundBtn(r: Rect, icon: 'home' | 'prev' | 'next' | 'pause', key: string): void {
+  drawRoundBtn(r: Rect, icon: 'home' | 'prev' | 'next' | 'pause', key: string): void {
     const { ctx } = this;
     const s = this.btnScale(key);
     ctx.save();
@@ -2962,6 +3125,18 @@ export class Renderer {
       ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.ink; ctx.stroke();
       this.starPath(cx + s * 0.22, cy, s * 0.4);
       ctx.fillStyle = PAL.paper; ctx.fill();
+    } else if (key === 'stickers') {
+      ctx.roundRect(cx - s, cy - s * 0.9, s * 2, s * 1.8, 3);
+      this.fillStroke(PAL.blush, 1.8);
+      this.starPath(cx, cy, s * 0.55);
+      this.fillStroke(PAL.gold, 1.4);
+    } else if (key === 'piggy') {
+      ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.1, s * 1.05, s * 0.8, 0, 0, 7);
+      this.fillStroke(PAL.blush, 1.8);
+      ctx.beginPath(); ctx.ellipse(cx + s * 0.95, cy + s * 0.15, s * 0.28, s * 0.32, 0, 0, 7);
+      this.fillStroke(PAL.berry, 1.4);
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.3, cy - s * 0.55); ctx.lineTo(cx + s * 0.25, cy - s * 0.55);
+      ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.ink; ctx.stroke();
     } else {
       ctx.roundRect(cx - s, cy - s * 0.75, s * 2, s * 1.75, 3);
       this.fillStroke(PAL.mint, 1.8);
@@ -2976,8 +3151,17 @@ export class Renderer {
     }
   }
 
+  /** 入口右上角的呼吸红点 */
+  redDot(x: number, y: number): void {
+    const { ctx } = this;
+    const pulse = REDUCED ? 1 : 1 + 0.15 * Math.max(0, Math.sin(this.game.pondT * 5));
+    ctx.beginPath(); ctx.arc(x, y, 5 * pulse, 0, 7);
+    ctx.fillStyle = PAL.danger; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = PAL.paper; ctx.stroke();
+  }
+
   /** 金币小图标 */
-  private iconCoin(cx: number, cy: number, r: number): void {
+  iconCoin(cx: number, cy: number, r: number): void {
     const { ctx } = this;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
     ctx.fillStyle = PAL.gold; ctx.fill();
@@ -2987,20 +3171,21 @@ export class Renderer {
   }
 
   /**
-   * 选关页：章节翻页手账。
-   * 顶栏（回首页 / 总星数 / 金币 / 静音）→ 章节标题与翻页 → 一页 5 关的弯弯小路 → 页点 → 继续闯关 → 底栏入口
+   * 选关页：纵向「溯流而上」地图。
+   * 第 1 关在最底部的新手浅滩，往上一路溯流到星光秘境；地图随手指上下拖动，顶栏与底部按钮固定。
+   * 绘制顺序决定遮挡：地图矢量（底色 → 贴纸 → 小河 → 章节横幅 → 圆钮）→ 地图精灵 → 地图文字 → 纸雾 → 固定顶栏 / 底栏
    */
   private drawLevelSelect(): void {
     const { ctx, game } = this;
     const t = game.pondT;
-    const page = this.levelPage;
-    const ch = CHAPTERS[page % CHAPTERS.length];
-    const stars = game.stars;
-    const unlock = game.unlock;
-    const first = page * CHAPTER_SIZE;
-    const idxs = Array.from({ length: Math.min(CHAPTER_SIZE, LEVELS.length - first) }, (_, k) => first + k);
+    const S = this.mapScroll;
+    const W = CONFIG.W, H = CONFIG.H;
+    const { stars, unlock } = game;
+    const curIdx = this.mapCurIdx;
+    const curCh = Math.floor(curIdx / CHAPTER_SIZE);
     const totalStars = LEVELS.reduce((sum, _, i) => sum + (stars[i] ?? 0), 0);
-    const chStars = idxs.reduce((sum, i) => sum + (stars[i] ?? 0), 0);
+    /** 地图 y 是否落在屏幕附近（上下多留 margin，避免贴纸、横幅在边缘突然出现） */
+    const near = (y: number, margin = 90) => y > S - margin && y < S + H + margin;
     /** 圆钮下方的目标短语 */
     const goalText = (i: number): string => {
       const { goal, kind } = LEVELS[i];
@@ -3008,16 +3193,17 @@ export class Renderer {
         : goal.type === 'order' ? '订单关' : '连击关';
       return kind === 'boss' ? `Boss · ${text}` : kind === 'breather' ? `轻松 · ${text}` : text;
     };
-    const nodes = idxs.map((i, k) => {
-      const { x, y, r } = levelNode(i);
-      const isNext = i === unlock - 1 && !stars[i];
-      const pop = REDUCED ? 1 : easeOutBack(clamp01((this.pageT - k * 0.05) / 0.24));
-      return {
-        i, x, r, isNext, lv: LEVELS[i], unlocked: i < unlock, star: stars[i] ?? 0,
-        y: y + (isNext && !REDUCED ? Math.sin(t * 4) * 3 : 0),
-        sc: pop * this.btnScale(`lv${i}`),
-      };
-    });
+    const nodes = LEVELS.map((lv, i) => ({ i, lv, m: mapNode(i) }))
+      .filter(({ m }) => near(m.y))
+      .map(({ i, lv, m }) => {
+        const isNext = i === unlock - 1 && !stars[i];
+        const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
+        return {
+          i, lv, x: m.x, r: m.r, isNext, unlocked: i < unlock, star: stars[i] ?? 0,
+          y: m.y - S + (isNext && !REDUCED ? Math.sin(t * 4) * 3 : 0),
+          sc: pop * this.btnScale(`lv${i}`),
+        };
+      });
     /** 在圆钮自己的坐标系里绘制（原点 = 圆心，带入场与按压缩放） */
     const at = (n: typeof nodes[number], draw: () => void) => {
       if (n.sc <= 0.01) return;
@@ -3026,41 +3212,53 @@ export class Renderer {
       draw();
       ctx.restore();
     };
+    const chapters = CHAPTERS.slice(0, CHAPTER_COUNT).map((c, ch) => ({ c, ch, y: chapterBannerY(ch) - S }))
+      .filter(({ y }) => y > -80 && y < H + 80);
+    const cur = mapNode(curIdx);
+    /** 吉祥物轻轻上下浮动 */
+    const curY = cur.y - S + (REDUCED ? 0 : Math.sin(t * 2.4) * 3);
+    const showMascot = near(cur.y, 160);
 
-    // 1) 矢量层：顶栏 + 章节标题胶带与翻页圆章 + 手账页 + 小路 + 圆钮 + 页点
-    this.drawRoundBtn(BACK_BTN, 'home', 'hubBack');
-    this.card(58, 29, 78, 26, 13, PAL.paper, 2);
-    this.starPath(73, 42, 7.5);
-    this.fillStroke(PAL.gold, 1.5);
-    this.drawCoinPill(CONFIG.W - 58, 42, game.coins);
-    this.washiTape(CONFIG.W / 2, 78, 150, 20, -0.03, ch.tape);
-    if (page > 0) this.drawRoundBtn(PAGE_BTN(-1), 'prev', 'pagePrev');
-    if (page < CHAPTER_COUNT - 1) this.drawRoundBtn(PAGE_BTN(1), 'next', 'pageNext');
-    this.card(20, 142, CONFIG.W - 40, 358, 20);
-    this.washiTape(322, 148, 52, 15, 0.5, PAL.mint);
-    // 小路：相邻两关之间一段弯弯的虚线，走过的路段是珊瑚色
-    ctx.setLineDash([5, 7]);
-    ctx.lineWidth = 3; ctx.lineCap = 'round';
-    nodes.slice(1).forEach((b, k) => {
-      const a = nodes[k];
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const bend = (k % 2 ? -1 : 1) * 16;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(
-        (a.x + b.x) / 2 - ((b.y - a.y) / len) * bend, (a.y + b.y) / 2 + ((b.x - a.x) / len) * bend, b.x, b.y);
-      ctx.strokeStyle = b.unlocked ? PAL.coral : 'rgba(107,74,58,0.28)';
-      ctx.stroke();
+    // 地图层（1~4）裁剪在设计画面内：长屏手机上下的留白区域不再露出画面外的小路和圆钮
+    ctx.pushClip(0, 0, W, H);
+    // 1) 地图矢量层
+    this.drawMapBackground(S);
+    nodes.filter(n => n.lv.kind !== 'boss').forEach(n => {
+      // 贴纸放在小路对侧的留白里，避免压到圆钮
+      const side = n.x > W / 2 ? -1 : 1;
+      const ch = Math.floor(n.i / CHAPTER_SIZE);
+      this.drawMapDeco(CHAPTERS[ch % CHAPTERS.length].deco, W / 2 + side * (122 + (n.i % 2) * 22), n.y + 34, 0.85 + (n.i % 3) * 0.12);
     });
-    ctx.setLineDash([]);
+    this.drawMapRiver(S, curIdx);
+    chapters.forEach(({ ch, c, y }) => {
+      ctx.save();
+      ctx.translate(W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02);
+      // 撕纸卡：底边锯齿 + 实色投影
+      const tornCard = (dy: number) => {
+        ctx.beginPath();
+        ctx.moveTo(-124, -28 + dy); ctx.lineTo(124, -28 + dy); ctx.lineTo(124, 26 + dy);
+        Array.from({ length: 14 }, (_, k) => k)
+          .forEach(k => ctx.lineTo(124 - (k + 0.5) * (248 / 14), 26 + dy + (k % 2 ? -1 : 4)));
+        ctx.lineTo(-124, 26 + dy);
+        ctx.closePath();
+      };
+      tornCard(4); ctx.fillStyle = PAL.shadow; ctx.fill();
+      tornCard(0); this.fillStroke(PAL.paper, 2);
+      ctx.restore();
+      this.washiTape(W / 2, y - 29, 84, 16, ch % 2 ? 0.04 : -0.05, c.tape);
+    });
     nodes.forEach(n => at(n, () => {
       const { r } = n;
       const boss = n.lv.kind === 'boss';
-      if (n.isNext && !REDUCED) {   // 当前要打的这一关：金色呼吸光环
+      if (n.isNext && !REDUCED) {   // 当前要打的这一关：金色呼吸光环 + 向外扩散的光圈
         ctx.save();
         ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 4);
         ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, 7);
         ctx.lineWidth = 3; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
+        const k = (t * 0.7) % 1;
+        ctx.globalAlpha = (1 - k) * 0.6;
+        ctx.beginPath(); ctx.arc(0, 0, r + 6 + k * 16, 0, 7);
+        ctx.lineWidth = 3; ctx.strokeStyle = PAL.gold; ctx.stroke();
         ctx.restore();
       }
       ctx.beginPath(); ctx.arc(0, 3, r, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
@@ -3093,24 +3291,45 @@ export class Renderer {
         ctx.lineWidth = 1.4; ctx.strokeStyle = k < n.star ? PAL.line : 'rgba(107,74,58,0.35)'; ctx.stroke();
       });
     }));
-    Array.from({ length: CHAPTER_COUNT }, (_, p) => p).forEach(p => {
-      ctx.beginPath(); ctx.arc(CONFIG.W / 2 + (p - (CHAPTER_COUNT - 1) / 2) * 14, 514, p === page ? 4.5 : 3, 0, 7);
-      ctx.fillStyle = p === page ? PAL.coral : PAL.honey; ctx.fill();
+    // 当前关头顶吉祥物的脚下投影与气泡（气泡放在团子正上方，避免压到下一段小路的圆钮）
+    if (showMascot) {
+      ctx.beginPath(); ctx.ellipse(cur.x, cur.y - S - cur.r - 8, 14, 3.5, 0, 0, 7);
+      ctx.fillStyle = 'rgba(107,74,58,0.16)'; ctx.fill();
+      ctx.roundRect(cur.x - 32, curY - cur.r - 84, 64, 24, 12);
+      this.fillStroke(PAL.paper, 1.8);
+      ctx.beginPath();
+      ctx.moveTo(cur.x - 5, curY - cur.r - 61); ctx.lineTo(cur.x, curY - cur.r - 55); ctx.lineTo(cur.x + 5, curY - cur.r - 61);
+      ctx.closePath();
+      ctx.fillStyle = PAL.paper; ctx.fill();
+    }
+
+    // 2) 地图精灵层：章节横幅左侧的吉祥物贴纸 + 当前关头顶的吉祥物
+    chapters.forEach(({ ch, c, y }) => {
+      ctx.save();
+      ctx.translate(W / 2 - 98, y - 1 + (REDUCED ? 0 : Math.sin(t * 2 + ch) * 1.5));
+      ctx.rotate(-0.12);
+      ctx.sprite(`dolls/${c.mascot}-happy`, { scale: 15 / REF_R });
+      ctx.restore();
     });
+    if (showMascot) {
+      ctx.save();
+      ctx.translate(cur.x, curY - cur.r - 28);
+      ctx.sprite(`dolls/${CHAPTERS[curCh % CHAPTERS.length].mascot}-happy`, { scale: 18 / REF_R });
+      ctx.restore();
+    }
 
-    // 2) 精灵层：章节吉祥物贴纸
-    ctx.beginPath(); ctx.ellipse(292, 487, 19, 4, 0, 0, 7);
-    ctx.fillStyle = 'rgba(107,74,58,0.12)'; ctx.fill();
-    ctx.save();
-    ctx.translate(292, 461 + (REDUCED ? 0 : Math.sin(t * 2) * 2.5));
-    ctx.rotate(0.08);
-    ctx.sprite(`dolls/${ch.mascot}-happy`, { scale: 24 / REF_R });
-    ctx.restore();
-
-    // 3) 文字层
-    this.label(`${totalStars}/${LEVELS.length * 3}`, 128, 43, { size: 12, weight: 800, align: 'right' });
-    this.label(`第 ${page + 1} 章 · ${ch.name}`, CONFIG.W / 2, 98, { size: 22, weight: 800 });
-    this.label(first >= unlock ? '通关上一章后解锁' : `本章星星 ${chStars} / ${idxs.length * 3}`, CONFIG.W / 2, 126, { size: 12, weight: 600, color: PAL.ink2 });
+    // 3) 地图文字层
+    chapters.forEach(({ ch, c, y }) => {
+      const first = ch * CHAPTER_SIZE;
+      const n = Math.min(CHAPTER_SIZE, LEVELS.length - first);
+      const got = Array.from({ length: n }, (_, k) => stars[first + k] ?? 0).reduce((a, b) => a + b, 0);
+      ctx.save();
+      ctx.translate(W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02);
+      this.label(`第 ${ch + 1} 章 · ${c.name}`, 12, -6, { size: 18, weight: 800 });
+      this.label(first >= unlock ? `通关第 ${first} 关后开启` : `本章星星 ${got} / ${n * 3}`, 12, 15,
+        { size: 11.5, weight: 700, color: PAL.ink2 });
+      ctx.restore();
+    });
     nodes.forEach(n => at(n, () => {
       const { r } = n;
       const badge = GOAL_BADGE[n.lv.goal.type];
@@ -3118,28 +3337,218 @@ export class Renderer {
       if (n.unlocked && badge) this.label(badge, r * 0.74, -r * 0.74 + 0.5, { size: 10, weight: 800, color: PAL.btnInk });
       this.label(goalText(n.i), 0, r + 27, { size: 10.5, weight: 700, color: n.unlocked ? PAL.ink : PAL.ink2 });
     }));
+    if (showMascot) this.label('冲鸭！', cur.x, curY - cur.r - 72, { size: 12, weight: 800 });
 
-    // 4) 继续闯关 + 底栏入口
-    const target = Math.min(unlock, LEVELS.length) - 1;
+    // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
+    const fogBottom = chapterBannerY(curCh) - 50 - S;
+    if (fogBottom > 0) {
+      ctx.save();
+      ctx.fillStyle = PAL.paper;
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(0, 0, W, Math.max(0, fogBottom - 60));
+      Array.from({ length: 6 }, (_, k) => k).forEach(k => {
+        ctx.globalAlpha = 0.5 * (1 - (k + 0.5) / 6);
+        ctx.fillRect(0, fogBottom - 60 + k * 10, W, 10);
+      });
+      ctx.restore();
+    }
+    // 地图顶端终点：星光秘境之上的拱门
+    const gateY = MAP_TOP_PAD - 28 - S;
+    if (gateY > -90) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - 46, gateY + 40); ctx.lineTo(W / 2 - 46, gateY);
+      ctx.arc(W / 2, gateY, 46, Math.PI, Math.PI * 2);
+      ctx.lineTo(W / 2 + 46, gateY + 40);
+      ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
+      this.label('更多章节 · 敬请期待', W / 2, gateY + 26, { size: 12.5, weight: 800, color: PAL.ink2 });
+    }
+    ctx.popClip();
+
+    // 5) 固定顶栏：奶油底 + 渐隐下沿 → 回首页 / 总星数 / 金币 → 正看着的章节小标签（静音章由 render 统一画）
+    // 奶油底一直盖到章节小标签下沿，地图上的文字滚到这里会被盖住，不会和小标签叠在一起
+    this.drawFadeBand(0, 96, 20, 1);
+    this.drawRoundBtn(BACK_BTN, 'home', 'hubBack');
+    this.card(58, 29, 78, 26, 13, PAL.paper, 2);
+    this.starPath(73, 42, 7.5);
+    this.fillStroke(PAL.gold, 1.5);
+    this.drawCoinPill(CONFIG.W - 58, 42, game.coins);
+    const viewCh = this.page;
+    ctx.roundRect(W / 2 - 74, 68, 148, 22, 11);
+    this.fillStroke(PAL.paper, 1.5);
+    this.label(`${totalStars}/${LEVELS.length * 3}`, 128, 43, { size: 12, weight: 800, align: 'right' });
+    this.label(`第 ${viewCh + 1} 章 · ${CHAPTERS[viewCh % CHAPTERS.length].name}`, W / 2, 79.5, { size: 11.5, weight: 800, color: PAL.ink2 });
+
+    // 6) 回到当前关浮钮：当前关离开阅读位置时出现，箭头指向它所在的方向
+    if (this.showMapCurBtn) {
+      const b = MAP_CUR_BTN;
+      const sc = this.btnScale('mapCur');
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const d = this.mapCurOff > 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+      this.card(b.x, b.y, b.w, b.h, b.h / 2, PAL.butter, 2);
+      ctx.beginPath();
+      ctx.moveTo(b.x + 13, cy - 3 * d); ctx.lineTo(b.x + 18, cy + 3 * d); ctx.lineTo(b.x + 23, cy - 3 * d);
+      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.ink; ctx.stroke();
+      this.label('当前关', b.x + 51, cy + 0.5, { size: 12, weight: 800 });
+      ctx.restore();
+    }
+
+    // 乐园小屋：金币胶囊正下方（第 1 关过关后出现）
+    this.garden.drawHouse();
+
+    // 7) 固定底部：奶油底 + 渐隐上沿 → 继续闯关 + 每日挑战 + 底栏入口
+    this.drawFadeBand(518, H - 518, 24, -1);
     const allClear = (stars[LEVELS.length - 1] ?? 0) > 0;
-    this.drawButton({ ...BTN.hubPlay, label: `${allClear ? '全部通关 · 再玩' : '继续闯关 · '}第 ${target + 1} 关` }, true, 'hubPlay');
+    this.drawButton({ ...BTN.hubPlay, label: `${allClear ? '全部通关 · 再玩' : '继续闯关 · '}第 ${curIdx + 1} 关` }, true, 'hubPlay');
+    // 每日挑战：第 9 关解锁后开放；今天没过关时带红点
+    const dailyOpen = unlock >= 9;
+    const daily = game.dailyRec;
+    ctx.save();
+    if (!dailyOpen) ctx.globalAlpha = 0.5;
+    this.drawButton({ ...BTN.hubDaily, label: daily.wins > 0 ? '今日已过' : '每日挑战' }, false, 'hubDaily');
+    ctx.restore();
+    if (dailyOpen && daily.wins === 0) this.redDot(BTN.hubDaily.x + BTN.hubDaily.w - 10, BTN.hubDaily.y + 6);
+    /** 各入口的红点：今天没签到 / 有整页奖励可领 / 存钱罐能打开 */
+    const dot: Partial<Record<HubTabKey, boolean>> = {
+      sign: game.canSign, stickers: game.stickerClaimable, piggy: game.piggyReady,
+    };
     HUB_TABS.forEach(({ key, label }, i) => {
       const b = HUB_TAB(i);
       const sc = this.btnScale(`tab_${key}`);
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       ctx.save();
       ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
-      this.card(b.x, b.y, b.w, b.h, b.h / 2, PAL.paper, 3);
-      this.iconHub(key, b.x + 28, cy, 9);
-      if (key === 'sign' && game.canSign) {   // 今天还没签到：红点提醒
-        const pulse = REDUCED ? 1 : 1 + 0.15 * Math.max(0, Math.sin(t * 5));
-        ctx.beginPath(); ctx.arc(b.x + b.w - 11, b.y + 7, 5 * pulse, 0, 7);
-        ctx.fillStyle = PAL.danger; ctx.fill();
-        ctx.lineWidth = 1.5; ctx.strokeStyle = PAL.paper; ctx.stroke();
-      }
-      this.label(label, b.x + 46, cy + 1, { size: 14, weight: 800, align: 'left' });
+      this.card(b.x, b.y, b.w, b.h, 16, PAL.paper, 3);
+      this.iconHub(key, cx, b.y + 18, 8);
+      if (dot[key]) this.redDot(b.x + b.w - 8, b.y + 6);
+      this.label(label, cx, b.y + 40, { size: 11.5, weight: 800 });
       ctx.restore();
     });
+  }
+
+  /**
+   * 地图底色：每章一块底色，相邻两章之间用 8 级色带过渡（Ctx2D 没有渐变，用分级色带近似）。
+   * 半透明铺在纸纹背景上，保留手账纸的质感
+   */
+  private drawMapBackground(S: number): void {
+    const { ctx } = this;
+    const W = CONFIG.W, H = CONFIG.H;
+    const STEPS = 8, BLEND = 120;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    CHAPTERS.slice(0, CHAPTER_COUNT).forEach((c, ch) => {
+      // 本章在地图上的范围：下沿 y0，上沿 y1（地图最上 / 最下两章延伸到地图边缘）
+      const y0 = ch === 0 ? MAP_H : MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H + BLEND / 2;
+      const y1 = ch === CHAPTER_COUNT - 1 ? 0 : MAP_H - MAP_BOTTOM_PAD - (ch + 1) * CHAPTER_H + BLEND / 2;
+      const top = Math.max(y1 + (ch === CHAPTER_COUNT - 1 ? 0 : BLEND), S), bottom = Math.min(y0, S + H);
+      if (bottom > top) { ctx.fillStyle = c.bg; ctx.fillRect(0, top - S, W, bottom - top); }
+      if (ch === CHAPTER_COUNT - 1) return;
+      // 与上一章之间的过渡带
+      const next = CHAPTERS[(ch + 1) % CHAPTERS.length].bg;
+      Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
+        const yb = y1 + BLEND - (k + 1) * (BLEND / STEPS);
+        if (yb + BLEND / STEPS < S || yb > S + H) return;
+        ctx.fillStyle = mixHex(c.bg, next, (k + 0.5) / STEPS);
+        ctx.fillRect(0, yb - S, W, BLEND / STEPS + 0.5);
+      });
+    });
+    ctx.restore();
+  }
+
+  /** 地图装饰贴纸：按章节主题画贝壳 / 彩虹 / 栈桥 / 浪花 / 芦苇 / 星星（原点 = 贴纸中心） */
+  private drawMapDeco(type: ChapterDeco, x: number, y: number, s: number): void {
+    const { ctx } = this;
+    if (y < -40 || y > CONFIG.H + 40) return;
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(s, s);
+    ctx.globalAlpha = 0.85;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    /** 描一条深可可色手绘线 */
+    const ink = (lw = 2, color: string = PAL.line) => { ctx.lineWidth = lw; ctx.strokeStyle = color; ctx.stroke(); };
+    if (type === 'shell') {
+      ctx.beginPath(); ctx.moveTo(-16, 8); ctx.quadraticCurveTo(0, -22, 16, 8); ctx.closePath();
+      ctx.fillStyle = '#FFD9C7'; ctx.fill(); ink();
+      [-8, 0, 8].forEach(dx => { ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(dx, -6); ink(1.4); });
+    } else if (type === 'rainbow') {
+      ['#FF9AA8', '#FFD873', '#9FD6CC'].forEach((c, k) => {
+        ctx.beginPath(); ctx.arc(0, 6, 22 - k * 6, Math.PI, Math.PI * 2); ink(5, c);
+      });
+    } else if (type === 'pier') {
+      [-14, 0, 14].forEach(dx => { ctx.beginPath(); ctx.moveTo(dx, 4); ctx.lineTo(dx, 16); ink(); });
+      ctx.roundRect(-20, -4, 40, 8, 2); ctx.fillStyle = '#E8C9A0'; ctx.fill(); ink();
+    } else if (type === 'wave') {
+      /** 一行连续的小波浪 */
+      const wave = (x0: number, y0: number, n: number, color: string) => {
+        ctx.beginPath(); ctx.moveTo(x0, y0);
+        Array.from({ length: n }, (_, k) => k).forEach(k => ctx.quadraticCurveTo(x0 + k * 11 + 5.5, y0 - 8, x0 + (k + 1) * 11, y0));
+        ink(2.2, color);
+      };
+      wave(-22, 0, 4, '#FF9A84');
+      wave(-16, 9, 3, '#FFC3B4');
+    } else if (type === 'reed') {
+      [-6, 0, 6].forEach((dx, k) => {
+        ctx.beginPath(); ctx.moveTo(dx, 14); ctx.quadraticCurveTo(dx + 2, 0, dx, -14 + k * 3); ink();
+        ctx.beginPath(); ctx.ellipse(dx, -14 + k * 3, 3, 6, 0, 0, 7);
+        ctx.fillStyle = '#B89B7A'; ctx.fill(); ink(1.4);
+      });
+    } else {
+      ctx.beginPath();
+      [[0, -12], [3.5, -3.5], [12, 0], [3.5, 3.5], [0, 12], [-3.5, 3.5], [-12, 0], [-3.5, -3.5]]
+        .forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+      ctx.closePath();
+      ctx.fillStyle = PAL.butter; ctx.fill(); ink(1.4);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 小河：一条穿过所有关卡的平滑曲线。白色宽河床打底，走过的路段是珊瑚色点线，没走过的是浅灰点线。
+   * 只取屏幕附近的关卡（多带前后各一关，保证曲线在屏幕边缘连续）
+   */
+  private drawMapRiver(S: number, curIdx: number): void {
+    const { ctx } = this;
+    const pts = LEVELS.map((_, i) => ({ i, ...mapNode(i) }));
+    const vis = pts.filter(p => p.y > S - MAP_GAP * 1.5 && p.y < S + CONFIG.H + MAP_GAP * 1.5);
+    if (vis.length < 2) return;
+    /** 从 a 号关到 b 号关的路径（相邻两关之间用竖向对称的三次贝塞尔连接） */
+    const trace = (list: typeof pts) => {
+      ctx.beginPath();
+      list.forEach((p, k) => {
+        if (k === 0) { ctx.moveTo(p.x, p.y - S); return; }
+        const q = list[k - 1], my = (q.y + p.y) / 2 - S;
+        ctx.bezierCurveTo(q.x, my, p.x, my, p.x, p.y - S);
+      });
+    };
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    trace(vis);
+    ctx.globalAlpha = 0.6; ctx.lineWidth = 26; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([2, 9]); ctx.lineWidth = 4;
+    const done = vis.filter(p => p.i <= curIdx), todo = vis.filter(p => p.i >= curIdx);
+    if (done.length > 1) { trace(done); ctx.strokeStyle = '#FF9AA8'; ctx.stroke(); }
+    if (todo.length > 1) { trace(todo); ctx.strokeStyle = '#C9B9A8'; ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /**
+   * 固定栏的奶油底：从 y 起实色铺 h 高，再朝地图方向渐隐 fade 像素。
+   * dir = 1 表示往下渐隐（顶栏），-1 表示往上渐隐（底栏）
+   */
+  private drawFadeBand(y: number, h: number, fade: number, dir: 1 | -1): void {
+    const { ctx } = this;
+    const STEPS = 6;
+    ctx.save();
+    ctx.fillStyle = PAL.cream;
+    ctx.fillRect(0, y, CONFIG.W, h);
+    Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
+      ctx.globalAlpha = 1 - (k + 0.5) / STEPS;
+      const step = fade / STEPS;
+      ctx.fillRect(0, dir > 0 ? y + h + k * step : y - (k + 1) * step, CONFIG.W, step + 0.5);
+    });
+    ctx.restore();
   }
 
   /** 暂停卡片：盖住整个池塘（暂停时不能慢慢看牌）。继续 / 重新开始 / 返回选关，右上角是静音章 */
@@ -3151,7 +3560,7 @@ export class Renderer {
     this.card(36, 150, CONFIG.W - 72, 370, 24);
     this.washiTape(CONFIG.W / 2, 152, 110, 24, 0.03, PAL.butter);
     this.label('休息一下', CONFIG.W / 2, 198, { size: 26, weight: 800 });
-    this.label(`第 ${game.levelIdx + 1} 关 · 进度 ${cur} / ${n} · 还剩 ${Math.ceil(game.timeLeft)} 秒`, CONFIG.W / 2, 226, { size: 12, weight: 600, color: PAL.ink2 });
+    this.label(`${game.levelLabel} · 进度 ${cur} / ${n} · 还剩 ${Math.ceil(game.timeLeft)} 秒`, CONFIG.W / 2, 226, { size: 12, weight: 600, color: PAL.ink2 });
     ctx.save();
     ctx.translate(CONFIG.W / 2, 272);
     if (!REDUCED) ctx.rotate(Math.sin(this.pauseT * 2.4) * 0.05);
@@ -3273,14 +3682,22 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** 团子图鉴：池塘里的 10 位居民（6 款团子 + 万能团子 + 时钟星 + 两种障碍） */
+  /** 团子图鉴：全部团子按登场章节排列 + 万能团子 / 时钟星 / 障碍 / 特性，每页 12 张，左右翻页 */
   private drawCodex(): void {
     const { ctx, game } = this;
     const t = game.pondT;
-    const cells = CODEX.map((e, i) => ({
-      e, i, c: CODEX_CELL(i),
-      pop: REDUCED ? 1 : easeOutBack(clamp01((this.sceneT - i * 0.03) / 0.24)),
-    })).filter(x => x.pop > 0.01);
+    const page = this.codexPage;
+    /** 还没打到的章节里的团子：只显示淡影和登场章节 */
+    const reachCh = Math.floor((game.unlock - 1) / CHAPTER_SIZE);
+    const cells = CODEX.slice(page * CODEX_PER_PAGE, (page + 1) * CODEX_PER_PAGE).map((e0, i) => {
+      const ch = DOLL_CHAPTER[e0.id];
+      const locked = !e0.trait && ch !== undefined && ch > reachCh;
+      const e: CodexEntry = locked ? { ...e0, name: '？？？', lines: [`第 ${ch + 1} 章登场`, '敬请期待'] } : e0;
+      return {
+        e, i, c: CODEX_CELL(i), locked,
+        pop: REDUCED ? 1 : easeOutBack(clamp01((this.pageT - i * 0.03) / 0.24)),
+      };
+    }).filter(x => x.pop > 0.01);
     /** 以卡片中心为原点做入场缩放 */
     const at = (x: typeof cells[number], draw: () => void) => {
       const cx = x.c.x + x.c.w / 2, cy = x.c.y + x.c.h / 2;
@@ -3289,20 +3706,22 @@ export class Renderer {
       draw();
       ctx.restore();
     };
-    // 1) 矢量层：返回圆章 + 标题胶带 + 卡片 + 头像底 + 标签胶囊（炸弹团子是矢量画的，也在这一层）
+    // 1) 矢量层：返回圆章 + 标题胶带 + 卡片 + 头像底 + 标签胶囊（炸弹团子含矢量光环与导火索，也在这一层）
     this.drawRoundBtn(BACK_BTN, 'prev', 'codexBack');
+    if (page > 0) this.drawRoundBtn(PAGE_BTN(-1), 'prev', 'codexPrev');
+    if (page < CODEX_PAGES - 1) this.drawRoundBtn(PAGE_BTN(1), 'next', 'codexNext');
     this.washiTape(CONFIG.W / 2, 60, 110, 22, 0.03, PAL.lavender);
     cells.forEach(x => at(x, () => {
       const { c, e } = x;
       this.card(c.x, c.y, c.w, c.h, 14, PAL.paper, 3);
-      ctx.beginPath(); ctx.arc(c.x + 36, c.y + 45, 27, 0, 7);
+      ctx.beginPath(); ctx.arc(c.x + 33, c.y + 34, 23, 0, 7);
       ctx.fillStyle = PAL.cream; ctx.fill();
-      ctx.roundRect(c.x + 70, c.y + 31, 38, 16, 8);
+      ctx.roundRect(c.x + 116, c.y - 7, 38, 16, 8);
       this.fillStroke(e.tagColor, 1.2);
       if (e.id !== 'puffer') return;
       ctx.save();
-      ctx.translate(c.x + 36, c.y + 49);
-      this.drawBombDoll({ r: 17, phase: 0, x: -999, y: -999, blink: t });
+      ctx.translate(c.x + 33, c.y + 37);
+      this.drawBombDoll({ r: 15, phase: 0, x: -999, y: -999, blink: t });
       ctx.restore();
     }));
     // 2) 精灵层：头像
@@ -3310,21 +3729,34 @@ export class Renderer {
       const { c, e, i } = x;
       if (e.id === 'puffer') return;
       ctx.save();
-      ctx.translate(c.x + 36, c.y + 46);
-      if (e.id === 'rock') ctx.sprite('items/rock-0', { scale: 19 / REF_R });
-      else if (e.id === 'star') ctx.sprite('items/clock', { scale: 19 / REF_R });
-      else this.drawDoll({ typeId: e.id, r: 20, blink: t + i * 0.7 }, 'normal', 'dolls');
+      ctx.translate(c.x + 33, c.y + 35);
+      if (e.id === 'rock') ctx.sprite('items/rock-0', { scale: 16 / REF_R });
+      else if (e.id === 'star') ctx.sprite('items/clock', { scale: 16 / REF_R });
+      else if (e.id === 'bubble') this.drawBubble({ r: 16, phase: 0 });
+      else {
+        if (x.locked) ctx.globalAlpha *= 0.25;
+        this.drawDoll({ typeId: e.id, r: 17, blink: t + i * 0.7 }, 'normal', 'dolls');
+      }
       ctx.restore();
     }));
     // 3) 文字层
     this.label('团子图鉴', CONFIG.W / 2, 84, { size: 24, weight: 800 });
-    this.label('池塘里都住着谁', CONFIG.W / 2, 112, { size: 12, weight: 600, color: PAL.ink2 });
+    this.label(`池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, CONFIG.W / 2, 110, { size: 12, weight: 600, color: PAL.ink2 });
     cells.forEach(x => at(x, () => {
       const { c, e } = x;
-      this.label(e.name, c.x + 70, c.y + 18, { size: 14, weight: 800, align: 'left' });
-      this.label(e.tag, c.x + 89, c.y + 39.5, { size: 10, weight: 800, color: PAL.btnInk });
-      this.label(e.lines[0], c.x + 70, c.y + 61, { size: 10.5, weight: 700, align: 'left' });
-      this.label(e.lines[1], c.x + 70, c.y + 76, { size: 10.5, weight: 600, color: PAL.ink2, align: 'left' });
+      this.label(e.name, c.x + 62, c.y + 18, { size: 13, weight: 800, align: 'left' });
+      this.label(e.tag, c.x + 135, c.y + 1.5, { size: 10, weight: 800, color: PAL.btnInk });
+      this.label(e.lines[0], c.x + 62, c.y + 39, { size: 10.5, weight: 700, align: 'left' });
+      this.label(e.lines[1], c.x + 62, c.y + 54, { size: 10.5, weight: 600, color: PAL.ink2, align: 'left' });
+    }));
+    // 4) 特性团子的小标记画在头像上
+    cells.forEach(x => at(x, () => {
+      const { c, e } = x;
+      if (!e.trait) return;
+      ctx.save();
+      ctx.translate(c.x + 33, c.y + 35);
+      this.drawTraitBadge({ r: 17, honey: e.trait === 'honey', magnet: e.trait === 'magnet' } as PondItem);
+      ctx.restore();
     }));
   }
   /** 面板弹出：遮罩淡入 + 卡片 ease-out-back 缩放 */
@@ -3403,26 +3835,53 @@ export class Renderer {
     critNames.forEach((name, k) => {
       this.label(name, CONFIG.W / 2 + (k - 1) * 76 + 5, 266.5, { size: 10, weight: 700, color: game.winCrit[k] ? PAL.ink : PAL.ink2 });
     });
-    this.label('本关得分', CONFIG.W / 2, 284, { size: 11, weight: 600, color: PAL.ink2 });
-    this.label(String(shown), CONFIG.W / 2, 308, { size: 30, weight: 800, color: PAL.scoreInk });
-    this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}`, CONFIG.W / 2, 338, { size: 13, weight: 700, color: PAL.ink });
+    this.label('本关得分', CONFIG.W / 2, 282, { size: 11, weight: 600, color: PAL.ink2 });
+    this.label(String(shown), CONFIG.W / 2, 304, { size: 30, weight: 800, color: PAL.scoreInk });
+    this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}`, CONFIG.W / 2, 330, { size: 13, weight: 700, color: PAL.ink });
     const coinPop = t > 0.55 ? 1 + spring(t - 0.55, 0.14) : 1;
     ctx.save();
-    ctx.translate(CONFIG.W / 2, 366); ctx.scale(coinPop, coinPop);
-    this.label(`金币 +${coinsShown}`, 0, 0, { size: 14, weight: 800, color: PAL.scoreInk });
+    ctx.translate(CONFIG.W / 2, 352); ctx.scale(coinPop, coinPop);
+    this.label(`金币 +${coinsShown}${game.winPiggy > 0 ? ` · 存钱罐 +${game.winPiggy}` : ''}`, 0, 0, { size: 14, weight: 800, color: PAL.scoreInk });
     ctx.restore();
+    this.drawCatchRow(377, t);
     const isLast = game.levelIdx + 1 >= LEVELS.length;
-    this.drawButton({ ...BTN.next, label: isLast ? '全部通关 · 再玩一次' : '下一关' }, true, 'next');
+    const nextLabel = game.daily ? `今日最高 ${game.dailyRec.best} 分 · 返回` : isLast ? '全部通关 · 再玩一次' : '下一关';
+    this.drawButton({ ...BTN.next, label: nextLabel }, true, 'next');
     this.drawButton(BTN.retry, false, 'retry');
     this.drawButton(BTN.winMenu, false, 'winMenu');
     ctx.restore();
+  }
+
+  /**
+   * 结算面板「带回乐园」一行：本局带回的团子小头像依次弹进来（最多显示 8 只，多的写 +N）。
+   * 每日挑战、第一次还没开放乐园时也显示，让玩家知道团子去了哪里
+   */
+  private drawCatchRow(y: number, t: number): void {
+    const { ctx, game } = this;
+    const list = game.lastCatch;
+    if (list.length === 0) return;
+    const shown = list.slice(0, 8);
+    const x0 = CONFIG.W / 2 - 18 - shown.length * 11;
+    this.label('带回乐园', x0 - 4, y, { size: 11.5, weight: 800, color: PAL.ink2, align: 'right' });
+    shown.forEach((d, i) => {
+      const pop = REDUCED ? 1 : easeOutBack(clamp01((t - 0.8 - i * 0.08) / 0.25));
+      if (pop <= 0.01) return;
+      ctx.save();
+      ctx.translate(x0 + 12 + i * 22, y);
+      ctx.scale(pop * 0.42, pop * 0.42);
+      this.garden.drawTierDoll(d, 'happy', 1);
+      ctx.restore();
+    });
+    if (list.length > shown.length) {
+      this.label(`+${list.length - shown.length}`, x0 + 12 + shown.length * 22, y, { size: 11, weight: 800, color: PAL.ink2, align: 'left' });
+    }
   }
 
   private drawFailPanel(): void {
     const { ctx, game } = this;
     ctx.save();
     this.panelIn(330);
-    this.card(36, 120, CONFIG.W - 72, 436, 24);
+    this.card(36, 120, CONFIG.W - 72, 486, 24);
     this.washiTape(CONFIG.W / 2, 122, 110, 24, 0.04, PAL.mintDeep);
     const full = game.failReason === 'full';
     this.label(full ? '槽位满啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
@@ -3451,6 +3910,138 @@ export class Renderer {
     if (!game.reviveUsed) this.drawButton(BTN.revive, true, 'revive');
     this.drawButton(BTN.failRetry, false, 'failRetry');
     this.drawButton(BTN.failMenu, false, 'failMenu');
+    // 卡片最下面一行小按钮：分享求助（每天第一次送挪一挪）
+    this.drawButton(BTN.failShare, false, 'failShare');
+    const keep = game.catchPreview();
+    if (keep.all > 0) {
+      this.label(`放弃只能带回 ${keep.kept} / ${keep.all} 只团子回乐园`, CONFIG.W / 2, 598, { size: 10.5, weight: 700, color: PAL.ink2 });
+    }
+    ctx.restore();
+  }
+
+  /** 手账贴纸册：每章一页 5 张，按本章星星解锁，没攒够可以用金币换；贴满一页领奖励 */
+  private drawStickers(): void {
+    const { ctx, game } = this;
+    const t = game.pondT;
+    const page = this.stickerPage;
+    const ch = CHAPTERS[page % CHAPTERS.length];
+    const stars = game.chapterStars(page);
+    const done = game.pageDone(page);
+    const claimed = game.pageClaimed(page);
+    /** 每张贴纸的团子：这一页的吉祥物 + 本章新登场的团子，最后一张是万能团子 */
+    const roster = CHAPTER_ROSTERS[page % CHAPTER_ROSTERS.length];
+    const fresh = roster.filter(id => DOLL_CHAPTER[id] === page % CHAPTER_ROSTERS.length);
+    // loose 模式下 [...Set] 会编译错，用 Array.from 去重
+    const faces = Array.from(new Set([ch.mascot, ...fresh, ...roster]));
+    const pick = (k: number): ItemId => (k === STICKERS_PER_PAGE - 1 ? 'wild' : faces[k % faces.length]);
+    const cells = Array.from({ length: STICKERS_PER_PAGE }, (_, k) => {
+      const id = page * STICKERS_PER_PAGE + k;
+      return { k, c: STICKER_CELL(k), owned: game.stickerOwned(id), need: STICKER_STARS[k], doll: pick(k),
+        pop: REDUCED ? 1 : easeOutBack(clamp01((this.pageT - k * 0.05) / 0.24)), sc: this.btnScale(`sticker_${k}`) };
+    });
+    const at = (x: typeof cells[number], draw: () => void) => {
+      const cx = x.c.x + x.c.w / 2, cy = x.c.y + x.c.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(x.pop * x.sc, x.pop * x.sc); ctx.translate(-cx, -cy);
+      draw();
+      ctx.restore();
+    };
+    // 1) 矢量层
+    this.drawRoundBtn(BACK_BTN, 'prev', 'stickerBack');
+    this.drawCoinPill(CONFIG.W - 58, 42, game.coins);
+    this.washiTape(CONFIG.W / 2, 78, 150, 20, 0.03, ch.tape);
+    if (page > 0) this.drawRoundBtn(PAGE_BTN(-1), 'prev', 'stickerPrev');
+    if (page < STICKER_PAGES - 1) this.drawRoundBtn(PAGE_BTN(1), 'next', 'stickerNext');
+    this.card(24, 140, CONFIG.W - 48, 300, 20);
+    cells.forEach(x => at(x, () => {
+      const { c, owned } = x;
+      ctx.roundRect(c.x, c.y, c.w, c.h, 14);
+      if (owned) this.fillStroke(PAL.cream, 1.8);
+      else {
+        ctx.fillStyle = PAL.track; ctx.fill();
+        ctx.setLineDash([4, 4]); ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(107,74,58,0.45)'; ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (owned) this.washiTape(c.x + c.w / 2, c.y + 4, 36, 10, (x.k % 2 ? 0.12 : -0.1), PAL.mint);
+      if (!owned) {
+        this.starPath(c.x + c.w / 2 - 14, c.y + 86, 6);
+        this.fillStroke(PAL.gold, 1.2);
+        this.card(c.x + 10, c.y + 96, c.w - 20, 16, 8, PAL.butter, 1);
+      }
+    }));
+    // 2) 精灵层：拥有的贴纸是开心团子，没拥有的是灰色剪影
+    cells.forEach(x => at(x, () => {
+      const { c, owned, doll } = x;
+      ctx.save();
+      ctx.translate(c.x + c.w / 2, c.y + (owned ? 56 : 48));
+      if (!owned) ctx.globalAlpha *= 0.28;
+      if (owned && !REDUCED) ctx.rotate(Math.sin(t * 2 + x.k) * 0.06);
+      ctx.sprite(`dolls/${doll}-${owned ? 'happy' : 'normal'}`, { scale: 26 / REF_R });
+      ctx.restore();
+    }));
+    // 3) 文字层
+    this.label('贴纸册', 110, 43, { size: 20, weight: 800 });
+    this.label(`第 ${page + 1} 页 · ${ch.name}`, CONFIG.W / 2, 98, { size: 20, weight: 800 });
+    this.label(`本章星星 ${stars} / ${STICKERS_PER_PAGE * 3} · 已收集 ${game.stickerCount} 张`, CONFIG.W / 2, 124, { size: 12, weight: 600, color: PAL.ink2 });
+    cells.forEach(x => at(x, () => {
+      const { c, owned, need, doll } = x;
+      if (owned) this.label(doll === 'wild' ? '彩虹贴纸' : ITEMS[doll].name, c.x + c.w / 2, c.y + 100, { size: 11, weight: 800 });
+      else {
+        this.label(`${need}`, c.x + c.w / 2 + 2, c.y + 86.5, { size: 12, weight: 800, align: 'left' });
+        this.label(`或 ${ECONOMY.stickerPrice} 币换`, c.x + c.w / 2, c.y + 104.5, { size: 10.5, weight: 800 });
+      }
+    }));
+    const { prop, n } = ECONOMY.pageReward;
+    this.label(claimed ? '这一页的奖励已领取' : `贴满这一页送 ${PROPS[prop].name} ×${n}`, CONFIG.W / 2, 452, { size: 12, weight: 700, color: done && !claimed ? PAL.scoreInk : PAL.ink2 });
+    ctx.save();
+    if (!done || claimed) ctx.globalAlpha = 0.45;
+    this.drawButton({ ...BTN.stickerClaim, label: claimed ? '已领取' : '领取整页奖励' }, done && !claimed, 'stickerClaim');
+    ctx.restore();
+    this.drawButton(BTN.stickerBack, false, 'stickerBackBtn');
+  }
+
+  /** 存钱罐：过关时一部分金币存进来，攒够后看广告砸开全部到账 */
+  private drawPiggyPanel(): void {
+    const { ctx, game } = this;
+    const t = game.pondT;
+    const n = game.piggy;
+    const ratio = clamp01(n / CONFIG.piggyCap);
+    const ready = game.piggyReady;
+    ctx.save();
+    this.panelIn(310);
+    this.card(36, 130, CONFIG.W - 72, 390, 24);
+    this.washiTape(CONFIG.W / 2, 132, 110, 24, 0.04, PAL.blush);
+    // 小猪：身体 + 鼻子 + 耳朵 + 投币口，攒满时轻轻摇晃
+    ctx.save();
+    ctx.translate(CONFIG.W / 2, 262);
+    if (ready && !REDUCED) ctx.rotate(Math.sin(t * 6) * 0.05);
+    ctx.beginPath(); ctx.ellipse(0, 6, 62, 50, 0, 0, 7);
+    this.fillStroke(PAL.blush, 2.4);
+    [[-30, -36], [26, -38]].forEach(([ex, ey]) => {
+      ctx.beginPath(); ctx.moveTo(ex - 10, ey + 10); ctx.lineTo(ex, ey - 6); ctx.lineTo(ex + 10, ey + 10); ctx.closePath();
+      this.fillStroke(PAL.berry, 2);
+    });
+    ctx.beginPath(); ctx.ellipse(48, 10, 16, 14, 0, 0, 7);
+    this.fillStroke(PAL.berry, 2);
+    [[44, 10], [53, 10]].forEach(([nx, ny]) => { ctx.beginPath(); ctx.arc(nx, ny, 2.4, 0, 7); ctx.fillStyle = PAL.ink; ctx.fill(); });
+    ctx.beginPath(); ctx.arc(10, -8, 4, 0, 7); ctx.fillStyle = PAL.ink; ctx.fill();
+    ctx.roundRect(-22, -42, 30, 7, 3.5); ctx.fillStyle = PAL.ink; ctx.fill();
+    [[-34, 50], [26, 50]].forEach(([lx, ly]) => { ctx.roundRect(lx, ly, 14, 14, 4); this.fillStroke(PAL.berry, 2); });
+    ctx.restore();
+    // 进度条
+    this.card(72, 340, CONFIG.W - 144, 18, 9, PAL.track, 1);
+    if (ratio > 0) { ctx.roundRect(74, 342, (CONFIG.W - 148) * ratio, 14, 7); ctx.fillStyle = PAL.gold; ctx.fill(); }
+    const markX = 74 + (CONFIG.W - 148) * (CONFIG.piggyOpenMin / CONFIG.piggyCap);
+    ctx.beginPath(); ctx.moveTo(markX, 336); ctx.lineTo(markX, 362);
+    ctx.lineWidth = 2; ctx.strokeStyle = PAL.scoreInk; ctx.stroke();
+    this.label('存钱罐', CONFIG.W / 2, 176, { size: 26, weight: 800 });
+    this.label(`每次过关多存 ${Math.round(CONFIG.piggyRate * 100)}% 金币，最多存 ${CONFIG.piggyCap}`, CONFIG.W / 2, 202, { size: 12, weight: 600, color: PAL.ink2 });
+    this.label(`${n} / ${CONFIG.piggyCap}`, CONFIG.W / 2, 384, { size: 16, weight: 800, color: PAL.scoreInk });
+    ctx.save();
+    if (!ready) ctx.globalAlpha = 0.45;
+    this.drawButton({ ...BTN.piggyOpen, label: ready ? '看广告砸开' : `攒到 ${CONFIG.piggyOpenMin} 可砸开` }, ready, 'piggyOpen');
+    ctx.restore();
+    this.drawButton(BTN.piggyClose, false, 'piggyClose');
     ctx.restore();
   }
 

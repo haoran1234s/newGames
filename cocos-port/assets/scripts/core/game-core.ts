@@ -26,7 +26,7 @@ export const CONFIG = {
   closeAnimTime: 0.18,       // 闭合动画秒数
   hookLen: 26,               // 钩尖到爪头的距离（碰撞点偏移）
   pond: { x0: 22, x1: 353, y0: 248, y1: 512 } as PondRect,
-  trayY: 626,                // 槽位中心高度
+  trayY: 566,                // 槽位中心高度（池塘下方，道具栏在它下面贴屏幕底部）
   traySlots: 7,              // 槽位数
   slotW: 46,                 // 单槽宽度
   slipBase: 0,               // 滑落概率基数（0 = 暂关闭滑落机制，后续需要再恢复）
@@ -59,7 +59,7 @@ export const CONFIG = {
   streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个魔法棒
   streakTimeBonus: 8,        // 连败保护加时秒数
   stashSlots: 3,             // 「挪一挪」暂存区格数
-  stashY: 488,               // 暂存区格子中心 y（池塘底部，道具栏上方）
+  stashY: 488,               // 暂存区格子中心 y（池塘底部，槽位上方）
   winStreakMax: 3,           // 开局连胜奖励最多按几连胜算
   winStreakTime: 5,          // 连胜 2 起开局加的秒数
   boostTime: 10,             // 局前准备卡「加时」秒数
@@ -74,14 +74,32 @@ export const CONFIG = {
   goldenScoreMult: 2,        // 金色时刻：金光团子消除得分倍率
   goldenTime: 2,             // 金色时刻：金光团子每消除一组加的秒数
   fogDepth: 0.56,            // 迷雾：从池塘高度的这个比例往下看不清
+  // —— 第二期：物理连锁团子与订单干扰 ——
+  honeyRadius: 62,           // 蜂蜜团子：钩上来时粘住这个距离内最近的一只团子（中心距 px）
+  honeyWeight: 0.6,          // 蜂蜜团子：粘上的那只按这个比例算进拉升重量
+  magnetPull: 2,             // 磁铁团子：抓起时把池里最近的几只同款吸到浅水区
+  bubbleStun: 0.35,          // 弹弹泡：钩子被弹回去的秒数（比炸弹的眩晕短）
+  bubblePush: 26,            // 弹弹泡：被钩子碰到后自己被弹开的距离 px
+  // —— 第三期：收集与留存 ——
+  piggyCap: 600,             // 存钱罐容量（金币）
+  piggyRate: 0.5,            // 每次过关把过关金币的这个比例额外存进存钱罐
+  piggyOpenMin: 200,         // 存钱罐攒到多少才能打开
+  dailyReward: 100,          // 每日挑战当天首次过关奖励金币
+  dailyRetryCoins: 20,       // 每日挑战当天再次过关奖励金币
 };
 
 /* ============================== 物品与关卡 ============================== */
 
-export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild';
+export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble';
 export type Rarity = 'common' | 'rare' | 'legend';
-export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unicorn';
-export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild';
+export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unicorn'
+  // 第 2 章起按章节登场的团子（见 CHAPTER_ROSTERS）
+  | 'sheep' | 'mouse' | 'blueberry' | 'cheese'
+  | 'pig' | 'potato' | 'avocado' | 'octopus' | 'corn' | 'chocolate' | 'tomato' | 'watermelon'
+  | 'onion' | 'carrot' | 'cucumber' | 'eggplant' | 'donut' | 'cookie' | 'pineapple' | 'pomegranate'
+  | 'tangyuan' | 'matcha' | 'persimmon' | 'mushroom' | 'octopus2' | 'durian' | 'melon'
+  | 'lotus' | 'pumpkin' | 'broccoli' | 'kiwi' | 'chestnut' | 'coconut';
+export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble';
 
 /** 物品类型定义 */
 export interface ItemType {
@@ -95,16 +113,55 @@ export interface ItemType {
 
 /** 物品类型注册表 */
 export const ITEMS: Record<ItemId, ItemType> = {
-  cat:        { kind: 'doll', name: '奶猫团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
-  rabbit:     { kind: 'doll', name: '灰灰兔团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
-  bear:       { kind: 'doll', name: '云朵熊团',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
-  strawberry: { kind: 'doll', name: '草莓兔团',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
-  shiba:      { kind: 'doll', name: '柴犬元宝',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
-  unicorn:    { kind: 'doll', name: '彩虹独角兽', rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
-  rock:       { kind: 'rock',   name: '石头',     weight: 2.6, score: 10 },
+  cat:        { kind: 'doll', name: '小猫团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  rabbit:     { kind: 'doll', name: '小兔团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  bear:       { kind: 'doll', name: '小熊团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  strawberry: { kind: 'doll', name: '草莓团子',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  shiba:      { kind: 'doll', name: '小虎团子',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  unicorn:    { kind: 'doll', name: '火龙果团子', rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
+  // 第 2 章
+  sheep:      { kind: 'doll', name: '小羊团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  mouse:      { kind: 'doll', name: '老鼠团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  blueberry:  { kind: 'doll', name: '蓝莓团子',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  cheese:     { kind: 'doll', name: '奶酪团子',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  // 第 3 章
+  pig:        { kind: 'doll', name: '小猪团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  potato:     { kind: 'doll', name: '土豆团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  avocado:    { kind: 'doll', name: '牛油果团子', rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  octopus:    { kind: 'doll', name: '小章鱼团子', rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  corn:       { kind: 'doll', name: '玉米团子',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  chocolate:  { kind: 'doll', name: '巧克力团子', rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  tomato:     { kind: 'doll', name: '西红柿团子', rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  watermelon: { kind: 'doll', name: '西瓜团子',   rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
+  // 第 4 章
+  onion:      { kind: 'doll', name: '洋葱团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  carrot:     { kind: 'doll', name: '胡萝卜团子', rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  cucumber:   { kind: 'doll', name: '黄瓜团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  eggplant:   { kind: 'doll', name: '茄子团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  donut:      { kind: 'doll', name: '甜甜圈团子', rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  cookie:     { kind: 'doll', name: '曲奇团子',   rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  pineapple:  { kind: 'doll', name: '菠萝团子',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  pomegranate:{ kind: 'doll', name: '石榴团子',   rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
+  // 第 5 章
+  tangyuan:   { kind: 'doll', name: '汤圆团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  matcha:     { kind: 'doll', name: '抹茶团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  persimmon:  { kind: 'doll', name: '柿子团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  mushroom:   { kind: 'doll', name: '香菇团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  durian:     { kind: 'doll', name: '榴莲团子',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  melon:      { kind: 'doll', name: '哈密瓜团子', rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
+  // 第 6 章
+  lotus:      { kind: 'doll', name: '莲藕团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  pumpkin:    { kind: 'doll', name: '南瓜团子',   rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  broccoli:   { kind: 'doll', name: '西蓝花团子', rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  kiwi:       { kind: 'doll', name: '猕猴桃团子', rarity: 'common', score: 100, weight: 1.0,  slippery: 0 },
+  octopus2:   { kind: 'doll', name: '红章鱼团子', rarity: 'rare',   score: 200, weight: 1.2,  slippery: 0 },
+  chestnut:   { kind: 'doll', name: '板栗团子',   rarity: 'rare',   score: 200, weight: 1.3,  slippery: 0 },
+  coconut:    { kind: 'doll', name: '椰子团子',   rarity: 'legend', score: 500, weight: 1.55, slippery: 0 },
+  rock:      { kind: 'rock',   name: '石头',     weight: 2.6, score: 10 },
   puffer:     { kind: 'puffer', name: '炸弹团子', weight: 1.0 },
   star:       { kind: 'star',   name: '时钟星',   weight: 0.8 },
   wild:       { kind: 'wild',   name: '万能团子', weight: 1.0, score: 150 },
+  bubble:     { kind: 'bubble', name: '弹弹泡',   weight: 1.0 },
 };
 
 /** 可凑三的团子 id（不含万能） */
@@ -137,7 +194,93 @@ export const ECONOMY = {
   startCoins: 200,
   startProps: { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 } as Record<PropId, number>,
   shopDiscounts: [0.5, 0.7, 0.8, 1],
+  /** 没攒够星星时，用金币换一张贴纸 */
+  stickerPrice: 80,
+  /** 贴满一整页的奖励 */
+  pageReward: { prop: 'wand' as PropId, n: 2 },
 };
+
+/* ============================ 团子乐园 ============================ */
+/** 乐园里一只团子：款式 + 等级（1~4） */
+export interface GardenDoll { id: DollId; tier: number }
+
+/** 乐园草地落脚点数（4 × 4） */
+export const GARDEN_SLOTS = 16;
+/** 团子最高等级 */
+export const GARDEN_MAX_TIER = 4;
+
+/** 乐园规则与数值（改数值后用 tools/balance-sim.ts 看过关金币，保证产出不冲垮道具定价） */
+export const GARDEN = {
+  /** 门口篮子容量（草地满了新团子先进篮子） */
+  basketCap: 40,
+  /** 篮子也满了：每只按「等级 × 这个数」换成金币 */
+  overflowCoins: 5,
+  /** 每只团子每小时产的金币（下标 = 等级，普通款） */
+  rates: [0, 1, 4, 15, 50],
+  /** 稀有度产出倍率 */
+  rarityMult: { common: 1, rare: 1.5, legend: 2 } as Record<Rarity, number>,
+  /** 离线产出最多攒几小时 */
+  capHours: 8,
+  /** 某款第一次合到这个等级，池塘里开始刷这款的闪光组 */
+  shinyFrom: 3,
+  /** 已解锁闪光的款，每组团子变成闪光组的概率 */
+  shinyChance: 0.25,
+  /** 闪光组消除得分倍率 */
+  shinyScoreMult: 2,
+  /** 失败时带回的比例（向下取整，至少 1 只） */
+  failKeep: 0.5,
+  /** 第一次进乐园的见面礼：3 只同款，保证马上能完成第一次合成 */
+  gift: { id: 'cat' as DollId, n: 3 },
+  /** 各等级名字后缀（下标 = 等级） */
+  tierNames: ['', '', '蝴蝶结', '皇冠', '传说'],
+};
+
+/** 这只团子在乐园里每小时产多少金币 */
+export function gardenRateOf(d: GardenDoll): number {
+  return GARDEN.rates[d.tier] * GARDEN.rarityMult[ITEMS[d.id].rarity ?? 'common'];
+}
+
+/** 一次合成的结果（表现层按 step 顺序逐个播放）：slot = 结果落在草地第几格，-1 表示落在篮子里 */
+export interface GardenMergeStep { id: DollId; tier: number; slot: number }
+
+/** 一组能合成的 3 只团子：款式、等级与各自的位置（slot = 草地格，basket = 篮子下标，不在那里的为 -1） */
+interface MergeGroup { id: DollId; tier: number; at: { slot: number; basket: number }[] }
+
+/** 乐园存档 */
+interface GardenRec {
+  /** 草地 16 个落脚点 */
+  slots: (GardenDoll | null)[];
+  /** 门口篮子（草地满了才往这里放） */
+  basket: GardenDoll[];
+  /** 已产出还没领的金币（保留小数） */
+  pending: number;
+  /** 上一次结算产出的时间戳（毫秒，0 = 还没结算过） */
+  last: number;
+  /** 每款达到过的最高等级（图鉴与闪光解锁用） */
+  best: Partial<Record<DollId, number>>;
+  /** 上次进乐园以后新住进来的只数（选关页小屋上的 +N） */
+  fresh: number;
+  /** 是否已经进过乐园（第一次进送见面礼） */
+  visited: boolean;
+}
+
+/* ============================ 手账贴纸册 ============================ */
+/** 每页贴纸数（一页对应一章 5 关） */
+export const STICKERS_PER_PAGE = 5;
+/** 贴纸册页数 */
+export const STICKER_PAGES = 6;
+/** 一页里第 k 张贴纸需要本章累计多少颗星星 */
+export const STICKER_STARS = [3, 6, 9, 12, 15];
+
+/** 贴纸册存档：用金币换来的贴纸、已领奖的页 */
+interface StickerRec { bought: number[]; claimed: number[] }
+/** 每日挑战存档：最近一次挑战的日期、当天最高分、当天过关次数 */
+export interface DailyRec { day: string; best: number; wins: number }
+
+/** 字符串散列（每日挑战用日期生成随机种子） */
+export function hashStr(str: string): number {
+  return Array.from(str).reduce((h, c) => (Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0), 2166136261);
+}
 
 /** 局前准备卡可选的金币加成 */
 export type BoostId = 'time' | 'wild';
@@ -224,6 +367,14 @@ export interface LevelDef {
   puffers: number;
   stars: number;
   wilds: number;
+  /** 弹弹泡个数：钩子碰到会被弹回去（不占槽位，清障锤能敲掉） */
+  bubbles?: number;
+  /** 蜂蜜团子只数：钩上来时粘住旁边一只一起上来 */
+  honey?: number;
+  /** 磁铁团子只数：抓起时把池里最近的同款吸到浅水区 */
+  magnets?: number;
+  /** 订单干扰：订单外的团子多 1 组，平时偏爱浅水区（槽位吃紧时仍以上浮辅助为准） */
+  distract?: boolean;
 }
 
 /*
@@ -259,17 +410,47 @@ function shuffled<T>(arr: T[], rng: Rng): T[] {
 }
 
 /**
+ * 每章的团子名单（每 5 关一章）：每章只从这 9~10 款里抽，每局仍按模板只出 3~6 款。
+ * 每章新登场 4~8 款，并留 1~3 款老面孔；外观相近的（同为白色 / 橙红 / 黄色 / 灰色）不放进同一章。
+ * 每章至少要有 3 款普通、2 款稀有、1 款传说（SET6 模板的需求）
+ */
+export const CHAPTER_ROSTERS: DollId[][] = [
+  ['cat', 'rabbit', 'bear', 'strawberry', 'shiba', 'unicorn'],
+  ['cat', 'rabbit', 'bear', 'sheep', 'mouse', 'strawberry', 'shiba', 'blueberry', 'cheese', 'unicorn'],
+  ['cat', 'pig', 'potato', 'avocado', 'octopus', 'blueberry', 'corn', 'chocolate', 'tomato', 'watermelon'],
+  ['bear', 'onion', 'carrot', 'cucumber', 'eggplant', 'donut', 'cookie', 'pineapple', 'pomegranate'],
+  ['pig', 'tangyuan', 'matcha', 'persimmon', 'mushroom', 'durian', 'chocolate', 'blueberry', 'melon'],
+  ['mouse', 'lotus', 'pumpkin', 'broccoli', 'kiwi', 'chestnut', 'octopus2', 'corn', 'coconut'],
+];
+/** 关卡所在章节（每 5 关一章） */
+const CHAPTER_LEVELS = 5;
+const chapterOfLevel = (idx: number): number => Math.min(CHAPTER_ROSTERS.length - 1, Math.floor(idx / CHAPTER_LEVELS));
+/** 第 idx 关可以出现的团子 */
+export const rosterOf = (idx: number): DollId[] => CHAPTER_ROSTERS[chapterOfLevel(idx)];
+/** 第 idx 关所在章节新登场的团子（前面章节都没出现过） */
+export const newDollsOf = (idx: number): DollId[] => {
+  const ch = chapterOfLevel(idx);
+  const seen = CHAPTER_ROSTERS.slice(0, ch).flat();
+  return CHAPTER_ROSTERS[ch].filter(id => !seen.includes(id));
+};
+
+/**
  * 按配比模板随机出本局的团子配比：每个稀有度的款数与总组数不变（所以总分、富余组数都不变），
  * 具体是哪几款、每款几组每局随机；每款数量恒为 3 的倍数。
+ * roster 限定可选的团子（本章名单），prefer 里的款优先入选（章节头两关让新团子先露面）。
  */
-export function rollDolls(tpl: DollSet, rng: Rng): DollSet {
+export function rollDolls(tpl: DollSet, rng: Rng, roster: DollId[] = DOLL_IDS, prefer: DollId[] = []): DollSet {
   return RARITIES.reduce<DollSet>((out, rarity) => {
-    const pool = DOLL_IDS.filter(id => ITEMS[id].rarity === rarity);
-    const kinds = pool.filter(id => (tpl[id] ?? 0) > 0).length;
+    const tier = DOLL_IDS.filter(id => ITEMS[id].rarity === rarity);
+    const kinds = tier.filter(id => (tpl[id] ?? 0) > 0).length;
     if (kinds === 0) return out;
-    const groups = pool.reduce((sum, id) => sum + Math.floor((tpl[id] ?? 0) / 3), 0);
+    const groups = tier.reduce((sum, id) => sum + Math.floor((tpl[id] ?? 0) / 3), 0);
+    // 只从本章名单里挑；优先款（本章新登场的团子）排在前面
+    const pool = roster.filter(id => ITEMS[id].rarity === rarity);
+    const first = shuffled(pool.filter(id => prefer.includes(id)), rng);
+    const rest = shuffled(pool.filter(id => !prefer.includes(id)), rng);
     // 随机挑 kinds 款，每款先给 1 组，余下的逐组随机分给还没到上限的款
-    const picked = shuffled(pool, rng).slice(0, kinds);
+    const picked = [...first, ...rest].slice(0, kinds);
     const counts = picked.map(() => 1);
     Array.from({ length: groups - kinds }).forEach(() => {
       const open = counts.map((c, i) => (c < MAX_GROUPS_PER_KIND ? i : -1)).filter(i => i >= 0);
@@ -317,7 +498,7 @@ const BASE_LEVELS: LevelDef[] = [
     dolls: SET4, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 4 },  time: 52, swing: 1.7, tip: '团子变成 5 款了，槽位要省着用',
     dolls: SET5_EASY, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'score', n: 800 }, time: 56, swing: 1.75, tip: '独角兽超值 500 分，但很重哦',
+  { goal: { type: 'score', n: 800 }, time: 56, swing: 1.75, tip: '火龙果超值 500 分，但很重哦',
     dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 5 },  time: 58, swing: 1.8, tip: '彩虹团子可以替代任意一只',
     dolls: SET5_EASY, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
@@ -339,20 +520,32 @@ function genLevel(n: number): LevelDef {
   const rocks = Math.min(5, 2 + ch);
   const puffers = Math.min(3, 1 + Math.floor(ch / 2));
   const stars = ch >= 2 ? 2 : 1;
-  if (n % 5 === 0) {
-    return { goal: { type: 'groups', n: 7 }, time: 60, swing, kind: 'boss', tip: 'Boss 关：要消 7 组，抓紧时间',
-      dolls: SET6, rocks, puffers, stars, wilds: 0 };
-  }
-  if (n % 5 === 1 && n >= 11) {
-    return { goal: { type: 'groups', n: 5 }, time: 56, swing, kind: 'breather', tip: '喘口气：这关轻松一点',
-      dolls: SET4, rocks: Math.max(1, rocks - 1), puffers: Math.max(0, puffers - 1), stars, wilds: 2 };
-  }
+  // 第二期元素按章节登场：蜂蜜团子第 11 关起，弹弹泡第 17 关起，磁铁团子第 21 关起，订单干扰第 22 关起
+  const honey = n >= 11 ? 2 : 0;
+  const magnets = n >= 21 ? 2 : 0;
+  const bubbles = n >= 17 ? (n >= 26 ? 2 : 1) : 0;
   const tips: Record<number, string> = {
     9: '新章节：卡住了就用下面的道具',
+    11: '蜂蜜团子会粘住旁边一只一起上来',
     12: '订单关：只有订单上的团子才算数',
     14: '连击关：7 秒内连着消除才算连击',
+    17: '小心弹弹泡，钩子碰到会被弹回去',
+    21: '磁铁团子：抓起时把同款吸上来',
+    22: '订单外的团子爱往上游，别被骗了',
   };
-  const base = { swing, ...(tips[n] ? { tip: tips[n] } : {}), rocks, puffers, stars };
+  if (n % 5 === 0) {
+    // Boss 关只加阻碍不加帮手：弹弹泡多 1 个，磁铁团子不出现
+    return { goal: { type: 'groups', n: 7 }, time: 60, swing, kind: 'boss', tip: 'Boss 关：要消 7 组，抓紧时间',
+      dolls: SET6, rocks, puffers, stars, wilds: 0, honey: n >= 11 ? 1 : 0, bubbles: bubbles > 0 ? bubbles + 1 : 0 };
+  }
+  if (n % 5 === 1 && n >= 11) {
+    return { goal: { type: 'groups', n: 5 }, time: 56, swing, kind: 'breather', tip: tips[n] ?? '喘口气：这关轻松一点',
+      dolls: SET4, rocks: Math.max(1, rocks - 1), puffers: Math.max(0, puffers - 1), stars, wilds: 2, honey, magnets };
+  }
+  const base = {
+    swing, ...(tips[n] ? { tip: tips[n] } : {}), rocks, puffers, stars, honey, magnets, bubbles,
+    ...(n >= 22 && n % 5 === 2 ? { distract: true } : {}),
+  };
   if (n === 9) {
     return { ...base, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET5, wilds: 0 };
   }
@@ -377,12 +570,12 @@ export const LEVELS: LevelDef[] = [
 /** 按稀有度分层的生成高度区间（适配缩高后的池塘 y1=512） */
 const SPAWN_BANDS: Record<string, [number, number]> = {
   common: [257, 371], rare: [367, 474], legend: [434, 488],
-  rock: [340, 488], puffer: [295, 443], star: [259, 398], wild: [367, 470],
+  rock: [340, 488], puffer: [295, 443], star: [259, 398], wild: [367, 470], bubble: [280, 460],
 };
 /** 各类物品半径区间 */
 const SIZE_RANGE: Record<string, [number, number]> = {
   common: [16, 20], rare: [17, 22], legend: [22, 25],
-  rock: [18, 22], puffer: [16, 20], star: [12, 13], wild: [17, 20],
+  rock: [18, 22], puffer: [16, 20], star: [12, 13], wild: [17, 20], bubble: [17, 21],
 };
 
 /* ================================ 实体 ================================ */
@@ -419,6 +612,12 @@ export class PondItem {
   lift = 0;
   /** 结伴集合点与活动半径（homeR = 0 表示不结伴，全图漫游） */
   homeX = 0; homeY = 0; homeR = 0;
+  /** 蜂蜜团子：钩上来时粘住旁边一只一起上来 */
+  honey = false;
+  /** 磁铁团子：抓起时把池里最近的同款吸到浅水区 */
+  magnet = false;
+  /** 闪光团子：这款在乐园里合到 3 级后才会出现，消除得分翻倍、带回 2 级团子 */
+  shiny = false;
   private rng: Rng;
 
   constructor(typeId: ItemId, x: number, y: number, r: number, rng: Rng = Math.random) {
@@ -560,6 +759,8 @@ export interface ClawState {
   tremble: boolean;
   /** 本钩是否处于强力钩强化中 */
   powered: boolean;
+  /** 被蜂蜜团子粘着一起上来的另一只（没有为 null） */
+  buddy: PondItem | null;
 }
 
 /* ================================ 事件 ================================ */
@@ -567,7 +768,8 @@ export interface ClawState {
 export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminate' | 'slip' | 'explode'
   | 'star' | 'tick' | 'win' | 'fail' | 'rock' | 'splash' | 'starPop'
   | 'tap' | 'coin' | 'power' | 'shuffle' | 'wand' | 'hammer' | 'rescue' | 'pairHint' | 'progressHit'
-  | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash';
+  | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash'
+  | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny';
 
 /** 槽位消除时的单只团子 */
 export interface MergePoint { x: number; y: number; item: PondItem }
@@ -578,13 +780,13 @@ export interface MergePoint { x: number; y: number; item: PondItem }
 export type GameEvent =
   | { type: 'sfx'; name: SfxName; arg?: number }
   | { type: 'buzz'; ms: number }
-  | { type: 'burst'; preset: 'puffer' | 'clock' | 'land' | 'winConfetti' | 'winHearts' | 'revive' | 'hammer' | 'wand'; x: number; y: number; item?: PondItem }
-  | { type: 'ring'; preset: 'puffer' | 'clock' | 'hammer'; x: number; y: number }
+  | { type: 'burst'; preset: 'puffer' | 'clock' | 'land' | 'winConfetti' | 'winHearts' | 'revive' | 'hammer' | 'wand' | 'bubble' | 'honey'; x: number; y: number; item?: PondItem }
+  | { type: 'ring'; preset: 'puffer' | 'clock' | 'hammer' | 'magnet' | 'bubble'; x: number; y: number }
   | { type: 'ripple'; x: number; y: number }
   | { type: 'text'; style: 'score' | 'scoreBig' | 'combo' | 'rock' | 'time' | 'boom'; x: number; y: number; text: string }
   | { type: 'hookHit'; item: PondItem }
   | { type: 'slotKick'; idx: number }
-  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean; golden?: boolean }
+  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean; golden?: boolean; shiny?: boolean }
   | { type: 'fever'; on: boolean }
   | { type: 'tide'; on: boolean }
   | { type: 'crisis'; on: boolean }
@@ -593,7 +795,7 @@ export type GameEvent =
   | { type: 'prop'; id: PropId }
   | { type: 'scene'; scene: SceneName };
 
-export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign';
+export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy' | 'garden';
 export type FailReason = '' | 'full' | 'time';
 
 /** 同一关的连败记录（连败保护用） */
@@ -655,6 +857,10 @@ export interface GameOptions {
   emit?: (e: GameEvent) => void;
   /** 返回今天的日期（YYYY-MM-DD），每日签到用；缺省取本地时区，测试可注入 */
   today?: () => string;
+  /** 调起平台分享（微信 / 抖音 shareAppMessage）；返回是否真的调起了。缺省没有分享能力 */
+  share?: (title: string) => boolean;
+  /** 返回当前时间戳（毫秒），乐园离线产出用；缺省取 Date.now，测试可注入 */
+  now?: () => number;
 }
 
 /** 游戏逻辑主体 */
@@ -675,6 +881,10 @@ export class ClawGame {
   winScore = 0;
   /** 本关过关奖励金币数 */
   winCoins = 0;
+  /** 本关过关额外存进存钱罐的金币 */
+  winPiggy = 0;
+  /** 当前这局是不是每日挑战 */
+  daily = false;
   items: PondItem[] = [];
   tray: (PondItem | null)[] = Array(CONFIG.traySlots).fill(null);
   /** 「挪一挪」暂存区（点暂存区的团子放回槽里） */
@@ -726,7 +936,7 @@ export class ClawGame {
   hitStop = 0;
   claw: ClawState = {
     state: 'SWING', swingT: 0, x: CONFIG.W / 2, y: CONFIG.clawHomeY,
-    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false,
+    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
   };
 
   /** 本局生效的关卡定义 */
@@ -741,15 +951,28 @@ export class ClawGame {
   private tideWas = false;
   private schoolT = 0;
   private rng: Rng;
+  /** 平时用的随机源（每日挑战期间 rng 换成当天种子，结束后换回） */
+  private baseRng: Rng;
   private storage: KVStorage;
   private emitFn: (e: GameEvent) => void;
   private todayFn: () => string;
+  private shareFn: (title: string) => boolean;
+  private nowFn: () => number;
+  /** 本局凑三带回乐园的团子（过关全部带回；失败或中途退出带回一半） */
+  private runCatch: GardenDoll[] = [];
+  /** 上一次结算带回乐园的团子（结算面板与选关页飞入动画用） */
+  lastCatch: GardenDoll[] = [];
+  /** 本局池塘里出现了闪光组的款（开局提示卡用） */
+  shinyIds: DollId[] = [];
 
   constructor(opts: GameOptions = {}) {
     this.rng = opts.random ?? Math.random;
+    this.baseRng = this.rng;
+    this.shareFn = opts.share ?? (() => false);
     this.storage = opts.storage ?? new MemoryStorage();
     this.emitFn = opts.emit ?? (() => {});
     this.todayFn = opts.today ?? localToday;
+    this.nowFn = opts.now ?? (() => Date.now());
     // 新版本背包迁移/首启初始化：老存档保留金币并重置为四件套初始道具
     if (this.storage.getItem('tt_init2') === null) {
       if (this.storage.getItem('tt_coins') === null) this.coins = ECONOMY.startCoins;
@@ -827,8 +1050,9 @@ export class ClawGame {
     return [power > 0 ? `强力抓 ${power} 钩` : '', time > 0 ? `+${time} 秒` : '', wild > 0 ? `万能团子 +${wild}` : '']
       .filter(Boolean).join('、');
   }
-  /** 放弃没打完的一局：连胜清零 */
+  /** 放弃没打完的一局：连胜清零；这局凑三的团子带回一半进乐园 */
   private abandonRun(): void {
+    this.flushCatch(GARDEN.failKeep);
     if (this.runOpen && this.winStreak > 0) this.winStreak = 0;
     this.runOpen = false;
   }
@@ -842,6 +1066,314 @@ export class ClawGame {
     }
   }
   private set sign(v: SignRec) { this.storage.setItem('tt_sign', JSON.stringify(v)); }
+  /** 存钱罐里的金币 */
+  get piggy(): number {
+    const n = parseInt(this.storage.getItem('tt_piggy') ?? '0', 10);
+    return Number.isFinite(n) ? Math.max(0, n) : 0;
+  }
+  private set piggy(v: number) { this.storage.setItem('tt_piggy', String(Math.max(0, Math.min(CONFIG.piggyCap, Math.floor(v))))); }
+  /** 存钱罐能不能打开了 */
+  get piggyReady(): boolean { return this.piggy >= CONFIG.piggyOpenMin; }
+  /** 贴纸册存档 */
+  private get stickerRec(): StickerRec {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_stickers') ?? 'null') as Partial<StickerRec> | null;
+      return { bought: raw?.bought ?? [], claimed: raw?.claimed ?? [] };
+    } catch {
+      return { bought: [], claimed: [] };
+    }
+  }
+  private set stickerRec(v: StickerRec) { this.storage.setItem('tt_stickers', JSON.stringify(v)); }
+  /** 第 page 章累计星星 */
+  chapterStars(page: number): number {
+    const stars = this.stars;
+    return Array.from({ length: STICKERS_PER_PAGE }, (_, k) => stars[page * STICKERS_PER_PAGE + k] ?? 0).reduce((a, b) => a + b, 0);
+  }
+  /** 贴纸 id（page * 5 + k）是否已拥有：本章星星够了，或用金币换过 */
+  stickerOwned(id: number): boolean {
+    const page = Math.floor(id / STICKERS_PER_PAGE);
+    const k = id % STICKERS_PER_PAGE;
+    return this.chapterStars(page) >= STICKER_STARS[k] || this.stickerRec.bought.indexOf(id) >= 0;
+  }
+  /** 一页是否贴满 */
+  pageDone(page: number): boolean {
+    return Array.from({ length: STICKERS_PER_PAGE }, (_, k) => page * STICKERS_PER_PAGE + k).every(id => this.stickerOwned(id));
+  }
+  /** 这页的整页奖励是否已领 */
+  pageClaimed(page: number): boolean { return this.stickerRec.claimed.indexOf(page) >= 0; }
+  /** 有没有贴满但还没领奖的页（选关页底栏红点） */
+  get stickerClaimable(): boolean {
+    return Array.from({ length: STICKER_PAGES }, (_, p) => p).some(p => this.pageDone(p) && !this.pageClaimed(p));
+  }
+  /** 已拥有的贴纸总数 */
+  get stickerCount(): number {
+    return Array.from({ length: STICKER_PAGES * STICKERS_PER_PAGE }, (_, id) => id).filter(id => this.stickerOwned(id)).length;
+  }
+  /** 每日挑战存档（日期不是今天时视为今天还没打） */
+  get dailyRec(): DailyRec {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_daily') ?? 'null') as Partial<DailyRec> | null;
+      const today = this.todayFn();
+      return raw?.day === today ? { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 } : { day: today, best: 0, wins: 0 };
+    } catch {
+      return { day: this.todayFn(), best: 0, wins: 0 };
+    }
+  }
+  private set dailyRec(v: DailyRec) { this.storage.setItem('tt_daily', JSON.stringify(v)); }
+  /* ------------------------------ 团子乐园 ------------------------------ */
+  /** 乐园存档（缺字段时按空乐园补齐） */
+  private get garden(): GardenRec {
+    const empty: GardenRec = {
+      slots: Array(GARDEN_SLOTS).fill(null), basket: [], pending: 0, last: 0, best: {}, fresh: 0, visited: false,
+    };
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_garden') ?? 'null') as Partial<GardenRec> | null;
+      if (!raw) return empty;
+      const valid = (d: GardenDoll | null | undefined): d is GardenDoll => !!d && DOLL_IDS.indexOf(d.id) >= 0 && d.tier >= 1;
+      return {
+        slots: Array.from({ length: GARDEN_SLOTS }, (_, i) => (valid(raw.slots?.[i]) ? raw.slots?.[i] ?? null : null)),
+        basket: (raw.basket ?? []).filter(valid),
+        pending: raw.pending ?? 0,
+        last: raw.last ?? 0,
+        best: raw.best ?? {},
+        fresh: raw.fresh ?? 0,
+        visited: raw.visited ?? false,
+      };
+    } catch {
+      return empty;
+    }
+  }
+  private set garden(v: GardenRec) { this.storage.setItem('tt_garden', JSON.stringify(v)); }
+
+  /** 草地 16 个落脚点（只读副本） */
+  get gardenSlots(): (GardenDoll | null)[] { return this.garden.slots; }
+  /** 门口篮子（只读副本） */
+  get gardenBasket(): GardenDoll[] { return this.garden.basket; }
+  /** 上次进乐园以后新住进来的只数 */
+  get gardenFresh(): number { return this.garden.fresh; }
+  /** 乐园入口是否已开放：第 1 关过关后（或已经进过乐园） */
+  get gardenOpen(): boolean { return this.unlock >= 2 || this.garden.visited; }
+  /** 是否还没进过乐园（选关页小屋的首次引导用） */
+  get gardenNew(): boolean { return !this.garden.visited; }
+  /** 某款团子达到过的最高等级（0 = 还没有） */
+  gardenBest(id: DollId): number { return this.garden.best[id] ?? 0; }
+  /** 这款团子的闪光组是否已解锁 */
+  shinyUnlocked(id: DollId): boolean { return this.gardenBest(id) >= GARDEN.shinyFrom; }
+  /** 草地上所有团子每小时一共产多少金币（篮子里的不产） */
+  get gardenRate(): number {
+    return this.garden.slots.filter((d): d is GardenDoll => !!d).reduce((sum, d) => sum + gardenRateOf(d), 0);
+  }
+  /** 此刻可以领的金币（含上次结算后到现在新产的，封顶 capHours 小时的产量） */
+  get gardenCoins(): number { return Math.floor(this.settled(this.garden).pending); }
+  /** 有没有能合成的团子（草地 + 篮子里同款同级凑够 3 只） */
+  get gardenCanMerge(): boolean { return this.mergeGroup(this.garden) !== null; }
+
+  /** 结算离线产出：把上次结算到现在的产量加进 pending（不写存档，返回新记录） */
+  private settled(rec: GardenRec): GardenRec {
+    const now = this.nowFn();
+    if (rec.last <= 0) return { ...rec, last: now };
+    const rate = rec.slots.filter((d): d is GardenDoll => !!d).reduce((sum, d) => sum + gardenRateOf(d), 0);
+    const hours = Math.max(0, now - rec.last) / 3600000;
+    const cap = rate * GARDEN.capHours;
+    // 已经超过上限就不再涨，但也不扣（合成后产量变低时，已攒的照样能领）
+    const pending = rec.pending >= cap ? rec.pending : Math.min(cap, rec.pending + rate * hours);
+    return { ...rec, pending, last: now };
+  }
+
+  /** 找一组能合成的团子（同款同级 3 只，优先等级低的），返回它们的位置；没有则为 null */
+  private mergeGroup(rec: GardenRec): MergeGroup | null {
+    type Pos = { slot: number; basket: number; d: GardenDoll };
+    const all: Pos[] = [
+      ...rec.slots.map((d, i) => ({ slot: i, basket: -1, d })).filter((p): p is Pos => !!p.d),
+      ...rec.basket.map((d, i) => ({ slot: -1, basket: i, d })),
+    ].filter(p => p.d.tier < GARDEN_MAX_TIER);
+    const groups = all.reduce((m, p) => {
+      const key = `${p.d.tier}:${p.d.id}`;
+      return m.set(key, [...(m.get(key) ?? []), p]);
+    }, new Map<string, Pos[]>());
+    const hit = Array.from(groups.values()).filter(g => g.length >= 3).sort((a, b) => a[0].d.tier - b[0].d.tier)[0];
+    if (!hit) return null;
+    // 草地上的优先参与合成（腾出篮子），结果落在草地上
+    const at = [...hit].sort((a, b) => Number(b.slot >= 0) - Number(a.slot >= 0)).slice(0, 3);
+    return { id: hit[0].d.id, tier: hit[0].d.tier, at: at.map(({ slot, basket }) => ({ slot, basket })) };
+  }
+
+  /** 把一组 3 只合成高一级：rec 原地不变，返回新记录与这一步的结果 */
+  private applyMerge(rec: GardenRec, g: MergeGroup, target?: number): { rec: GardenRec; step: GardenMergeStep } {
+    const slotIdxs = g.at.filter(p => p.slot >= 0).map(p => p.slot);
+    const basketIdxs = g.at.filter(p => p.basket >= 0).map(p => p.basket);
+    const dest = target !== undefined && slotIdxs.indexOf(target) >= 0 ? target : slotIdxs[0] ?? -1;
+    const tier = g.tier + 1;
+    const made: GardenDoll = { id: g.id, tier };
+    const slots = rec.slots.map((d, i) => (i === dest ? made : slotIdxs.indexOf(i) >= 0 ? null : d));
+    const basket = [...rec.basket.filter((_, i) => basketIdxs.indexOf(i) < 0), ...(dest < 0 ? [made] : [])];
+    const best = { ...rec.best, [g.id]: Math.max(rec.best[g.id] ?? 0, tier) };
+    return { rec: { ...rec, slots, basket, best }, step: { id: g.id, tier, slot: dest } };
+  }
+
+  /** 合成后的提示：第一次合到某个等级、解锁闪光 */
+  private mergeToast(before: GardenRec, steps: GardenMergeStep[]): void {
+    const unlocked = DOLL_IDS.filter(id => (before.best[id] ?? 0) < GARDEN.shinyFrom && steps.some(s => s.id === id && s.tier >= GARDEN.shinyFrom));
+    if (unlocked.length > 0) {
+      this.emit({ type: 'toast', text: `解锁闪光${unlocked.map(id => ITEMS[id].name).join('、')}：池塘里会出现闪光组啦` });
+      this.sfx('shiny');
+    }
+  }
+
+  /** 把带回来的团子放进乐园：先进篮子；篮子满了换成金币 */
+  private addToGarden(dolls: GardenDoll[]): void {
+    if (dolls.length === 0) return;
+    const rec = this.garden;
+    const room = Math.max(0, GARDEN.basketCap - rec.basket.length);
+    const kept = dolls.slice(0, room);
+    const extra = dolls.slice(room).reduce((sum, d) => sum + d.tier * GARDEN.overflowCoins, 0);
+    this.garden = { ...rec, basket: [...rec.basket, ...kept], fresh: rec.fresh + kept.length };
+    if (extra > 0) {
+      this.coins += extra;
+      this.emit({ type: 'toast', text: `乐园篮子满啦，多出来的团子换成 ${extra} 金币` });
+    }
+  }
+
+  /** 本局带回的团子结算进乐园（keep = 带回比例；失败 / 中途退出至少带回 1 只） */
+  private flushCatch(keep: number): void {
+    const all = this.runCatch;
+    this.runCatch = [];
+    if (all.length === 0) return;
+    const n = keep >= 1 ? all.length : Math.max(1, Math.floor(all.length * keep));
+    // 带不全时优先留下等级高的（闪光组带回的 2 级团子）
+    const kept = [...all].sort((a, b) => b.tier - a.tier).slice(0, n);
+    this.lastCatch = kept;
+    this.flyCatch = [...this.flyCatch, ...kept];
+    this.addToGarden(kept);
+  }
+  /** 本局目前凑到的团子数，以及按 keep 比例结算时能带回几只（失败面板预览用） */
+  catchPreview(keep = GARDEN.failKeep): { all: number; kept: number } {
+    const all = this.runCatch.length;
+    return { all, kept: all === 0 ? 0 : keep >= 1 ? all : Math.max(1, Math.floor(all * keep)) };
+  }
+  /** 等着在选关页飞进小屋的团子（表现层取走后清空） */
+  private flyCatch: GardenDoll[] = [];
+  /** 表现层取走要飞进小屋的团子 */
+  takeFlyCatch(): GardenDoll[] {
+    const out = this.flyCatch;
+    this.flyCatch = [];
+    return out;
+  }
+
+  /** 进入乐园：结算离线产出；第一次进来送见面礼 */
+  goGarden(): void {
+    const rec = this.settled(this.garden);
+    const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (): GardenDoll => ({ id: GARDEN.gift.id, tier: 1 }));
+    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true };
+    this.setScene('garden');
+  }
+
+  /** 点篮子：把篮子里第一只放到草地第一个空位，返回落脚点（草地满 / 篮子空时返回 -1） */
+  gardenPlace(): number {
+    if (this.scene !== 'garden') return -1;
+    const rec = this.settled(this.garden);
+    const [first, ...rest] = rec.basket;
+    if (!first) return -1;
+    const slot = rec.slots.findIndex(d => d === null);
+    if (slot < 0) {
+      this.emit({ type: 'toast', text: '草地站满啦，先合成腾点地方' });
+      this.sfx('gardenNo');
+      return -1;
+    }
+    this.garden = { ...rec, slots: rec.slots.map((d, i) => (i === slot ? first : d)), basket: rest };
+    this.sfx('gardenPlace');
+    return slot;
+  }
+
+  /** 拖动团子换位置（目标格有团子就互换） */
+  gardenMove(from: number, to: number): boolean {
+    if (this.scene !== 'garden' || from === to) return false;
+    const rec = this.garden;
+    if (!rec.slots[from] || to < 0 || to >= GARDEN_SLOTS) return false;
+    const slots = rec.slots.map((d, i) => (i === from ? rec.slots[to] : i === to ? rec.slots[from] : d));
+    this.garden = { ...rec, slots };
+    return true;
+  }
+
+  /**
+   * 拖一只团子到另一只同款同级团子身上：草地或篮子里还有第 3 只就合成，结果落在被拖到的那一格。
+   * 凑不齐或款式 / 等级不同时返回 null（表现层让两只弹开）
+   */
+  gardenMerge(from: number, to: number): GardenMergeStep | null {
+    if (this.scene !== 'garden' || from === to) return null;
+    const rec = this.settled(this.garden);
+    const a = rec.slots[from], b = rec.slots[to];
+    if (!a || !b || a.id !== b.id || a.tier !== b.tier || a.tier >= GARDEN_MAX_TIER) return null;
+    // 被拖的两只必须参与，第 3 只先在草地上找，再到篮子里找
+    const same = (d: GardenDoll | null) => !!d && d.id === a.id && d.tier === a.tier;
+    const slot3 = rec.slots.findIndex((d, i) => i !== from && i !== to && same(d));
+    const basket3 = slot3 >= 0 ? -1 : rec.basket.findIndex(same);
+    const third = slot3 >= 0 ? { slot: slot3, basket: -1 } : basket3 >= 0 ? { slot: -1, basket: basket3 } : null;
+    if (!third) {
+      this.sfx('gardenNo');
+      this.emit({ type: 'toast', text: `还差 1 只${ITEMS[a.id].name}` });
+      return null;
+    }
+    const g = { id: a.id, tier: a.tier, at: [{ slot: from, basket: -1 }, { slot: to, basket: -1 }, third] };
+    const { rec: next, step } = this.applyMerge(rec, g, to);
+    this.garden = next;
+    this.sfx('gardenMerge', step.tier);
+    this.mergeToast(rec, [step]);
+    return step;
+  }
+
+  /** 一键合成：把能合的全部合完（含连锁），返回每一步的结果 */
+  gardenMergeAll(): GardenMergeStep[] {
+    if (this.scene !== 'garden') return [];
+    const start = this.settled(this.garden);
+    const run = (rec: GardenRec, steps: GardenMergeStep[]): { rec: GardenRec; steps: GardenMergeStep[] } => {
+      const g = this.mergeGroup(rec);
+      if (!g) return { rec, steps };
+      const r = this.applyMerge(rec, g);
+      return run(r.rec, [...steps, r.step]);
+    };
+    const { rec, steps } = run(start, []);
+    if (steps.length === 0) {
+      this.emit({ type: 'toast', text: '还没有能合成的团子，去池塘多捞几只吧' });
+      return [];
+    }
+    // 结果落在篮子里的，草地有空位就顺手放出来
+    const free = rec.slots.map((d, i) => (d ? -1 : i)).filter(i => i >= 0);
+    const fromBasket = rec.basket.slice(0, free.length);
+    const placed = { ...rec, slots: rec.slots.map((d, i) => d ?? fromBasket[free.indexOf(i)] ?? null), basket: rec.basket.slice(fromBasket.length) };
+    this.garden = placed;
+    this.mergeToast(start, steps);
+    return steps;
+  }
+
+  /** 点掉草地上冒出来的小花 / 露珠：+1 金币 */
+  gardenPickFlower(): number {
+    if (this.scene !== 'garden') return 0;
+    this.coins += 1;
+    this.sfx('coin');
+    return 1;
+  }
+
+  /** 领取乐园攒下的金币，返回领了多少 */
+  gardenCollect(): number {
+    if (this.scene !== 'garden') return 0;
+    const rec = this.settled(this.garden);
+    const n = Math.floor(rec.pending);
+    if (n <= 0) return 0;
+    this.garden = { ...rec, pending: rec.pending - n };
+    this.coins += n;
+    this.sfx('piggy');
+    return n;
+  }
+
+  /** 今天的每日挑战用哪一关做模板（同一天所有人一样：第 9~29 关里的普通关） */
+  dailyLevelIdx(): number {
+    const pool = LEVELS.map((lv, i) => ({ lv, i })).filter(({ lv, i }) => i >= 8 && !lv.kind).map(({ i }) => i);
+    return pool[hashStr(this.todayFn()) % pool.length];
+  }
+  /** 当前这局的名字（HUD / 暂停卡 / 结算面板用） */
+  get levelLabel(): string { return this.daily ? '每日挑战' : `第 ${this.levelIdx + 1} 关`; }
+
   /** 今天是否还没签到 */
   get canSign(): boolean { return this.sign.day !== this.todayFn(); }
   /** 本轮已签到天数（0~7）：签满一轮后，到下一个可签到的日子才归零重新开始 */
@@ -878,9 +1410,14 @@ export class ClawGame {
   hasPondDolls(): boolean {
     return this.items.some(it => it.state === 'pond' && (it.type.kind === 'doll' || it.type.kind === 'wild'));
   }
-  /** 池塘中是否存在石头或河豚障碍物 */
+  /** 池塘中是否存在石头、炸弹团子或弹弹泡这类障碍物（清障锤能敲掉） */
   hasObstacles(): boolean {
-    return this.items.some(it => it.state === 'pond' && (it.type.kind === 'rock' || it.type.kind === 'puffer'));
+    return this.items.some(it => it.state === 'pond' && ClawGame.isObstacle(it));
+  }
+  /** 是否为清障锤能敲掉、洗牌时沉底的障碍物 */
+  static isObstacle(it: PondItem): boolean {
+    const { kind } = it.type;
+    return kind === 'rock' || kind === 'puffer' || kind === 'bubble';
   }
   /** 当前是否可以使用魔法棒凑出一组消除 */
   canWand(): boolean {
@@ -972,16 +1509,106 @@ export class ClawGame {
     this.shopAdUsed = false;
     this.setScene('shop');
   }
-  /** 进入团子图鉴 */
-  goCodex(): void { this.setScene('codex'); }
+  /** 图鉴是从哪里打开的（返回时回到那里） */
+  codexFrom: 'levels' | 'garden' = 'levels';
+  /** 进入团子图鉴（从乐园进来的，返回时回乐园） */
+  goCodex(): void {
+    this.codexFrom = this.scene === 'garden' ? 'garden' : 'levels';
+    this.setScene('codex');
+  }
+  /** 离开图鉴 */
+  leaveCodex(): void {
+    if (this.codexFrom === 'garden') this.setScene('garden');
+    else this.goLevels();
+  }
   /** 打开每日签到（盖在选关页上的卡片） */
   goSign(): void { this.setScene('sign'); }
+  /** 打开手账贴纸册 */
+  goStickers(): void { this.setScene('stickers'); }
+  /** 打开存钱罐（盖在选关页上的卡片） */
+  goPiggy(): void { this.setScene('piggy'); }
+
+  /** 贴纸册：没攒够星星的贴纸用金币换 */
+  buySticker(id: number): boolean {
+    if (this.scene !== 'stickers' || id < 0 || id >= STICKER_PAGES * STICKERS_PER_PAGE || this.stickerOwned(id)) return false;
+    if (this.coins < ECONOMY.stickerPrice) {
+      this.emit({ type: 'toast', text: '金币不够啦，去攒点星星吧' });
+      return false;
+    }
+    this.coins -= ECONOMY.stickerPrice;
+    const rec = this.stickerRec;
+    this.stickerRec = { ...rec, bought: [...rec.bought, id] };
+    this.sfx('sticker');
+    return true;
+  }
+
+  /** 贴纸册：领取贴满一整页的奖励（每页一次） */
+  claimPage(page: number): boolean {
+    if (this.scene !== 'stickers' || !this.pageDone(page) || this.pageClaimed(page)) return false;
+    const { prop, n } = ECONOMY.pageReward;
+    const inv = this.props;
+    this.props = { ...inv, [prop]: inv[prop] + n };
+    const rec = this.stickerRec;
+    this.stickerRec = { ...rec, claimed: [...rec.claimed, page] };
+    this.sfx('rescue');
+    this.emit({ type: 'toast', text: `贴满一页：${PROPS[prop].name} ×${n}` });
+    return true;
+  }
+
+  /** 存钱罐：攒够后看广告打开（演示版直接打开），金币全部到账 */
+  openPiggy(): boolean {
+    if (this.scene !== 'piggy') return false;
+    const n = this.piggy;
+    if (n < CONFIG.piggyOpenMin) {
+      this.emit({ type: 'toast', text: `攒到 ${CONFIG.piggyOpenMin} 金币才能打开` });
+      return false;
+    }
+    this.coins += n;
+    this.piggy = 0;
+    this.sfx('piggy');
+    this.emit({ type: 'toast', text: `演示：看完广告，存钱罐 ${n} 金币到账` });
+    return true;
+  }
+
+  /** 失败面板「分享求助」：调起平台分享；每天第一次分享送 1 个挪一挪 */
+  shareHelp(): boolean {
+    if (this.scene !== 'fail') return false;
+    const title = `我在${this.levelLabel}卡住了，${this.failGap().text}，快来帮我捞团子！`;
+    const shared = this.shareFn(title);
+    const today = this.todayFn();
+    const first = this.storage.getItem('tt_share') !== today;
+    if (first) {
+      this.storage.setItem('tt_share', today);
+      const inv = this.props;
+      this.props = { ...inv, undo: inv.undo + 1 };
+    }
+    this.sfx('coin');
+    this.emit({
+      type: 'toast',
+      text: `${shared ? '已分享' : '演示：已分享'}${first ? '，送你 1 个挪一挪' : '（每天只送一次道具）'}`,
+    });
+    return true;
+  }
+
+  /** 开始今天的每日挑战：同一天所有人用同一个随机种子打同一关（不弹准备卡、没有连胜奖励和连败保护） */
+  startDaily(): void {
+    const idx = this.dailyLevelIdx();
+    this.startLevel(idx, {}, seededRandom(hashStr(`daily-${this.todayFn()}`)));
+  }
+
+  /** 重开这一局（每日挑战重开还是今天的挑战） */
+  restart(): void {
+    if (this.daily) this.startDaily();
+    else this.startLevel(this.levelIdx);
+  }
 
   /** 生成本局生效的关卡：随机出团子配比；同一关连败后加时并去掉一款团子 */
   private buildLevel(idx: number): LevelDef {
-    const base: LevelDef = { ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng) };
+    // 只从本章名单里抽；章节头两关优先让本章新团子露面
+    const fresh = idx % CHAPTER_LEVELS < 2 ? newDollsOf(idx) : [];
+    const base: LevelDef = { ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng, rosterOf(idx), fresh) };
     const { lv, n } = this.streak;
-    this.eased = lv === idx && n >= CONFIG.streakEaseFrom;
+    this.eased = !this.daily && lv === idx && n >= CONFIG.streakEaseFrom;
     if (!this.eased) return base;
     type Dolls = Partial<Record<DollId, number>>;
     const groupsOf = (d: Dolls) => DOLL_IDS.reduce((sum, id) => sum + Math.floor((d[id] ?? 0) / 3), 0);
@@ -1008,12 +1635,25 @@ export class ClawGame {
   private withOrder(lv: LevelDef): LevelDef {
     if (lv.goal.type !== 'order') return lv;
     const order = makeOrder(lv.dolls, lv.goal.n, this.rng);
-    return { ...lv, goal: { type: 'order', n: order.reduce((sum, l) => sum + l.n, 0), order } };
+    const goal: LevelGoal = { type: 'order', n: order.reduce((sum, l) => sum + l.n, 0), order };
+    if (!lv.distract) return { ...lv, goal };
+    // 订单干扰：订单外的某一款多 1 组（每款仍是 3 的倍数，且不超过单款上限）
+    const outside = DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) > 0 && (lv.dolls[id] ?? 0) < MAX_GROUPS_PER_KIND * 3
+      && !order.some(l => l.id === id));
+    const extra = outside[Math.floor(this.rng() * outside.length)];
+    return extra ? { ...lv, goal, dolls: { ...lv.dolls, [extra]: (lv.dolls[extra] ?? 0) + 3 } } : { ...lv, goal };
+  }
+
+  /** 订单干扰关里，这只是不是订单外的团子（平时偏爱浅水区） */
+  private isDistractor(it: PondItem): boolean {
+    const { goal, distract } = this.level;
+    return !!distract && it.type.kind === 'doll' && !(goal.order ?? []).some(l => l.id === it.typeId);
   }
 
   /** 抽本局词条：连败保护与喘息关只出温和的，且不与上一局相同 */
   private pickMod(idx: number, lv: LevelDef): ModId | null {
     if (this.forceMod !== undefined) return this.forceMod;
+    if (this.daily) return MOD_IDS[Math.floor(this.rng() * MOD_IDS.length)];   // 每日挑战不看上一局，保证同一天词条一致
     if (idx + 1 < CONFIG.modFromLevel) return null;
     const gentleOnly = this.eased || lv.kind === 'breather';
     const pool = MOD_IDS.filter(id => id !== this.lastMod && (!gentleOnly || MODS[id].gentle));
@@ -1043,13 +1683,16 @@ export class ClawGame {
   }
 
   /** 开始第 idx 关（0 起） */
-  startLevel(idx: number, boosts: Partial<Record<BoostId, boolean>> = {}): void {
+  startLevel(idx: number, boosts: Partial<Record<BoostId, boolean>> = {}, dailyRng?: Rng): void {
     // 上一局没打完就开新局（重开 / 失败后放弃）= 连胜中断
     this.abandonRun();
     this.levelIdx = idx;
+    // 每日挑战：这一局整局用当天的种子，所有人开局一样；普通关换回平时的随机源
+    this.daily = !!dailyRng;
+    this.rng = dailyRng ?? this.baseRng;
     const base = this.withOrder(this.buildLevel(idx));
-    // 开局连胜奖励 + 局前准备卡加成：加时、多放万能团子（万能团子不影响每款 3 的倍数）
-    const bonus = ClawGame.streakReward(this.winStreak);
+    // 开局连胜奖励 + 局前准备卡加成：加时、多放万能团子（万能团子不影响每款 3 的倍数）；每日挑战人人一样，不吃连胜
+    const bonus = ClawGame.streakReward(this.daily ? 0 : this.winStreak);
     this.streakBonus = bonus.tier;
     const lv: LevelDef = {
       ...base,
@@ -1057,7 +1700,7 @@ export class ClawGame {
       wilds: base.wilds + bonus.wild + (boosts.wild ? 1 : 0),
     };
     this.active = lv;
-    this.runOpen = true;
+    this.runOpen = !this.daily;   // 每日挑战不影响连胜
     this.comboT = 0; this.feverT = 0; this.crisisT = 0; this.clearT = 0;
     this.peakTray = 0; this.failCounted = false;
     this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 1;
@@ -1065,10 +1708,11 @@ export class ClawGame {
     this.reviveUsed = false; this.failReason = '';
     this.items = []; this.tray = Array(CONFIG.traySlots).fill(null);
     this.stash = Array(CONFIG.stashSlots).fill(null);
+    this.runCatch = []; this.lastCatch = [];
     this.powerLeft = bonus.power;
     this.slipBanner = 0; this.tutorT = idx === 0 ? 3.5 : (lv.tip ? 3 : 1.6);
     this.hitStop = 0;
-    Object.assign(this.claw, { state: 'SWING', grabbed: null, openAngle: 1, slipAtY: null, tremble: false, powered: false });
+    Object.assign(this.claw, { state: 'SWING', grabbed: null, buddy: null, openAngle: 1, slipAtY: null, tremble: false, powered: false });
 
     // 生成物品：位置随机采样 + 碰撞排斥
     const P = CONFIG.pond;
@@ -1088,8 +1732,15 @@ export class ClawGame {
     (Object.keys(lv.dolls) as DollId[]).forEach(typeId => {
       Array.from({ length: lv.dolls[typeId] ?? 0 }).forEach(() => spawnOne(typeId, ITEMS[typeId].rarity as string));
     });
-    const extras: [ItemId, number][] = [['rock', lv.rocks], ['puffer', lv.puffers], ['star', lv.stars], ['wild', lv.wilds]];
+    const extras: [ItemId, number][] = [
+      ['rock', lv.rocks], ['puffer', lv.puffers], ['star', lv.stars], ['wild', lv.wilds], ['bubble', lv.bubbles ?? 0],
+    ];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
+    // 蜂蜜 / 磁铁是团子身上的属性：从普通团子里随机挑，同一只不会两样都有
+    const plain = shuffled(this.items.filter(it => it.type.kind === 'doll'), this.rng);
+    plain.slice(0, lv.honey ?? 0).forEach(it => { it.honey = true; });
+    plain.slice(lv.honey ?? 0, (lv.honey ?? 0) + (lv.magnets ?? 0)).forEach(it => { it.magnet = true; });
+    this.markShiny();
 
     // 局内词条
     this.mod = this.pickMod(idx, lv);
@@ -1099,18 +1750,40 @@ export class ClawGame {
     this.goldenId = this.mod === 'golden' ? kinds[Math.floor(this.rng() * kinds.length)] : null;
     if (this.mod === 'school') this.retargetSchools();
     if (this.mod) this.tutorT = Math.max(this.tutorT, 3.2);   // 开局提示卡多留一会儿，够看完词条说明
+    this.refreshAssist();   // 订单干扰：订单外的团子一开局就往浅水区游
 
     this.setScene('play');
     // 连败保护第二档：开局送 1 个魔法棒（每轮连败只送一次）
     const s = this.streak;
-    if (s.lv === idx && s.n >= CONFIG.streakGiftFrom && !s.gift) {
+    if (this.daily) {
+      // 每日挑战不送连败 / 连胜奖励；说明文字由开局提示卡显示，这里不再弹重复的 toast
+    } else if (s.lv === idx && s.n >= CONFIG.streakGiftFrom && !s.gift) {
       const inv = this.props;
       this.props = { ...inv, wand: inv.wand + 1 };
       this.streak = { ...s, gift: true };
       this.emit({ type: 'toast', text: '送你 1 个魔法棒，加油' });
     } else if (bonus.tier > 0) {
       this.emit({ type: 'toast', text: `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak)}` });
+    } else if (this.shinyIds.length > 0) {
+      this.emit({ type: 'toast', text: `闪光${this.shinyIds.map(id => ITEMS[id].name).join('、')}出现了！` });
     }
+    if (this.shinyIds.length > 0) this.sfx('shiny');
+  }
+
+  /**
+   * 闪光组：乐园里合到 3 级的款，池里每 3 只一组按概率整组变闪光（同组一起闪，保证凑得齐）。
+   * 用平时的随机源判定，不打乱每日挑战的种子序列；每日挑战人人一样，不出闪光
+   */
+  private markShiny(): void {
+    this.shinyIds = [];
+    if (this.daily) return;
+    DOLL_IDS.filter(id => this.shinyUnlocked(id)).forEach(id => {
+      const mates = this.items.filter(it => it.typeId === id);
+      const groups = Array.from({ length: Math.floor(mates.length / 3) }, (_, k) => mates.slice(k * 3, k * 3 + 3));
+      const hit = groups.filter(() => this.baseRng() < GARDEN.shinyChance);
+      hit.forEach(g => g.forEach(it => { it.shiny = true; }));
+      if (hit.length > 0) this.shinyIds = [...this.shinyIds, id];
+    });
   }
 
   /** 钩子是否正在干活（下落 / 闭合 / 拉升）或有团子正飞向槽位 */
@@ -1128,7 +1801,8 @@ export class ClawGame {
       .map(it => it.typeId);
     this.items.forEach(it => {
       if (!it.isRoamer()) return;
-      const lift = on ? ((it.type.kind === 'wild' || wanted.indexOf(it.typeId) >= 0) ? 1 : -1) : tide ? 1 : 0;
+      const lift = on ? ((it.type.kind === 'wild' || wanted.indexOf(it.typeId) >= 0) ? 1 : -1)
+        : tide || this.isDistractor(it) ? 1 : 0;
       if (lift === it.lift) return;
       it.lift = lift;
       if (lift > 0 && it.state === 'pond') {   // 需要的团子立刻改道上浮
@@ -1334,7 +2008,7 @@ export class ClawGame {
         targetIds = counts.slice(0, 2).map(x => x.d);
       }
       const isWanted = (it: PondItem) => it.type.kind === 'wild' || targetIds.indexOf(it.typeId as DollId) >= 0;
-      const isObs = (it: PondItem) => it.type.kind === 'rock' || it.type.kind === 'puffer';
+      const isObs = (it: PondItem) => ClawGame.isObstacle(it);
       const wanted = pondItems.filter(isWanted);
       const obstacles = pondItems.filter(isObs);
       const others = pondItems.filter(it => !isWanted(it) && !isObs(it));
@@ -1372,7 +2046,7 @@ export class ClawGame {
       this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, plan.pondItems, 'wand');
       this.sfx('wand');
     } else if (id === 'hammer') {
-      const obstacles = this.items.filter(it => it.state === 'pond' && (it.type.kind === 'rock' || it.type.kind === 'puffer'));
+      const obstacles = this.items.filter(it => it.state === 'pond' && ClawGame.isObstacle(it));
       obstacles.forEach(it => {
         this.emit({ type: 'burst', preset: 'hammer', x: it.x, y: it.y });
         this.emit({ type: 'ring', preset: 'hammer', x: it.x, y: it.y });
@@ -1458,17 +2132,29 @@ export class ClawGame {
       this.maxCombo >= CONFIG.starCombo,
     ];
     this.winStars = Math.max(1, this.winCrit.filter(Boolean).length);
-    this.streak = { lv: -1, n: 0, gift: false };
-    this.winStreak = this.winStreak + 1;
-    this.runOpen = false;
     this.winScore = this.score + Math.floor(this.timeLeft) * 10;   // 剩余时间奖励
     this.score = this.winScore;
-    this.unlock = Math.max(this.unlock, Math.min(this.levelIdx + 2, LEVELS.length));
-    const stars = this.stars;
-    stars[this.levelIdx] = Math.max(stars[this.levelIdx] ?? 0, this.winStars);
-    this.stars = stars;
-    this.winCoins = 20 + this.winStars * 15 + Math.floor(this.winScore / 100);
+    if (this.daily) {
+      // 每日挑战：不动关卡进度与连胜；当天第一次过关奖励多，之后只给一点
+      const rec = this.dailyRec;
+      this.winCoins = rec.wins === 0 ? CONFIG.dailyReward : CONFIG.dailyRetryCoins;
+      this.dailyRec = { ...rec, best: Math.max(rec.best, this.winScore), wins: rec.wins + 1 };
+    } else {
+      this.streak = { lv: -1, n: 0, gift: false };
+      this.winStreak = this.winStreak + 1;
+      this.runOpen = false;
+      this.unlock = Math.max(this.unlock, Math.min(this.levelIdx + 2, LEVELS.length));
+      const stars = this.stars;
+      stars[this.levelIdx] = Math.max(stars[this.levelIdx] ?? 0, this.winStars);
+      this.stars = stars;
+      this.winCoins = 20 + this.winStars * 15 + Math.floor(this.winScore / 100);
+    }
     this.coins += this.winCoins;
+    this.flushCatch(1);
+    // 存钱罐：过关金币的一部分另外存起来（满了就不再涨）
+    const before = this.piggy;
+    this.piggy = before + Math.floor(this.winCoins * CONFIG.piggyRate);
+    this.winPiggy = this.piggy - before;
     const pool = [...PROP_IDS];
     const picks = Array.from({ length: 3 }, () => pool.splice(Math.floor(this.rng() * pool.length), 1)[0]);
     this.shopOffers = picks.map(id => ({
@@ -1487,7 +2173,7 @@ export class ClawGame {
     if (this.scene !== 'play') return;   // 防止与过关判定同帧冲突
     this.failReason = reason;
     this.crisisT = 0;
-    if (!this.failCounted) {   // 每局只记一次连败
+    if (!this.failCounted && !this.daily) {   // 每局只记一次连败（每日挑战不算）
       this.failCounted = true;
       const s = this.streak;
       this.streak = s.lv === this.levelIdx ? { ...s, n: s.n + 1 } : { lv: this.levelIdx, n: 1, gift: false };
@@ -1541,10 +2227,15 @@ export class ClawGame {
     const mult = this.combo;
     const kind = [...idxs.map(i => this.tray[i]), ...extra].find(it => it?.type.kind === 'doll')?.typeId as DollId | undefined;
     const golden = !!kind && kind === this.goldenId;
+    // 闪光组：这组里有闪光团子就算闪光（得分翻倍、带回 2 级团子）
+    const shiny = [...idxs.map(i => this.tray[i]), ...extra].some(it => !!it?.shiny);
     const gained = baseScore * Math.min(mult, CONFIG.comboMultMax)
-      * (fever ? CONFIG.feverScoreMult : 1) * (golden ? CONFIG.goldenScoreMult : 1);
+      * (fever ? CONFIG.feverScoreMult : 1) * (golden ? CONFIG.goldenScoreMult : 1) * (shiny ? GARDEN.shinyScoreMult : 1);
     this.score += gained;
-    if (kind) this.kindDone[kind] = (this.kindDone[kind] ?? 0) + 1;
+    if (kind) {
+      this.kindDone[kind] = (this.kindDone[kind] ?? 0) + 1;
+      this.runCatch = [...this.runCatch, { id: kind, tier: shiny ? 2 : 1 }];
+    }
     this.groupsDone++;
     this.maxCombo = Math.max(this.maxCombo, mult);
     const trayPts: MergePoint[] = idxs
@@ -1556,7 +2247,7 @@ export class ClawGame {
     pts.forEach(p => { p.item.state = 'gone'; });
     idxs.forEach(i => { this.tray[i] = null; });
     this.items = this.items.filter(x => x.state !== 'gone');
-    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden });
+    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden, shiny });
     if (golden) {   // 金色时刻：金光团子额外加时
       this.timeLeft += CONFIG.goldenTime;
       this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenTime} 秒` });
@@ -1615,6 +2306,11 @@ export class ClawGame {
       claw.openAngle = 1;
       return;
     }
+    if (it.type.kind === 'bubble') {
+      this.bounceOff(it);
+      return;
+    }
+    if (it.magnet) this.magnetPull(it);
     claw.state = 'CLOSE'; claw.closeT = 0;
     claw.grabbed = it; it.state = 'hooked';
     claw.accuracy = Math.max(0, 1 - Math.abs(it.x - claw.x) / (it.r + 20));
@@ -1623,6 +2319,53 @@ export class ClawGame {
     this.emit({ type: 'hookHit', item: it });
     this.hitStop = Math.max(this.hitStop, 0.06);
     this.buzz(15);
+  }
+
+  /** 弹弹泡：钩子被弹回去（短暂眩晕），泡泡自己被顶开一段 */
+  private bounceOff(bubble: PondItem): void {
+    const claw = this.claw;
+    claw.state = 'STUN'; claw.stunT = CONFIG.bubbleStun;
+    claw.openAngle = 1;
+    const P = CONFIG.pond;
+    const dir = bubble.x >= claw.x ? 1 : -1;
+    bubble.ax = Math.max(P.x0 + bubble.r, Math.min(P.x1 - bubble.r, bubble.ax + dir * CONFIG.bubblePush));
+    bubble.ay = Math.min(P.y1 - bubble.r, bubble.ay + CONFIG.bubblePush * 0.5);
+    this.emit({ type: 'burst', preset: 'bubble', x: bubble.x, y: bubble.y, item: bubble });
+    this.emit({ type: 'ring', preset: 'bubble', x: bubble.x, y: bubble.y });
+    this.emit({ type: 'text', style: 'boom', x: bubble.x, y: bubble.y - 22, text: '啵～' });
+    this.sfx('boing');
+    this.buzz(20);
+    this.shake = Math.max(this.shake, 3);
+  }
+
+  /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区 */
+  private magnetPull(it: PondItem): void {
+    const P = CONFIG.pond;
+    const mates = this.items
+      .filter(x => x !== it && x.state === 'pond' && x.typeId === it.typeId)
+      .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))
+      .slice(0, CONFIG.magnetPull);
+    mates.forEach(m => {
+      Object.assign(m, {
+        state: 'moving', dt: 0, fromX: m.x, fromY: m.y,
+        tx: Math.max(P.x0 + m.r + 4, Math.min(P.x1 - m.r - 4, m.x)), ty: this.rand(P.y0 + 24, P.y0 + 74),
+      });
+    });
+    this.emit({ type: 'ring', preset: 'magnet', x: it.x, y: it.y });
+    if (mates.length) this.sfx('magnet');
+  }
+
+  /** 蜂蜜团子闭合时：粘住离它最近的一只团子（或万能团子）一起上来 */
+  private honeyBuddy(it: PondItem): PondItem | null {
+    const r2 = CONFIG.honeyRadius ** 2;
+    const near = this.items
+      .filter(x => x !== it && x.state === 'pond' && x.isRoamer() && dist2(x.x, x.y, it.x, it.y) < r2)
+      .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))[0];
+    if (!near) return null;
+    near.state = 'hooked';
+    this.emit({ type: 'burst', preset: 'honey', x: (near.x + it.x) / 2, y: (near.y + it.y) / 2 });
+    this.sfx('honey');
+    return near;
   }
 
   /** 炸弹团子爆炸：冲击波推开周围物品锚点 */
@@ -1827,6 +2570,7 @@ export class ClawGame {
           // 滑落判定：强力钩生效时跳过滑落；否则只有滑落高度落在上升路径内才生效
           const it = claw.grabbed;
           claw.slipAtY = null;
+          claw.buddy = it?.honey ? this.honeyBuddy(it) : null;
           if (it && this.powerLeft > 0) {
             claw.powered = true;
             this.powerLeft--;
@@ -1842,7 +2586,9 @@ export class ClawGame {
         break;
       }
       case 'RISE': {
-        const w = claw.powered ? 1 : (claw.grabbed ? claw.grabbed.type.weight : 1);
+        // 蜂蜜粘上来的那只按比例算进重量
+        const w = claw.powered ? 1
+          : (claw.grabbed ? claw.grabbed.type.weight : 1) + (claw.buddy ? claw.buddy.type.weight * CONFIG.honeyWeight : 0);
         // 即将滑落：减速到 30% 并颤抖
         claw.tremble = claw.slipAtY !== null && claw.y - claw.slipAtY < 50;
         const speedMult = (claw.powered ? CONFIG.powerRiseMult : 1) * (claw.tremble ? 0.3 : 1) * feverSpeed;
@@ -1850,10 +2596,15 @@ export class ClawGame {
         if (claw.grabbed) {
           claw.grabbed.x = claw.x;
           claw.grabbed.y = claw.y + CONFIG.hookLen + claw.grabbed.r * 0.4;
+          if (claw.buddy) {   // 粘着的那只挂在下面偏一侧
+            claw.buddy.x = claw.x + claw.grabbed.r * 0.55;
+            claw.buddy.y = claw.grabbed.y + claw.grabbed.r + claw.buddy.r * 0.7;
+          }
           if (claw.slipAtY !== null && claw.y <= claw.slipAtY) {
             const d = claw.grabbed;
             d.state = 'falling'; d.vx = this.rand(-90, 90); d.vy = -50;
-            claw.grabbed = null; claw.slipAtY = null;
+            if (claw.buddy) Object.assign(claw.buddy, { state: 'falling', vx: this.rand(-90, 90), vy: -50 });
+            claw.grabbed = null; claw.buddy = null; claw.slipAtY = null;
             claw.openAngle = 0.5; claw.tremble = false;
             this.sfx('slip');
             this.buzz(40);
@@ -1865,8 +2616,12 @@ export class ClawGame {
           claw.slipAtY = null; claw.tremble = false; claw.powered = false;   // 每钩结束清理强化与滑落状态
           if (claw.grabbed) {
             const it = claw.grabbed;
+            const buddy = claw.buddy;
             claw.grabbed = null;
+            claw.buddy = null;
             this.deliverItem(it);
+            // 粘上来的那只也进槽：槽里没空位时掉回池塘（可能是好事，也可能把槽塞满）
+            if (buddy) this.deliverItem(buddy);
           }
           claw.state = 'SWING';
           claw.swingT = Math.asin(Math.max(-1, Math.min(1, (claw.x - CONFIG.W / 2) / CONFIG.clawSwingAmplitude)));

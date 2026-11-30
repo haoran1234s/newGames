@@ -3,20 +3,55 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game } from 'cc';
-import { ClawGame, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
+import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
-  STASH_SLOT, PREP_BOOST, CHAPTER_SIZE, levelNode,
+  STASH_SLOT, PREP_BOOST, STICKER_CELL, MAP_CUR_BTN, MAP_VIEW_TOP, MAP_VIEW_BOTTOM,
 } from './renderer';
+import { STICKERS_PER_PAGE } from '../core/game-core';
 import type { Rect } from './renderer';
+import { GARDEN_HOUSE } from './garden-view';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 
 const { ccclass } = _decorator;
 
 const hitRect = (x: number, y: number, r: Rect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+/** 手指移动超过这个距离（设计像素）就算拖动地图，抬手时不再当作点关卡 */
+const DRAG_SLOP = 8;
+
+/** 选关地图上一次按下的拖动状态 */
+interface MapDrag {
+  /** 按下时的 y（原型坐标） */
+  y: number;
+  /** 上一次移动的 y 与时间（毫秒），用来估算抬手速度 */
+  lastY: number;
+  lastT: number;
+  /** 手指竖向速度（px/秒，向下为正，指数平滑） */
+  vy: number;
+  /** 是否已经超过拖动阈值 */
+  moved: boolean;
+  /** 按下时地图正在惯性滑动：这一下只是按停，不点关卡 */
+  caught: boolean;
+}
+
+/** 小游戏平台的分享接口（微信 wx / 抖音 tt 都叫 shareAppMessage） */
+interface ShareApi { shareAppMessage?: (o: { title: string }) => void }
+
+/** 调起平台分享；Web 预览没有分享接口时返回 false（核心会提示「演示：已分享」） */
+function shareToPlatform(title: string): boolean {
+  const g = globalThis as { wx?: ShareApi; tt?: ShareApi };
+  const api = g.wx?.shareAppMessage ? g.wx : g.tt?.shareAppMessage ? g.tt : null;
+  if (!api?.shareAppMessage) return false;
+  try {
+    api.shareAppMessage({ title });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 启动页浮层控制器接口（由 web-mobile 模板注入，其他平台可省略） */
 interface BootUI {
@@ -29,6 +64,8 @@ interface BootUI {
 export class GameView extends Component {
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
+  /** 选关地图正在进行的拖动（没按在地图上时为 null） */
+  private mapDrag: MapDrag | null = null;
 
   async start(): Promise<void> {
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
@@ -42,13 +79,16 @@ export class GameView extends Component {
       // sys.localStorage 在 Web 与各小游戏平台均已适配
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
-      const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e) });
+      const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform });
       renderer = new Renderer(ctx, game, storage);
       this.game = game;
       this.renderer = renderer;
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
       input.on(Input.EventType.TOUCH_START, this.onTouch, this);
+      input.on(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
+      input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
+      input.on(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
       ccGame.on(Game.EVENT_HIDE, this.onHide, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
@@ -62,6 +102,9 @@ export class GameView extends Component {
 
   onDestroy(): void {
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
+    input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
+    input.off(Input.EventType.TOUCH_END, this.onTouchEnd, this);
+    input.off(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
     ccGame.off(Game.EVENT_HIDE, this.onHide, this);
   }
 
@@ -87,12 +130,80 @@ export class GameView extends Component {
     this.game?.startLevel(idx);
   }
 
+  /** 重开这一局（每日挑战重开还是今天的挑战） */
+  restart(): void {
+    this.renderer?.resetLevelFx();
+    this.game?.restart();
+  }
+
+  /** 开始今天的每日挑战 */
+  startDaily(): void {
+    this.renderer?.resetLevelFx();
+    this.game?.startDaily();
+  }
+
   /** 从大厅类入口进关：先弹局前准备卡（第 1 关教学关直接开） */
   enterLevel(idx: number): void {
     const { game } = this;
     if (!game) return;
     if (game.needsPrep(idx)) game.openPrep(idx);
     else this.startLevel(idx);
+  }
+
+  /** 手指拖动：乐园里拖团子；选关地图跟手滚动并记录速度 */
+  private onTouchMove(e: EventTouch): void {
+    const { mapDrag: d, renderer, game } = this;
+    if (game?.scene === 'garden' && renderer) {
+      const loc = e.getUILocation();
+      renderer.garden.touchMove(loc.x, DESIGN_H - loc.y);
+      return;
+    }
+    if (!d || !renderer || game?.scene !== 'levels') return;
+    const y = DESIGN_H - e.getUILocation().y;
+    const now = performance.now();
+    if (!d.moved && Math.abs(y - d.y) > DRAG_SLOP) d.moved = true;
+    if (!d.moved) return;
+    const dt = Math.max(1, now - d.lastT) / 1000;
+    // 速度做指数平滑，避免最后一帧抖动导致甩出去的速度忽大忽小
+    d.vy = d.vy * 0.4 + ((y - d.lastY) / dt) * 0.6;
+    renderer.dragMap(y - d.lastY);
+    d.lastY = y;
+    d.lastT = now;
+  }
+
+  /** 手指抬起：拖过就交给惯性滑动；没拖动（且不是按停）就当作点了一下地图上的关卡 */
+  private onTouchEnd(e: EventTouch): void {
+    const { mapDrag: d, renderer, game } = this;
+    this.mapDrag = null;
+    if (game?.scene === 'garden' && renderer) {
+      renderer.garden.touchEnd();
+      return;
+    }
+    if (!d || !renderer || !game) return;
+    // 抬手前停顿超过 80ms 视为停住，不再甩出惯性
+    const still = performance.now() - d.lastT > 80;
+    renderer.endMapDrag(d.moved && !still ? d.vy : 0);
+    if (d.moved || d.caught || game.scene !== 'levels') return;
+    const loc = e.getUILocation();
+    this.tapMapLevel(loc.x, DESIGN_H - loc.y);
+  }
+
+  /** 点地图上的关卡圆钮：已解锁的进关，未解锁的轻轻提示 */
+  private tapMapLevel(x: number, y: number): void {
+    const { game, renderer } = this;
+    if (!game || !renderer) return;
+    const idx = LEVELS.findIndex((_, i) => {
+      const n = renderer.nodeOnScreen(i);
+      return (x - n.x) ** 2 + (y - n.y) ** 2 < (n.r + 6) ** 2;
+    });
+    if (idx < 0) return;
+    if (idx >= game.unlock) {
+      renderer.onEvent({ type: 'toast', text: `通关第 ${idx} 关后解锁` });
+      return;
+    }
+    const n = renderer.nodeOnScreen(idx);
+    renderer.pressBtn(`lv${idx}`, n.x, n.y);
+    this.enterLevel(idx);
   }
 
   /** 点击：UI 坐标（左下原点）→ 原型坐标（左上原点），优先拦截右上角静音章，再分发场景交互 */
@@ -118,22 +229,21 @@ export class GameView extends Component {
         if (hitBtn('start', BTN.start)) game.goLevels();
         break;
       case 'levels': {
-        // 当前章节页上的 5 个关卡圆钮
-        const first = renderer.page * CHAPTER_SIZE;
-        const idx = LEVELS.slice(first, first + CHAPTER_SIZE).map((_, k) => first + k).find(i => {
-          const n = levelNode(i);
-          return i < game.unlock && (x - n.x) ** 2 + (y - n.y) ** 2 < (n.r + 4) ** 2;
-        });
-        if (idx !== undefined) {
-          const n = levelNode(idx);
-          renderer.pressBtn(`lv${idx}`, n.x, n.y);
-          this.enterLevel(idx);
+        // 右上角乐园小屋（盖在地图上方，优先于拖动地图）
+        if (renderer.garden.hitHouse(x, y)) {
+          renderer.pressBtn('gardenHouse', GARDEN_HOUSE.x + GARDEN_HOUSE.w / 2, GARDEN_HOUSE.y + GARDEN_HOUSE.h / 2);
+          game.goGarden();
           break;
         }
-        const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
-        if (dir !== undefined) {
-          // 已经在第一章 / 最后一章时翻页圆章不显示，点了也没有反应
-          if (renderer.turnPage(dir)) hitBtn(dir < 0 ? 'pagePrev' : 'pageNext', PAGE_BTN(dir));
+        // 浮在地图上的「回到当前关」按钮优先
+        if (renderer.showMapCurBtn && hitBtn('mapCur', MAP_CUR_BTN)) {
+          renderer.focusCurrent();
+          break;
+        }
+        // 地图区域（顶栏以下、底部按钮以上）：先记下按下位置，抬手时再判断是拖动还是点关卡
+        if (y > MAP_VIEW_TOP && y < MAP_VIEW_BOTTOM) {
+          const caught = renderer.beginMapDrag();
+          this.mapDrag = { y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
           break;
         }
         const tabIdx = HUB_TABS.findIndex((_, i) => hitRect(x, y, HUB_TAB(i)));
@@ -142,9 +252,20 @@ export class GameView extends Component {
           hitBtn(`tab_${key}`, HUB_TAB(tabIdx));
           if (key === 'shop') game.openShop();
           else if (key === 'codex') game.goCodex();
+          else if (key === 'stickers') game.goStickers();
+          else if (key === 'piggy') game.goPiggy();
           else game.goSign();
         } else if (hitBtn('hubPlay', BTN.hubPlay)) {
           this.enterLevel(Math.min(game.unlock, LEVELS.length) - 1);
+        } else if (hitRect(x, y, BTN.hubDaily)) {
+          // 每日挑战第 9 关解锁后才开放
+          if (game.unlock >= 9) {
+            hitBtn('hubDaily', BTN.hubDaily);
+            this.startDaily();
+          } else {
+            renderer.pressBtn('hubDaily', BTN.hubDaily.x + BTN.hubDaily.w / 2, BTN.hubDaily.y + BTN.hubDaily.h / 2);
+            renderer.onEvent({ type: 'toast', text: '打到第 9 关就能参加每日挑战' });
+          }
         } else if (hitBtn('hubBack', BACK_BTN)) {
           game.goMenu();
         }
@@ -166,17 +287,49 @@ export class GameView extends Component {
         break;
       }
       case 'codex':
-        if (hitBtn('codexBack', BACK_BTN)) game.goLevels();
+        if (hitBtn('codexBack', BACK_BTN)) game.leaveCodex();
+        else {
+          // 图鉴左右翻页
+          const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
+          if (dir !== undefined && renderer.turnCodexPage(dir)) hitBtn(dir < 0 ? 'codexPrev' : 'codexNext', PAGE_BTN(dir));
+        }
+        break;
+      case 'garden':
+        renderer.garden.touchStart(x, y);
         break;
       case 'sign':
         if (game.canSign && hitBtn('signClaim', BTN.signClaim, true)) game.claimSign();
         else if (hitBtn('signClose', BTN.signClose)) game.goLevels();
         break;
+      case 'piggy':
+        if (hitBtn('piggyOpen', BTN.piggyOpen, true)) game.openPiggy();
+        else if (hitBtn('piggyClose', BTN.piggyClose)) game.goLevels();
+        break;
+      case 'stickers': {
+        const page = renderer.stickerPg;
+        const k = Array.from({ length: STICKERS_PER_PAGE }, (_, i) => i).find(i => hitRect(x, y, STICKER_CELL(i)));
+        if (k !== undefined) {
+          const c = STICKER_CELL(k);
+          const id = page * STICKERS_PER_PAGE + k;
+          renderer.pressBtn(`sticker_${k}`, c.x + c.w / 2, c.y + c.h / 2, true);
+          if (!game.stickerOwned(id)) game.buySticker(id);
+          break;
+        }
+        const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
+        if (dir !== undefined) {
+          if (renderer.turnStickerPage(dir)) hitBtn(dir < 0 ? 'stickerPrev' : 'stickerNext', PAGE_BTN(dir));
+        } else if (hitBtn('stickerClaim', BTN.stickerClaim, true)) {
+          game.claimPage(page);
+        } else if (hitBtn('stickerBack', BACK_BTN) || hitBtn('stickerBackBtn', BTN.stickerBack)) {
+          game.goLevels();
+        }
+        break;
+      }
       case 'play': {
         // 暂停中：只响应暂停卡片上的三个按钮（静音章已在上面处理）
         if (game.paused) {
           if (hitBtn('pauseResume', BTN.pauseResume)) game.resume();
-          else if (hitBtn('pauseRetry', BTN.pauseRetry)) this.startLevel(game.levelIdx);
+          else if (hitBtn('pauseRetry', BTN.pauseRetry)) this.restart();
           else if (hitBtn('pauseLevels', BTN.pauseLevels)) game.goLevels();
           break;
         }
@@ -195,9 +348,10 @@ export class GameView extends Component {
         }
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
-          // 点在道具栏以外：取消待确认的道具，照常放钩
+          // 点在道具栏以外：取消待确认的道具；只有点在水池及其上方才放钩，
+          // 池塘下方的槽位 / 道具栏一带是拇指常停的位置，点到也不放钩，防误触
           renderer.disarmProp();
-          game.tap();
+          if (y <= CONFIG.pond.y1) game.tap();
           break;
         }
         const id = PROP_IDS[propIdx];
@@ -220,8 +374,9 @@ export class GameView extends Component {
         break;
       }
       case 'win': {
-        if (hitBtn('next', BTN.next)) game.goShop();
-        else if (hitBtn('retry', BTN.retry)) this.startLevel(game.levelIdx);
+        // 每日挑战过关后回选关页（不进关后小卖部）
+        if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
+        else if (hitBtn('retry', BTN.retry)) this.restart();
         else if (hitBtn('winMenu', BTN.winMenu)) game.goLevels();
         break;
       }
@@ -245,8 +400,9 @@ export class GameView extends Component {
         const rescue = game.rescueProp();
         if (rescue && hitBtn('rescueWand', BTN.rescueWand, true)) game.useProp(rescue);
         else if (!game.reviveUsed && hitBtn('revive', BTN.revive, true)) game.revive();
-        else if (hitBtn('failRetry', BTN.failRetry)) this.enterLevel(game.levelIdx);
+        else if (hitBtn('failRetry', BTN.failRetry)) { if (game.daily) this.restart(); else this.enterLevel(game.levelIdx); }
         else if (hitBtn('failMenu', BTN.failMenu)) game.goLevels();
+        else if (hitBtn('failShare', BTN.failShare, true)) game.shareHelp();
         break;
       }
     }

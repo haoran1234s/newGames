@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>团子捞捞乐 · 纵向溯流地图（选关原型）</title>
+<!--
+  选关页纵向滚动地图原型（仅视觉/交互演示，不接游戏逻辑）
+  设计思路：玩家从最下方的「新手浅滩」一路溯流而上，到最上方的「星光秘境」。
+  - 一条连续的手绘虚线小河贯穿 6 章，章节之间用撕纸胶带横幅分隔
+  - 底色按章节渐变（浅滩奶黄 → 彩虹粉 → 码头薄荷 → 海岸桃粉 → 深潭薰衣草 → 秘境夜空）
+  - 未解锁章节盖一层纸雾，只露出轮廓，制造「上面还有什么」的好奇心
+  - 当前关上方站着吉祥物团子，进入页面自动滚到当前关
+  - 顶栏、底部「继续闯关」大按钮与底栏入口固定不动，地图只负责浏览
+-->
+<style>
+  :root{
+    --cream:#FFF6E9; --paper:#FFFDF7; --ink:#5A3D31; --ink2:#8A6A5A; --line:#6B4A3A;
+    --coral:#FF7A8A; --butter:#FFE7A8; --mint:#BFE6DF; --mintDeep:#9FD6CC;
+    --lavender:#CDBCF2; --blush:#FFB3C1; --gold:#FFD873; --goldDeep:#E5A82B;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#e9ded0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+  /* 手机外框 */
+  .phone{position:relative;width:390px;height:844px;margin:12px auto;border-radius:28px;overflow:hidden;
+    background:var(--cream);box-shadow:0 10px 40px #6b4a3a40}
+  /* 可滚动地图层 */
+  .map{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none}
+  .map::-webkit-scrollbar{display:none}
+  .map-inner{position:relative;width:390px}
+  svg.world{position:absolute;left:0;top:0}
+
+  /* 顶栏（固定） */
+  .top{position:absolute;left:0;right:0;top:0;height:92px;padding:40px 14px 0;display:flex;gap:8px;align-items:center;
+    background:linear-gradient(var(--cream) 70%,#fff6e900);z-index:5;pointer-events:none}
+  .top>*{pointer-events:auto}
+  .round{width:38px;height:38px;border-radius:50%;background:var(--paper);border:2px solid var(--line);
+    display:grid;place-items:center;font-size:16px;box-shadow:0 2px 0 #6b4a3a38}
+  .pill{height:30px;padding:0 12px 0 6px;border-radius:15px;border:2px solid var(--line);background:var(--paper);
+    display:flex;align-items:center;gap:6px;font-weight:800;font-size:14px}
+  .pill.coin{background:var(--butter);margin-left:auto}
+  .dot-coin{width:16px;height:16px;border-radius:50%;background:var(--gold);border:1.5px solid var(--goldDeep)}
+  /* 当前章节小标签：滚动时实时切换 */
+  .chap-chip{position:absolute;top:96px;left:50%;transform:translateX(-50%);z-index:5;
+    padding:4px 14px;border-radius:12px;background:var(--paper);border:1.5px solid var(--line);
+    font-size:12px;font-weight:700;color:var(--ink2);transition:opacity .25s}
+
+  /* 底部（固定） */
+  .bottom{position:absolute;left:0;right:0;bottom:0;padding:26px 20px 22px;z-index:5;
+    background:linear-gradient(#fff6e900,var(--cream) 32%)}
+  .cta{display:block;width:100%;height:54px;border-radius:27px;border:2.5px solid var(--line);background:var(--coral);
+    color:#4A2E24;font-size:19px;font-weight:900;letter-spacing:1px;box-shadow:0 4px 0 #6b4a3a55;position:relative;overflow:hidden}
+  .cta::before{content:"";position:absolute;left:14px;right:14px;top:5px;height:14px;border-radius:7px;background:#ffffff55}
+  .tabs{display:flex;gap:10px;margin-top:12px}
+  .tab{flex:1;height:40px;border-radius:20px;border:2px solid var(--line);background:var(--paper);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;position:relative}
+  .tab .red{position:absolute;right:8px;top:-4px;width:10px;height:10px;border-radius:50%;background:#C8394F}
+
+  /* 回到当前关浮钮（当前关滚出视野时出现） */
+  .back-cur{position:absolute;right:14px;bottom:150px;z-index:6;padding:6px 12px 6px 8px;border-radius:18px;
+    background:var(--paper);border:2px solid var(--line);font-size:12px;font-weight:800;display:flex;gap:4px;align-items:center;
+    box-shadow:0 2px 0 #6b4a3a38;opacity:0;pointer-events:none;transition:opacity .2s}
+  .back-cur.show{opacity:1;pointer-events:auto}
+
+  /* 当前关脉冲光圈 */
+  @keyframes pulse{0%{r:34;opacity:.7}100%{r:48;opacity:0}}
+  .pulse{animation:pulse 1.4s ease-out infinite;transform-box:fill-box}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+  .bob{animation:bob 1.6s ease-in-out infinite}
+  .node{cursor:pointer}
+  .node:active{transform:scale(.92)}
+  .node{transform-box:fill-box;transform-origin:center;transition:transform .08s}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="map" id="map"><div class="map-inner" id="inner"><svg class="world" id="world"></svg></div></div>
+
+  <div class="top">
+    <div class="round">⌂</div>
+    <div class="pill">★ 28/90</div>
+    <div class="pill coin"><span class="dot-coin"></span>260</div>
+    <div class="round">♪</div>
+  </div>
+  <div class="chap-chip" id="chip">第 3 章 · 订单码头</div>
+
+  <div class="back-cur" id="backCur">↓ 当前关</div>
+  <div class="bottom">
+    <button class="cta" id="cta">继续闯关 · 第 13 关</button>
+    <div class="tabs">
+      <div class="tab">小卖部</div><div class="tab">图鉴</div><div class="tab">签到<span class="red"></span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/** 章节主题：名称、吉祥物配色、背景色、节点色、装饰类型 */
+const CHAPTERS = [
+  { name: '新手浅滩', bg: '#FFF3DC', node: '#FF7A8A', mascot: '#FFF1E0', deco: 'shell' },
+  { name: '彩虹小湾', bg: '#FFE9EE', node: '#FFB04F', mascot: '#FFFFFF', deco: 'rainbow' },
+  { name: '订单码头', bg: '#E4F4EF', node: '#5FBFAE', mascot: '#DCEBFF', deco: 'pier' },
+  { name: '潮汐海岸', bg: '#FFE4DA', node: '#FF8A6E', mascot: '#FFC7D2', deco: 'wave' },
+  { name: '迷雾深潭', bg: '#ECE5FA', node: '#9C86DB', mascot: '#F3D9A8', deco: 'reed' },
+  { name: '星光秘境', bg: '#DCD6F7', node: '#FFD873', mascot: '#F5EEFF', deco: 'star' },
+];
+const PER = 5;                 // 每章关卡数
+const TOTAL = CHAPTERS.length * PER;
+const CUR = 12;                // 当前关（0 起，即第 13 关）
+const STARS = [3,2,3,3,1, 2,3,3,2,1, 3,2];   // 已通关关卡的星数
+const W = 390, GAP = 108, HEADER = 150, TOP_PAD = 160, BOTTOM_PAD = 230;
+
+/* ---------- 布局：从下往上排，第 1 关在最底 ---------- */
+const chapterH = PER * GAP + HEADER;
+const H = TOP_PAD + CHAPTERS.length * chapterH + BOTTOM_PAD;
+/** 第 i 关的坐标：x 走 S 形，Boss 关居中 */
+const nodePos = (i) => {
+  const ch = Math.floor(i / PER), k = i % PER;
+  const y = H - BOTTOM_PAD - ch * chapterH - k * GAP - 40;
+  const x = k === PER - 1 ? W / 2 : W / 2 + Math.sin(i * 1.15 + 0.4) * 108;
+  return { x, y, boss: k === PER - 1, ch };
+};
+const nodes = Array.from({ length: TOTAL }, (_, i) => nodePos(i));
+/** 章节横幅的 y（位于本章最后一关上方） */
+const headerY = (ch) => H - BOTTOM_PAD - ch * chapterH - PER * GAP - 20;
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const world = document.getElementById('world');
+world.setAttribute('width', W); world.setAttribute('height', H);
+document.getElementById('inner').style.height = `${H}px`;
+/** 简易 SVG 元素构造 */
+const el = (tag, attrs = {}, parent = world) => {
+  const e = document.createElementNS(svgNS, tag);
+  Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+  parent.appendChild(e); return e;
+};
+
+/* ---------- 1) 章节底色带（上下柔和过渡） ---------- */
+const defs = el('defs');
+const grad = el('linearGradient', { id: 'bgGrad', x1: 0, y1: 1, x2: 0, y2: 0 }, defs);
+CHAPTERS.forEach((c, ch) => {
+  const y0 = H - BOTTOM_PAD - ch * chapterH, y1 = y0 - chapterH;
+  [[y0 - 60, c.bg], [y1 + 60, c.bg]].forEach(([y, col]) =>
+    el('stop', { offset: Math.min(1, Math.max(0, 1 - y / H)), 'stop-color': col }, grad));
+});
+el('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#bgGrad)' });
+// 手账网点纸纹
+const pat = el('pattern', { id: 'dots', width: 18, height: 18, patternUnits: 'userSpaceOnUse' }, defs);
+el('circle', { cx: 9, cy: 9, r: 1.1, fill: '#6B4A3A22' }, pat);
+el('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#dots)' });
+
+/* ---------- 2) 装饰贴纸（按章节主题，放在小路两侧空白处） ---------- */
+const decoLayer = el('g');
+const drawDeco = (type, x, y, s) => {
+  const g = el('g', { transform: `translate(${x},${y}) scale(${s})`, opacity: .85 }, decoLayer);
+  const stroke = { stroke: '#6B4A3A', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  if (type === 'shell') {
+    el('path', { d: 'M-16 8 Q0 -22 16 8 Z', fill: '#FFD9C7', ...stroke }, g);
+    [-8, 0, 8].forEach(dx => el('path', { d: `M0 8 L${dx} -8`, fill: 'none', ...stroke, 'stroke-width': 1.4 }, g));
+  } else if (type === 'rainbow') {
+    ['#FF9AA8', '#FFD873', '#9FD6CC'].forEach((c, k) =>
+      el('path', { d: `M${-22 + k * 6} 6 A${22 - k * 6} ${22 - k * 6} 0 0 1 ${22 - k * 6} 6`, fill: 'none', stroke: c, 'stroke-width': 5 }, g));
+  } else if (type === 'pier') {
+    el('rect', { x: -20, y: -4, width: 40, height: 8, rx: 2, fill: '#E8C9A0', ...stroke }, g);
+    [-14, 0, 14].forEach(dx => el('line', { x1: dx, y1: 4, x2: dx, y2: 16, ...stroke }, g));
+  } else if (type === 'wave') {
+    el('path', { d: 'M-22 0 q5.5 -8 11 0 t11 0 t11 0 t11 0', fill: 'none', ...stroke, stroke: '#FF9A84' }, g);
+    el('path', { d: 'M-16 9 q5.5 -8 11 0 t11 0 t11 0', fill: 'none', ...stroke, stroke: '#FFC3B4' }, g);
+  } else if (type === 'reed') {
+    [-6, 0, 6].forEach((dx, k) => {
+      el('path', { d: `M${dx} 14 Q${dx + 2} 0 ${dx} ${-14 + k * 3}`, fill: 'none', ...stroke }, g);
+      el('ellipse', { cx: dx, cy: -14 + k * 3, rx: 3, ry: 6, fill: '#B89B7A', ...stroke, 'stroke-width': 1.4 }, g);
+    });
+  } else {
+    el('path', { d: 'M0 -12 L3.5 -3.5 L12 0 L3.5 3.5 L0 12 L-3.5 3.5 L-12 0 L-3.5 -3.5 Z', fill: '#FFE7A8', ...stroke, 'stroke-width': 1.4 }, g);
+  }
+};
+nodes.forEach((n, i) => {
+  if (n.boss) return;
+  // 贴纸放在节点对侧，避免压到小路
+  const side = n.x > W / 2 ? -1 : 1;
+  drawDeco(CHAPTERS[n.ch].deco, W / 2 + side * (118 + (i % 2) * 22), n.y + 38, 0.9 + (i % 3) * 0.12);
+});
+
+/* ---------- 3) 小河路径（平滑贝塞尔，已走过实线色、未走过灰虚线） ---------- */
+const pathD = (pts) => pts.reduce((d, p, k) => {
+  if (k === 0) return `M${p.x} ${p.y}`;
+  const q = pts[k - 1], my = (q.y + p.y) / 2;
+  return `${d} C${q.x} ${my} ${p.x} ${my} ${p.x} ${p.y}`;
+}, '');
+// 河床：一条宽的淡水色底带
+el('path', { d: pathD(nodes), fill: 'none', stroke: '#FFFFFF', 'stroke-width': 26, 'stroke-linecap': 'round', opacity: .55 });
+el('path', { d: pathD(nodes.slice(0, CUR + 1)), fill: 'none', stroke: '#FF9AA8', 'stroke-width': 4, 'stroke-dasharray': '2 9', 'stroke-linecap': 'round' });
+el('path', { d: pathD(nodes.slice(CUR)), fill: 'none', stroke: '#C9B9A8', 'stroke-width': 4, 'stroke-dasharray': '2 9', 'stroke-linecap': 'round' });
+
+/* ---------- 4) 章节横幅：撕纸卡 + 胶带 + 章节星数 ---------- */
+CHAPTERS.forEach((c, ch) => {
+  const y = headerY(ch), locked = ch * PER > CUR;
+  const got = STARS.slice(ch * PER, ch * PER + PER).reduce((a, b) => a + b, 0);
+  const g = el('g', { transform: `translate(${W / 2},${y}) rotate(${ch % 2 ? 1.2 : -1.2})` });
+  // 撕纸边：底边锯齿
+  const teeth = Array.from({ length: 15 }, (_, k) => `L${-120 + k * 17 + 8.5} ${30 + (k % 2 ? 4 : -1)}`).join(' ');
+  el('path', { d: `M-128 -30 L128 -30 L128 30 ${teeth} L-128 30 Z`, fill: '#FFFDF7', stroke: '#6B4A3A', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
+  el('rect', { x: -44, y: -40, width: 88, height: 18, fill: c.node, opacity: .55, transform: 'rotate(-3)' }, g);
+  const t = el('text', { x: 0, y: 2, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 900, fill: '#5A3D31' }, g);
+  t.textContent = `第 ${ch + 1} 章 · ${c.name}`;
+  const s = el('text', { x: 0, y: 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#8A6A5A' }, g);
+  s.textContent = locked ? `通关第 ${ch * PER} 关后开启` : `本章星星 ${got} / ${PER * 3}`;
+});
+
+/* ---------- 5) 关卡节点 ---------- */
+/** 画一颗团子（吉祥物 / 当前关头像） */
+const dango = (parent, x, y, r, fill) => {
+  const g = el('g', { transform: `translate(${x},${y})` }, parent);
+  el('ellipse', { cx: 0, cy: r * .95, rx: r * .7, ry: r * .18, fill: '#6B4A3A22' }, g);
+  el('path', { d: `M${-r * .55} ${-r * .62} L${-r * .38} ${-r * 1.05} L${-r * .12} ${-r * .8} Z M${r * .55} ${-r * .62} L${r * .38} ${-r * 1.05} L${r * .12} ${-r * .8} Z`,
+    fill, stroke: '#6B4A3A', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
+  el('ellipse', { cx: 0, cy: 0, rx: r, ry: r * .9, fill, stroke: '#6B4A3A', 'stroke-width': 2.2 }, g);
+  [-1, 1].forEach(sx => {
+    el('path', { d: `M${sx * r * .42 - 5} -2 q5 -5 10 0`, fill: 'none', stroke: '#5A3D31', 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
+    el('ellipse', { cx: sx * r * .58, cy: r * .22, rx: 5, ry: 3, fill: '#FF9AA8', opacity: .7 }, g);
+  });
+  el('path', { d: 'M-3 6 q3 3 6 0', fill: 'none', stroke: '#5A3D31', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, g);
+  return g;
+};
+const starPath = (cx, cy, r) => Array.from({ length: 10 }, (_, k) => {
+  const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r;
+  return `${k ? 'L' : 'M'}${cx + Math.cos(a) * rr} ${cy + Math.sin(a) * rr}`;
+}).join(' ') + 'Z';
+
+nodes.forEach((n, i) => {
+  const c = CHAPTERS[n.ch], done = i < CUR, cur = i === CUR, locked = i > CUR;
+  const r = n.boss ? 31 : 25;
+  const g = el('g', { class: 'node', 'data-i': i });
+  if (cur) el('circle', { cx: n.x, cy: n.y, r: 34, fill: 'none', stroke: '#FFD873', 'stroke-width': 4, class: 'pulse' }, g);
+  // 底部投影（手账贴纸的厚度感）
+  el('circle', { cx: n.x, cy: n.y + 4, r, fill: '#6B4A3A40' }, g);
+  if (locked) {
+    el('circle', { cx: n.x, cy: n.y, r, fill: '#FFFDF7', stroke: '#C9B9A8', 'stroke-width': 2.2, 'stroke-dasharray': '5 5' }, g);
+    el('rect', { x: n.x - 7, y: n.y - 2, width: 14, height: 11, rx: 2.5, fill: '#A08878' }, g);
+    el('path', { d: `M${n.x - 4.5} ${n.y - 2} v-4 a4.5 4.5 0 0 1 9 0 v4`, fill: 'none', stroke: '#A08878', 'stroke-width': 2.2 }, g);
+  } else {
+    el('circle', { cx: n.x, cy: n.y, r, fill: c.node, stroke: '#6B4A3A', 'stroke-width': 2.4 }, g);
+    el('ellipse', { cx: n.x - r * .35, cy: n.y - r * .45, rx: r * .3, ry: r * .17, fill: '#FFFFFF77', transform: `rotate(-25 ${n.x - r * .35} ${n.y - r * .45})` }, g);
+    const t = el('text', { x: n.x, y: n.y + 7, 'text-anchor': 'middle', 'font-size': n.boss ? 22 : 19, 'font-weight': 900, fill: n.ch === 5 ? '#5A3D31' : '#4A2E24' }, g);
+    t.textContent = i + 1;
+  }
+  if (n.boss) {
+    el('path', { d: `M${n.x - 15} ${n.y - r - 4} l3 -16 l7 9 l5 -12 l5 12 l7 -9 l3 16 z`, fill: locked ? '#FFFDF7' : '#FFD873', stroke: '#6B4A3A', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
+  }
+  // 星星：已通关显示获得数，其他显示空星
+  const got = done ? STARS[i] : 0;
+  [-1, 0, 1].forEach((k, j) => el('path', {
+    d: starPath(n.x + k * 15, n.y + r + 12 - (k === 0 ? 3 : 0), 6.5),
+    fill: j < got ? '#FFD873' : '#FFFDF7', stroke: j < got ? '#C98A1E' : '#C9B9A8', 'stroke-width': 1.4, 'stroke-linejoin': 'round',
+  }, g));
+  g.addEventListener('click', () => {
+    if (locked) return;
+    document.getElementById('cta').textContent = `${cur ? '继续闯关' : '重玩'} · 第 ${i + 1} 关`;
+  });
+});
+
+/* ---------- 6) 当前关头顶的吉祥物（轻轻上下浮动） ---------- */
+const curN = nodes[CUR];
+const mascot = el('g', { class: 'bob' });
+dango(mascot, curN.x, curN.y - 62, 17, '#FFF1E0');
+// 对话气泡
+// 气泡放在团子正上方，避免压到下一段小路的节点
+// 外层 g 负责浮动动画（CSS transform 会覆盖 SVG 的 transform 属性，所以定位放内层）
+const bub = el('g', { transform: `translate(${curN.x},${curN.y - 106})` }, el('g', { class: 'bob' }));
+el('rect', { x: -38, y: -14, width: 76, height: 26, rx: 13, fill: '#FFFDF7', stroke: '#6B4A3A', 'stroke-width': 1.8 }, bub);
+const bt = el('text', { x: 0, y: 4, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 800, fill: '#5A3D31' }, bub);
+bt.textContent = '冲鸭！';
+
+/* ---------- 7) 未解锁章节盖纸雾 ---------- */
+const curCh = Math.floor(CUR / PER);
+const fogTop = headerY(curCh) - 60;   // 当前章横幅以上全部雾化
+const fogGrad = el('linearGradient', { id: 'fog', x1: 0, y1: 1, x2: 0, y2: 0 }, defs);
+el('stop', { offset: 0, 'stop-color': '#FFFDF7', 'stop-opacity': 0 }, fogGrad);
+el('stop', { offset: .1, 'stop-color': '#FFFDF7', 'stop-opacity': .4 }, fogGrad);
+el('stop', { offset: 1, 'stop-color': '#FFFDF7', 'stop-opacity': .5 }, fogGrad);
+el('rect', { x: 0, y: 0, width: W, height: fogTop, fill: 'url(#fog)', 'pointer-events': 'none' });
+// 顶端终点：星光秘境的大门剪影
+const gate = el('g', { transform: `translate(${W / 2},${TOP_PAD - 70})`, opacity: .9 });
+el('path', { d: 'M-50 40 V-4 A50 50 0 0 1 50 -4 V40', fill: 'none', stroke: '#E5A82B', 'stroke-width': 6, 'stroke-linecap': 'round' }, gate);
+const gt = el('text', { x: 0, y: 26, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#8A6A5A' }, gate);
+gt.textContent = '更多章节 · 敬请期待';
+
+/* ---------- 8) 滚动交互：初始定位到当前关、章节标签、回到当前关 ---------- */
+const map = document.getElementById('map');
+const chip = document.getElementById('chip');
+const backCur = document.getElementById('backCur');
+const VIEW_H = 844;
+const scrollToCur = (smooth) => map.scrollTo({ top: curN.y - VIEW_H * 0.58, behavior: smooth ? 'smooth' : 'instant' });
+// 禁止浏览器恢复旧滚动位置，进页面总是落在当前关
+history.scrollRestoration = 'manual';
+requestAnimationFrame(() => { scrollToCur(false); map.dispatchEvent(new Event('scroll')); });
+map.addEventListener('scroll', () => {
+  const mid = map.scrollTop + VIEW_H * 0.5;
+  const ch = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor((H - BOTTOM_PAD - mid + 60) / chapterH)));
+  chip.textContent = `第 ${ch + 1} 章 · ${CHAPTERS[ch].name}`;
+  const off = curN.y - mid;
+  backCur.classList.toggle('show', Math.abs(off) > 300);
+  backCur.textContent = off > 0 ? '↓ 当前关' : '↑ 当前关';
+});
+backCur.addEventListener('click', () => scrollToCur(true));
+</script>
+</body>
+</html>

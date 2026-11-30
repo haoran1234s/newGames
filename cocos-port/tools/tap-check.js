@@ -31,34 +31,54 @@ const VW = 390, VH = 844;
       await sleep(400);
     };
     const ev = expr => p.evaluate(expr);
+    /** 选关地图会滚动：按第 i 关圆钮此刻的屏幕位置去点 */
+    const tapLevel = async (i) => {
+      const n = await ev(`__view.renderer.nodeOnScreen(${i})`);
+      await tap(n.x, n.y);
+    };
+    /** 在地图上竖直拖动（dy > 0 往下拖，看到上方的关卡）；CDP 合成的触摸拖动到不了 Cocos，这里用鼠标拖动模拟 */
+    const drag = async (x, y, dy) => {
+      const m = (type, yy) => p.send('Input.dispatchMouseEvent', {
+        type, x: x * k, y: top + yy * k, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+      });
+      await m('mousePressed', y);
+      for (let s = 1; s <= 8; s++) { await m('mouseMoved', y + (dy * s) / 8); await sleep(30); }
+      await sleep(200);
+      await m('mouseReleased', y + dy);
+      await sleep(400);
+    };
 
     await tap(187.5, 457);
     check(await ev('__game.scene') === 'levels', '点「开始游戏」进入选关');
-    await tap(236, 240);
+    await sleep(400);
+    await tapLevel(1);
     check(await ev('__game.scene') === 'levels', '点未解锁关卡没有反应');
-    await tap(96, 204);
+    await tapLevel(0);
     check(await ev('__game.scene') === 'play', '点第 1 关进入游戏');
     await sleep(300);
     // 道具防误触：第一下只选中，再点一下才使用；选中后点别处会取消并照常放钩
     const wandBefore = await ev('__game.props.wand');
-    await tap(259, 552);
+    await tap(259, 628);
     check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.armedProp') === 'wand',
       '点一下魔法棒只是选中，不消耗');
     check(await ev('__game.claw.state') === 'SWING', '点在道具按钮上不会放钩');
+    await tap(187, 566);
+    check(await ev('__game.claw.state') === 'SWING', '点在池塘下方的槽位一带不会放钩');
+    await tap(259, 628);
     await tap(187, 400);
     check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.armedProp') === null,
       '选中后点别处：取消选中，魔法棒没被用掉');
     check(['DROP', 'CLOSE', 'RISE'].includes(await ev('__game.claw.state')), '点屏幕放钩');
     for (let g = 0; g < 40 && (await ev('__game.claw.state')) !== 'SWING'; g++) await sleep(100);
-    await tap(43, 552);
+    await tap(43, 628);
     check(await ev('__game.powerLeft') === 0, '点一下强力抓只是选中，不生效');
     await sleep(2400);
     check(await ev('__view.renderer.armedProp') === null, '2.5 秒没确认，选中自动取消');
-    await tap(43, 552);
-    await tap(43, 552);
+    await tap(43, 628);
+    await tap(43, 628);
     check(await ev('__game.powerLeft') === 3, '连点两下强力抓才生效（powerLeft === 3）');
-    await tap(259, 552);
-    await tap(259, 552);
+    await tap(259, 628);
+    await tap(259, 628);
     check(await ev('__game.props.wand') === wandBefore - 1, '连点两下魔法棒才使用');
     // 多放几钩，确认会有团子入槽
     for (let i = 0; i < 6 && (await ev('__game.tray.filter(Boolean).length + __game.groupsDone')) === 0; i++) {
@@ -79,8 +99,8 @@ const VW = 390, VH = 844;
       return pick.length;
     })()`);
     for (let g = 0; g < 40 && (await ev('__game.claw.state')) !== 'SWING'; g++) await sleep(100);
-    await tap(187, 552);
-    await tap(187, 552);
+    await tap(187, 628);
+    await tap(187, 628);
     check(await ev('__game.stash.filter(Boolean).length') === 2 && await ev('__game.tray.filter(Boolean).length') === 0,
       '连点两下挪一挪：槽里的 2 只挪到暂存区');
     await tap(141, 488);
@@ -108,12 +128,15 @@ const VW = 390, VH = 844;
     await tap(187, 456);
     check(await ev('__game.scene') === 'levels' && await ev('__game.paused') === false, '暂停后点「返回选关」回到选关页');
 
-    // 选关页：翻页、常驻小卖部、图鉴、签到、继续闯关
-    await tap(343, 98);
-    check(await ev('__view.renderer.page') === 1, '点右箭头翻到第 2 章');
-    await tap(32, 98);
-    check(await ev('__view.renderer.page') === 0, '点左箭头翻回第 1 章');
-    await tap(72, 614);
+    // 选关页：拖动地图、常驻小卖部、图鉴、签到、继续闯关
+    const scroll0 = await ev('__view.renderer.scroll');
+    await drag(187, 150, 300);
+    check(await ev('__view.renderer.scroll') < scroll0 - 100 && await ev('__game.scene') === 'levels', '往下拖地图看到上方章节（拖动不误触关卡）');
+    await ev('__view.renderer.focusLevel(0)');
+    await sleep(200);
+    check(await ev('__view.renderer.page') === 0, '地图定位回第 1 章');
+    // 底栏 5 个入口：小卖部 / 贴纸册 / 存钱罐 / 图鉴 / 签到，中心 x ≈ 47 / 117 / 187 / 258 / 328，y = 614
+    await tap(47, 614);
     check(await ev('__game.scene') === 'shop' && await ev('__game.shopFrom') === 'hub' && await ev('__game.shopOffers.length') === 5,
       '底栏「小卖部」进入常驻货架（5 种道具）');
     const powerBefore = await ev('__game.props.power');
@@ -122,24 +145,24 @@ const VW = 390, VH = 844;
     check(await ev('__game.props.power') === powerBefore + 1 && await ev('__game.coins') === coinsBefore - 60, '常驻货架原价买到 1 个强力抓');
     await tap(187, 559);
     check(await ev('__game.scene') === 'levels', '常驻小卖部点「返回选关」回到选关页');
-    await tap(187, 614);
+    await tap(258, 614);
     check(await ev('__game.scene') === 'codex', '底栏「图鉴」进入团子图鉴');
     await tap(31, 42);
     check(await ev('__game.scene') === 'levels', '图鉴左上角圆章回到选关页');
-    await tap(302, 614);
+    await tap(328, 614);
     check(await ev('__game.scene') === 'sign' && await ev('__game.canSign') === true, '底栏「签到」打开签到卡片');
     const coinsBeforeSign = await ev('__game.coins');
     await tap(187, 417);
     check(await ev('__game.coins') === coinsBeforeSign + 50 && await ev('__game.canSign') === false, '点「签到领取」领到第 1 天的 50 金币');
     await tap(187, 474);
     check(await ev('__game.scene') === 'levels', '签到卡片点「关闭」回到选关页');
-    await tap(187, 554);
+    await tap(123, 554);
     check(await ev('__game.scene') === 'play' && await ev('__game.levelIdx') === 0, '点「继续闯关」第 1 关直接开打（教学关不弹准备卡）');
 
     // 局前准备卡：解锁第 2 关，从选关页进关先弹准备卡，勾「加时」扣金币并加时
     await ev(`localStorage.setItem('tt_unlock', '2'); localStorage.setItem('tt_coins', '200'); __game.goLevels()`);
-    await sleep(300);
-    await tap(236, 240);
+    await sleep(500);
+    await tapLevel(1);
     check(await ev('__game.scene') === 'prep' && await ev('__game.prepIdx') === 1, '点第 2 关先弹局前准备卡');
     await tap(187, 305);
     check(await ev('__game.prepPicks.time') === true, '勾选「加时 +10 秒」');
@@ -151,9 +174,46 @@ const VW = 390, VH = 844;
     check(await ev('__game.level.time') === 10 + baseTime, '这局限时多了 10 秒');
     await tap(346, 220);
     await tap(187, 456);
-    await tap(236, 240);
+    await sleep(500);
+    await tapLevel(1);
     await tap(187, 497);
     check(await ev('__game.scene') === 'levels', '准备卡点「返回」回到选关页');
+
+    // 第三期：贴纸册（金币换贴纸、翻页、返回）
+    await ev(`localStorage.setItem('tt_coins', '200'); localStorage.setItem('tt_stars', '{}'); __game.goLevels()`);
+    await sleep(300);
+    await tap(117, 614);
+    check(await ev('__game.scene') === 'stickers', '底栏「贴纸册」打开贴纸册');
+    await tap(88, 228);
+    check(await ev('__game.stickerOwned(0)') === true && await ev('__game.coins') === 120, '点没拥有的贴纸：花 80 金币换到');
+    await tap(343, 98);
+    check(await ev('__view.renderer.stickerPg') === 1, '贴纸册翻到第 2 页');
+    await tap(187, 552);
+    check(await ev('__game.scene') === 'levels', '贴纸册点「返回选关」');
+    // 存钱罐
+    await ev(`localStorage.setItem('tt_piggy', '300'); localStorage.setItem('tt_coins', '0'); __game.goLevels()`);
+    await sleep(300);
+    await tap(187, 614);
+    check(await ev('__game.scene') === 'piggy', '底栏「存钱罐」打开存钱罐');
+    await tap(187, 427);
+    check(await ev('__game.coins') === 300 && await ev('__game.piggy') === 0, '攒够后砸开存钱罐，金币全部到账');
+    await tap(187, 484);
+    check(await ev('__game.scene') === 'levels', '存钱罐点「关闭」');
+    // 每日挑战：没到第 9 关时不开放；解锁后进挑战
+    await tap(294, 554);
+    check(await ev('__game.scene') === 'levels', '没到第 9 关时每日挑战不开放');
+    await ev(`localStorage.setItem('tt_unlock', '9'); __game.goLevels()`);
+    await sleep(300);
+    await tap(294, 554);
+    check(await ev('__game.scene') === 'play' && await ev('__game.daily') === true, '点「每日挑战」进入当天挑战');
+    // 失败面板：分享求助送挪一挪
+    await ev(`__game.endFail('full')`);
+    await sleep(300);
+    const undoBefore = await ev('__game.props.undo');
+    await tap(187, 571);
+    check(await ev('__game.props.undo') === undoBefore + 1, '失败面板点「分享求助」，当天首次送 1 个挪一挪');
+    await tap(187, 522);
+    check(await ev('__game.scene') === 'levels', '每日挑战失败后点「选关」回选关页');
   } finally {
     p.close();
   }
