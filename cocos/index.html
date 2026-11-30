@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
 
-  <title>Cocos Creator | tuanzi-laolao</title>
+  <title>团子捞捞乐</title>
 
   <!--http://www.html5rocks.com/en/mobile/mobifying/-->
   <meta name="viewport"
@@ -31,11 +31,99 @@
   <!--<meta name="browsermode" content="application">-->
   <meta name="x5-page-mode" content="app">
 
-  <!--<link rel="apple-touch-icon" href=".png" />-->
-  <!--<link rel="apple-touch-icon-precomposed" href=".png" />-->
+  <link rel="stylesheet" type="text/css" href="style.f76d1.css"/>
 
-  <link rel="stylesheet" type="text/css" href="style.css"/>
-
+  <style>
+    html, body {
+      height: 100%;
+      background-color: #FFF6E9;
+    }
+    #boot-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #FFF6E9;
+      color: #5A3D31;
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+      transition: opacity 0.25s ease;
+    }
+    #boot-overlay.boot-hide {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .boot-card {
+      width: min(300px, 86vw);
+      padding: 26px 22px 22px;
+      border-radius: 20px;
+      background: #FFFDF7;
+      border: 2px solid #6B4A3A;
+      box-shadow: 0 6px 0 rgba(107, 74, 58, 0.22);
+      text-align: center;
+      box-sizing: border-box;
+    }
+    .boot-title {
+      margin: 0 0 10px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: #5A3D31;
+    }
+    .boot-status {
+      margin: 0 0 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #8A6A5A;
+      word-break: break-word;
+    }
+    .boot-track {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: #F1E6D6;
+      border: 1.5px solid #6B4A3A;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    .boot-bar {
+      width: 12%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #FF7A8A, #FFB3C1);
+      transition: width 0.22s ease;
+    }
+    .boot-err {
+      display: none;
+      margin: 12px 0 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #FFF1F2;
+      border: 1px solid #F3B6BE;
+      color: #A62B3E;
+      font-size: 11px;
+      line-height: 1.45;
+      text-align: left;
+      word-break: break-all;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .boot-retry {
+      display: none;
+      margin: 14px auto 0;
+      padding: 9px 22px;
+      border-radius: 999px;
+      border: 2px solid #6B4A3A;
+      background: #FF7A8A;
+      color: #4A2E24;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+  </style>
 </head>
 <body>
   <div id="GameDiv" cc_exact_fit_screen="true">
@@ -43,21 +131,161 @@
         <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
       </div>
     </div>
+
+  <!-- 启动加载与异常兜底浮层：首帧即显示，避免慢网或报错时用户看到纯白/空白屏 -->
+  <div id="boot-overlay" role="status" aria-live="polite">
+    <div class="boot-card">
+      <h1 class="boot-title">团子捞捞乐</h1>
+      <p id="boot-status" class="boot-status">正在加载游戏引擎…</p>
+      <div id="boot-track" class="boot-track">
+        <div id="boot-bar" class="boot-bar"></div>
+      </div>
+      <div id="boot-err" class="boot-err"></div>
+      <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('boot-overlay');
+      var statusEl = document.getElementById('boot-status');
+      var trackEl = document.getElementById('boot-track');
+      var barEl = document.getElementById('boot-bar');
+      var errEl = document.getElementById('boot-err');
+      var retryEl = document.getElementById('boot-retry');
+      var finished = false;
+      var failed = false;
+      var curPct = 12;
+
+      // 假进度缓慢推进，避免引擎下载期间进度条完全静止
+      var creepTimer = setInterval(function () {
+        if (finished || failed) return;
+        if (curPct < 68) {
+          curPct += curPct < 40 ? 4 : 2;
+          barEl.style.width = curPct + '%';
+        }
+      }, 650);
+
+      // 超过 15 秒未就绪时提示网络较慢并提供手动刷新按钮（不中断加载）
+      var slowTimer = setTimeout(function () {
+        if (finished || failed) return;
+        statusEl.textContent = '网络加载较慢，仍在努力加载中…';
+        retryEl.style.display = 'inline-block';
+      }, 15000);
+
+      var origConsoleError = console.error;
+      function restoreConsole() {
+        if (console.error === wrappedConsoleError) {
+          console.error = origConsoleError;
+        }
+      }
+
+      function formatErr(arg) {
+        if (!arg) return '';
+        if (typeof arg === 'string') return arg;
+        if (arg instanceof Error) return arg.message || String(arg);
+        if (arg.reason) return formatErr(arg.reason);
+        try { return String(arg); } catch (e) { return '未知错误'; }
+      }
+
+      function showFail(title, detail) {
+        if (finished) return;
+        failed = true;
+        clearInterval(creepTimer);
+        clearTimeout(slowTimer);
+        statusEl.textContent = title || '游戏加载失败，请点击下方按钮重试';
+        trackEl.style.display = 'none';
+        if (detail) {
+          errEl.textContent = String(detail).slice(0, 260);
+          errEl.style.display = 'block';
+        }
+        retryEl.style.display = 'inline-block';
+      }
+
+      function wrappedConsoleError() {
+        origConsoleError.apply(console, arguments);
+        if (finished || failed) return;
+        var text = Array.prototype.map.call(arguments, formatErr).join(' ');
+        // 识别入口脚本与引擎初始化阶段被 catch 后仅打印的致命错误
+        if (/Error 16405|Error 16333|WebGL|Unable to resolve|Failed to fetch|Failed to load|TypeError:|SyntaxError:|ReferenceError:/i.test(text)) {
+          showFail('游戏启动遇到问题，请刷新或更换浏览器重试', text);
+        }
+      }
+      console.error = wrappedConsoleError;
+
+      // 启动期前置检测 WebGL 能力，不支持时立即给出明确原因
+      function hasWebGL() {
+        try {
+          var c = document.createElement('canvas');
+          return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+        } catch (e) {
+          return false;
+        }
+      }
+      if (!hasWebGL()) {
+        showFail(
+          '当前浏览器不支持 WebGL，无法启动游戏',
+          '请尝试使用系统自带浏览器（Safari / Chrome）打开，或在浏览器设置中开启硬件加速。'
+        );
+      }
+
+      window.addEventListener('error', function (e) {
+        if (finished) return;
+        var t = e && e.target;
+        if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+          showFail('核心资源加载失败（可能网络波动）', '加载失败：' + (t.src || t.href || t.tagName));
+        } else if (e && (e.message || e.error)) {
+          showFail('游戏初始化异常，请点击重试', formatErr(e.error || e.message));
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (e) {
+        if (finished) return;
+        showFail('游戏加载中断，请点击重试', formatErr(e && e.reason));
+      });
+
+      window.__bootUI = {
+        progress: function (pct, text) {
+          if (finished || failed) return;
+          var p = Math.max(curPct, Math.min(100, Math.round(pct)));
+          curPct = p;
+          barEl.style.width = p + '%';
+          if (text) statusEl.textContent = text;
+        },
+        done: function () {
+          if (finished) return;
+          finished = true;
+          clearInterval(creepTimer);
+          clearTimeout(slowTimer);
+          restoreConsole();
+          barEl.style.width = '100%';
+          overlay.classList.add('boot-hide');
+          setTimeout(function () {
+            if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          }, 280);
+        },
+        fail: function (detail, title) {
+          showFail(title || '游戏素材加载失败，请点击重试', detail);
+        }
+      };
+    })();
+  </script>
+
   
 
 <!-- Polyfills bundle. -->
 
-<script src="src/polyfills.bundle.js" charset="utf-8"> </script>
+<script src="src/polyfills.bundle.5adbf.js" charset="utf-8"> </script>
 
 
 <!-- SystemJS support. -->
-<script src="src/system.bundle.js" charset="utf-8"> </script>
+<script src="src/system.bundle.543e6.js" charset="utf-8"> </script>
 
 <!-- Import map -->
-<script src="src/import-map.json" type="systemjs-importmap" charset="utf-8"> </script>
+<script src="src/import-map.e67d1.json" type="systemjs-importmap" charset="utf-8"> </script>
 
 <script>
-    System.import('./index.js').catch(function(err) { console.error(err); })
+    System.import('./index.9ff9b.js').catch(function(err) { console.error(err); })
 </script>
 
 </body>
