@@ -7,9 +7,27 @@ import type { ArtSource, SpriteMeta } from './ctx2d';
 
 interface Manifest { scale: number; refR: number; sprites: Record<string, SpriteMeta> }
 
-/** Promise 化的 resources.load */
-function loadAsset<T extends Asset>(path: string, type: new () => T): Promise<T> {
+/** Promise 化的 resources.load（网络抖动失败时自动退避重试） */
+function loadAssetOnce<T extends Asset>(path: string, type: new () => T): Promise<T> {
   return new Promise((res, rej) => resources.load(path, type, (e: Error | null, a: T) => (e ? rej(e) : res(a))));
+}
+
+/** 带重试的资源加载：Cocos 底层已含下载重试，外层额外补 1 次退避重试（600ms）避免等待过长 */
+async function loadAsset<T extends Asset>(path: string, type: new () => T, retries = 1): Promise<T> {
+  const delays = [600];
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await loadAssetOnce(path, type);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        const wait = delays[attempt] ?? 600;
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
+    }
+  }
+  throw lastErr;
 }
 
 export class Art implements ArtSource {

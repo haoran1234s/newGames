@@ -20,13 +20,17 @@ const opts = [
   `debug=${!release}`,
   `startScene=${sceneUuid}`,
   'outputName=web-mobile',
-  'md5Cache=false',
+  'md5Cache=true',
 ].join(';');
 
 // 本工具常在 Electron 宿主（IDE）里运行，会继承 ELECTRON_RUN_AS_NODE=1，
 // 导致 CocosCreator.exe 以纯 Node 模式启动并报 "bad option: --project"，必须清掉
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
+
+const OUT_DIR = path.join(ROOT, 'build/web-mobile');
+// 开启 md5Cache 后若不清空旧目录，Cocos CLI 会残留并二次叠加旧哈希文件
+fs.rmSync(OUT_DIR, { recursive: true, force: true });
 
 console.log(`构建 web-mobile（${release ? '发布' : '调试'}包）…`);
 const t0 = Date.now();

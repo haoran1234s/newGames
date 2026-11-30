@@ -57,6 +57,17 @@ export const CONFIG = {
   streakEaseFrom: 2,         // 同一关连败达到该次数后放宽难度
   streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个魔法棒
   streakTimeBonus: 8,        // 连败保护加时秒数
+  // —— 局内词条（每局随机一条） ——
+  modFromLevel: 9,           // 第几关起出现词条
+  tidePeriod: 12,            // 涨潮：一个涨落周期秒数
+  tideUpTime: 5,             // 涨潮：每个周期末尾团子集体浮在浅水区的秒数
+  currentSpeed: 34,          // 暗流：最大水平流速 px/s
+  currentPeriod: 9,          // 暗流：左右摆一个来回的秒数
+  schoolRadius: 80,          // 结伴：同款团子围着集合点活动的半径 px（越小越扎堆、越容易连消）
+  schoolRetarget: 6,         // 结伴：每隔多少秒换一次集合点
+  goldenScoreMult: 2,        // 金色时刻：金光团子消除得分倍率
+  goldenTime: 2,             // 金色时刻：金光团子每消除一组加的秒数
+  fogDepth: 0.56,            // 迷雾：从池塘高度的这个比例往下看不清
 };
 
 /* ============================== 物品与关卡 ============================== */
@@ -128,8 +139,58 @@ export interface ShopOffer {
   sold: boolean;
 }
 
-/** 关卡目标 */
-export interface LevelGoal { type: 'groups' | 'score'; n: number }
+/** 小卖部入口：win = 过关后的随机折扣货架（每条限购 1 个）；hub = 选关页的常驻原价货架（可重复买） */
+export type ShopFrom = 'win' | 'hub';
+
+/** 每日签到单日奖励（金币与道具可以同时有） */
+export interface SignReward { coins?: number; prop?: PropId }
+
+/** 每日签到 7 天奖励表：累计签到，漏签不清零，签满一轮后从第 1 天重新开始 */
+export const SIGN_REWARDS: SignReward[] = [
+  { coins: 50 }, { prop: 'power' }, { coins: 80 }, { prop: 'shuffle' },
+  { coins: 120 }, { prop: 'hammer' }, { coins: 150, prop: 'wand' },
+];
+
+/** 签到奖励的文字说明（如「金币 +150、魔法棒 ×1」） */
+export function signRewardText(r: SignReward): string {
+  return [
+    ...(r.coins ? [`金币 +${r.coins}`] : []),
+    ...(r.prop ? [`${PROPS[r.prop].name} ×1`] : []),
+  ].join('、');
+}
+
+/** 局内词条 ID */
+export type ModId = 'tide' | 'current' | 'school' | 'golden' | 'fog';
+
+/** 词条遍历顺序 */
+export const MOD_IDS: ModId[] = ['tide', 'current', 'school', 'golden', 'fog'];
+
+/** 词条定义：gentle = 不会让这一局变难（连败保护与喘息关只出这类） */
+export interface ModDef {
+  name: string;
+  desc: string;
+  gentle: boolean;
+}
+
+/** 词条注册表 */
+export const MODS: Record<ModId, ModDef> = {
+  tide:    { name: '涨潮',     desc: '每隔一会儿，团子会一起浮上浅水区', gentle: false },
+  current: { name: '暗流',     desc: '水流带着大家左右漂，放钩要算提前量', gentle: false },
+  school:  { name: '结伴',     desc: '同款团子喜欢凑在一起游',           gentle: true },
+  golden:  { name: '金色时刻', desc: '金光团子双倍分，消除还加 2 秒',     gentle: true },
+  fog:     { name: '迷雾',     desc: '深水区起雾了，钩上来才知道是谁',   gentle: false },
+};
+
+/** 订单行：指定款要消除几组 */
+export interface OrderLine { id: DollId; n: number }
+
+/**
+ * 关卡目标：
+ *  - groups 消除 n 组；score 拿到 n 分
+ *  - order  订单：指定的几款各消除若干组，共 n 组（order 明细在每局开始时按本局配比生成）
+ *  - combo  打出 n 连击（连击时间窗内连着消除 n 次）
+ */
+export interface LevelGoal { type: 'groups' | 'score' | 'order' | 'combo'; n: number; order?: OrderLine[] }
 
 /** 关卡配置 */
 export interface LevelDef {
@@ -152,6 +213,7 @@ export interface LevelDef {
  *  - 团子款数是主难度旋钮（7 格槽位装不下太多款），摆速 / 障碍只做章节递进
  *  - 数值用 tools/balance-sim.ts 校准，谨慎型机器人目标胜率：
  *    1~3 关 ≥90%，4~8 关 75%~85%，之后普通关 60%~70%、喘息关 ≥80%、Boss 关 45%~55%
+ *  - 关卡里的 dolls 只是配比模板：每局开始时由 rollDolls 随机出具体款式与数量
  */
 type DollSet = Partial<Record<DollId, number>>;
 /** 团子配比模板（每款数量都是 3 的倍数） */
@@ -163,12 +225,74 @@ const SET5_EASY: DollSet = { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 3
 const SET5_UNICORN: DollSet = { cat: 6, rabbit: 6, strawberry: 6, shiba: 3, unicorn: 3 };
 const SET6: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 6, unicorn: 3 };
 
+/** 配比随机化时单款团子最多几组 */
+const MAX_GROUPS_PER_KIND = 3;
+const RARITIES: Rarity[] = ['common', 'rare', 'legend'];
+
+/** 用指定随机源打乱数组（返回新数组） */
+function shuffled<T>(arr: T[], rng: Rng): T[] {
+  const a = [...arr];
+  a.forEach((_, i) => {
+    const j = i + Math.floor(rng() * (a.length - i));
+    [a[i], a[j]] = [a[j], a[i]];
+  });
+  return a;
+}
+
+/**
+ * 按配比模板随机出本局的团子配比：每个稀有度的款数与总组数不变（所以总分、富余组数都不变），
+ * 具体是哪几款、每款几组每局随机；每款数量恒为 3 的倍数。
+ */
+export function rollDolls(tpl: DollSet, rng: Rng): DollSet {
+  return RARITIES.reduce<DollSet>((out, rarity) => {
+    const pool = DOLL_IDS.filter(id => ITEMS[id].rarity === rarity);
+    const kinds = pool.filter(id => (tpl[id] ?? 0) > 0).length;
+    if (kinds === 0) return out;
+    const groups = pool.reduce((sum, id) => sum + Math.floor((tpl[id] ?? 0) / 3), 0);
+    // 随机挑 kinds 款，每款先给 1 组，余下的逐组随机分给还没到上限的款
+    const picked = shuffled(pool, rng).slice(0, kinds);
+    const counts = picked.map(() => 1);
+    Array.from({ length: groups - kinds }).forEach(() => {
+      const open = counts.map((c, i) => (c < MAX_GROUPS_PER_KIND ? i : -1)).filter(i => i >= 0);
+      const cand = open.length ? open : counts.map((_, i) => i);
+      counts[cand[Math.floor(rng() * cand.length)]]++;
+    });
+    return picked.reduce<DollSet>((d, id, i) => ({ ...d, [id]: counts[i] * 3 }), out);
+  }, {});
+}
+
+/** 订单最多几行（HUD 一行放得下的数量） */
+const ORDER_LINES = 3;
+
+/**
+ * 按本局配比生成订单：随机挑最多 3 款，把 total 组分给它们。
+ * 每款先各给 1 组，再优先加给「还能留 1 组富余」的款，实在不够才把某一款用满。
+ */
+export function makeOrder(dolls: DollSet, total: number, rng: Rng): OrderLine[] {
+  const groupsOf = (id: DollId) => Math.floor((dolls[id] ?? 0) / 3);
+  const ids = shuffled(DOLL_IDS.filter(id => groupsOf(id) > 0), rng);
+  const fits = (pick: DollId[]) => pick.reduce((sum, id) => sum + groupsOf(id), 0) >= total;
+  // 随机挑的 3 款装不下 total 组时，改挑组数最多的 3 款
+  const pick = fits(ids.slice(0, ORDER_LINES))
+    ? ids.slice(0, ORDER_LINES)
+    : [...ids].sort((a, b) => groupsOf(b) - groupsOf(a)).slice(0, ORDER_LINES);
+  const lines: OrderLine[] = pick.map(id => ({ id, n: 0 }));
+  Array.from({ length: total }).forEach(() => {
+    const empty = lines.filter(l => l.n === 0);
+    const soft = lines.filter(l => l.n < Math.max(1, groupsOf(l.id) - 1));
+    const hard = lines.filter(l => l.n < groupsOf(l.id));
+    const cand = empty.length ? empty : soft.length ? soft : hard;
+    if (cand.length) cand[Math.floor(rng() * cand.length)].n++;
+  });
+  return lines.filter(l => l.n > 0);
+}
+
 const BASE_LEVELS: LevelDef[] = [
   { goal: { type: 'groups', n: 3 },  time: 45, swing: 1.5,
     dolls: SET3, rocks: 0, puffers: 0, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 3 },  time: 50, swing: 1.55, tip: '新朋友：石头很重，拉上来很慢',
     dolls: SET3, rocks: 2, puffers: 0, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 4 },  time: 58, swing: 1.6, tip: '7 秒内连着消除就是连击，x3 进入狂热',
+  { goal: { type: 'groups', n: 4 },  time: 62, swing: 1.6, tip: '7 秒内连着消除就是连击，x3 进入狂热',
     dolls: SET3_BERRY, rocks: 1, puffers: 0, stars: 1, wilds: 0 },
   { goal: { type: 'score', n: 700 }, time: 52, swing: 1.65, tip: '小心红色炸弹团子，钩到会爆炸',
     dolls: SET4, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
@@ -182,9 +306,13 @@ const BASE_LEVELS: LevelDef[] = [
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
 ];
 
+/** 订单关的订单总组数 / 连击关要打出的连击数 */
+const ORDER_GOAL = 4;
+const COMBO_GOAL = 3;
+
 /**
  * 确定性生成第 9~30 关：每 5 关一个循环 —— 喘息关（逢 1）→ 3 个普通关 → Boss 关（逢 0）。
- * 普通关三种配方轮换（5 款组数关 / 6 款分数关 / 6 款组数关），章节越靠后障碍越多、摆得越快。
+ * 普通关三种配方轮换（逢 2 订单关 / 逢 3 分数关 / 逢 4 连击关与组数关交替），章节越靠后障碍越多、摆得越快。
  */
 function genLevel(n: number): LevelDef {
   const ch = Math.ceil((n - 10) / 5);   // 章节 0~4
@@ -200,13 +328,23 @@ function genLevel(n: number): LevelDef {
     return { goal: { type: 'groups', n: 5 }, time: 56, swing, kind: 'breather', tip: '喘口气：这关轻松一点',
       dolls: SET4, rocks: Math.max(1, rocks - 1), puffers: Math.max(0, puffers - 1), stars, wilds: 2 };
   }
-  const tip = n === 9 ? '新章节：卡住了就用下面的道具' : undefined;
-  const base = { swing, ...(tip ? { tip } : {}), rocks, puffers, stars };
-  if (n === 9 || n % 5 === 2) {
+  const tips: Record<number, string> = {
+    9: '新章节：卡住了就用下面的道具',
+    12: '订单关：只有订单上的团子才算数',
+    14: '连击关：7 秒内连着消除才算连击',
+  };
+  const base = { swing, ...(tips[n] ? { tip: tips[n] } : {}), rocks, puffers, stars };
+  if (n === 9) {
     return { ...base, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET5, wilds: 0 };
+  }
+  if (n % 5 === 2) {
+    return { ...base, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5, wilds: 0 };
   }
   if (n % 5 === 3) {
     return { ...base, goal: { type: 'score', n: 1300 }, time: 58, dolls: SET6, wilds: 1 };
+  }
+  if (ch % 2 === 1) {   // 第 14、24 关：连击关
+    return { ...base, goal: { type: 'combo', n: COMBO_GOAL }, time: 60, dolls: SET6, wilds: 2 };
   }
   return { ...base, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET6, wilds: 2 };
 }
@@ -260,6 +398,8 @@ export class PondItem {
   pauseT: number;
   /** 漂浮偏好：1 = 偏向浅水区，-1 = 偏向深水区，0 = 全图（槽位吃紧时由游戏设置） */
   lift = 0;
+  /** 结伴集合点与活动半径（homeR = 0 表示不结伴，全图漫游） */
+  homeX = 0; homeY = 0; homeR = 0;
   private rng: Rng;
 
   constructor(typeId: ItemId, x: number, y: number, r: number, rng: Rng = Math.random) {
@@ -297,10 +437,16 @@ export class PondItem {
     const wy0 = this.lift < 0 ? mid : y0;
     const wy1 = this.lift > 0 ? mid : y1;
     let tx = x0, ty = wy0;
-    for (let i = 0; i < 4; i++) {
-      tx = x0 + this.rng() * (x1 - x0);
-      ty = wy0 + this.rng() * (wy1 - wy0);
-      if (dist2(tx, ty, this.ax, this.ay) >= minDist ** 2) break;
+    if (this.homeR > 0) {
+      // 结伴：航点落在集合点附近（仍受浅水 / 深水偏好约束）
+      tx = Math.max(x0, Math.min(x1, this.homeX + (this.rng() * 2 - 1) * this.homeR));
+      ty = Math.max(wy0, Math.min(wy1, this.homeY + (this.rng() * 2 - 1) * this.homeR));
+    } else {
+      for (let i = 0; i < 4; i++) {
+        tx = x0 + this.rng() * (x1 - x0);
+        ty = wy0 + this.rng() * (wy1 - wy0);
+        if (dist2(tx, ty, this.ax, this.ay) >= minDist ** 2) break;
+      }
     }
     this.wpX = tx;
     this.wpY = ty;
@@ -419,19 +565,23 @@ export type GameEvent =
   | { type: 'text'; style: 'score' | 'scoreBig' | 'combo' | 'rock' | 'time' | 'boom'; x: number; y: number; text: string }
   | { type: 'hookHit'; item: PondItem }
   | { type: 'slotKick'; idx: number }
-  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean }
+  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean; golden?: boolean }
   | { type: 'fever'; on: boolean }
+  | { type: 'tide'; on: boolean }
   | { type: 'crisis'; on: boolean }
   | { type: 'clear' }
   | { type: 'toast'; text: string }
   | { type: 'prop'; id: PropId }
   | { type: 'scene'; scene: SceneName };
 
-export type SceneName = 'menu' | 'levels' | 'play' | 'win' | 'fail' | 'shop';
+export type SceneName = 'menu' | 'levels' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign';
 export type FailReason = '' | 'full' | 'time';
 
 /** 同一关的连败记录（连败保护用） */
 interface StreakRec { lv: number; n: number; gift: boolean }
+
+/** 签到记录：n = 本轮已签天数，day = 上一次签到的日期（YYYY-MM-DD） */
+interface SignRec { n: number; day: string }
 
 /** 键值存储（浏览器 localStorage / Cocos sys.localStorage 均满足） */
 export interface KVStorage {
@@ -465,6 +615,13 @@ export function slotX(i: number): number {
   return (CONFIG.W - totalW) / 2 + i * CONFIG.slotW + CONFIG.slotW / 2;
 }
 
+/** 本地时区的今天（YYYY-MM-DD），每日签到用 */
+function localToday(): string {
+  const d = new Date();
+  const pad = (n: number) => `${n < 10 ? '0' : ''}${n}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /* ================================ 游戏 ================================ */
 
 export interface GameOptions {
@@ -472,6 +629,8 @@ export interface GameOptions {
   storage?: KVStorage;
   /** 事件回调（表现层订阅） */
   emit?: (e: GameEvent) => void;
+  /** 返回今天的日期（YYYY-MM-DD），每日签到用；缺省取本地时区，测试可注入 */
+  today?: () => string;
 }
 
 /** 游戏逻辑主体 */
@@ -481,6 +640,8 @@ export class ClawGame {
   score = 0;
   combo = 0;
   groupsDone = 0;
+  /** 本关各款团子已消除的组数（订单目标用） */
+  kindDone: Partial<Record<DollId, number>> = {};
   maxCombo = 1;
   timeLeft = 0;
   lastTickSec = -1;
@@ -508,10 +669,22 @@ export class ClawGame {
   winCrit: [boolean, boolean, boolean] = [false, false, false];
   /** 本局是否触发了连败保护（加时、少一款团子） */
   eased = false;
+  /** 本局词条（第 9 关起每局随机一条；null = 没有） */
+  mod: ModId | null = null;
+  /** 调试 / 模拟用：指定之后每局的词条（undefined = 按规则随机，null = 不要词条） */
+  forceMod: ModId | null | undefined = undefined;
+  /** 金色时刻：本局双倍分的那一款 */
+  goldenId: DollId | null = null;
+  /** 本局已进行的秒数（驱动涨潮 / 暗流的周期；危机时刻与过关收尾不计） */
+  modT = 0;
   /** 本关小卖部随机折扣报价 */
   shopOffers: ShopOffer[] = [];
   /** 本次商店是否已使用看广告领道具 */
   shopAdUsed = false;
+  /** 当前小卖部是从哪里进来的（决定货架内容与离开后去哪） */
+  shopFrom: ShopFrom = 'win';
+  /** 本局是否暂停中（暂停时逻辑整体冻结：倒计时、钩子、连击窗、危机倒计时都不走） */
+  paused = false;
   /** 屏幕震动量 / 滑落横幅 / 教学提示剩余时间 */
   shake = 0;
   slipBanner = 0;
@@ -529,14 +702,21 @@ export class ClawGame {
   private active: LevelDef = LEVELS[0];
   /** 本局失败是否已计入连败（复活后再失败不重复计） */
   private failCounted = false;
+  /** 上一局的词条（避免连续两局相同） */
+  private lastMod: ModId | null = null;
+  /** 上一帧是否在涨潮 / 结伴换集合点倒计时 */
+  private tideWas = false;
+  private schoolT = 0;
   private rng: Rng;
   private storage: KVStorage;
   private emitFn: (e: GameEvent) => void;
+  private todayFn: () => string;
 
   constructor(opts: GameOptions = {}) {
     this.rng = opts.random ?? Math.random;
     this.storage = opts.storage ?? new MemoryStorage();
     this.emitFn = opts.emit ?? (() => {});
+    this.todayFn = opts.today ?? localToday;
     // 新版本背包迁移/首启初始化：老存档保留金币并重置为四件套初始道具
     if (this.storage.getItem('tt_init2') === null) {
       if (this.storage.getItem('tt_coins') === null) this.coins = ECONOMY.startCoins;
@@ -552,6 +732,7 @@ export class ClawGame {
   private buzz(ms: number): void { this.emit({ type: 'buzz', ms }); }
   private setScene(scene: SceneName): void {
     this.scene = scene;
+    this.paused = false;   // 切换场景一律解除暂停（重开本关 / 返回选关都走这里）
     this.emit({ type: 'scene', scene });
   }
 
@@ -595,9 +776,44 @@ export class ClawGame {
     }
   }
   private set streak(v: StreakRec) { this.storage.setItem('tt_streak', JSON.stringify(v)); }
+  /** 签到记录 */
+  private get sign(): SignRec {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_sign') ?? 'null') as Partial<SignRec> | null;
+      return { n: raw?.n ?? 0, day: raw?.day ?? '' };
+    } catch {
+      return { n: 0, day: '' };
+    }
+  }
+  private set sign(v: SignRec) { this.storage.setItem('tt_sign', JSON.stringify(v)); }
+  /** 今天是否还没签到 */
+  get canSign(): boolean { return this.sign.day !== this.todayFn(); }
+  /** 本轮已签到天数（0~7）：签满一轮后，到下一个可签到的日子才归零重新开始 */
+  get signDays(): number {
+    const { n } = this.sign;
+    return n >= SIGN_REWARDS.length && this.canSign ? 0 : Math.min(n, SIGN_REWARDS.length);
+  }
 
-  /** 本局生效的关卡定义（连败保护可能在基础配置上放宽） */
+  /** 本局生效的关卡定义（团子配比每局随机，连败保护可能再放宽） */
   get level(): LevelDef { return this.active; }
+  /** 涨潮中：团子集体浮在浅水区（每个周期的最后 tideUpTime 秒） */
+  get tideUp(): boolean {
+    return this.mod === 'tide' && this.modT % CONFIG.tidePeriod >= CONFIG.tidePeriod - CONFIG.tideUpTime;
+  }
+  /** 暗流此刻的水平流速 px/s（正 = 向右；没有暗流时为 0） */
+  get currentV(): number {
+    return this.mod === 'current' ? Math.sin(this.modT * Math.PI * 2 / CONFIG.currentPeriod) * CONFIG.currentSpeed : 0;
+  }
+  /** 迷雾分界线的 y 坐标（没有迷雾时为 null） */
+  get fogY(): number | null {
+    const P = CONFIG.pond;
+    return this.mod === 'fog' ? P.y0 + (P.y1 - P.y0) * CONFIG.fogDepth : null;
+  }
+  /** 这只团子是否藏在迷雾里（看不清是哪一款） */
+  inFog(it: PondItem): boolean {
+    const y = this.fogY;
+    return y !== null && it.state === 'pond' && it.y > y;
+  }
   /** 时间已到、正在等最后一钩结算 */
   get overtime(): boolean { return this.scene === 'play' && this.timeLeft <= 0 && this.clearT <= 0; }
   /** 商店下一关索引（已是最后一关时停在当前关） */
@@ -614,16 +830,38 @@ export class ClawGame {
   canWand(): boolean {
     return this.wandPlan() !== null;
   }
+  /** 这个道具此刻用了会不会生效（不看背包数量）：界面置灰与防误触二次确认共用 */
+  propReady(id: PropId): boolean {
+    if (this.crisisT > 0 && id !== 'wand') return false;
+    if (id === 'power') return this.powerLeft <= 0;
+    if (id === 'shuffle') return this.hasPondDolls();
+    if (id === 'wand') return this.canWand();
+    return this.hasObstacles();
+  }
 
   /* ------------------------------ 场景 ------------------------------ */
   goMenu(): void { this.setScene('menu'); }
   goLevels(): void { this.setScene('levels'); }
-  /** 进入关后小卖部 */
-  goShop(): void { this.setScene('shop'); }
+  /** 进入关后小卖部（货架是过关时生成的随机折扣报价） */
+  goShop(): void {
+    this.shopFrom = 'win';
+    this.setScene('shop');
+  }
+  /** 从选关页进入常驻小卖部：四种道具原价上架、可重复购买 */
+  openShop(): void {
+    this.shopFrom = 'hub';
+    this.shopOffers = PROP_IDS.map(id => ({ id, price: PROPS[id].price, sold: false }));
+    this.shopAdUsed = false;
+    this.setScene('shop');
+  }
+  /** 进入团子图鉴 */
+  goCodex(): void { this.setScene('codex'); }
+  /** 打开每日签到（盖在选关页上的卡片） */
+  goSign(): void { this.setScene('sign'); }
 
-  /** 生成本局生效的关卡：同一关连败后加时并去掉一款团子 */
+  /** 生成本局生效的关卡：随机出团子配比；同一关连败后加时并去掉一款团子 */
   private buildLevel(idx: number): LevelDef {
-    const base = LEVELS[idx];
+    const base: LevelDef = { ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng) };
     const { lv, n } = this.streak;
     this.eased = lv === idx && n >= CONFIG.streakEaseFrom;
     if (!this.eased) return base;
@@ -636,8 +874,8 @@ export class ClawGame {
       ? [...ids].sort((a, b) => (base.dolls[a] ?? 0) - (base.dolls[b] ?? 0) || ITEMS[b].weight - ITEMS[a].weight)[0]
       : undefined;
     const trimmed = ids.filter(id => id !== drop).reduce<Dolls>((d, id) => ({ ...d, [id]: base.dolls[id] }), {});
-    // 组数关要保证去掉后仍比目标至少多 1 组，否则只加时
-    const canDrop = !!drop && (base.goal.type !== 'groups' || groupsOf(trimmed) >= base.goal.n + 1);
+    // 非分数关要保证去掉后仍比目标至少多 1 组，否则只加时
+    const canDrop = !!drop && (base.goal.type === 'score' || groupsOf(trimmed) >= base.goal.n + 1);
     const dolls = canDrop ? trimmed : base.dolls;
     const goal: LevelGoal = base.goal.type === 'score'
       ? { type: 'score', n: Math.max(100, Math.floor(base.goal.n * scoreOf(dolls) / Math.max(1, scoreOf(base.dolls)) / 50) * 50) }
@@ -648,14 +886,52 @@ export class ClawGame {
     return { ...base, dolls, goal, tip, time: base.time + CONFIG.streakTimeBonus };
   }
 
+  /** 订单关：按本局配比生成订单明细 */
+  private withOrder(lv: LevelDef): LevelDef {
+    if (lv.goal.type !== 'order') return lv;
+    const order = makeOrder(lv.dolls, lv.goal.n, this.rng);
+    return { ...lv, goal: { type: 'order', n: order.reduce((sum, l) => sum + l.n, 0), order } };
+  }
+
+  /** 抽本局词条：连败保护与喘息关只出温和的，且不与上一局相同 */
+  private pickMod(idx: number, lv: LevelDef): ModId | null {
+    if (this.forceMod !== undefined) return this.forceMod;
+    if (idx + 1 < CONFIG.modFromLevel) return null;
+    const gentleOnly = this.eased || lv.kind === 'breather';
+    const pool = MOD_IDS.filter(id => id !== this.lastMod && (!gentleOnly || MODS[id].gentle));
+    return pool[Math.floor(this.rng() * pool.length)];
+  }
+
+  /** 结伴：给每款团子换一个集合点，同款往同一处游 */
+  private retargetSchools(): void {
+    const P = CONFIG.pond;
+    DOLL_IDS.forEach(id => {
+      const mates = this.items.filter(it => it.typeId === id);
+      if (mates.length === 0) return;
+      const hx = this.rand(P.x0 + 56, P.x1 - 56);
+      const hy = this.rand(P.y0 + 46, P.y1 - 46);
+      mates.forEach(it => { it.homeX = hx; it.homeY = hy; it.homeR = CONFIG.schoolRadius; });
+    });
+  }
+
+  /** 目标进度：cur 当前值，n 目标值（连击关的 cur 是当前连击，断了会归零） */
+  goalProgress(): { cur: number; n: number } {
+    const { goal } = this.level;
+    const cur = goal.type === 'groups' ? this.groupsDone
+      : goal.type === 'score' ? this.score
+      : goal.type === 'combo' ? this.combo
+      : (goal.order ?? []).reduce((sum, l) => sum + Math.min(l.n, this.kindDone[l.id] ?? 0), 0);
+    return { cur: Math.min(cur, goal.n), n: goal.n };
+  }
+
   /** 开始第 idx 关（0 起） */
   startLevel(idx: number): void {
     this.levelIdx = idx;
-    const lv = this.buildLevel(idx);
+    const lv = this.withOrder(this.buildLevel(idx));
     this.active = lv;
     this.comboT = 0; this.feverT = 0; this.crisisT = 0; this.clearT = 0;
     this.peakTray = 0; this.failCounted = false;
-    this.score = 0; this.combo = 0; this.groupsDone = 0; this.maxCombo = 1;
+    this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 1;
     this.timeLeft = lv.time; this.lastTickSec = Math.ceil(lv.time);
     this.reviveUsed = false; this.failReason = '';
     this.items = []; this.tray = Array(CONFIG.traySlots).fill(null);
@@ -685,6 +961,15 @@ export class ClawGame {
     const extras: [ItemId, number][] = [['rock', lv.rocks], ['puffer', lv.puffers], ['star', lv.stars], ['wild', lv.wilds]];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
 
+    // 局内词条
+    this.mod = this.pickMod(idx, lv);
+    if (this.mod) this.lastMod = this.mod;
+    this.modT = 0; this.tideWas = false; this.schoolT = CONFIG.schoolRetarget;
+    const kinds = DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) > 0);
+    this.goldenId = this.mod === 'golden' ? kinds[Math.floor(this.rng() * kinds.length)] : null;
+    if (this.mod === 'school') this.retargetSchools();
+    if (this.mod) this.tutorT = Math.max(this.tutorT, 3.2);   // 开局提示卡多留一会儿，够看完词条说明
+
     this.setScene('play');
     // 连败保护第二档：开局送 1 个魔法棒（每轮连败只送一次）
     const s = this.streak;
@@ -704,13 +989,14 @@ export class ClawGame {
 
   /** 槽位吃紧时让池中同款与万能团子偏向浅水区、其余下沉（槽位变化后调用） */
   private refreshAssist(): void {
+    const tide = this.tideUp;   // 涨潮时所有团子都浮上来（槽位吃紧时仍以同款上浮、其余下沉为准）
     const on = this.tray.filter(Boolean).length >= CONFIG.assistFrom;
     const wanted = this.tray
       .filter((it): it is PondItem => !!it && it.type.kind === 'doll')
       .map(it => it.typeId);
     this.items.forEach(it => {
       if (!it.isRoamer()) return;
-      const lift = !on ? 0 : (it.type.kind === 'wild' || wanted.indexOf(it.typeId) >= 0) ? 1 : -1;
+      const lift = on ? ((it.type.kind === 'wild' || wanted.indexOf(it.typeId) >= 0) ? 1 : -1) : tide ? 1 : 0;
       if (lift === it.lift) return;
       it.lift = lift;
       if (lift > 0 && it.state === 'pond') {   // 需要的团子立刻改道上浮
@@ -720,8 +1006,18 @@ export class ClawGame {
     });
   }
 
-  /** 玩家点击（游戏中 = 放钩；时间已到、危机时刻、过关收尾期间不响应） */
+  /** 暂停本局（过关收尾期间胜负已定，不再暂停）。中途重开 / 退出不算失败，不计入连败保护 */
+  pause(): boolean {
+    if (this.scene !== 'play' || this.clearT > 0 || this.paused) return false;
+    this.paused = true;
+    return true;
+  }
+  /** 继续本局 */
+  resume(): void { this.paused = false; }
+
+  /** 玩家点击（游戏中 = 放钩；暂停、时间已到、危机时刻、过关收尾期间不响应） */
   tap(): void {
+    if (this.paused) return;
     if (this.scene === 'play' && this.claw.state === 'SWING' && this.timeLeft > 0 && this.crisisT <= 0 && this.clearT <= 0) {
       this.claw.state = 'DROP';
       this.sfx('drop');
@@ -785,7 +1081,7 @@ export class ClawGame {
   useProp(id: PropId): boolean {
     const canRescue = this.scene === 'fail' && this.failReason === 'full' && id === 'wand';
     if (this.scene !== 'play' && !canRescue) return false;
-    if (this.clearT > 0) return false;
+    if (this.clearT > 0 || this.paused) return false;
     if (this.crisisT > 0 && id !== 'wand') {
       this.emit({ type: 'toast', text: '槽满啦，只有魔法棒能救场' });
       return false;
@@ -917,7 +1213,9 @@ export class ClawGame {
     const inv = this.props;
     inv[offer.id] = (inv[offer.id] ?? 0) + 1;
     this.props = inv;
-    offer.sold = true;
+    // 关后特惠每条限购 1 个；常驻货架可以重复买，用提示代替「已购」章
+    if (this.shopFrom === 'win') offer.sold = true;
+    else this.emit({ type: 'toast', text: `买到 1 个${PROPS[offer.id].name}` });
     this.sfx('coin');
     return true;
   }
@@ -934,6 +1232,22 @@ export class ClawGame {
     this.sfx('star');
     this.emit({ type: 'toast', text: `演示：看完广告获得 1 个${PROPS[picked].name}` });
     return picked;
+  }
+
+  /** 每日签到：每天一次，按本轮已签天数发放 SIGN_REWARDS 里对应的奖励 */
+  claimSign(): SignReward | null {
+    if (!this.canSign) return null;
+    const idx = this.signDays;
+    const reward = SIGN_REWARDS[idx];
+    if (reward.coins) this.coins += reward.coins;
+    if (reward.prop) {
+      const inv = this.props;
+      this.props = { ...inv, [reward.prop]: inv[reward.prop] + 1 };
+    }
+    this.sign = { n: idx + 1, day: this.todayFn() };
+    this.sfx('coin');
+    this.emit({ type: 'toast', text: `签到成功：${signRewardText(reward)}` });
+    return reward;
   }
 
   private endWin(): void {
@@ -1024,8 +1338,12 @@ export class ClawGame {
     this.comboT = CONFIG.comboWindow;
     const fever = this.feverT > 0;
     const mult = this.combo;
-    const gained = baseScore * Math.min(mult, CONFIG.comboMultMax) * (fever ? CONFIG.feverScoreMult : 1);
+    const kind = [...idxs.map(i => this.tray[i]), ...extra].find(it => it?.type.kind === 'doll')?.typeId as DollId | undefined;
+    const golden = !!kind && kind === this.goldenId;
+    const gained = baseScore * Math.min(mult, CONFIG.comboMultMax)
+      * (fever ? CONFIG.feverScoreMult : 1) * (golden ? CONFIG.goldenScoreMult : 1);
     this.score += gained;
+    if (kind) this.kindDone[kind] = (this.kindDone[kind] ?? 0) + 1;
     this.groupsDone++;
     this.maxCombo = Math.max(this.maxCombo, mult);
     const trayPts: MergePoint[] = idxs
@@ -1037,7 +1355,11 @@ export class ClawGame {
     pts.forEach(p => { p.item.state = 'gone'; });
     idxs.forEach(i => { this.tray[i] = null; });
     this.items = this.items.filter(x => x.state !== 'gone');
-    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever });
+    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden });
+    if (golden) {   // 金色时刻：金光团子额外加时
+      this.timeLeft += CONFIG.goldenTime;
+      this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenTime} 秒` });
+    }
     // 连击数并进得分飘字同一行（单独一行会压住道具栏）
     const comboTag = mult > 1 ? ` ${fever ? '狂热' : '连击'}x${mult}` : '';
     this.emit({ type: 'text', style: mult > 1 || fever ? 'scoreBig' : 'score', x: cx, y: CONFIG.trayY - 42, text: `+${gained}${comboTag}` });
@@ -1048,9 +1370,8 @@ export class ClawGame {
 
   /** 检查关卡目标是否达成：达成后先进入庆祝收尾，结束时再结算 */
   checkGoal(): void {
-    const { goal } = this.level;
-    const done = goal.type === 'groups' ? this.groupsDone >= goal.n : this.score >= goal.n;
-    if (done && this.scene === 'play' && this.clearT <= 0) {
+    const { cur, n } = this.goalProgress();
+    if (cur >= n && this.scene === 'play' && this.clearT <= 0) {
       this.clearT = CONFIG.clearTime;
       this.crisisT = 0;
       this.emit({ type: 'clear' });
@@ -1200,7 +1521,7 @@ export class ClawGame {
     this.pondT += dt;
     this.shake = Math.max(0, this.shake - dt * 30);
     this.slipBanner = Math.max(0, this.slipBanner - dt);
-    if (this.scene !== 'play') return;
+    if (this.scene !== 'play' || this.paused) return;
 
     this.tutorT = Math.max(0, this.tutorT - dt);
     // 过关庆祝收尾：不再计时，钩子把手上的活干完，结束后进结算
@@ -1221,6 +1542,17 @@ export class ClawGame {
         this.endFail('full');
       }
       return;
+    }
+    // 词条周期：涨潮起落时刷新团子的浮沉偏好；结伴定时换集合点
+    this.modT += dt;
+    if (this.tideUp !== this.tideWas) {
+      this.tideWas = this.tideUp;
+      this.refreshAssist();
+      this.emit({ type: 'tide', on: this.tideWas });
+    }
+    if (this.mod === 'school') {
+      this.schoolT -= dt;
+      if (this.schoolT <= 0) { this.schoolT = CONFIG.schoolRetarget; this.retargetSchools(); }
     }
     if (this.feverT > 0) {
       this.feverT -= dt;
@@ -1334,9 +1666,13 @@ export class ClawGame {
 
   private updateItems(dt: number): void {
     const P = CONFIG.pond;
+    const flow = this.currentV * dt;   // 暗流：池里所有物品的锚点一起横移
     // 遍历快照：入槽结算可能替换 this.items
     [...this.items].forEach(it => {
-      if (it.state === 'pond') it.roam(dt, this.pondT, P);
+      if (it.state === 'pond') {
+        if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
+        it.roam(dt, this.pondT, P);
+      }
       else if (it.state === 'deliver') {
         it.dt += dt / CONFIG.deliverTime;
         if (it.dt >= 1) this.trayArrive(it);

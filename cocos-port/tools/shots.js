@@ -18,7 +18,8 @@ const PUT = `const PI = __game.items[0].constructor;
   const put = (i, id) => { const it = new PI(id, 0, 0, 20); it.state = 'tray'; __game.tray[i] = it; __game.items.push(it); };`;
 
 const SCENES = [
-  { name: '1-menu', wait: 700, setup: `localStorage.clear(); __game.goMenu();` },
+  // forceMod = null：前 12 个场景不要随机词条，保证截图可复现
+  { name: '1-menu', wait: 700, setup: `localStorage.clear(); __game.forceMod = null; __game.goMenu();` },
   { name: '2-levels', wait: 600, setup: `
       localStorage.setItem('tt_unlock', '5');
       localStorage.setItem('tt_coins', '260');
@@ -64,6 +65,45 @@ const SCENES = [
   { name: '12-clear', wait: 800, setup: `
       __view.startLevel(2); __game.tutorT = 0;
       Object.assign(__game, { groupsDone: 4, score: 700, timeLeft: 31, clearT: 1.6 });` },
+  { name: '13-order', wait: 900, setup: `
+      __view.startLevel(11); __game.tutorT = 0; ${PUT}
+      const first = __game.level.goal.order[0];
+      __game.kindDone[first.id] = first.n; __game.score = 300;
+      put(0, __game.level.goal.order[1].id); put(1, 'wild');` },
+  { name: '14-combo', wait: 900, setup: `
+      __view.startLevel(13); __game.tutorT = 0; ${PUT}
+      put(0, 'cat'); put(1, 'cat');
+      Object.assign(__game, { combo: 2, comboT: 5, score: 500, groupsDone: 2 });` },
+  { name: '15-mod-fog', wait: 1000, setup: `__game.forceMod = 'fog'; __view.startLevel(8);` },
+  { name: '16-mod-current', wait: 900, setup: `
+      __game.forceMod = 'current'; __view.startLevel(9); __game.tutorT = 0; __game.modT = 1.6;` },
+  { name: '17-mod-golden', wait: 900, setup: `
+      __game.forceMod = 'golden'; __view.startLevel(12); __game.tutorT = 0;` },
+  { name: '18-mod-tide', wait: 2600, setup: `
+      __game.forceMod = 'tide'; __view.startLevel(8); __game.tutorT = 0; __game.modT = 7.2;` },
+  { name: '19-mod-school', wait: 5000, setup: `
+      __game.forceMod = 'school'; __view.startLevel(8); __game.tutorT = 0; __game.forceMod = undefined;` },
+  { name: '20-prop-armed', wait: 500, setup: `
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      put(0, 'cat'); put(1, 'cat');
+      __view.renderer.armProp('wand');` },
+  { name: '21-pause', wait: 700, setup: `
+      __view.startLevel(5); __game.tutorT = 0; ${PUT}
+      put(0, 'cat'); put(1, 'cat'); __game.score = 300; __game.timeLeft = 38;
+      __game.pause();` },
+  // 从对局回选关页会翻到刚玩的那一章：先开第 12 关，再回去，截到第 3 章
+  { name: '22-levels-ch3', wait: 700, setup: `
+      localStorage.setItem('tt_unlock', '13');
+      localStorage.setItem('tt_coins', '260');
+      localStorage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 2, 2: 3, 3: 1, 4: 3, 5: 2, 6: 3, 7: 2, 8: 1, 9: 3, 10: 3, 11: 2 }));
+      localStorage.removeItem('tt_sign');
+      __view.startLevel(11); __game.goLevels();` },
+  { name: '23-hub-shop', wait: 600, setup: `__game.openShop();` },
+  { name: '24-codex', wait: 900, setup: `__game.goCodex();` },
+  { name: '25-sign', wait: 800, setup: `
+      localStorage.setItem('tt_sign', JSON.stringify({ n: 2, day: '2000-01-01' }));
+      __game.goLevels(); __game.goSign();` },
 ];
 
 (async () => {

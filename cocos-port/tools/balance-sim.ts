@@ -8,14 +8,16 @@
  *   node tools/balance-sim.ts --bot careful        只跑谨慎型（careful / casual / both）
  *   node tools/balance-sim.ts --levels 9-15        只跑第 9~15 关
  *   node tools/balance-sim.ts --set comboWindow=6  临时覆盖 CONFIG 里的数值调参（可写多个，逗号分隔）
+ *   node tools/balance-sim.ts --mod fog            每局固定用某条词条（tide / current / school / golden / fog / none），不写则按规则随机
  *
  * 机器人都不使用道具、不复活，得到的是「裸难度」。它们不等于真人：数值只当相对标尺用。
- *  - careful 谨慎型：预判此刻放钩会钩到什么，只钩槽里已有的款（槽还宽松时也收新款）；
+ *  - careful 谨慎型：预判此刻放钩会钩到什么，只钩槽里已有的款（槽还宽松时也收新款，订单关只收订单上还缺的款）；
+ *            迷雾里的团子看不清，只在槽很空时才肯赌一把；
  *            每钩之间至少想 0.9 秒（节奏约 2.3 秒一钩，接近真人），出手带 0~100ms 反应抖动
  *  - casual  随手点：钩子回到原位后随机等 0.15~1.4 秒就放钩
  */
-import { ClawGame, MemoryStorage, seededRandom, LEVELS, DOLL_IDS, CONFIG } from '../assets/scripts/core/game-core.ts';
-import type { PondItem, LevelDef } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, MemoryStorage, seededRandom, LEVELS, DOLL_IDS, CONFIG, MODS } from '../assets/scripts/core/game-core.ts';
+import type { PondItem, LevelDef, ModId } from '../assets/scripts/core/game-core.ts';
 
 type Bot = 'careful' | 'casual';
 
@@ -49,6 +51,10 @@ const argOf = (name: string, fallback: string) => {
 const RUNS = Number(argOf('runs', '200'));
 const BOTS: Bot[] = argOf('bot', 'both') === 'both' ? ['careful', 'casual'] : [argOf('bot', 'careful') as Bot];
 const [LV_FROM, LV_TO] = argOf('levels', `1-${LEVELS.length}`).split('-').map(Number);
+const MOD_ARG = argOf('mod', '');
+if (MOD_ARG && MOD_ARG !== 'none' && !(MOD_ARG in MODS)) throw new Error(`--mod 参数无效：${MOD_ARG}`);
+/** 固定词条：undefined = 按规则随机，null = 不要词条 */
+const FORCE_MOD: ModId | null | undefined = !MOD_ARG ? undefined : MOD_ARG === 'none' ? null : MOD_ARG as ModId;
 // 临时覆盖数值调参，例如 --set comboWindow=6,feverCombo=4
 argOf('set', '').split(',').filter(Boolean).forEach(kv => {
   const [k, v] = kv.split('=');
@@ -86,7 +92,13 @@ function worthHooking(g: ClawGame, it: PondItem, waited: number): boolean {
   if (kind !== 'doll') return false;
   const h = held(g);
   const n = [...h.values()].reduce((a, b) => a + b, 0);
-  return h.has(it.typeId) || (h.size < 3 && n <= 3) || (waited > THINK + 3 && n <= 5);
+  // 迷雾里看不清是哪一款：槽很空才赌一把，或者等太久了
+  if (g.inFog(it)) return n <= 2 || (waited > THINK + 3 && n <= 4);
+  // 订单关：新款只收订单上还缺的
+  const { goal } = g.level;
+  const useful = goal.type !== 'order'
+    || (goal.order ?? []).some(l => l.id === it.typeId && (g.kindDone[l.id] ?? 0) < l.n);
+  return h.has(it.typeId) || (useful && h.size < 3 && n <= 3) || (waited > THINK + 3 && n <= 5);
 }
 
 /** 跑一局 */
@@ -101,6 +113,7 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
       if (e.type === 'fever' && e.on) fever = true;
     },
   });
+  g.forceMod = FORCE_MOD;
   g.startLevel(level);
   let waited = 0, pending = -1, casualWait = 0.15 + rng() * 1.25, guard = 0;
   // 逐帧推进（模拟需要性能，这里用 while 循环）
@@ -133,7 +146,8 @@ const pct = (n: number, d: number) => `${Math.round((n / Math.max(1, d)) * 100)}
 const avg = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1) : '-');
 
 BOTS.forEach(bot => {
-  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 ==`);
+  const modName = FORCE_MOD === undefined ? '词条随机' : FORCE_MOD === null ? '无词条' : `词条固定「${MODS[FORCE_MOD].name}」`;
+  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 · ${modName} ==`);
   console.log('关 | 类型 | 目标   | 限时 | 款 | 石/炸/钟/万 | 胜率 | 槽满 | 超时 | 均星 | 剩时 | 连击≥2 | 狂热局' + (bot === 'careful' ? ' | 目标区间' : ''));
   const rows = LEVELS.map((lv, i) => ({ lv, i })).filter(({ i }) => i + 1 >= LV_FROM && i + 1 <= LV_TO);
   const offTarget = rows.filter(({ lv, i }) => {
@@ -145,7 +159,8 @@ BOTS.forEach(bot => {
     const [lo, hi] = targetOf(i, lv);
     const inBand = rate >= lo - 0.03 && rate <= hi + 0.03;
     const types = DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) > 0).length;
-    const goal = (lv.goal.type === 'groups' ? `${lv.goal.n}组` : `${lv.goal.n}分`).padEnd(6);
+    const goalNames = { groups: `${lv.goal.n}组`, score: `${lv.goal.n}分`, order: `订单${lv.goal.n}`, combo: `连击${lv.goal.n}` };
+    const goal = goalNames[lv.goal.type].padEnd(6);
     const kind = lv.kind === 'boss' ? 'Boss' : lv.kind === 'breather' ? '喘息' : '普通';
     console.log(
       `${String(i + 1).padStart(2)} | ${kind} | ${goal} | ${lv.time}s | ${types}  | ${lv.rocks}/${lv.puffers}/${lv.stars}/${lv.wilds}     | `

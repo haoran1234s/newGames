@@ -5,8 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS,
-  type GameEvent, type ItemId,
+  ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
+  PROPS, PROP_IDS, SIGN_REWARDS,
+  type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
 const FRAME = 1 / 60;
@@ -352,6 +353,23 @@ test('清障锤：一键清除所有石头和河豚，无障碍时不可用', ()
   assert.equal(g.useProp('hammer'), false);
 });
 
+test('道具可用性 propReady：与 useProp 的生效条件一致，危机时刻只有魔法棒可用', () => {
+  const { g } = makeGame(60);
+  g.startLevel(3);   // 第 4 关有石头和炸弹
+  assert.deepEqual(['power', 'shuffle', 'wand', 'hammer'].map(id => g.propReady(id as 'power')), [true, true, true, true]);
+  g.useProp('power');
+  assert.equal(g.propReady('power'), false, '强力抓生效中不能再用');
+  g.useProp('hammer');
+  assert.equal(g.propReady('hammer'), false, '障碍清空后清障锤不可用');
+  g.crisisT = CONFIG.crisisTime;
+  assert.equal(g.propReady('shuffle'), false, '危机时刻洗牌不可用');
+  assert.equal(g.propReady('wand'), true, '危机时刻魔法棒可用');
+  g.crisisT = 0;
+  g.items = g.items.filter(it => it.type.kind !== 'doll' && it.type.kind !== 'wild');
+  assert.equal(g.propReady('wand'), false, '池里没有团子时魔法棒不可用');
+  assert.equal(g.propReady('shuffle'), false);
+});
+
 test('满槽失败可用魔法棒救场，超时失败不可用魔法棒', () => {
   const { g } = makeGame();
   g.startLevel(3);
@@ -409,7 +427,7 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
       g.items.every(it => it.y >= CONFIG.pond.y0 && it.y <= CONFIG.pond.y1),
       `第 ${i + 1} 关所有物品在池塘高度内`,
     );
-    if (lv.goal.type === 'groups') {
+    if (lv.goal.type !== 'score') {
       assert.ok(totalGroups >= lv.goal.n + 2, `第 ${i + 1} 关组数富余 >= 2 (${totalGroups} >= ${lv.goal.n + 2})`);
     } else {
       assert.ok(
@@ -539,10 +557,11 @@ test('万能补对顺带吸走池中一只同款，不留凑不齐的孤儿', ()
   const { g, events } = makeGame(21);
   g.startLevel(0);
   g.checkGoal = () => {};
+  const cats = g.items.filter(it => it.typeId === 'cat').length;
   moveToTray(g, 0, 'cat'); moveToTray(g, 1, 'cat');
   putTray(g, 2, 'wild');
   assert.equal(g.resolveTray(), 1);
-  assert.equal(g.items.filter(it => it.typeId === 'cat').length, 3, '6 只猫：消 2 只 + 吸走 1 只，剩 3 只');
+  assert.equal(g.items.filter(it => it.typeId === 'cat').length, cats - 3, '消 2 只 + 吸走池里 1 只，剩下的仍是 3 的倍数');
   assert.ok(events.some(e => e.type === 'merge' && e.pts.length === 4), '吸拢动画包含池中那只');
 });
 
@@ -669,7 +688,28 @@ test('连败保护：连败 2 次加时少一款，连败 3 次送魔法棒且�
   g['endWin']();
   g.startLevel(lvIdx);
   assert.equal(g.eased, false, '过关后连败清零');
-  assert.equal(g.level, base);
+  assert.equal(g.level.time, base.time);
+  assert.equal(Object.keys(g.level.dolls).length, Object.keys(base.dolls).length, '恢复原款数');
+});
+
+test('配比随机化：每局款式与数量不同，但各稀有度的款数与总组数不变', () => {
+  const tierOf = (dolls: Partial<Record<string, number>>) => ['common', 'rare', 'legend'].map(r => {
+    const ids = DOLL_IDS.filter(id => ITEMS[id].rarity === r && (dolls[id] ?? 0) > 0);
+    return { kinds: ids.length, groups: ids.reduce((sum, id) => sum + (dolls[id] ?? 0) / 3, 0) };
+  });
+  LEVELS.forEach((lv, i) => {
+    const seen = new Set<string>();
+    Array.from({ length: 12 }, (_, k) => k).forEach(k => {
+      const { g } = makeGame(i * 100 + k);
+      g.startLevel(i);
+      const dolls = g.level.dolls;
+      assert.deepEqual(tierOf(dolls), tierOf(lv.dolls), `第 ${i + 1} 关各稀有度的款数与组数`);
+      assert.ok(DOLL_IDS.every(id => (dolls[id] ?? 0) % 3 === 0 && (dolls[id] ?? 0) <= 9), `第 ${i + 1} 关每款 3 的倍数且不超过 9 只`);
+      DOLL_IDS.forEach(id => assert.equal(g.items.filter(it => it.typeId === id).length, dolls[id] ?? 0));
+      seen.add(JSON.stringify(DOLL_IDS.map(id => dolls[id] ?? 0)));
+    });
+    assert.ok(seen.size >= 2, `第 ${i + 1} 关 12 局里至少出现 2 种配比（实际 ${seen.size}）`);
+  });
 });
 
 test('上浮辅助：槽内达到 4 只时池中同款偏向浅水区，槽位宽松后恢复', () => {
@@ -703,4 +743,302 @@ test('两只团子同时在飞时不会抢同一个槽位', () => {
   b.state = 'hooked';
   g['deliverItem'](b);
   assert.notEqual(a.slotIdx, b.slotIdx);
+});
+
+/* ====================== 新鲜感：订单 / 连击目标与局内词条 ====================== */
+
+/** 开一关并固定词条（null = 不要词条），避免随机词条干扰断言 */
+function startWith(g: ClawGame, idx: number, mod: ModId | null = null) {
+  g.forceMod = mod;
+  g.startLevel(idx);
+}
+
+test('订单目标：每局按配比生成订单，只有订单上的款才推进进度', () => {
+  const idx = LEVELS.findIndex(lv => lv.goal.type === 'order');
+  assert.ok(idx >= 8, '订单关出现在第 9 关之后');
+  Array.from({ length: 20 }, (_, k) => k).forEach(k => {
+    const { g } = makeGame(500 + k);
+    startWith(g, idx);
+    const { goal, dolls } = g.level;
+    const order = goal.order ?? [];
+    assert.ok(order.length >= 2 && order.length <= 3, `订单 2~3 行（实际 ${order.length}）`);
+    assert.equal(order.reduce((sum, l) => sum + l.n, 0), goal.n);
+    assert.equal(goal.n, LEVELS[idx].goal.n, '订单总组数与关卡配置一致');
+    assert.ok(order.every(l => l.n >= 1 && l.n <= (dolls[l.id] ?? 0) / 3), '每行不超过该款本局的组数');
+    assert.equal(new Set(order.map(l => l.id)).size, order.length, '订单各行款式不重复');
+  });
+
+  const { g } = makeGame(41);
+  startWith(g, idx);
+  const order = g.level.goal.order!;
+  const other = DOLL_IDS.find(id => (g.level.dolls[id] ?? 0) > 0 && !order.some(l => l.id === id))!;
+  elimOnce(g, other);
+  assert.equal(g.goalProgress().cur, 0, '订单外的款不算进度');
+  assert.equal(g.clearT, 0);
+  // 同一款超额消除也只按订单数量计
+  Array.from({ length: order[0].n + 1 }).forEach(() => elimOnce(g, order[0].id));
+  assert.equal(g.goalProgress().cur, order[0].n);
+  order.slice(1).forEach(l => Array.from({ length: l.n }).forEach(() => elimOnce(g, l.id)));
+  assert.ok(g.clearT > 0, '订单全部完成 → 进入过关收尾');
+});
+
+test('连击目标：时间窗内连着消除到指定连击才过关，断了要重来', () => {
+  const idx = LEVELS.findIndex(lv => lv.goal.type === 'combo');
+  assert.ok(idx >= 8);
+  const { g } = makeGame(42);
+  startWith(g, idx);
+  const need = g.level.goal.n;
+  Array.from({ length: need - 1 }).forEach(() => elimOnce(g, 'cat'));
+  assert.equal(g.goalProgress().cur, need - 1);
+  assert.equal(g.clearT, 0);
+  pump(g, CONFIG.comboWindow + 0.2);
+  assert.equal(g.goalProgress().cur, 0, '连击断了进度归零');
+  Array.from({ length: need }).forEach(() => elimOnce(g, 'rabbit'));
+  assert.ok(g.clearT > 0, '打出指定连击 → 进入过关收尾');
+});
+
+test('词条：第 9 关起每局随机一条且不连续重复，喘息关与连败保护只出温和词条', () => {
+  const { g } = makeGame(43);
+  Array.from({ length: 8 }, (_, i) => i).forEach(i => {
+    g.startLevel(i);
+    assert.equal(g.mod, null, `第 ${i + 1} 关没有词条`);
+  });
+  const seen = new Set<ModId>();
+  let prev: ModId | null = null;
+  Array.from({ length: 40 }).forEach(() => {
+    g.startLevel(8);
+    assert.ok(g.mod && MOD_IDS.includes(g.mod));
+    assert.notEqual(g.mod, prev, '不与上一局相同');
+    prev = g.mod;
+    seen.add(g.mod!);
+  });
+  assert.equal(seen.size, MOD_IDS.length, '40 局里五条词条都出现过');
+
+  const breather = LEVELS.findIndex(lv => lv.kind === 'breather');
+  Array.from({ length: 12 }).forEach(() => {
+    g.startLevel(breather);
+    assert.ok(MODS[g.mod!].gentle, `喘息关词条应温和（实际 ${g.mod}）`);
+  });
+  g.startLevel(8); g['endFail']('time');
+  g.startLevel(8); g['endFail']('time');
+  Array.from({ length: 6 }).forEach(() => {
+    g.startLevel(8);
+    assert.equal(g.eased, true);
+    assert.ok(MODS[g.mod!].gentle, `连败保护局词条应温和（实际 ${g.mod}）`);
+    g['endFail']('time');
+  });
+});
+
+test('涨潮：周期末尾团子集体浮向浅水区，退潮后恢复', () => {
+  const { g, events } = makeGame(44);
+  startWith(g, 8, 'tide');
+  const roamers = () => g.items.filter(it => it.state === 'pond' && it.isRoamer());
+  pump(g, CONFIG.tidePeriod - CONFIG.tideUpTime - 0.5);
+  assert.equal(g.tideUp, false);
+  assert.ok(roamers().every(it => it.lift === 0));
+  pump(g, 1);
+  assert.equal(g.tideUp, true);
+  assert.ok(roamers().every(it => it.lift === 1), '涨潮时全部上浮');
+  assert.ok(events.some(e => e.type === 'tide' && e.on));
+  pump(g, CONFIG.tideUpTime);
+  assert.equal(g.tideUp, false);
+  assert.ok(roamers().every(it => it.lift === 0), '退潮后恢复全图漫游');
+  assert.ok(events.some(e => e.type === 'tide' && !e.on));
+});
+
+test('暗流：池里的物品被水流带着横移，且不越界', () => {
+  const { g } = makeGame(45);
+  startWith(g, 8, 'current');
+  const P = CONFIG.pond;
+  const still = g.items.filter(it => !it.isRoamer() && it.ax < P.x1 - 90);
+  assert.ok(still.length > 0);
+  const before = still.map(it => it.ax);
+  pump(g, CONFIG.currentPeriod / 4);   // 前四分之一周期水流一直向右
+  assert.ok(g.currentV > 0);
+  still.forEach((it, i) => assert.ok(it.ax - before[i] > 20, `障碍物被带着向右漂（${(it.ax - before[i]).toFixed(1)}px）`));
+  pump(g, CONFIG.currentPeriod * 2);
+  assert.ok(g.items.every(it => it.state !== 'pond' || (it.ax >= P.x0 + it.r && it.ax <= P.x1 - it.r)), '不越界');
+
+  const calm = makeGame(45);
+  startWith(calm.g, 8);
+  assert.equal(calm.g.currentV, 0, '没有暗流时流速为 0');
+});
+
+test('结伴：同款团子共用集合点，航点落在集合点附近，并定时换地方', () => {
+  const { g } = makeGame(46);
+  startWith(g, 8, 'school');
+  const R = CONFIG.schoolRadius;
+  const kinds = DOLL_IDS.filter(id => (g.level.dolls[id] ?? 0) > 0);
+  kinds.forEach(id => {
+    const mates = g.items.filter(it => it.typeId === id);
+    assert.ok(mates.every(it => it.homeR === R && it.homeX === mates[0].homeX && it.homeY === mates[0].homeY), `${id} 共用集合点`);
+  });
+  pump(g, 1);
+  g.items.filter(it => it.type.kind === 'doll' && it.state === 'pond').forEach(it => {
+    assert.ok(Math.abs(it.wpX - it.homeX) <= R + 1e-6 && Math.abs(it.wpY - it.homeY) <= R + 1e-6, '航点在集合点附近');
+  });
+  const homes = kinds.map(id => g.items.find(it => it.typeId === id)!.homeX);
+  pump(g, CONFIG.schoolRetarget);
+  assert.ok(kinds.some((id, i) => g.items.find(it => it.typeId === id)!.homeX !== homes[i]), '集合点会更换');
+});
+
+test('金色时刻：金光团子消除得双倍分并加时，其它款不受影响', () => {
+  const { g, events } = makeGame(47);
+  startWith(g, 8, 'golden');
+  g.checkGoal = () => {};
+  const gold = g.goldenId!;
+  assert.ok((g.level.dolls[gold] ?? 0) > 0, '金光款来自本局配比');
+  const t0 = g.timeLeft;
+  elimOnce(g, gold);
+  assert.equal(g.score, (ITEMS[gold].score ?? 0) * CONFIG.goldenScoreMult);
+  assert.equal(g.timeLeft, t0 + CONFIG.goldenTime);
+  assert.ok(events.some(e => e.type === 'merge' && e.golden));
+  g.comboT = 0;
+  const other = DOLL_IDS.find(id => id !== gold && (g.level.dolls[id] ?? 0) > 0)!;
+  const before = g.score;
+  elimOnce(g, other);
+  assert.equal(g.score - before, ITEMS[other].score ?? 0);
+  assert.equal(g.timeLeft, t0 + CONFIG.goldenTime);
+});
+
+test('迷雾：只有深水区、还在池里的团子算看不清', () => {
+  const { g } = makeGame(48);
+  startWith(g, 8, 'fog');
+  const fogY = g.fogY!;
+  assert.ok(fogY > CONFIG.pond.y0 && fogY < CONFIG.pond.y1);
+  const it = g.items.find(x => x.type.kind === 'doll')!;
+  it.y = fogY + 10;
+  assert.equal(g.inFog(it), true);
+  it.y = fogY - 10;
+  assert.equal(g.inFog(it), false);
+  it.y = fogY + 10; it.state = 'hooked';
+  assert.equal(g.inFog(it), false, '钩起来就看得见了');
+
+  const clear = makeGame(48);
+  startWith(clear.g, 8);
+  assert.equal(clear.g.fogY, null);
+});
+
+test('暂停：倒计时与钩子冻结，不能放钩和用道具，继续后恢复；过关收尾时不能暂停', () => {
+  const { g } = makeGame(3);
+  g.startLevel(1);
+  pump(g, 1);
+  assert.equal(g.pause(), true);
+  assert.equal(g.pause(), false, '已经暂停时再暂停无效');
+  const { timeLeft } = g;
+  const clawX = g.claw.x;
+  pump(g, 2);
+  assert.equal(g.timeLeft, timeLeft, '暂停时倒计时不走');
+  assert.equal(g.claw.x, clawX, '暂停时钩子不摆');
+  g.tap();
+  assert.equal(g.claw.state, 'SWING', '暂停时不能放钩');
+  assert.equal(g.useProp('power'), false, '暂停时不能用道具');
+  assert.equal(g.powerLeft, 0);
+
+  g.resume();
+  pump(g, 1);
+  assert.ok(g.timeLeft < timeLeft, '继续后倒计时恢复');
+  g.tap();
+  assert.equal(g.claw.state, 'DROP', '继续后可以放钩');
+
+  g.clearT = 1;
+  assert.equal(g.pause(), false, '过关收尾期间不能暂停');
+});
+
+test('暂停后重开或返回选关：解除暂停，且不计入连败保护', () => {
+  const { g } = makeGame(4);
+  const wandBefore = g.props.wand;
+  Array.from({ length: 4 }).forEach(() => {
+    g.startLevel(4);
+    assert.equal(g.pause(), true);
+    g.startLevel(4);
+    assert.equal(g.paused, false, '重开本关后解除暂停');
+    assert.equal(g.scene, 'play');
+    assert.equal(g.pause(), true);
+    g.goLevels();
+    assert.equal(g.paused, false, '返回选关后解除暂停');
+    assert.equal(g.scene, 'levels');
+  });
+  g.startLevel(4);
+  assert.equal(g.eased, false, '中途退出不触发连败保护');
+  assert.equal(g.props.wand, wandBefore, '中途退出不会送魔法棒');
+});
+
+test('常驻小卖部：四种道具原价上架、可重复购买，关后折扣货架不受影响', () => {
+  const { g, events } = makeGame(5);
+  g.goLevels();
+  g.openShop();
+  assert.equal(g.scene, 'shop');
+  assert.equal(g.shopFrom, 'hub');
+  assert.deepEqual(g.shopOffers.map(o => o.id), PROP_IDS);
+  g.shopOffers.forEach(o => assert.equal(o.price, PROPS[o.id].price, '常驻货架是原价'));
+
+  const { id, price } = g.shopOffers[0];
+  const countBefore = g.props[id];
+  const coinsBefore = g.coins;
+  assert.equal(g.buyOffer(0), true);
+  assert.equal(g.buyOffer(0), true, '常驻货架可以重复购买');
+  assert.equal(g.props[id], countBefore + 2);
+  assert.equal(g.coins, coinsBefore - price * 2);
+  assert.equal(g.shopOffers[0].sold, false);
+  assert.ok(events.some(e => e.type === 'toast' && e.text.includes(PROPS[id].name)), '购买成功有提示');
+  g.coins = 0;
+  assert.equal(g.buyOffer(1), false, '金币不足时购买失败');
+
+  g.startLevel(0);
+  g.timeLeft = 40;
+  g['endWin']();
+  g.goShop();
+  assert.equal(g.shopFrom, 'win');
+  assert.equal(g.shopOffers.length, 3, '关后小卖部仍是 3 条随机报价');
+  g.coins = 999;
+  assert.equal(g.buyOffer(0), true);
+  assert.equal(g.buyOffer(0), false, '关后报价每条限购 1 个');
+});
+
+test('每日签到：每天一次，累计 7 天一轮，漏签不清零，签满后重新开始，记录可持久化', () => {
+  let day = '2026-01-01';
+  const storage = new MemoryStorage();
+  const g = new ClawGame({ random: seededRandom(1), storage, today: () => day });
+  assert.equal(g.canSign, true);
+  assert.equal(g.signDays, 0);
+  const coinsBefore = g.coins;
+  assert.deepEqual(g.claimSign(), SIGN_REWARDS[0]);
+  assert.equal(g.coins, coinsBefore + (SIGN_REWARDS[0].coins ?? 0));
+  assert.equal(g.canSign, false);
+  assert.equal(g.claimSign(), null, '同一天不能重复签到');
+  assert.equal(g.signDays, 1);
+
+  day = '2026-01-05';   // 漏签 3 天：不清零，接着领第 2 天
+  const powerBefore = g.props.power;
+  assert.deepEqual(g.claimSign(), SIGN_REWARDS[1]);
+  assert.equal(g.props.power, powerBefore + 1);
+  assert.equal(g.signDays, 2);
+
+  ['2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09', '2026-01-10'].forEach((d, i) => {
+    day = d;
+    assert.deepEqual(g.claimSign(), SIGN_REWARDS[i + 2]);
+  });
+  assert.equal(g.signDays, 7, '签满当天显示 7 天全部已领');
+  assert.equal(g.canSign, false);
+
+  day = '2026-01-11';
+  assert.equal(g.signDays, 0, '下一个可签到的日子开始新一轮');
+  assert.deepEqual(g.claimSign(), SIGN_REWARDS[0]);
+  assert.equal(g.signDays, 1);
+
+  const g2 = new ClawGame({ storage, today: () => day });
+  assert.equal(g2.canSign, false, '签到记录持久化');
+  assert.equal(g2.signDays, 1);
+});
+
+test('图鉴与签到场景：进入后可以回到选关页', () => {
+  const { g } = makeGame(6);
+  g.goCodex();
+  assert.equal(g.scene, 'codex');
+  g.goLevels();
+  g.goSign();
+  assert.equal(g.scene, 'sign');
+  g.goLevels();
+  assert.equal(g.scene, 'levels');
 });

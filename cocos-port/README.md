@@ -8,13 +8,13 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | 路径 | 说明 |
 |---|---|
 | `assets/main.scene` | 手写的空场景；相机、画布、所有节点由 `scripts/boot.ts` 在运行时创建，不依赖编辑器拖拽 |
-| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、4 种局内道具、金币/背包、小卖部、30 关配置与生成器、连败保护，Node 可直接跑测试 |
+| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、4 种局内道具、金币/背包、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、30 关配置与生成器、连败保护，Node 可直接跑测试 |
 | `assets/scripts/view/ctx2d.ts` | Canvas 2D 兼容层：在 Graphics / Sprite / Label 上实现原型用到的绘制 API，保证 1:1 |
-| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、四件套道具栏、关后小卖部、30 关选关页及特效 |
-| `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 |
+| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、四件套道具栏、暂停卡片、小卖部、章节翻页选关页、团子图鉴、签到卡片及特效 |
+| `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
 | `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符） |
 | `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
-| `test/core.test.ts` | 玩法核心单元测试（34 项） |
+| `test/core.test.ts` | 玩法核心单元测试（49 项） |
 | `tools/` | 构建、部署、截图对比、点击测试、关卡平衡模拟脚本 |
 | `tasks/` | 优化计划（`plan.md`）与任务清单（`todo.md`） |
 
@@ -23,13 +23,14 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 ```bash
 node --test "test/*.test.ts"          # 玩法核心单元测试（Node 24 直接运行 TS）
 node tools/balance-sim.ts             # 关卡平衡模拟：两种机器人跑全部 30 关，输出胜率 / 失败原因 / 星级 / 连击占比
+node tools/balance-sim.ts --mod fog   # 每局固定某条词条再跑（tide / current / school / golden / fog / none），看单条词条对胜率的影响
 node tools/build.js                   # 构建调试包 → build/web-mobile/
 node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
 
 # 截图对比与点击测试（先起服务：python -m http.server 8323 --directory build/web-mobile）
-node tools/shots.js                   # 12 个场景截图 → tools/shots/，并打印每个场景的 draw call
-node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽
+node tools/shots.js                   # 25 个场景截图 → tools/shots/，并打印每个场景的 draw call
+node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到
 ```
 
 编辑器默认路径 `D:\Cocos\Creator\3.8.8\CocosCreator.exe`，可用环境变量 `COCOS_CREATOR` 覆盖。
@@ -61,6 +62,18 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources
   - 槽内达到 4 只后，池中同款与万能团子偏向浅水区；同一关连败 2 次加 8 秒并少一款，连败 3 次开局送 1 个魔法棒
   - 达成目标后有 1.6 秒庆祝收尾（剩余时间折算成分数），再弹结算面板；星级改为时间 / 稳槽 / 连击三项各一颗
   - 新增持续音效层：收线棘轮音、槽位心跳、狂热节奏、最后 10 秒滴答逐秒升调
+- **道具防误触**：道具栏正好在放钩时拇指常点的位置，所以局内道具改为点两下才生效 —— 第一下只选中（按钮抬起变黄，上方冒出「再点一次使用」），2.5 秒内再点同一个才真正使用或看广告领取；点别处取消选中并照常放钩。槽满危机时刻的魔法棒、失败面板的救场按钮仍是点一下就用
+- **新鲜感：每局不一样**（同样在 `game-core.ts`，`game.forceMod` 可在调试时固定词条）：
+  - 配比随机化：关卡里的 `dolls` 只是模板，每局随机出具体哪几款、每款几组；各稀有度的款数与总组数不变，所以总分和富余组数不变
+  - 新增两种目标：订单关（第 12 / 17 / 22 / 27 关，HUD 上 2~3 张小票，只有订单上的款才算进度）和连击关（第 14 / 24 关，7 秒内连着消除 3 次）
+  - 局内词条：第 9 关起每局随机一条且不连续重复 —— 涨潮（周期性集体上浮）、暗流（物品被水流带着左右漂）、结伴（同款凑在一起游）、金色时刻（某一款双倍分并加 2 秒）、迷雾（深水区看不清）；喘息关和连败保护局只出结伴 / 金色时刻
+- **暂停菜单与选关大厅**（规则在 `game-core.ts`，布局常量在 `renderer.ts` 顶部）：
+  - 局内暂停：池塘右上方的圆章（原静音章的位置）打开暂停卡片 —— 继续游戏 / 重新开始 / 返回选关，静音章收进卡片右上角；暂停时倒计时、钩子、连击窗、危机倒计时和持续音效全部冻结，卡片盖住池塘（不能暂停着慢慢看牌）；过关收尾期间不能暂停；切到后台自动暂停；中途重开 / 退出不计入连败保护
+  - 选关页改为章节翻页手账：6 章 × 5 关，每章一页（章节名 + 吉祥物团子 + 弯弯小路串起 5 个圆钮），普通关珊瑚色、喘息关薄荷色、Boss 关薰衣草色带皇冠，圆钮下是星星和目标短语，分数 / 订单 / 连击关带角标；从首页进来翻到最新解锁的一章，打完一关回来翻到刚玩的那一章
+  - 选关页顶栏：回首页、总星数、金币、静音；底部「继续闯关」直接开最新解锁的一关；底栏入口：小卖部 / 图鉴 / 签到（`HUB_TABS` 加一项即可扩展）
+  - 常驻小卖部：四种道具原价、可重复购买；关后小卖部仍是 3 条随机折扣、每条限购 1 个
+  - 团子图鉴：6 款团子 + 万能团子 + 时钟星 + 两种障碍，分值与重量取自 `ITEMS`
+  - 每日签到：7 天一轮（`SIGN_REWARDS`），每天一次，漏签不清零，签满后重新开始；今天没签时底栏有红点；存档键 `tt_sign`
 - 池塘团子按半径 20 导出后缩放显示，描边在 1.6–2.5px 间变化（原型固定 2px），肉眼基本看不出
 - 水面波纹的裁剪用矩形遮罩（原型是圆角矩形），波纹不经过圆角区域，看不出区别
 - 字体粗细只有常规/粗体两档（与浏览器在 Windows 上的表现一致）
