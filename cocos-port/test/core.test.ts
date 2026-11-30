@@ -1599,3 +1599,66 @@ test('开局提示：有弹框时连胜奖励写进弹框，不弹 toast；没�
   g.startLevel(2);
   assert.ok(events.some(e => e.type === 'toast' && e.text.includes('连胜奖励')));
 });
+
+/* ======================= 反应补偿：放钩吸回刚经过的团子 ======================= */
+
+/** 准备一局可放钩的场景：钩子此刻在正中、已摆动 1 秒，正向摆动中 */
+function aimSetup(items: PondItem[]) {
+  const { g } = makeGame(301);
+  g.startLevel(0);
+  g.beginPlay();
+  g.items = items;
+  Object.assign(g.claw, { state: 'SWING', swingT: 0, x: CONFIG.W / 2, y: CONFIG.clawHomeY, swingAge: 1 });
+  return g;
+}
+
+test('反应补偿：按下时正下方是石头、团子刚刚摆过，钩子吸回团子并钩上来', () => {
+  // 0.1 秒前钩子在 x≈166，团子 x=160 的判定范围覆盖那里，但覆盖不到此刻的 187
+  const doll = still('cat', 160, 320, 14);
+  const g = aimSetup([doll, still('rock', 187, 320, 16)]);
+  g.tap();
+  assert.equal(g.claw.state, 'DROP');
+  assert.equal(g.claw.aimX, 160, '落点对准团子中心');
+  let guard = 0;
+  while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
+  assert.equal(g.claw.grabbed, doll, '钩到的是团子而不是石头');
+});
+
+test('反应补偿：正下方就是团子、刚开始摆动、目标超出回看窗口时都不修正', () => {
+  const g1 = aimSetup([still('cat', 187, 320, 14), still('rabbit', 160, 320, 14)]);
+  g1.tap();
+  assert.equal(g1.claw.aimX, null, '正下方是团子：原地下落');
+
+  const g2 = aimSetup([still('cat', 160, 320, 14)]);
+  g2.claw.swingAge = 0;
+  g2.tap();
+  assert.equal(g2.claw.aimX, null, '刚回到原位就放钩：没有可回看的轨迹');
+
+  const g3 = aimSetup([still('cat', 60, 320, 14)]);
+  g3.tap();
+  assert.equal(g3.claw.aimX, null, '很久以前经过的团子不吸');
+});
+
+test('反应补偿：此刻正下方是新款、刚经过的是槽里已有的款时，吸回凑对的那只', () => {
+  const pair = still('bear', 160, 320, 14);
+  const g = aimSetup([pair, still('cat', 187, 320, 14)]);
+  g.tray[0] = new PondItem('bear', 0, 0, 14);
+  g.tray[1] = new PondItem('bear', 0, 0, 14);
+  g.tap();
+  assert.equal(g.claw.aimX, 160, '吸向能凑三的同款');
+});
+
+test('反应补偿：迷雾里的团子不吸（不泄露看不清的信息）；回看窗口设为 0 即关闭', () => {
+  const g = aimSetup([still('cat', 160, 320, 14), still('rock', 187, 320, 16)]);
+  const saved = CONFIG.aimGrace;
+  CONFIG.aimGrace = 0;
+  g.tap();
+  assert.equal(g.claw.aimX, null, '关闭后不修正');
+  CONFIG.aimGrace = saved;
+
+  const fog = aimSetup([still('cat', 160, 500, 14), still('rock', 187, 500, 16)]);
+  (fog as unknown as { mod: ModId }).mod = 'fog';
+  assert.ok(fog.inFog(fog.items[0]), '前提：团子在迷雾里');
+  fog.tap();
+  assert.equal(fog.claw.aimX, null, '迷雾里的团子不吸');
+});

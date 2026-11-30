@@ -36,6 +36,8 @@ export const CONFIG = {
   powerHooks: 3,             // 每次强力抓生效次数
   powerReach: 14,            // 强力抓额外判定半径 px
   magnetReach: 0,            // 同款磁吸：槽里已成对时，池中同款与万能团子的额外判定半径 px（0 = 关闭；开 9 时普通关胜率约 +10 个百分点，已关）
+  aimGrace: 0.12,            // 反应补偿：放钩时回看钩子过去多少秒的摆动轨迹，吸回玩家大概想要的团子（0 = 关闭；真人延迟 180~320ms 下，0.12 让谨慎型胜率基本回到目标区间，0.22 普遍偏易）
+  aimSlide: 900,             // 反应补偿：下落途中钩子横移到吸附落点的速度 px/s（入水前就位）
   stunTime: 1.0,             // 河豚爆炸眩晕秒数
   roamSpeedMin: 26,          // 团子最小巡航速度 px/s
   roamSpeedMax: 48,          // 团子最大巡航速度 px/s
@@ -831,6 +833,10 @@ export interface ClawState {
   powered: boolean;
   /** 被蜂蜜团子粘着一起上来的另一只（没有为 null） */
   buddy: PondItem | null;
+  /** 反应补偿吸附的落点 x（下落途中横移过去；null = 原地下落） */
+  aimX: number | null;
+  /** 本次摆动已持续的秒数（反应补偿只回看这段轨迹，不跨越上一钩） */
+  swingAge: number;
 }
 
 /* ================================ 事件 ================================ */
@@ -1016,6 +1022,7 @@ export class ClawGame {
   claw: ClawState = {
     state: 'SWING', swingT: 0, x: CONFIG.W / 2, y: CONFIG.clawHomeY,
     openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
+    aimX: null, swingAge: 0,
   };
 
   /** 本局生效的关卡定义 */
@@ -1809,7 +1816,7 @@ export class ClawGame {
     this.powerLeft = bonus.power;
     this.slipBanner = 0;
     this.hitStop = 0;
-    Object.assign(this.claw, { state: 'SWING', grabbed: null, buddy: null, openAngle: 1, slipAtY: null, tremble: false, powered: false });
+    Object.assign(this.claw, { state: 'SWING', grabbed: null, buddy: null, openAngle: 1, slipAtY: null, tremble: false, powered: false, aimX: null, swingAge: 0 });
 
     // 生成物品：位置随机采样 + 碰撞排斥
     const P = CONFIG.pond;
@@ -1938,8 +1945,52 @@ export class ClawGame {
     if (this.paused || this.intro) return;
     if (this.scene === 'play' && this.claw.state === 'SWING' && this.timeLeft > 0 && this.crisisT <= 0 && this.clearT <= 0) {
       this.claw.state = 'DROP';
+      this.claw.aimX = this.aimAssist();
       this.sfx('drop');
     }
+  }
+
+  /** 某一水平位置放钩最先碰到的物品（与下落碰撞同一判定半径，不含强力钩加成） */
+  private firstHitAt(x: number): PondItem | null {
+    return this.items
+      .filter(it => it.state === 'pond' && Math.abs(it.x - x) < it.r + 7)
+      .reduce<PondItem | null>((top, it) => (!top || it.y < top.y ? it : top), null);
+  }
+
+  /**
+   * 反应补偿：真人从「看到想要的团子在钩子正下方」到手指按下约有 0.2~0.3 秒，这段时间钩子已经摆开，
+   * 按下时正下方可能换成了障碍、空水或另一款团子。
+   * 做法：沿过去 aimGrace 秒的摆动轨迹（只看本次摆动，不跨越上一钩）连同此刻位置一起，
+   * 列出各位置放钩会先碰到的团子 / 星星 / 万能团子，按「玩家大概想要谁」打分：
+   *   槽里同款越多分越高（凑对意图），星星 / 万能团子按 1 分，其余 0 分；同分取时间上最近的（此刻优先）。
+   * 此刻正下方就是最高分目标时原地下落，不做任何修正。
+   * @returns 吸附落点 x；无需吸附返回 null
+   */
+  private aimAssist(): number | null {
+    const { claw } = this;
+    const look = Math.min(CONFIG.aimGrace, claw.swingAge);
+    if (look <= 0) return null;
+    // 迷雾里看不清是谁，不替玩家选（否则等于泄露迷雾下的信息）
+    const isTarget = (it: PondItem | null): it is PondItem =>
+      !!it && !this.inFog(it) && ['doll', 'star', 'wild'].includes(it.type.kind);
+    const held = this.tray
+      .filter((it): it is PondItem => !!it)
+      .reduce((m, it) => m.set(it.typeId, (m.get(it.typeId) ?? 0) + 1), new Map<ItemId, number>());
+    const scoreOf = (it: PondItem) => (it.type.kind === 'doll' ? held.get(it.typeId) ?? 0 : 1);
+    // 按时间从近到远采样（约每 10ms 一个点），第 0 个是此刻位置
+    const steps = Math.ceil(look / 0.01);
+    const xs = [claw.x, ...Array.from({ length: steps }, (_, k) =>
+      CONFIG.W / 2 + Math.sin(claw.swingT - this.level.swing * look * (k + 1) / steps) * CONFIG.clawSwingAmplitude)];
+    const best = xs
+      .map(x => ({ x, it: this.firstHitAt(x) }))
+      .filter((c): c is { x: number; it: PondItem } => isTarget(c.it))
+      .reduce<{ x: number; it: PondItem } | null>((b, c) => (!b || scoreOf(c.it) > scoreOf(b.it) ? c : b), null);
+    if (!best || best.x === claw.x) return null;
+    // 此刻正下方的目标与最佳目标同分：尊重玩家此刻的位置
+    const now = this.firstHitAt(claw.x);
+    if (isTarget(now) && scoreOf(now) >= scoreOf(best.it)) return null;
+    // 落点尽量对准目标中心（而不是轨迹刚擦到的边缘）；中心上方被别的物品挡住时保留擦边位置
+    return this.firstHitAt(best.it.x) === best.it ? best.it.x : best.x;
   }
 
   /** 看广告复活：清空槽位 + 续 10 秒（每关限 1 次） */
@@ -2663,6 +2714,7 @@ export class ClawGame {
     switch (claw.state) {
       case 'SWING': {
         claw.swingT += dt * this.level.swing;
+        claw.swingAge += dt;
         claw.x = CONFIG.W / 2 + Math.sin(claw.swingT) * CONFIG.clawSwingAmplitude;
         claw.y = CONFIG.clawHomeY;
         claw.openAngle = Math.min(1, claw.openAngle + dt * 3);
@@ -2670,6 +2722,12 @@ export class ClawGame {
       }
       case 'DROP': {
         claw.y += CONFIG.clawDropSpeed * feverSpeed * dt;
+        // 反应补偿：边落边横移到吸附落点（入水前就能就位）
+        if (claw.aimX !== null) {
+          const d = claw.aimX - claw.x;
+          const s = CONFIG.aimSlide * dt;
+          claw.x = Math.abs(d) <= s ? claw.aimX : claw.x + Math.sign(d) * s;
+        }
         const hit = this.hookCollide();
         if (hit) this.onHookHit(hit);
         else if (claw.y + CONFIG.hookLen >= CONFIG.pond.y1 + 10) {
@@ -2739,6 +2797,8 @@ export class ClawGame {
             if (buddy) this.deliverItem(buddy);
           }
           claw.state = 'SWING';
+          claw.aimX = null;
+          claw.swingAge = 0;
           claw.swingT = Math.asin(Math.max(-1, Math.min(1, (claw.x - CONFIG.W / 2) / CONFIG.clawSwingAmplitude)));
         }
         break;
@@ -2746,7 +2806,13 @@ export class ClawGame {
       case 'STUN': {
         claw.stunT -= dt;
         claw.y = Math.max(CONFIG.clawHomeY, claw.y - CONFIG.clawRiseBase * 1.8 * dt);
-        if (claw.stunT <= 0) claw.state = 'SWING';
+        if (claw.stunT <= 0) {
+          // 反应补偿可能让钩子横移过：按当前位置反推摆动相位，避免恢复摆动时瞬移
+          Object.assign(claw, {
+            state: 'SWING', aimX: null, swingAge: 0,
+            swingT: Math.asin(Math.max(-1, Math.min(1, (claw.x - CONFIG.W / 2) / CONFIG.clawSwingAmplitude))),
+          });
+        }
         break;
       }
     }

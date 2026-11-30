@@ -11,9 +11,12 @@
  *   node tools/balance-sim.ts --mod fog            每局固定用某条词条（tide / current / school / golden / fog / none），不写则按规则随机
  *
  * 机器人都不使用道具、不复活，得到的是「裸难度」。它们不等于真人：数值只当相对标尺用。
+ *   node tools/balance-sim.ts --lag 0-0.1          谨慎型的反应延迟区间（秒），默认 0.18-0.32（真人手机端典型值）
+ *
  *  - careful 谨慎型：预判此刻放钩会钩到什么，只钩槽里已有的款（槽还宽松时也收新款，订单关只收订单上还缺的款）；
  *            迷雾里的团子看不清，只在槽很空时才肯赌一把；
- *            每钩之间至少想 0.9 秒（节奏约 2.3 秒一钩，接近真人），出手带 0~100ms 反应抖动
+ *            每钩之间至少想 0.9 秒（节奏约 2.3 秒一钩，接近真人）；
+ *            决定出手后要过一段反应延迟才真正按下，这段时间钩子还在摆（默认 180~320ms）
  *  - casual  随手点：钩子回到原位后随机等 0.15~1.4 秒就放钩
  */
 import { ClawGame, MemoryStorage, seededRandom, LEVELS, DOLL_IDS, CONFIG, MODS } from '../assets/scripts/core/game-core.ts';
@@ -53,6 +56,9 @@ const argOf = (name: string, fallback: string) => {
 const RUNS = Number(argOf('runs', '200'));
 const BOTS: Bot[] = argOf('bot', 'both') === 'both' ? ['careful', 'casual'] : [argOf('bot', 'careful') as Bot];
 const [LV_FROM, LV_TO] = argOf('levels', `1-${LEVELS.length}`).split('-').map(Number);
+/** 谨慎型反应延迟区间 [下限, 上限]（秒） */
+const [LAG_MIN, LAG_MAX] = argOf('lag', '0.18-0.32').split('-').map(Number);
+if (!(LAG_MIN >= 0 && LAG_MAX >= LAG_MIN)) throw new Error(`--lag 参数无效：${argOf('lag', '')}`);
 const MOD_ARG = argOf('mod', '');
 if (MOD_ARG && MOD_ARG !== 'none' && !(MOD_ARG in MODS)) throw new Error(`--mod 参数无效：${MOD_ARG}`);
 /** 固定词条：undefined = 按规则随机，null = 不要词条 */
@@ -129,7 +135,7 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
         if (pending < 0) { g.tap(); waited = 0; }
       } else if (waited >= THINK) {
         const it = predict(g);
-        if (it && worthHooking(g, it, waited)) pending = rng() * 0.1;
+        if (it && worthHooking(g, it, waited)) pending = LAG_MIN + rng() * (LAG_MAX - LAG_MIN);
       }
     } else {
       waited = 0;
@@ -150,7 +156,8 @@ const avg = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.l
 
 BOTS.forEach(bot => {
   const modName = FORCE_MOD === undefined ? '词条随机' : FORCE_MOD === null ? '无词条' : `词条固定「${MODS[FORCE_MOD].name}」`;
-  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 · ${modName} ==`);
+  const lagName = bot === 'careful' ? ` · 反应 ${Math.round(LAG_MIN * 1000)}~${Math.round(LAG_MAX * 1000)}ms` : '';
+  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 · ${modName}${lagName} ==`);
   console.log('关 | 类型 | 目标   | 限时 | 款 | 石/炸/钟/万 | 胜率 | 槽满 | 超时 | 均星 | 剩时 | 连击≥2 | 狂热局 | 差一点' + (bot === 'careful' ? ' | 目标区间' : ''));
   const rows = LEVELS.map((lv, i) => ({ lv, i })).filter(({ i }) => i + 1 >= LV_FROM && i + 1 <= LV_TO);
   const offTarget = rows.filter(({ lv, i }) => {
