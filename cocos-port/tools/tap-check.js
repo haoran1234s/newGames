@@ -36,6 +36,13 @@ const VW = 390, VH = 844;
       const n = await ev(`__view.renderer.nodeOnScreen(${i})`);
       await tap(n.x, n.y);
     };
+    /** 开局说明弹框：按「开始」按钮此刻的位置去点 */
+    const tapStart = async () => {
+      const b = await ev('__view.renderer.introLayout().btn');
+      await tap(b.x + b.w / 2, b.y + b.h / 2);
+    };
+    /** HUD 里的暂停圆章 */
+    const tapPause = () => tap(340, 52);
     /** 在地图上竖直拖动（dy > 0 往下拖，看到上方的关卡）；CDP 合成的触摸拖动到不了 Cocos，这里用鼠标拖动模拟 */
     const drag = async (x, y, dy) => {
       const m = (type, yy) => p.send('Input.dispatchMouseEvent', {
@@ -56,6 +63,16 @@ const VW = 390, VH = 844;
     await tapLevel(0);
     check(await ev('__game.scene') === 'play', '点第 1 关进入游戏');
     await sleep(300);
+    // 开局说明弹框：开着时倒计时不走，点池塘不放钩，点「开始」才开打
+    check(await ev('__game.intro') === true, '进关先弹开局说明弹框');
+    const introTime = await ev('__game.timeLeft');
+    await tap(187, 300);
+    await sleep(500);
+    check(await ev('__game.timeLeft') === introTime && await ev('__game.claw.state') === 'SWING', '弹框开着时倒计时不走、点屏幕不放钩');
+    await tapStart();
+    check(await ev('__game.intro') === false, '点「开始」关掉弹框开打');
+    await sleep(200);
+    check(await ev('__game.timeLeft') < introTime, '点「开始」后才开始计时');
     // 道具防误触：第一下只选中，再点一下才使用；选中后点别处会取消并照常放钩
     const wandBefore = await ev('__game.props.wand');
     await tap(259, 628);
@@ -108,10 +125,10 @@ const VW = 390, VH = 844;
       '点暂存区的团子放回槽里');
 
     // 暂停菜单：重开一局，保证下面的检查从对局中开始
-    await ev('__view.startLevel(0)');
+    await ev('__view.startLevel(0); __game.beginPlay()');
     await sleep(300);
-    await tap(346, 220);
-    check(await ev('__game.paused') === true, '点右上角暂停圆章进入暂停');
+    await tapPause();
+    check(await ev('__game.paused') === true, '点 HUD 里的暂停圆章进入暂停');
     const frozen = await ev('__game.timeLeft');
     await sleep(600);
     check(await ev('__game.timeLeft') === frozen, '暂停时倒计时不走');
@@ -120,11 +137,13 @@ const VW = 390, VH = 844;
     await tap(187, 343);
     check(await ev('__game.paused') === false && await ev('__game.scene') === 'play', '点「继续游戏」恢复对局');
     await sleep(800);
-    await tap(346, 220);
+    await tapPause();
     await tap(187, 402);
     check(await ev('__game.scene') === 'play' && await ev('__game.paused') === false && await ev('__game.timeLeft') > 44,
       '暂停后点「重新开始」重开本关');
-    await tap(346, 220);
+    check(await ev('__game.intro') === true, '重开本关也先弹开局说明弹框');
+    await tapStart();
+    await tapPause();
     await tap(187, 456);
     check(await ev('__game.scene') === 'levels' && await ev('__game.paused') === false, '暂停后点「返回选关」回到选关页');
 
@@ -172,7 +191,8 @@ const VW = 390, VH = 844;
     check(await ev('__game.scene') === 'play' && await ev('__game.levelIdx') === 1 && await ev('__game.coins') === 160,
       '点「开始」扣 40 金币开局');
     check(await ev('__game.level.time') === 10 + baseTime, '这局限时多了 10 秒');
-    await tap(346, 220);
+    await tapStart();
+    await tapPause();
     await tap(187, 456);
     await sleep(500);
     await tapLevel(1);

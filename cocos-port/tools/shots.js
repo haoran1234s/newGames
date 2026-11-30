@@ -27,12 +27,12 @@ const SCENES = [
       __game.goLevels();` },
   { name: '3-play-tutorial', wait: 900, setup: `__view.startLevel(0);` },
   { name: '4-play-mid', wait: 1600, setup: `
-      __view.startLevel(5); __game.tutorT = 0; ${PUT}
+      __view.startLevel(5); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat'); put(2, 'shiba');
       __game.combo = 2; __game.comboT = 5; __game.score = 860;
       Object.assign(__game.claw, { state: 'DROP', x: 150, y: 200 });` },
   { name: '5-play-danger', wait: 1200, setup: `
-      __view.startLevel(7); __game.tutorT = 0; ${PUT}
+      __view.startLevel(7); __game.beginPlay(); ${PUT}
       ['rabbit', 'rabbit', 'bear', 'unicorn', 'wild', 'strawberry'].forEach((id, i) => put(i, id));
       __game.timeLeft = 8.4;` },
   { name: '6-win', wait: 1800, setup: `
@@ -50,46 +50,46 @@ const SCENES = [
       __game['endWin'](); __game.goShop();` },
   { name: '9-props', wait: 900, setup: `
       localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
-      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      __view.startLevel(4); __game.beginPlay(); ${PUT}
       ['cat', 'rabbit', 'bear', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.useProp('power');` },
   { name: '10-fever', wait: 1000, setup: `
-      __view.startLevel(8); __game.tutorT = 0; ${PUT}
+      __view.startLevel(8); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat'); put(2, 'shiba');
       Object.assign(__game, { combo: 3, comboT: 7, feverT: 6, score: 1200, groupsDone: 3 });` },
   { name: '11-crisis', wait: 900, setup: `
       localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
-      __view.startLevel(3); __game.tutorT = 0; ${PUT}
+      __view.startLevel(3); __game.beginPlay(); ${PUT}
       ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'strawberry'].forEach((id, i) => put(i, id));
       __game.crisisT = 3;` },
   { name: '12-clear', wait: 800, setup: `
-      __view.startLevel(2); __game.tutorT = 0;
+      __view.startLevel(2); __game.beginPlay();
       Object.assign(__game, { groupsDone: 4, score: 700, timeLeft: 31, clearT: 1.6 });` },
   { name: '13-order', wait: 900, setup: `
-      __view.startLevel(11); __game.tutorT = 0; ${PUT}
+      __view.startLevel(11); __game.beginPlay(); ${PUT}
       const first = __game.level.goal.order[0];
       __game.kindDone[first.id] = first.n; __game.score = 300;
       put(0, __game.level.goal.order[1].id); put(1, 'wild');` },
   { name: '14-combo', wait: 900, setup: `
-      __view.startLevel(13); __game.tutorT = 0; ${PUT}
+      __view.startLevel(13); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat');
       Object.assign(__game, { combo: 2, comboT: 5, score: 500, groupsDone: 2 });` },
   { name: '15-mod-fog', wait: 1000, setup: `__game.forceMod = 'fog'; __view.startLevel(8);` },
   { name: '16-mod-current', wait: 900, setup: `
-      __game.forceMod = 'current'; __view.startLevel(9); __game.tutorT = 0; __game.modT = 1.6;` },
+      __game.forceMod = 'current'; __view.startLevel(9); __game.beginPlay(); __game.modT = 1.6;` },
   { name: '17-mod-golden', wait: 900, setup: `
-      __game.forceMod = 'golden'; __view.startLevel(12); __game.tutorT = 0;` },
+      __game.forceMod = 'golden'; __view.startLevel(12); __game.beginPlay();` },
   { name: '18-mod-tide', wait: 2600, setup: `
-      __game.forceMod = 'tide'; __view.startLevel(8); __game.tutorT = 0; __game.modT = 7.2;` },
+      __game.forceMod = 'tide'; __view.startLevel(8); __game.beginPlay(); __game.modT = 7.2;` },
   { name: '19-mod-school', wait: 5000, setup: `
-      __game.forceMod = 'school'; __view.startLevel(8); __game.tutorT = 0; __game.forceMod = undefined;` },
+      __game.forceMod = 'school'; __view.startLevel(8); __game.beginPlay(); __game.forceMod = undefined;` },
   { name: '20-prop-armed', wait: 500, setup: `
       localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
-      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      __view.startLevel(4); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat');
       __view.renderer.armProp('wand');` },
   { name: '21-pause', wait: 700, setup: `
-      __view.startLevel(5); __game.tutorT = 0; ${PUT}
+      __view.startLevel(5); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat'); __game.score = 300; __game.timeLeft = 38;
       __game.pause();` },
   // 从对局回选关页会翻到刚玩的那一章：先开第 12 关，再回去，截到第 3 章
@@ -107,7 +107,7 @@ const SCENES = [
   // 竞品对标第一期（连胜记录在开局 / 回选关后再写，否则会被「放弃上一局」清零）
   { name: '26-stash', wait: 900, setup: `
       localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
-      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      __view.startLevel(4); __game.beginPlay(); ${PUT}
       ['cat', 'rabbit', 'bear', 'shiba', 'cat'].forEach((id, i) => put(i, id));
       __game.useProp('undo');` },
   { name: '27-fail-gap', wait: 900, setup: `
@@ -124,12 +124,12 @@ const SCENES = [
       __game.openPrep(6); __game.togglePrepBoost('time');` },
   // 第二期：蜂蜜 / 磁铁团子、弹弹泡、订单干扰（第 22 关）
   { name: '29-phase2', wait: 900, setup: `
-      __game.forceMod = null; __view.startLevel(21); __game.tutorT = 0;
+      __game.forceMod = null; __view.startLevel(21); __game.beginPlay();
       const PI = __game.items[0].constructor;
       const add = (id, x, y, k) => { const it = new PI(id, x, y, 19); it.driftAmp = 0; if (k) it[k] = true; __game.items.push(it); return it; };
       add('cat', 120, 300, 'honey'); add('bear', 250, 310, 'magnet'); add('bubble', 190, 400);` },
   { name: '30-honey-hook', wait: 400, setup: `
-      __view.startLevel(10); __game.tutorT = 0;
+      __view.startLevel(10); __game.beginPlay();
       const PI = __game.items[0].constructor;
       __game.items = __game.items.filter(it => it.type.kind !== 'doll' || it.y > 400);
       const h = new PI('cat', 187, 300, 19); h.honey = true; h.driftAmp = 0; __game.items.push(h);

@@ -7,7 +7,7 @@
 import type { Ctx2D, TextOpts } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
-  CHAPTER_ROSTERS, newDollsOf,
+  CHAPTER_ROSTERS, newDollsOf, DOLL_COLOR,
   STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
@@ -81,6 +81,12 @@ const MAX_PARTICLES = 140;
 const MOD_COLOR: Record<ModId, string> = {
   tide: PAL.mintSpark, current: PAL.lavender, school: PAL.blush, golden: PAL.gold, fog: '#D9DDE8',
 };
+/** 开局说明弹框一行的图标：色点 / 团子头像 / 道具图标 */
+type IntroIcon = { kind: 'dot'; color: string } | { kind: 'doll'; id: DollId } | { kind: 'prop'; id: PropId };
+/** 开局说明弹框的一行说明 */
+interface IntroRow { icon: IntroIcon; head: string; text: string }
+/** 开局说明弹框每行高度 */
+const INTRO_ROW_H = 44;
 /** 迷雾颜色 */
 const FOG_COLOR = '#EEF1F6';
 /** 道具防误触：第一下选中后，多少秒内再点一次才算确认 */
@@ -93,17 +99,8 @@ const ORDER_CHIP_X = (i: number) => 82 + i * 62;
  */
 const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
 
-/** 团子主体色（复活/消除粒子颜色） */
-const DOLL_BODY: Partial<Record<ItemId, string>> = {
-  cat: '#FFF3E4', rabbit: '#CFCBE0', bear: '#DCEEFF', strawberry: '#FFB7C9', shiba: '#F7B24A', unicorn: '#E8D5FF',
-  // 新团子取贴图主体平均色
-  pig: '#E2BFB8', sheep: '#DBD0CB', mouse: '#D4C1C0', octopus: '#BCAFC9', blueberry: '#7079A1', cheese: '#E7C07D',
-  potato: '#D8AF93', avocado: '#D0D3A3', onion: '#DED1D2', octopus2: '#E3897B', eggplant: '#8F729E', corn: '#E3C454',
-  watermelon: '#A29263', persimmon: '#E38054', kiwi: '#AFB874', tangyuan: '#E2DBDA', chocolate: '#AC7461',
-  pomegranate: '#E79B9C', donut: '#E5CCC5', durian: '#D3C29D', carrot: '#E49261', cucumber: '#B4C484',
-  broccoli: '#D2D6B7', chestnut: '#936358', tomato: '#DB6048', mushroom: '#C0A397', pineapple: '#DDAE5B',
-  pumpkin: '#E39956', lotus: '#E0D4C9', cookie: '#DDAA8B', coconut: '#BB9D8A', matcha: '#CECFB0', melon: '#E4C9A2',
-};
+/** 团子主体色（复活/消除粒子颜色），与核心层抽团子避撞色共用一份 */
+const DOLL_BODY: Partial<Record<ItemId, string>> = DOLL_COLOR;
 
 /* ------------------------------ 特效实体 ------------------------------ */
 type ParticleShape = 'rect' | 'heart' | 'star' | 'dot' | 'shard';
@@ -165,8 +162,12 @@ export const PROP_BTN = (i: number): Rect => ({ x: 10 + i * 72, y: 610, w: 67, h
 export const STASH_SLOT = (i: number): Rect => ({ x: stashX(i) - 20, y: CONFIG.stashY - 21, w: 40, h: 42 });
 /** 局前准备卡第 i 项加成的勾选行 */
 export const PREP_BOOST = (i: number): Rect => ({ x: 44, y: 278 + i * 62, w: CONFIG.W - 88, h: 54 });
-/** 局内右上角暂停圆章（原静音章的位置；对局进行中静音章收进暂停卡片） */
-export const PAUSE_BTN: Rect = { x: 330, y: 204, w: 32, h: 32 };
+/** 局内暂停圆章：HUD 卡片里倒计时圆盘右边（对局进行中静音章收进暂停卡片） */
+export const PAUSE_BTN: Rect = { x: 326, y: 38, w: 28, h: 28 };
+/** 暂停圆章的点击区域（比画出来的圆章大一圈，好点中） */
+export const PAUSE_HIT: Rect = { x: 322, y: 26, w: 41, h: 52 };
+/** HUD 倒计时圆盘圆心 x（右边让给暂停圆章） */
+const TIMER_X = 294;
 /** 左上角圆章：选关页回首页 / 图鉴页回选关页 */
 export const BACK_BTN: Rect = { x: 13, y: 24, w: 36, h: 36 };
 /**
@@ -412,6 +413,9 @@ export class Renderer implements GardenKit {
   /** 暂停卡片弹出动画计时 / 上一帧是否暂停 */
   private pauseT = 9;
   private prevPaused = false;
+  /** 开局说明弹框弹出动画计时 / 上一帧弹框是否开着 */
+  private introT = 9;
+  private prevIntro = false;
 
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
     this.sfx = new Sfx(storage);
@@ -840,6 +844,11 @@ export class Renderer implements GardenKit {
     this.pageT += raw;
     this.mapT += raw;
     this.updateMapScroll(raw);
+    if (g.intro !== this.prevIntro) {
+      this.prevIntro = g.intro;
+      if (g.intro) this.introT = 0;
+    }
+    this.introT += raw;
     if (g.paused !== this.prevPaused) {
       this.prevPaused = g.paused;
       if (g.paused) this.pauseT = 0;
@@ -888,7 +897,7 @@ export class Renderer implements GardenKit {
     // 待确认的道具：超时、离开对局、暂停、进入危机时刻或过关收尾都自动取消
     if (this.propArm) {
       this.propArm.t -= raw;
-      if (this.propArm.t <= 0 || g.scene !== 'play' || g.paused || g.crisisT > 0 || g.clearT > 0) this.propArm = null;
+      if (this.propArm.t <= 0 || g.scene !== 'play' || g.paused || g.intro || g.crisisT > 0 || g.clearT > 0) this.propArm = null;
     }
 
     // 按钮/槽位/HUD 弹性计时更新
@@ -1216,7 +1225,7 @@ export class Renderer implements GardenKit {
   private updateMoodFx(raw: number): void {
     const g = this.game;
     const claw = g.claw;
-    const playing = g.scene === 'play' && !g.paused;   // 暂停时所有持续音效层都停
+    const playing = g.scene === 'play' && !g.paused && !g.intro;   // 暂停、开局说明弹框时所有持续音效层都停
     const P = CONFIG.pond;
 
     // 收线棘轮音：越重越慢、越低沉
@@ -1352,18 +1361,18 @@ export class Renderer implements GardenKit {
       this.texts.forEach(t => this.drawFloatText(t));
       if (this.praise) this.drawPraise();
       if (game.slipBanner > 0) this.drawSlipBanner();
-      if (game.tutorT > 0 && game.scene === 'play') this.drawTutor();
       if (this.screenFlash) this.drawScreenFlash();
       if (game.scene === 'win') this.drawWinPanel();
       if (game.scene === 'fail') this.drawFailPanel();
+      if (game.intro && game.scene === 'play') this.drawIntroPanel();
       if (game.paused) this.drawPausePanel();
     }
     if (game.scene === 'sign') this.drawSignPanel();
     if (game.scene === 'prep') this.drawPrepPanel();
     if (game.scene === 'piggy') this.drawPiggyPanel();
-    // 对局进行中右上角是暂停圆章（过关收尾时胜负已定，不显示）；其余时候是静音章
+    // 对局进行中 HUD 里是暂停圆章（开局说明弹框开着、过关收尾时不显示）；其余时候是静音章
     if (game.scene === 'play' && !game.paused) {
-      if (game.clearT <= 0) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
+      if (game.clearT <= 0 && !game.intro) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
     } else {
       this.drawMuteButton();
     }
@@ -2284,8 +2293,12 @@ export class Renderer implements GardenKit {
     // 1) 纯矢量层：脉冲引导环 + 按钮底卡 + 图标 + 右上角角标圆底
     items.forEach(({ id, i, b, cnt, disabled, armed, lift, sc }) => {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      if (danger && !disabled && cnt > 0 && (id === 'wand' || id === 'shuffle' || id === 'undo') && !REDUCED) {
-        const p = 0.5 + 0.5 * Math.sin(game.pondT * 7 + i);
+      // 脉冲环两种情况：槽快满时提示救场道具；道具引导时提示本关介绍的道具
+      const teaching = game.teachT > 0 && game.teachProp === id && game.scene === 'play';
+      const rescueHint = danger && !disabled && cnt > 0 && (id === 'wand' || id === 'shuffle' || id === 'undo');
+      // 减弱动效模式下：救场提示不画，引导环画成静止的
+      if (teaching || (rescueHint && !REDUCED)) {
+        const p = REDUCED ? 1 : 0.5 + 0.5 * Math.sin(game.pondT * 7 + i);
         ctx.save();
         ctx.globalAlpha = 0.35 + 0.45 * p;
         ctx.roundRect(b.x - 2.5 - p * 1.5, b.y - 2.5 - p * 1.5, b.w + 5 + p * 3, b.h + 5 + p * 3, 14);
@@ -2336,14 +2349,15 @@ export class Renderer implements GardenKit {
       ctx.restore();
     });
 
-    // 3) 待确认气泡：告诉玩家再点一次才生效（最后 0.4 秒淡出）
+    // 3) 待确认气泡：第一行说明道具作用，第二行提示再点一次才生效（最后 0.4 秒淡出）
     const armedItem = items.find(it => it.armed);
     if (armedItem && this.propArm) {
-      const { b, cnt } = armedItem;
+      const { id, b, cnt } = armedItem;
+      const desc = `${PROPS[id].name}：${PROPS[id].desc}`;
       const text = cnt > 0 ? '再点一次使用' : '再点一次看广告领取';
-      const w = textW(text, 11) + 22, h = 20;
+      const w = Math.max(textW(desc, 10.5), textW(text, 11)) + 22, h = 36;
       const cx = b.x + b.w / 2;
-      const x = clamp(cx - w / 2, 8, CONFIG.W - 8 - w), y = b.y - 31;
+      const x = clamp(cx - w / 2, 8, CONFIG.W - 8 - w), y = b.y - 47;
       const pop = REDUCED ? 1 : 1 + spring(PROP_ARM_TIME - this.propArm.t, 0.2);
       ctx.save();
       ctx.globalAlpha = clamp01(this.propArm.t / 0.4);
@@ -2354,7 +2368,8 @@ export class Renderer implements GardenKit {
       this.fillStroke(PAL.coral, 1.6);
       ctx.roundRect(x, y, w, h, 10);
       this.fillStroke(PAL.coral, 1.6);
-      this.label(text, x + w / 2, y + h / 2 + 0.5, { size: 11, weight: 800, color: PAL.btnInk });
+      this.label(desc, x + w / 2, y + 11, { size: 10.5, weight: 700, color: PAL.btnInk });
+      this.label(text, x + w / 2, y + 26, { size: 11, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
   }
@@ -2785,7 +2800,7 @@ export class Renderer implements GardenKit {
     }
 
     ctx.save();
-    ctx.translate(322, 52); ctx.scale(pulse, pulse);
+    ctx.translate(TIMER_X, 52); ctx.scale(pulse, pulse);
     ctx.beginPath(); ctx.arc(0, 0, 25, 0, 7); ctx.fillStyle = PAL.paper; ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = PAL.track; ctx.stroke();
     if (tr > 0) {
@@ -2828,7 +2843,7 @@ export class Renderer implements GardenKit {
     }
 
     ctx.save();
-    ctx.translate(322, 52); ctx.scale(pulse, pulse);
+    ctx.translate(TIMER_X, 52); ctx.scale(pulse, pulse);
     this.label(String(Math.ceil(shownTime)), 0, -1, { size: 18, weight: 800, color: tc });
     this.label('秒', 0, 14, { size: 9, weight: 700, color: PAL.ink2 });
     ctx.restore();
@@ -2904,7 +2919,7 @@ export class Renderer implements GardenKit {
     return '深水区看不清';
   }
 
-  /** 池塘左上方的词条标签：色点 + 名称 + 当前状态（金色时刻带上金光团子的头像） */
+  /** 词条标签：像槽位的计数小签一样骑在池塘边框左上角，色点 + 名称 + 当前状态（金色时刻带上金光团子的头像） */
   private drawModTag(mod: ModId): void {
     const { ctx, game } = this;
     const name = MODS[mod].name;
@@ -2912,7 +2927,7 @@ export class Renderer implements GardenKit {
     const goldId = mod === 'golden' ? game.goldenId : null;
     const nameW = textW(name, 12);
     const iconW = goldId ? 20 : 0;
-    const x = 14, y = 209, h = 22;
+    const x = 28, y = 222, h = 22;
     const w = 24 + nameW + 8 + iconW + textW(hint, 10.5) + 12;
     const live = game.tideUp;
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
@@ -2975,41 +2990,96 @@ export class Renderer implements GardenKit {
     ctx.restore();
   }
 
-  private drawTutor(): void {
-    const { ctx, game } = this;
+  /** 开局说明弹框里的一行说明：左边小图标 + 粗体标题 + 一句解释 */
+  private introRows(): IntroRow[] {
+    const { game } = this;
     const lv = game.level;
     const first = game.levelIdx === 0;
-    const title = first ? '看准时机，点击屏幕放钩' : game.daily ? '每日挑战：今天大家打的都是这一局' : (lv.tip ?? `第 ${game.levelIdx + 1} 关 · 加油`);
+    const mod = game.mod;
+    const teach = game.teachProp;
+    // 新章节第一关：列出本章新登场且本局出现的团子
+    const fresh = !game.daily && game.levelIdx > 0 && game.levelIdx % CHAPTER_SIZE === 0
+      ? newDollsOf(game.levelIdx).filter(id => (lv.dolls[id] ?? 0) > 0) : [];
+    const tip: IntroRow | null = first ? { icon: { kind: 'dot', color: PAL.coral }, head: '怎么玩', text: '看准时机点击屏幕放钩，7 格放满就输' }
+      : game.daily ? { icon: { kind: 'dot', color: PAL.coral }, head: '每日挑战', text: '今天大家打的都是这一局' }
+      : lv.tip ? { icon: { kind: 'dot', color: PAL.coral }, head: '小提示', text: lv.tip }
+      : null;
+    const rows: (IntroRow | null)[] = [
+      tip,
+      mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: MODS[mod].desc } : null,
+      fresh.length ? { icon: { kind: 'doll', id: fresh[0] }, head: '新朋友', text: this.freshText(fresh) } : null,
+      teach ? { icon: { kind: 'prop', id: teach }, head: `新道具「${PROPS[teach].name}」`, text: PROPS[teach].desc } : null,
+      game.introNote ? { icon: { kind: 'dot', color: PAL.gold }, head: '开局礼物', text: game.introNote } : null,
+    ];
+    return rows.filter((r): r is IntroRow => r !== null);
+  }
+
+  /** 新朋友一行的文字：名字放得下就全列出来，放不下只列前几个再说一共几款 */
+  private freshText(fresh: DollId[]): string {
+    const maxW = CONFIG.W - 88 - 52;   // 弹框内文字可用宽度（左边让出图标）
+    const names = fresh.map(id => ITEMS[id].name);
+    const all = `${names.join('、')}登场啦`;
+    if (textW(all, 11) <= maxW) return all;
+    const short = (n: number) => `${names.slice(0, n).join('、')}等 ${fresh.length} 款登场啦`;
+    // 名字越列越长，宽度单调递增：数一数放得下的前缀有几个
+    const fit = names.filter((_, k) => textW(short(k + 1), 11) <= maxW).length;
+    return short(Math.max(1, fit));
+  }
+
+  /** 开局说明弹框的排版：卡片上沿、高度与「开始」按钮（点击判定也用这里算出的按钮） */
+  introLayout(): { top: number; h: number; btn: Button; rows: IntroRow[] } {
+    const rows = this.introRows();
+    const h = 112 + rows.length * INTRO_ROW_H + 92;
+    const top = Math.round(CONFIG.H * 0.47 - h / 2);
+    const btn: Button = { x: CONFIG.W / 2 - 90, y: top + h - 82, w: 180, h: 50, label: '开始' };
+    return { top, h, btn, rows };
+  }
+
+  /** 开局说明弹框：关卡目标 + 本局要注意的事，点「开始」后才计时 */
+  private drawIntroPanel(): void {
+    const { ctx, game } = this;
+    const lv = game.level;
+    const { top, h, btn, rows } = this.introLayout();
     const goalHints: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`,
       score: `目标：拿到 ${lv.goal.n} 分`,
       order: `目标：消除订单上的团子，共 ${lv.goal.n} 组`,
       combo: `目标：${CONFIG.comboWindow} 秒内连着消除 ${lv.goal.n} 次`,
     };
-    const sub = first ? '凑齐 3 只同款自动消除，7 格放满就输' : goalHints[lv.goal.type];
-    // 有词条时多一行说明，卡片相应加高
-    const mod = game.mod;
-    // 新章节第一关：再加一行，列出本章新登场且本局出现的团子头像
-    const fresh = !game.daily && game.levelIdx > 0 && game.levelIdx % CHAPTER_SIZE === 0
-      ? newDollsOf(game.levelIdx).filter(id => (lv.dolls[id] ?? 0) > 0) : [];
-    const freshY = mod ? 76 : 58;
+    const rowY = (i: number) => top + 112 + i * INTRO_ROW_H + INTRO_ROW_H / 2;
     ctx.save();
-    ctx.globalAlpha = clamp01(game.tutorT * 2);
-    const y = 176 + (1 - easeOutCubic(clamp01((3.5 - game.tutorT) * 4))) * -8;
-    this.card(44, y, CONFIG.W - 88, (mod ? 70 : 50) + (fresh.length ? 28 : 0), 25);
-    this.label(title, CONFIG.W / 2, y + 18, { size: 14, weight: 800 });
-    this.label(sub, CONFIG.W / 2, y + 36, { size: 11, weight: 600, color: PAL.ink2 });
-    if (mod) this.label(`词条「${MODS[mod].name}」 ${MODS[mod].desc}`, CONFIG.W / 2, y + 54, { size: 10.5, weight: 700, color: PAL.timeInk });
-    if (fresh.length) {
-      const x0 = CONFIG.W / 2 - (fresh.length * 24 + 52) / 2;
-      this.label('新朋友', x0 + 22, y + freshY, { size: 11, weight: 800, color: PAL.timeInk });
-      fresh.forEach((id, i) => {
-        ctx.save();
-        ctx.translate(x0 + 64 + i * 24, y + freshY);
-        ctx.sprite(`dolls-tray/${id}-happy`, { scale: 10 / REF_R });
-        ctx.restore();
-      });
-    }
+    this.panelIn(top + h / 2, this.introT);
+    this.card(36, top, CONFIG.W - 72, h, 24);
+    this.washiTape(CONFIG.W / 2, top + 2, 110, 24, -0.03, PAL.butter);
+    // 1) 矢量层：限时小签 + 每行的图标底
+    const timeText = `限时 ${Math.ceil(game.timeLeft)} 秒`;
+    const tw = textW(timeText, 11) + 20;
+    this.card(CONFIG.W / 2 - tw / 2, top + 82, tw, 20, 10, PAL.mint, 2);
+    rows.forEach((r, i) => {
+      const cy = rowY(i);
+      ctx.beginPath(); ctx.arc(66, cy, 13, 0, 7); this.fillStroke(PAL.cream, 1.6);
+      if (r.icon.kind === 'dot') { ctx.beginPath(); ctx.arc(66, cy, 6, 0, 7); this.fillStroke(r.icon.color, 1.4); }
+      if (r.icon.kind === 'prop') this.iconProp(r.icon.id, 66, cy, 6.5, PAL.ink);
+    });
+    // 2) 精灵层：新朋友头像
+    rows.forEach((r, i) => {
+      if (r.icon.kind !== 'doll') return;
+      ctx.save();
+      ctx.translate(66, rowY(i) + 1);
+      ctx.sprite(`dolls-tray/${r.icon.id}-happy`, { scale: 10 / REF_R });
+      ctx.restore();
+    });
+    // 3) 文字层
+    this.label(game.daily ? '每日挑战' : `第 ${game.levelIdx + 1} 关`, CONFIG.W / 2, top + 40, { size: 24, weight: 800 });
+    this.label(goalHints[lv.goal.type], CONFIG.W / 2, top + 66, { size: 14, weight: 800, color: PAL.ink });
+    this.label(timeText, CONFIG.W / 2, top + 92.5, { size: 11, weight: 800, color: PAL.timeInk });
+    rows.forEach((r, i) => {
+      const cy = rowY(i);
+      this.label(r.head, 88, cy - 8, { size: 12.5, weight: 800, align: 'left' });
+      this.label(r.text, 88, cy + 9, { size: 11, weight: 600, color: PAL.ink2, align: 'left' });
+    });
+    this.drawButton(btn, true, 'introStart');
+    this.label('准备好了再点，点了才开始计时', CONFIG.W / 2, top + h - 16, { size: 10.5, weight: 600, color: PAL.ink2 });
     ctx.restore();
   }
 

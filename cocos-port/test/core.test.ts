@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
   PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, ECONOMY, STICKERS_PER_PAGE, STICKER_STARS, stashX,
-  CHAPTER_ROSTERS, rosterOf, newDollsOf,
+  CHAPTER_ROSTERS, rosterOf, newDollsOf, minColorDiff, COLOR_DIFF_MIN,
   type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -181,24 +181,31 @@ test('石头 +10 分并中断连击，时钟星 +5 秒，均不残留', () => {
   assert.equal(g.items.length, 0);
 });
 
-test('过关星级三项：时间 / 稳槽 / 连击各一颗，保底 1 星，解锁下一关并持久化', () => {
+test('过关星级：过关 1 星，时间 / 稳槽 / 连击每项 +1，封顶 3 星，解锁下一关并持久化', () => {
   const { g, storage } = makeGame();
   g.startLevel(0);
   g.timeLeft = 40;
   g['endWin']();
   assert.equal(g.scene, 'win');
   assert.deepEqual(g.winCrit, [true, true, false], '时间够、槽没满过、没打出连击');
-  assert.equal(g.winStars, 2);
+  assert.equal(g.winStars, 3, '任意两项即三星');
   assert.equal(g.winScore, 400);
   assert.equal(g.unlock, 2);
-  assert.equal(g.stars[0], 2);
+  assert.equal(g.stars[0], 3);
   assert.equal(storage.getItem('tt_unlock'), '2', '写入存储');
 
   const a = makeGame();
   a.g.startLevel(0);
   a.g.timeLeft = 40; a.g.maxCombo = CONFIG.starCombo;
   a.g['endWin']();
-  assert.equal(a.g.winStars, 3, '三项全达成');
+  assert.equal(a.g.winStars, 3, '三项全达成也封顶 3 星');
+
+  const c = makeGame();
+  c.g.startLevel(0);
+  c.g.timeLeft = 1; c.g.peakTray = CONFIG.starTrayPeak + 1; c.g.maxCombo = CONFIG.starCombo;
+  c.g['endWin']();
+  assert.deepEqual(c.g.winCrit, [false, false, true]);
+  assert.equal(c.g.winStars, 2, '只达成一项得 2 星');
 
   const b = makeGame();
   b.g.startLevel(0);
@@ -211,7 +218,6 @@ test('过关星级三项：时间 / 稳槽 / 连击各一颗，保底 1 星，�
 test('滑落标记残留（确定性复现）：回到原位后必须清除', () => {
   const { g } = makeGame();
   g.startLevel(0);
-  g.tutorT = 0;
   const cat = new PondItem('cat', 187, 200, 18);
   cat.driftAmp = 0;
   g.items = [cat];
@@ -230,7 +236,6 @@ test('滑落机制已关闭：无强力抓且 rng=0 时全部团子（含火龙�
   for (const id of DOLL_IDS) {
     const { g, events } = makeGame();
     g.startLevel(0);
-    g.tutorT = 0;
     g.powerLeft = 0;
     const doll = new PondItem(id, 187, 360, 22);
     doll.driftAmp = 0;
@@ -271,7 +276,6 @@ test('新存档：初始金币 200 且四件套道具数量正确', () => {
 test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   const { g } = makeGame();
   g.startLevel(0);
-  g.tutorT = 0;
   const unicorn = new PondItem('unicorn', 187, 360, 22);
   unicorn.driftAmp = 0;
   g.items = [unicorn];
@@ -289,7 +293,6 @@ test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   // 判定范围扩大断言
   const g1 = makeGame(2);
   g1.g.startLevel(0);
-  g1.g.tutorT = 0;
   const cat1 = new PondItem('cat', 187 + 18 + 7 + 8, 300, 18);
   cat1.driftAmp = 0;
   g1.g.items = [cat1];
@@ -300,7 +303,6 @@ test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
 
   const g2 = makeGame(2);
   g2.g.startLevel(0);
-  g2.g.tutorT = 0;
   const cat2 = new PondItem('cat', 187 + 18 + 7 + 8, 300, 18);
   cat2.driftAmp = 0;
   g2.g.items = [cat2];
@@ -646,7 +648,6 @@ test('复活：槽内团子跳回池塘而不是消失', () => {
 test('最后一钩保护：时间到时已钩住的团子照常结算', () => {
   const { g } = makeGame(3);
   g.startLevel(0);
-  g.tutorT = 0;
   moveToTray(g, 0, 'cat'); moveToTray(g, 1, 'cat');
   g.groupsDone = g.level.goal.n - 1;
   const last = g.items.find(it => it.state === 'pond' && it.typeId === 'cat')!;
@@ -1288,7 +1289,6 @@ function dropAt(g: ClawGame, x: number) {
 test('弹弹泡：钩子碰到被弹回（短暂眩晕、不占槽），泡泡被顶开；清障锤能敲掉', () => {
   const { g, events } = makeGame(201);
   g.startLevel(0);
-  g.tutorT = 0;
   const bubble = still('bubble', 187, 320, 18);
   g.items = [bubble];
   dropAt(g, 187);
@@ -1308,7 +1308,6 @@ test('弹弹泡：钩子碰到被弹回（短暂眩晕、不占槽），泡泡�
 test('蜂蜜团子：粘住旁边一只一起上来、两只都进槽，拉升更慢；槽里只剩 1 格时另一只掉回池塘', () => {
   const { g } = makeGame(202);
   g.startLevel(0);
-  g.tutorT = 0;
   const honey = still('cat', 187, 330, 18);
   honey.honey = true;
   const mate = still('rabbit', 220, 340, 18);
@@ -1327,7 +1326,6 @@ test('蜂蜜团子：粘住旁边一只一起上来、两只都进槽，拉升�
   // 槽里只剩 1 格：粘上来的那只掉回池塘，不会凭空消失
   const b = makeGame(203);
   b.g.startLevel(0);
-  b.g.tutorT = 0;
   ['bear', 'strawberry', 'bear', 'strawberry', 'shiba', 'unicorn'].forEach((id, i) => putTray(b.g, i, id as ItemId));
   const h2 = still('cat', 187, 330, 18);
   h2.honey = true;
@@ -1345,7 +1343,6 @@ test('蜂蜜团子：粘住旁边一只一起上来、两只都进槽，拉升�
 test('磁铁团子：被钩住时把池里最近的同款吸到浅水区', () => {
   const { g, events } = makeGame(204);
   g.startLevel(0);
-  g.tutorT = 0;
   const mag = still('cat', 187, 320, 18);
   mag.magnet = true;
   const deep1 = still('cat', 80, 480, 18);
@@ -1534,4 +1531,71 @@ test('按章节登场：每关只出本章名单里的团子，章节首关新�
       if (i > 0 && i % 5 === 0) assert.ok(kinds.some(id => newDollsOf(i).includes(id)), `第 ${i + 1} 关有新团子`);
     });
   });
+});
+
+test('同屏不撞色：抽出的团子两两色差达到下限，名单凑不到时取能做到的最大值', () => {
+  // 第 1 章只有 6 款没有挑选余地；第 2 章、第 5 章名单里凑满 SET6 时最多只能做到 18.4 / 19.0
+  const floorOf = (i: number) => (i < 5 ? 0 : [0, 18.4, COLOR_DIFF_MIN, COLOR_DIFF_MIN, 19, COLOR_DIFF_MIN][Math.min(5, Math.floor(i / 5))]);
+  LEVELS.forEach((_, i) => {
+    Array.from({ length: 8 }, (_, k) => k).forEach(k => {
+      const { g } = makeGame(i * 53 + k);
+      g.startLevel(i);
+      const kinds = DOLL_IDS.filter(id => (g.level.dolls[id] ?? 0) > 0);
+      const d = minColorDiff(kinds);
+      assert.ok(d >= floorOf(i) - 0.1, `第 ${i + 1} 关撞色：${kinds.join(',')} ΔE=${d.toFixed(1)}`);
+    });
+  });
+});
+
+test('道具引导：前几关各介绍一个道具，只引导一次，自己用过的不再引导', () => {
+  const { g } = makeGame(3);
+  g.startLevel(0);
+  assert.equal(g.teachProp, null, '第 1 关不引导道具');
+  g.startLevel(1);
+  assert.equal(g.teachProp, 'hammer', '第 2 关引导清障锤');
+  assert.equal(g.teachT, CONFIG.teachTime);
+  assert.ok(g.propSeen.includes('hammer'));
+  // 用掉引导的道具后闪圈立即停
+  assert.ok(g.useProp('hammer'));
+  assert.equal(g.teachT, 0);
+  // 重开同一关不再引导
+  g.startLevel(1);
+  assert.equal(g.teachProp, null, '清障锤只引导一次');
+  // 自己先用过强力抓 → 第 3 关不再引导它
+  assert.ok(g.useProp('power'));
+  g.startLevel(2);
+  assert.equal(g.teachProp, null, '用过的强力抓不再引导');
+  g.startLevel(3);
+  assert.equal(g.teachProp, 'shuffle', '第 4 关引导洗牌');
+});
+
+test('开局说明弹框：开着时倒计时、钩子都不动，点「开始」后才计时', () => {
+  const g = new ClawGame({ random: seededRandom(5), storage: new MemoryStorage(), intro: true });
+  g.startLevel(1);
+  assert.equal(g.intro, true, '进关先弹说明弹框');
+  const t0 = g.timeLeft;
+  pump(g, 3);
+  assert.equal(g.timeLeft, t0, '弹框开着时倒计时不走');
+  g.tap();
+  assert.equal(g.claw.state, 'SWING', '弹框开着时点屏幕不放钩');
+  assert.equal(g.pause(), false, '弹框开着时不进暂停');
+  g.beginPlay();
+  assert.equal(g.intro, false);
+  pump(g, 1);
+  assert.ok(g.timeLeft < t0, '点「开始」后开始计时');
+  g.goLevels();
+  assert.equal(g.intro, false, '离开对局弹框状态清掉');
+});
+
+test('开局提示：有弹框时连胜奖励写进弹框，不弹 toast；没有弹框时照旧弹 toast', () => {
+  const withIntro = makeGame(7);
+  withIntro.storage.setItem('tt_winstreak', '2');
+  const g1 = new ClawGame({ random: seededRandom(7), storage: withIntro.storage, intro: true, emit: e => withIntro.events.push(e) });
+  g1.startLevel(2);
+  assert.ok(g1.introNote.includes('2 连胜奖励'), g1.introNote);
+  assert.ok(!withIntro.events.some(e => e.type === 'toast'), '有弹框时不再弹 toast');
+  const { g, events, storage } = makeGame(7);
+  storage.setItem('tt_winstreak', '2');
+  g.startLevel(2);
+  assert.ok(events.some(e => e.type === 'toast' && e.text.includes('连胜奖励')));
 });

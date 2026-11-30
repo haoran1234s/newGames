@@ -8,7 +8,7 @@ import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
+  Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
   STASH_SLOT, PREP_BOOST, STICKER_CELL, MAP_CUR_BTN, MAP_VIEW_TOP, MAP_VIEW_BOTTOM,
 } from './renderer';
 import { STICKERS_PER_PAGE } from '../core/game-core';
@@ -79,7 +79,7 @@ export class GameView extends Component {
       // sys.localStorage 在 Web 与各小游戏平台均已适配
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
-      const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform });
+      const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
       renderer = new Renderer(ctx, game, storage);
       this.game = game;
       this.renderer = renderer;
@@ -333,8 +333,13 @@ export class GameView extends Component {
           else if (hitBtn('pauseLevels', BTN.pauseLevels)) game.goLevels();
           break;
         }
-        // 右上角暂停圆章（过关收尾时不显示，也不拦截点击）
-        if (game.clearT <= 0 && hitRect(x, y, PAUSE_BTN)) {
+        // 开局说明弹框：只响应「开始」，点别处不放钩，免得没看完就开打
+        if (game.intro) {
+          if (hitBtn('introStart', renderer.introLayout().btn)) game.beginPlay();
+          break;
+        }
+        // HUD 里的暂停圆章（过关收尾时不显示，也不拦截点击）
+        if (game.clearT <= 0 && hitRect(x, y, PAUSE_HIT)) {
           renderer.disarmProp();
           if (game.pause()) hitBtn('pause', PAUSE_BTN);
           break;
