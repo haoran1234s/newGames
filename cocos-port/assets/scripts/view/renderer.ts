@@ -5,8 +5,8 @@
  *  - 特效状态由核心事件驱动，且做了数量上限与 prefers-reduced-motion 降级
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, slotX } from '../core/game-core';
-import type { ClawGame, PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
+import { ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, slotX, stashX } from '../core/game-core';
+import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
 import { PAL, CONFETTI, PRAISE_TIERS, REF_R, SLOT_R, MERGE_T } from './theme';
 import { Sfx, buzz } from './audio';
 
@@ -154,8 +154,12 @@ interface ScreenFlash { color: string; life: number; maxLife: number; alpha: num
 export interface Button { x: number; y: number; w: number; h: number; label: string; icon?: 'tv' }
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
-/** 第 i 个局内道具按钮矩形（4 件套横向等距排布，i=0 中心 (53, 552) 兼容点击脚本） */
-export const PROP_BTN = (i: number): Rect => ({ x: 12 + i * 90, y: 536, w: 82, h: 32 });
+/** 第 i 个局内道具按钮矩形（5 件套横向等距排布） */
+export const PROP_BTN = (i: number): Rect => ({ x: 10 + i * 72, y: 536, w: 67, h: 32 });
+/** 「挪一挪」暂存区第 i 格的点击矩形（与槽位格同尺寸） */
+export const STASH_SLOT = (i: number): Rect => ({ x: stashX(i) - 20, y: CONFIG.stashY - 21, w: 40, h: 42 });
+/** 局前准备卡第 i 项加成的勾选行 */
+export const PREP_BOOST = (i: number): Rect => ({ x: 44, y: 278 + i * 62, w: CONFIG.W - 88, h: 54 });
 /** 局内右上角暂停圆章（原静音章的位置；对局进行中静音章收进暂停卡片） */
 export const PAUSE_BTN: Rect = { x: 330, y: 204, w: 32, h: 32 };
 /** 左上角圆章：选关页回首页 / 图鉴页回选关页 */
@@ -169,9 +173,9 @@ export const MUTE_BTN = (scene: SceneName, paused = false): Rect | null => {
   if (scene === 'win' || scene === 'fail') return { x: 330, y: 204, w: 32, h: 32 };
   return { x: 326, y: 24, w: 36, h: 36 };
 };
-/** 小卖部第 i 张报价卡片矩形（n 为货架上的报价数：关后 3 张大卡，常驻货架 4 张紧凑卡） */
+/** 小卖部第 i 张报价卡片矩形（n 为货架上的报价数：关后 3 张大卡，常驻货架 5 张紧凑卡） */
 export const SHOP_CARD = (i: number, n = 3): Rect => (
-  n > 3 ? { x: 40, y: 132 + i * 84, w: 295, h: 76 } : { x: 40, y: 140 + i * 104, w: 295, h: 92 }
+  n > 3 ? { x: 40, y: 128 + i * 68, w: 295, h: 62 } : { x: 40, y: 140 + i * 104, w: 295, h: 92 }
 );
 
 export const BTN: Record<string, Button> = {
@@ -191,6 +195,8 @@ export const BTN: Record<string, Button> = {
   shopAd: { x: CONFIG.W / 2 - 110, y: 478, w: 220, h: 44, label: '看广告免费领 1 个', icon: 'tv' },
   shopStart: { x: CONFIG.W / 2 - 90, y: 534, w: 180, h: 50, label: '开始下一关' },
   rescueWand: { x: CONFIG.W / 2 - 90, y: 332, w: 180, h: 42, label: '用魔法棒消一组' },
+  prepStart: { x: CONFIG.W / 2 - 90, y: 418, w: 180, h: 50, label: '开始' },
+  prepClose: { x: CONFIG.W / 2 - 70, y: 478, w: 140, h: 38, label: '返回' },
 };
 /* ---------------------- 选关页（章节翻页手账）几何 ---------------------- */
 /** 每章（每页）的关卡数与章节总数 */
@@ -473,6 +479,10 @@ export class Renderer {
             });
           }
           this.addRing(tx, ty, 42, PAL.gold, 4);
+        } else if (e.id === 'undo') {
+          // 暂存区每格冒一圈薄荷色光环
+          Array.from({ length: CONFIG.stashSlots }, (_, k) => stashX(k)).forEach(x => this.addRing(x, CONFIG.stashY, 30, PAL.mintSpark, 3));
+          this.burst(CONFIG.W / 2, CONFIG.stashY, [PAL.mintSpark, '#FFFFFF', PAL.gold], 12, 'dot');
         } else if (e.id === 'shuffle') {
           const cx = (CONFIG.pond.x0 + CONFIG.pond.x1) / 2;
           const cy = (CONFIG.pond.y0 + CONFIG.pond.y1) / 2;
@@ -644,6 +654,7 @@ export class Renderer {
         this.levelPage = Math.floor(focus / CHAPTER_SIZE);
         this.pageT = 0;
       }
+      if (g.scene === 'prep') this.levelPage = Math.floor(g.prepIdx / CHAPTER_SIZE);   // 准备卡背后翻到要开的那一章
       if (g.scene === 'win') {
         // 双侧彩带礼花炮开场狂欢
         this.spray(28, 560, -1.35, -0.7, 260, 480, CONFETTI, 22, 'rect', 360);
@@ -1110,7 +1121,7 @@ export class Renderer {
     if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
     ctx.spriteAt('bg/paper');
     if (game.scene === 'menu') this.drawMenu();
-    else if (game.scene === 'levels' || game.scene === 'sign') this.drawLevelSelect();
+    else if (game.scene === 'levels' || game.scene === 'sign' || game.scene === 'prep') this.drawLevelSelect();
     else if (game.scene === 'shop') this.drawShop();
     else if (game.scene === 'codex') this.drawCodex();
     else {
@@ -1135,6 +1146,7 @@ export class Renderer {
       this.drawItemFlashes(sortedItems);
       this.drawClaw();
       this.drawTray();
+      this.drawStash();
       if (game.scene === 'play' || game.scene === 'fail') this.drawPropBar();
       this.drawMerges();
       // 集中绘制纯矢量特效层，减少 Graphics 与 Sprite 交替打断合批
@@ -1166,6 +1178,7 @@ export class Renderer {
       if (game.paused) this.drawPausePanel();
     }
     if (game.scene === 'sign') this.drawSignPanel();
+    if (game.scene === 'prep') this.drawPrepPanel();
     // 对局进行中右上角是暂停圆章（过关收尾时胜负已定，不显示）；其余时候是静音章
     if (game.scene === 'play' && !game.paused) {
       if (game.clearT <= 0) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
@@ -1286,6 +1299,21 @@ export class Renderer {
       ctx.lineTo(cx - s * 0.32, cy + s * 0.14);
       ctx.closePath(); ctx.fillStyle = PAL.mintSpark; ctx.fill();
       ctx.stroke();
+    } else if (id === 'undo') {
+      // 挪一挪：托盘 + 向上的箭头
+      ctx.roundRect(cx - s * 0.82, cy + s * 0.3, s * 1.64, s * 0.5, 2);
+      ctx.fillStyle = PAL.honey; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = color; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + s * 0.12);
+      ctx.lineTo(cx, cy - s * 0.5);
+      ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.46, cy - s * 0.38);
+      ctx.lineTo(cx, cy - s * 0.92);
+      ctx.lineTo(cx + s * 0.46, cy - s * 0.38);
+      ctx.closePath(); ctx.fillStyle = PAL.mintSpark; ctx.fill();
+      ctx.lineWidth = 1.4; ctx.lineJoin = 'round'; ctx.strokeStyle = color; ctx.stroke();
     } else if (id === 'wand') {
       ctx.beginPath();
       ctx.moveTo(cx - s * 0.68, cy + s * 0.68);
@@ -1497,7 +1525,15 @@ export class Renderer {
     ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
     ctx.restore();
 
-    const hasWand = (game.props.wand ?? 0) > 0;
+    const inv = game.props;
+    const hasWand = (inv.wand ?? 0) > 0;
+    const hasUndo = (inv.undo ?? 0) > 0 && game.canStash();
+    // 指引优先指向有货的救场道具：魔法棒 > 挪一挪；都没有时指向魔法棒（点它看广告领）
+    const guide: PropId = hasWand || !hasUndo ? 'wand' : 'undo';
+    const tip = hasWand && hasUndo ? '快用魔法棒或挪一挪，还能继续'
+      : hasWand ? '快点魔法棒消一组，还能继续'
+      : hasUndo ? '快点挪一挪腾出格子，还能继续'
+      : '魔法棒用完了，点它看广告领一个';
     const pop = REDUCED ? 1 : 1 + spring(CONFIG.crisisTime - game.crisisT, 0.16);
     const barW = CONFIG.W - 132;
     ctx.save();
@@ -1509,11 +1545,11 @@ export class Renderer {
       ctx.fillStyle = PAL.danger; ctx.fill();
     }
     this.label('槽满啦！', CONFIG.W / 2, 314, { size: 19, weight: 800, color: PAL.danger });
-    this.label(hasWand ? '快点魔法棒消一组，还能继续' : '魔法棒用完了，点它看广告领一个', CONFIG.W / 2, 336, { size: 12, weight: 700 });
+    this.label(tip, CONFIG.W / 2, 336, { size: 12, weight: 700 });
     ctx.restore();
 
-    // 魔法棒按钮指引：呼吸描边 + 上方跳动箭头
-    const b = PROP_BTN(PROP_IDS.indexOf('wand'));
+    // 救场道具按钮指引：呼吸描边 + 上方跳动箭头
+    const b = PROP_BTN(PROP_IDS.indexOf(guide));
     const bob = REDUCED ? 0 : Math.abs(Math.sin(game.pondT * 9)) * 6;
     ctx.save();
     ctx.globalAlpha = 0.6 + 0.4 * pulse;
@@ -1689,7 +1725,7 @@ export class Renderer {
   private drawItemFlashes(items: PondItem[]): void {
     const { ctx } = this;
     items.forEach(it => {
-      if (it.state === 'gone' || it.state === 'tray') return;
+      if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash') return;
       const fx = this.fxOf(it);
       if (fx.flash <= 0) return;
       ctx.save();
@@ -1702,7 +1738,7 @@ export class Renderer {
   }
 
   private drawItem(it: PondItem): void {
-    if (it.state === 'gone' || it.state === 'tray') return;
+    if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash') return;
     const { ctx, game } = this;
     const fx = this.fxOf(it);
     // 过关收尾时池里团子原地蹦跳欢呼；狂热中也换上开心脸
@@ -2048,7 +2084,40 @@ export class Renderer {
       { size: 12, weight: 800, color: danger ? '#FFFFFF' : PAL.ink });
   }
 
-  /** 局内四件套道具栏（强力抓 / 洗牌 / 魔法棒 / 清障锤） */
+  /** 「挪一挪」暂存区：有团子时在池塘底部正中浮出一张小托盘，点团子放回槽里 */
+  private drawStash(): void {
+    const { ctx, game } = this;
+    if (!game.stash.some(Boolean) || (game.scene !== 'play' && game.scene !== 'fail')) return;
+    const n = CONFIG.stashSlots;
+    const x0 = stashX(0) - 28, w = stashX(n - 1) - stashX(0) + 56;
+    const top = CONFIG.stashY - 29;
+    // 1) 矢量层：托盘底卡 + 格子
+    this.card(x0, top, w, 58, 16, PAL.mint, 3);
+    game.stash.forEach((it, i) => {
+      const r = STASH_SLOT(i);
+      ctx.roundRect(r.x, r.y, r.w, r.h, 11);
+      ctx.fillStyle = PAL.paper; ctx.fill();
+      ctx.lineWidth = it ? 2 : 1.4; ctx.strokeStyle = it ? PAL.line : 'rgba(107,74,58,0.45)';
+      if (!it) ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    this.card(CONFIG.W / 2 - 30, top - 12, 60, 18, 9, PAL.paper, 2);
+    // 2) 精灵层：暂存的团子（轻轻上下浮动，提示可以点）
+    game.stash.forEach((it, i) => {
+      if (!it) return;
+      const bob = REDUCED ? 0 : Math.sin(game.pondT * 4 + i * 1.3) * 1.5;
+      ctx.save();
+      ctx.translate(stashX(i), CONFIG.stashY + 3 + bob);
+      ctx.scale(SLOT_R / it.r, SLOT_R / it.r);
+      this.drawDoll(it, 'normal', 'dolls-tray');
+      ctx.restore();
+    });
+    // 3) 文字层
+    this.label('点我放回', CONFIG.W / 2, top - 2.5, { size: 10, weight: 800, color: PAL.ink2 });
+  }
+
+  /** 局内五件套道具栏（强力抓 / 洗牌 / 挪一挪 / 魔法棒 / 清障锤） */
   private drawPropBar(): void {
     const { ctx, game } = this;
     const inv = game.props;
@@ -2066,7 +2135,7 @@ export class Renderer {
     // 1) 纯矢量层：脉冲引导环 + 按钮底卡 + 图标 + 右上角角标圆底
     items.forEach(({ id, i, b, cnt, disabled, armed, lift, sc }) => {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      if (danger && !disabled && cnt > 0 && (id === 'wand' || id === 'shuffle') && !REDUCED) {
+      if (danger && !disabled && cnt > 0 && (id === 'wand' || id === 'shuffle' || id === 'undo') && !REDUCED) {
         const p = 0.5 + 0.5 * Math.sin(game.pondT * 7 + i);
         ctx.save();
         ctx.globalAlpha = 0.35 + 0.45 * p;
@@ -2086,7 +2155,7 @@ export class Renderer {
         ctx.roundRect(b.x, b.y, b.w, b.h, 12);
         ctx.lineWidth = 2.6; ctx.strokeStyle = PAL.coral; ctx.stroke();
       }
-      this.iconProp(id, b.x + 17, b.y + b.h / 2, 7.5, PAL.ink);
+      this.iconProp(id, b.x + 14, b.y + b.h / 2, 7, PAL.ink);
       ctx.restore();
 
       const bx = b.x + b.w - 4, by = b.y + 3 + lift;
@@ -2107,7 +2176,7 @@ export class Renderer {
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
       if (disabled) ctx.globalAlpha = 0.5;
-      this.label(PROPS[id].name, b.x + 51, b.y + b.h / 2 + 1, { size: 12, weight: 800 });
+      this.label(PROPS[id].name, b.x + 40, b.y + b.h / 2 + 1, { size: 11, weight: 800 });
       ctx.restore();
 
       const bx = b.x + b.w - 4, by = b.y + 3 + lift;
@@ -3096,6 +3165,63 @@ export class Renderer {
   }
 
   /** 每日签到卡片（盖在选关页上）：7 天奖励格 + 签到按钮 */
+  /** 局前准备卡：关卡目标 + 连胜奖励 + 金币加成勾选 + 开始 */
+  private drawPrepPanel(): void {
+    const { ctx, game } = this;
+    const idx = game.prepIdx;
+    const lv = LEVELS[idx];
+    const goalText: Record<LevelGoal['type'], string> = {
+      groups: `目标：消除 ${lv.goal.n} 组`, score: `目标：拿到 ${lv.goal.n} 分`,
+      order: `目标：完成订单，共 ${lv.goal.n} 组`, combo: `目标：打出 x${lv.goal.n} 连击`,
+    };
+    const streak = game.winStreak;
+    const bonus = ClawGame.streakRewardText(streak);
+    const cost = game.prepCost();
+    const rows = BOOST_IDS.map((id, i) => ({ id, i, r: PREP_BOOST(i), on: game.prepPicks[id], def: BOOSTS[id], sc: this.btnScale(`boost_${id}`) }));
+    /** 以勾选行中心做按压缩放 */
+    const at = (row: typeof rows[number], draw: () => void) => {
+      const cx = row.r.x + row.r.w / 2, cy = row.r.y + row.r.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(row.sc, row.sc); ctx.translate(-cx, -cy);
+      draw();
+      ctx.restore();
+    };
+    ctx.save();
+    this.panelIn(320);
+    this.card(28, 116, CONFIG.W - 56, 416, 24);
+    this.washiTape(CONFIG.W / 2, 118, 110, 24, 0.03, PAL.coral);
+    // 1) 矢量层：连胜条 + 勾选行底卡与勾选框
+    this.card(44, 204, CONFIG.W - 88, 58, 14, streak > 0 ? PAL.butter : PAL.cream, 2);
+    rows.forEach(row => at(row, () => {
+      const { r, on } = row;
+      this.card(r.x, r.y, r.w, r.h, 14, on ? PAL.mint : PAL.paper, 3);
+      ctx.roundRect(r.x + 14, r.y + r.h / 2 - 11, 22, 22, 6);
+      this.fillStroke(on ? PAL.coral : PAL.paper, 1.8);
+      if (on) {
+        ctx.beginPath();
+        ctx.moveTo(r.x + 19, r.y + r.h / 2); ctx.lineTo(r.x + 24, r.y + r.h / 2 + 5); ctx.lineTo(r.x + 31, r.y + r.h / 2 - 5);
+        ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+      }
+      this.card(r.x + r.w - 74, r.y + r.h / 2 - 14, 62, 28, 14, PAL.butter, 2);
+    }));
+    // 2) 文字层
+    this.label(`第 ${idx + 1} 关`, CONFIG.W / 2, 158, { size: 24, weight: 800 });
+    this.label(goalText[lv.goal.type], CONFIG.W / 2, 186, { size: 13, weight: 700, color: PAL.ink2 });
+    this.drawCoinPill(CONFIG.W - 40, 158, game.coins);
+    this.label(streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', CONFIG.W / 2, 222, { size: 13, weight: 800, color: streak > 0 ? PAL.timeInk : PAL.ink });
+    this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', CONFIG.W / 2, 244, { size: 11, weight: 700, color: PAL.ink2 });
+    rows.forEach(row => at(row, () => {
+      const { r, def } = row;
+      this.label(def.name, r.x + 48, r.y + r.h / 2 - 8, { size: 14, weight: 800, align: 'left' });
+      this.label(def.desc, r.x + 48, r.y + r.h / 2 + 11, { size: 11, weight: 600, color: PAL.ink2, align: 'left' });
+      this.label(`${def.price}币`, r.x + r.w - 43, r.y + r.h / 2 + 1, { size: 13, weight: 800 });
+    }));
+    this.label('加成只在这一局有效', CONFIG.W / 2, 404, { size: 10.5, weight: 600, color: PAL.ink2 });
+    this.drawButton({ ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' }, true, 'prepStart');
+    this.drawButton(BTN.prepClose, false, 'prepClose');
+    ctx.restore();
+  }
+
   private drawSignPanel(): void {
     const { ctx, game } = this;
     const t = game.pondT;
@@ -3300,16 +3426,25 @@ export class Renderer {
     this.washiTape(CONFIG.W / 2, 122, 110, 24, 0.04, PAL.mintDeep);
     const full = game.failReason === 'full';
     this.label(full ? '槽位满啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
-    this.label(full ? '7 个格子都放满了，没法凑成三只' : '只差一点点就达标了', CONFIG.W / 2, 200, { size: 13, weight: 600, color: PAL.ink2 });
+    // 写清楚离目标还差多少，「差一点」时用醒目的颜色，促使复活
+    const gap = game.failGap();
+    this.label(gap.text, CONFIG.W / 2, 200, { size: 14, weight: 800, color: gap.near ? PAL.danger : PAL.ink2 });
+    const streak = game.winStreak;
+    if (streak > 0) {
+      this.label(`你有 ${streak} 连胜，放弃就会中断`, CONFIG.W / 2, 221, { size: 12, weight: 700, color: PAL.timeInk });
+    }
     ctx.save();
-    ctx.translate(CONFIG.W / 2, 272);
+    // 有连胜提示时多占一行：兔子缩小一点往下挪，避免压住文字
+    ctx.translate(CONFIG.W / 2, streak > 0 ? 284 : 272);
+    if (streak > 0) ctx.scale(0.78, 0.78);
     if (!REDUCED) ctx.rotate(Math.sin(this.sceneT * 3.2) * 0.04);
     ctx.sprite(full ? 'ui/fail-rabbit-worried' : 'ui/fail-rabbit-shock');
     ctx.restore();
     const inv = game.props;
-    const canRescue = full && (inv.wand ?? 0) > 0 && game.canWand();
-    if (canRescue) {
-      this.drawButton({ ...BTN.rescueWand, label: `魔法棒消一组 ×${inv.wand}` }, false, 'rescueWand');
+    const rescue = game.rescueProp();
+    if (rescue) {
+      const label = rescue === 'wand' ? `魔法棒消一组 ×${inv.wand}` : `挪一挪腾 ${CONFIG.stashSlots} 格 ×${inv.undo}`;
+      this.drawButton({ ...BTN.rescueWand, label }, false, 'rescueWand');
     } else {
       this.label('演示：复活按钮 = 激励视频点位（正式版接平台广告）', CONFIG.W / 2, 352, { size: 11, weight: 600, color: PAL.ink2 });
     }
@@ -3319,7 +3454,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** 小卖部：关后是 3 条随机折扣报价，选关页进来是 4 种道具原价常驻（都带广告免费领 1 个） */
+  /** 小卖部：关后是 3 条随机折扣报价，选关页进来是 5 种道具原价常驻（都带广告免费领 1 个） */
   private drawShop(): void {
     const { ctx, game } = this;
     this.card(24, 70, 327, 530, 22);

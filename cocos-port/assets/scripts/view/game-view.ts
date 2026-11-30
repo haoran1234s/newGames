@@ -3,13 +3,13 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game } from 'cc';
-import { ClawGame, LEVELS, PROP_IDS } from '../core/game-core';
+import { ClawGame, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
-  CHAPTER_SIZE, levelNode,
+  STASH_SLOT, PREP_BOOST, CHAPTER_SIZE, levelNode,
 } from './renderer';
 import type { Rect } from './renderer';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
@@ -87,6 +87,14 @@ export class GameView extends Component {
     this.game?.startLevel(idx);
   }
 
+  /** 从大厅类入口进关：先弹局前准备卡（第 1 关教学关直接开） */
+  enterLevel(idx: number): void {
+    const { game } = this;
+    if (!game) return;
+    if (game.needsPrep(idx)) game.openPrep(idx);
+    else this.startLevel(idx);
+  }
+
   /** 点击：UI 坐标（左下原点）→ 原型坐标（左上原点），优先拦截右上角静音章，再分发场景交互 */
   private onTouch(e: EventTouch): void {
     const { game, renderer } = this;
@@ -119,7 +127,7 @@ export class GameView extends Component {
         if (idx !== undefined) {
           const n = levelNode(idx);
           renderer.pressBtn(`lv${idx}`, n.x, n.y);
-          this.startLevel(idx);
+          this.enterLevel(idx);
           break;
         }
         const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
@@ -136,9 +144,24 @@ export class GameView extends Component {
           else if (key === 'codex') game.goCodex();
           else game.goSign();
         } else if (hitBtn('hubPlay', BTN.hubPlay)) {
-          this.startLevel(Math.min(game.unlock, LEVELS.length) - 1);
+          this.enterLevel(Math.min(game.unlock, LEVELS.length) - 1);
         } else if (hitBtn('hubBack', BACK_BTN)) {
           game.goMenu();
+        }
+        break;
+      }
+      case 'prep': {
+        const boostIdx = BOOST_IDS.findIndex((_, i) => hitRect(x, y, PREP_BOOST(i)));
+        if (boostIdx >= 0) {
+          const id = BOOST_IDS[boostIdx];
+          const r = PREP_BOOST(boostIdx);
+          renderer.pressBtn(`boost_${id}`, r.x + r.w / 2, r.y + r.h / 2, true);
+          game.togglePrepBoost(id);
+        } else if (hitBtn('prepStart', BTN.prepStart)) {
+          renderer.resetLevelFx();
+          game.confirmPrep();
+        } else if (hitBtn('prepClose', BTN.prepClose)) {
+          game.goLevels();
         }
         break;
       }
@@ -163,6 +186,13 @@ export class GameView extends Component {
           if (game.pause()) hitBtn('pause', PAUSE_BTN);
           break;
         }
+        // 暂存区有团子时：点它放回槽里
+        const stashIdx = game.stash.findIndex((it, i) => !!it && hitRect(x, y, STASH_SLOT(i)));
+        if (stashIdx >= 0) {
+          renderer.disarmProp();
+          game.unstash(stashIdx);
+          break;
+        }
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
           // 点在道具栏以外：取消待确认的道具，照常放钩
@@ -174,7 +204,7 @@ export class GameView extends Component {
         const b = PROP_BTN(propIdx);
         const empty = (game.props[id] ?? 0) <= 0;
         // 防误触：道具栏正好在放钩时拇指常点的位置，所以第一下只选中，2.5 秒内再点同一个才真正使用 / 领取。
-        // 两种情况不用确认：危机时刻（正催着用魔法棒）；这个道具此刻用不了（useProp 只给提示，不消耗）
+        // 两种情况不用确认：危机时刻（正催着用救场道具）；这个道具此刻用不了（useProp 只给提示，不消耗）
         const direct = game.crisisT > 0 || (!empty && !game.propReady(id));
         const arming = !direct && renderer.armedProp !== id;
         renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, !arming);
@@ -183,8 +213,8 @@ export class GameView extends Component {
           break;
         }
         renderer.disarmProp();
-        // 危机时刻只有魔法棒能救场：其它道具即使数量为 0 也不弹广告领取，交给 useProp 给出提示
-        const crisisLocked = game.crisisT > 0 && id !== 'wand';
+        // 危机时刻只有魔法棒和挪一挪能救场：其它道具即使数量为 0 也不弹广告领取，交给 useProp 给出提示
+        const crisisLocked = game.crisisT > 0 && !ClawGame.isRescueProp(id);
         if (empty && !crisisLocked) game.adReward(id);
         else game.useProp(id);
         break;
@@ -207,16 +237,15 @@ export class GameView extends Component {
         } else if (hitBtn('shopStart', BTN.shopStart)) {
           // 常驻小卖部回选关页；关后小卖部直接开下一关
           if (game.shopFrom === 'hub') game.goLevels();
-          else this.startLevel(game.nextLevelIdx);
+          else this.enterLevel(game.nextLevelIdx);
         }
         break;
       }
       case 'fail': {
-        const inv = game.props;
-        const canRescue = game.failReason === 'full' && (inv.wand ?? 0) > 0 && game.canWand();
-        if (canRescue && hitBtn('rescueWand', BTN.rescueWand, true)) game.useProp('wand');
+        const rescue = game.rescueProp();
+        if (rescue && hitBtn('rescueWand', BTN.rescueWand, true)) game.useProp(rescue);
         else if (!game.reviveUsed && hitBtn('revive', BTN.revive, true)) game.revive();
-        else if (hitBtn('failRetry', BTN.failRetry)) this.startLevel(game.levelIdx);
+        else if (hitBtn('failRetry', BTN.failRetry)) this.enterLevel(game.levelIdx);
         else if (hitBtn('failMenu', BTN.failMenu)) game.goLevels();
         break;
       }

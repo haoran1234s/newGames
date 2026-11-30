@@ -324,6 +324,16 @@ export class Sfx {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.12, type: 'sine', vol: 0.09, when: i * 0.04, pan: (i - 1.5) * 0.25 }));
         break;
+      case 'stash':
+        // 挪一挪：三只团子依次往上挪的上行木琴
+        [659.25, 783.99, 987.77].forEach((f, i) => this.marimba(f, i * 0.05, 0.13, (i - 1) * 0.3));
+        this.noise({ dur: 0.12, vol: 0.05, filterType: 'bandpass', f0: 900, f1: 1800, q: 2.0 });
+        break;
+      case 'unstash':
+        // 从暂存区放回槽里：轻快的下行两音
+        this.tone({ f0: 880, f1: 560, dur: 0.09, type: 'sine', vol: 0.12, attack: 0.004, pan });
+        this.marimba(659.25, 0.04, 0.12, pan);
+        break;
       case 'wand':
         [783.99, 987.77, 1174.66, 1318.51, 1567.98, 2093.0].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.26, type: 'sine', vol: 0.11, when: i * 0.04, pan: (i - 2.5) * 0.2 }));

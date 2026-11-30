@@ -39,17 +39,17 @@ const SCENES = [
       __view.startLevel(2); Object.assign(__game, { groupsDone: 6, maxCombo: 3, score: 1450, timeLeft: 50 });
       __game.endWin();` },
   { name: '7-fail', wait: 900, setup: `
-      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(3); ${PUT}
       ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.endFail('full');` },
   { name: '8-shop', wait: 700, setup: `
       localStorage.setItem('tt_coins', '240');
-      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(0); __game.timeLeft = 40;
       __game['endWin'](); __game.goShop();` },
   { name: '9-props', wait: 900, setup: `
-      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(4); __game.tutorT = 0; ${PUT}
       ['cat', 'rabbit', 'bear', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.useProp('power');` },
@@ -58,7 +58,7 @@ const SCENES = [
       put(0, 'cat'); put(1, 'cat'); put(2, 'shiba');
       Object.assign(__game, { combo: 3, comboT: 7, feverT: 6, score: 1200, groupsDone: 3 });` },
   { name: '11-crisis', wait: 900, setup: `
-      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(3); __game.tutorT = 0; ${PUT}
       ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'strawberry'].forEach((id, i) => put(i, id));
       __game.crisisT = 3;` },
@@ -84,7 +84,7 @@ const SCENES = [
   { name: '19-mod-school', wait: 5000, setup: `
       __game.forceMod = 'school'; __view.startLevel(8); __game.tutorT = 0; __game.forceMod = undefined;` },
   { name: '20-prop-armed', wait: 500, setup: `
-      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, wand: 1, hammer: 1 }));
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(4); __game.tutorT = 0; ${PUT}
       put(0, 'cat'); put(1, 'cat');
       __view.renderer.armProp('wand');` },
@@ -104,6 +104,24 @@ const SCENES = [
   { name: '25-sign', wait: 800, setup: `
       localStorage.setItem('tt_sign', JSON.stringify({ n: 2, day: '2000-01-01' }));
       __game.goLevels(); __game.goSign();` },
+  // 竞品对标第一期（连胜记录在开局 / 回选关后再写，否则会被「放弃上一局」清零）
+  { name: '26-stash', wait: 900, setup: `
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
+      __view.startLevel(4); __game.tutorT = 0; ${PUT}
+      ['cat', 'rabbit', 'bear', 'shiba', 'cat'].forEach((id, i) => put(i, id));
+      __game.useProp('undo');` },
+  { name: '27-fail-gap', wait: 900, setup: `
+      localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 0, hammer: 1 }));
+      __view.startLevel(5); ${PUT}
+      localStorage.setItem('tt_winstreak', '2');
+      __game.score = Math.floor(__game.level.goal.n * 0.85);
+      ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
+      __game.endFail('full');` },
+  { name: '28-prep', wait: 800, setup: `
+      localStorage.setItem('tt_coins', '260');
+      localStorage.setItem('tt_unlock', '13');
+      __game.goLevels(); localStorage.setItem('tt_winstreak', '3');
+      __game.openPrep(6); __game.togglePrepBoost('time');` },
 ];
 
 (async () => {

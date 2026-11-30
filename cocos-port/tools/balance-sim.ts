@@ -30,6 +30,8 @@ interface RunResult {
   merges: number;
   comboMerges: number;
   fever: boolean;
+  /** 失败局是否「差一点」（离目标 ≤2 组，分数关 ≥80%，连击关差 1 连） */
+  near: boolean;
 }
 
 /** 谨慎型机器人目标胜率区间（与 tasks/plan.md 的 B2 一致） */
@@ -139,6 +141,7 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
   return {
     win, reason: g.failReason, stars: win ? g.winStars : 0,
     leftRatio: win ? g.timeLeft / g.level.time : 0, merges, comboMerges, fever,
+    near: !win && g.failGap().near,
   };
 }
 
@@ -148,7 +151,7 @@ const avg = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.l
 BOTS.forEach(bot => {
   const modName = FORCE_MOD === undefined ? '词条随机' : FORCE_MOD === null ? '无词条' : `词条固定「${MODS[FORCE_MOD].name}」`;
   console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 · ${modName} ==`);
-  console.log('关 | 类型 | 目标   | 限时 | 款 | 石/炸/钟/万 | 胜率 | 槽满 | 超时 | 均星 | 剩时 | 连击≥2 | 狂热局' + (bot === 'careful' ? ' | 目标区间' : ''));
+  console.log('关 | 类型 | 目标   | 限时 | 款 | 石/炸/钟/万 | 胜率 | 槽满 | 超时 | 均星 | 剩时 | 连击≥2 | 狂热局 | 差一点' + (bot === 'careful' ? ' | 目标区间' : ''));
   const rows = LEVELS.map((lv, i) => ({ lv, i })).filter(({ i }) => i + 1 >= LV_FROM && i + 1 <= LV_TO);
   const offTarget = rows.filter(({ lv, i }) => {
     const rs = Array.from({ length: RUNS }, (_, k) => runOne(i, k + 1 + i * 1000, bot));
@@ -165,7 +168,7 @@ BOTS.forEach(bot => {
     console.log(
       `${String(i + 1).padStart(2)} | ${kind} | ${goal} | ${lv.time}s | ${types}  | ${lv.rocks}/${lv.puffers}/${lv.stars}/${lv.wilds}     | `
       + `${pct(wins.length, RUNS)} | ${pct(rs.filter(r => r.reason === 'full').length, RUNS)} | ${pct(rs.filter(r => r.reason === 'time').length, RUNS)} | `
-      + `${avg(wins.map(r => r.stars))}  | ${pct(wins.reduce((a, r) => a + r.leftRatio, 0), wins.length)} | ${pct(comboMerges, merges)}   | ${pct(rs.filter(r => r.fever).length, RUNS)}`
+      + `${avg(wins.map(r => r.stars))}  | ${pct(wins.reduce((a, r) => a + r.leftRatio, 0), wins.length)} | ${pct(comboMerges, merges)}   | ${pct(rs.filter(r => r.fever).length, RUNS)}   | ${pct(rs.filter(r => r.near).length, RUNS - wins.length)}`
       + (bot === 'careful' ? `   | ${Math.round(lo * 100)}~${Math.round(hi * 100)}% ${inBand ? '✓' : '✗'}` : ''),
     );
     return !inBand;

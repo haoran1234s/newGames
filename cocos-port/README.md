@@ -8,13 +8,13 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | 路径 | 说明 |
 |---|---|
 | `assets/main.scene` | 手写的空场景；相机、画布、所有节点由 `scripts/boot.ts` 在运行时创建，不依赖编辑器拖拽 |
-| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、4 种局内道具、金币/背包、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、30 关配置与生成器、连败保护，Node 可直接跑测试 |
+| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、5 种局内道具（含挪一挪暂存区）、金币/背包、开局连胜奖励、局前准备卡、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、30 关配置与生成器、连败保护，Node 可直接跑测试 |
 | `assets/scripts/view/ctx2d.ts` | Canvas 2D 兼容层：在 Graphics / Sprite / Label 上实现原型用到的绘制 API，保证 1:1 |
-| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、四件套道具栏、暂停卡片、小卖部、章节翻页选关页、团子图鉴、签到卡片及特效 |
+| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、五件套道具栏、暂存区、暂停卡片、局前准备卡、小卖部、章节翻页选关页、团子图鉴、签到卡片及特效 |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
 | `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符） |
 | `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
-| `test/core.test.ts` | 玩法核心单元测试（49 项） |
+| `test/core.test.ts` | 玩法核心单元测试（58 项） |
 | `tools/` | 构建、部署、截图对比、点击测试、关卡平衡模拟脚本 |
 | `tasks/` | 优化计划（`plan.md`）与任务清单（`todo.md`） |
 
@@ -29,8 +29,8 @@ node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
 
 # 截图对比与点击测试（先起服务：python -m http.server 8323 --directory build/web-mobile）
-node tools/shots.js                   # 25 个场景截图 → tools/shots/，并打印每个场景的 draw call
-node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到
+node tools/shots.js                   # 28 个场景截图 → tools/shots/，并打印每个场景的 draw call
+node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
 
 编辑器默认路径 `D:\Cocos\Creator\3.8.8\CocosCreator.exe`，可用环境变量 `COCOS_CREATOR` 覆盖。
@@ -74,6 +74,11 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources
   - 常驻小卖部：四种道具原价、可重复购买；关后小卖部仍是 3 条随机折扣、每条限购 1 个
   - 团子图鉴：6 款团子 + 万能团子 + 时钟星 + 两种障碍，分值与重量取自 `ITEMS`
   - 每日签到：7 天一轮（`SIGN_REWARDS`），每天一次，漏签不清零，签满后重新开始；今天没签时底栏有红点；存档键 `tt_sign`
+- **竞品对标第一期：救场、情绪卡点、连胜**（详见 `tasks/plan.md`）：
+  - 新道具「挪一挪」（90 币，新存档送 1 个）：把槽里前 3 只挪到槽上方的 3 格暂存区，点暂存区的团子放回槽里；危机时刻和失败面板里与魔法棒一样能救场（优先魔法棒）；复活时暂存区团子回池
+  - 失败面板写出「进度 cur / n · 只差 X 组 / 分 / 连」，离目标很近时标红；有连胜时提示「放弃就会中断」
+  - 开局连胜奖励（存档键 `tt_winstreak`）：连胜 1 / 2 / 3 局送强力抓 1 / 2 / 3 钩，连胜 2 起 +5 秒，连胜 3 起池里多 1 只万能团子；失败后放弃、中途退出或重开清零，复活后过关不算中断
+  - 局前准备卡：第 2 关起从选关页、小卖部、失败面板「重新开始」进关前先弹出，可花金币勾选「加时 +10 秒」（40 币）「万能团子 +1」（60 币），并显示当前连胜奖励
 - 池塘团子按半径 20 导出后缩放显示，描边在 1.6–2.5px 间变化（原型固定 2px），肉眼基本看不出
 - 水面波纹的裁剪用矩形遮罩（原型是圆角矩形），波纹不经过圆角区域，看不出区别
 - 字体粗细只有常规/粗体两档（与浏览器在 Windows 上的表现一致）

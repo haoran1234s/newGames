@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
-  PROPS, PROP_IDS, SIGN_REWARDS,
+  PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, stashX,
   type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -262,7 +262,7 @@ test('每一关都能生成且物品不越界，第 8 关压测无异常', () =>
 test('新存档：初始金币 200 且四件套道具数量正确', () => {
   const { g } = makeGame();
   assert.equal(g.coins, 200);
-  assert.deepEqual(g.props, { power: 2, shuffle: 2, wand: 1, hammer: 1 });
+  assert.deepEqual(g.props, { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 });
 });
 
 test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
@@ -306,6 +306,69 @@ test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   let guard2 = 0;
   while (g2.g.claw.state !== 'SWING' && guard2++ < 400) pump(g2.g, 0.02);
   assert.equal(g2.events.some(e => e.type === 'hookHit'), true, '开启强力抓后顺利抓中边缘团子');
+});
+
+/** 把钩尖放到 (x, tipY) 并做一次命中判定，返回会被抓到的物品 */
+function collideAt(g: ClawGame, x: number, tipY: number) {
+  Object.assign(g.claw, { x, y: tipY - CONFIG.hookLen });
+  return (g as unknown as { hookCollide(): PondItem | null }).hookCollide();
+}
+
+/** 新建一只定身物品 */
+function still(id: ItemId, x: number, y: number, r: number) {
+  const it = new PondItem(id, x, y, r);
+  it.driftAmp = 0;
+  return it;
+}
+
+test('命中判定：同时碰到多只时取离钩尖最近的，而不是数组里排在前面的', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  // 钩尖同时落在石头和团子的判定圈里，石头排在数组前面但离钩尖更远
+  const rock = still('rock', 207, 360, 22);
+  const cat = still('cat', 190, 360, 18);
+  g.items = [rock, cat];
+  assert.equal(collideAt(g, 187, 360), cat, '抓到离钩尖最近的团子');
+});
+
+test('同款磁吸：默认关闭；开启后槽里已成对时，池中同款判定半径变大且优先于更近的其它物品', () => {
+  // 默认关闭（magnetReach = 0）：槽里成对也够不到边缘同款
+  assert.equal(CONFIG.magnetReach, 0);
+  const off = makeGame();
+  off.g.startLevel(0);
+  putTray(off.g, 0, 'cat'); putTray(off.g, 1, 'cat');
+  off.g.items = [still('cat', 187 + 30, 300, 18)];
+  assert.equal(collideAt(off.g, 187, 300), null, '磁吸关闭时没有额外判定半径');
+
+  // 以下临时开启磁吸，验证逻辑本身
+  const cfg = CONFIG as { magnetReach: number };
+  cfg.magnetReach = 9;
+  try {
+  // 边缘团子：距钩尖 18+7+5，无磁吸够不到
+  const a = makeGame();
+  a.g.startLevel(0);
+  putTray(a.g, 0, 'cat');
+  a.g.items = [still('cat', 187 + 30, 300, 18)];
+  assert.equal(collideAt(a.g, 187, 300), null, '槽里只有 1 只同款时没有磁吸');
+
+  const b = makeGame();
+  b.g.startLevel(0);
+  putTray(b.g, 0, 'cat'); putTray(b.g, 1, 'cat');
+  const cat = still('cat', 187 + 30, 300, 18);
+  b.g.items = [cat];
+  assert.equal(collideAt(b.g, 187, 300), cat, '槽里成对后够得到边缘同款');
+
+  // 同时碰到：更近的石头和稍远的同款 → 优先同款
+  const c = makeGame();
+  c.g.startLevel(0);
+  putTray(c.g, 0, 'cat'); putTray(c.g, 1, 'cat');
+  const rock = still('rock', 192, 360, 22);
+  const cat2 = still('cat', 172, 360, 18);
+  c.g.items = [rock, cat2];
+  assert.equal(collideAt(c.g, 187, 360), cat2, '同款优先于更近的石头');
+  } finally {
+    cfg.magnetReach = 0;
+  }
 });
 
 test('洗牌：槽内同款团子浮到最上层，障碍物沉到底部', () => {
@@ -964,7 +1027,7 @@ test('暂停后重开或返回选关：解除暂停，且不计入连败保护',
   assert.equal(g.props.wand, wandBefore, '中途退出不会送魔法棒');
 });
 
-test('常驻小卖部：四种道具原价上架、可重复购买，关后折扣货架不受影响', () => {
+test('常驻小卖部：五种道具原价上架、可重复购买，关后折扣货架不受影响', () => {
   const { g, events } = makeGame(5);
   g.goLevels();
   g.openShop();
@@ -1041,4 +1104,168 @@ test('图鉴与签到场景：进入后可以回到选关页', () => {
   assert.equal(g.scene, 'sign');
   g.goLevels();
   assert.equal(g.scene, 'levels');
+});
+
+/* ======================= 竞品对标第一期 ======================= */
+
+test('挪一挪：槽里前 3 只挪到暂存区、剩下的往前靠，点暂存区放回并能凑三消除', () => {
+  const { g } = makeGame(11);
+  g.startLevel(4);
+  g.items = [];
+  ['cat', 'cat', 'bear', 'rabbit', 'rabbit'].forEach((id, i) => putTray(g, i, id as ItemId));
+  g.props = { ...g.props, undo: 1 };
+  assert.equal(g.propReady('undo'), true);
+  assert.equal(g.useProp('undo'), true);
+  assert.deepEqual(g.stash.map(it => it?.typeId), ['cat', 'cat', 'bear']);
+  assert.ok(g.stash.every(it => it?.state === 'stash'));
+  assert.deepEqual(g.tray.slice(0, 2).map(it => it?.typeId), ['rabbit', 'rabbit'], '剩下的团子靠左');
+  assert.equal(g.tray.filter(Boolean).length, 2);
+  assert.equal(g.propReady('undo'), false, '暂存区满了不能再挪');
+  assert.equal(g.stash[0]?.x, stashX(0));
+
+  // 放回两只奶猫 + 槽里再来一只 → 凑三消除
+  assert.equal(g.unstash(0), true);
+  assert.equal(g.stash[0], null);
+  assert.equal(g.tray[2]?.typeId, 'cat');
+  assert.equal(g.unstash(1), true);
+  putTray(g, 4, 'cat');
+  g.resolveTray();
+  assert.equal(g.groupsDone, 1);
+  assert.equal(g.unstash(0), false, '空格点了没反应');
+});
+
+test('挪一挪：危机时刻可用并解除危机；满槽失败面板上也能救场', () => {
+  const { g, events } = makeGame(12);
+  g.startLevel(4);
+  g.items = [];
+  const ids: ItemId[] = ['cat', 'bear', 'rabbit', 'strawberry', 'shiba', 'cat', 'bear'];
+  ids.forEach((id, i) => putTray(g, i, id));
+  g.crisisT = CONFIG.crisisTime;
+  g.props = { ...g.props, undo: 2, wand: 0, power: 1 };
+  assert.equal(g.propReady('power'), false, '危机时刻强力抓置灰');
+  assert.equal(g.propReady('undo'), true, '危机时刻挪一挪可用');
+  assert.equal(g.useProp('undo'), true);
+  assert.equal(g.crisisT, 0, '腾出格子后解除危机');
+  assert.ok(events.some(e => e.type === 'crisis' && !e.on));
+
+  // 满槽失败面板
+  g.stash = Array(CONFIG.stashSlots).fill(null);
+  ids.forEach((id, i) => putTray(g, i, id));
+  g.scene = 'play';
+  g['endFail']('full');
+  assert.equal(g.rescueProp(), 'undo', '没有魔法棒时用挪一挪救场');
+  assert.equal(g.useProp('undo'), true);
+  assert.equal(g.scene, 'play');
+});
+
+test('挪一挪：复活时暂存区团子一起回池，开新关清空暂存区', () => {
+  const { g } = makeGame(13);
+  g.startLevel(4);
+  const before = g.items.length;
+  const it = g.items.find(x => x.type.kind === 'doll') as PondItem;
+  it.state = 'stash';
+  g.stash[1] = it;
+  g.scene = 'play';
+  g['endFail']('time');
+  assert.equal(g.revive(), true);
+  assert.equal(g.stash[1], null);
+  assert.equal(it.state, 'moving');
+  assert.equal(g.items.length, before, '团子总数不变');
+  g.startLevel(4);
+  assert.ok(g.stash.every(s => s === null));
+});
+
+test('失败差距：组数关写「只差 X 组」，分数关按 80% 判定差一点', () => {
+  const { g } = makeGame(14);
+  const groupsIdx = LEVELS.findIndex((lv, i) => i > 0 && lv.goal.type === 'groups');
+  g.startLevel(groupsIdx);
+  const { n } = g.goalProgress();
+  g.groupsDone = n - 2;
+  const gap = g.failGap();
+  assert.equal(gap.gap, 2);
+  assert.equal(gap.near, true);
+  assert.ok(gap.text.includes('只差 2 组'));
+  g.groupsDone = 0;
+  assert.equal(g.failGap().near, n <= 2);
+
+  const scoreIdx = LEVELS.findIndex(lv => lv.goal.type === 'score');
+  g.startLevel(scoreIdx);
+  const sn = g.goalProgress().n;
+  g.score = Math.ceil(sn * 0.8);
+  assert.equal(g.failGap().near, true);
+  assert.ok(g.failGap().text.includes('分'));
+  g.score = Math.floor(sn * 0.5);
+  assert.equal(g.failGap().near, false);
+});
+
+test('开局连胜：1/2/3 连胜分别送强力抓、加时、万能团子；失败后放弃或中途重开清零，复活后过关不中断', () => {
+  const { g } = makeGame(15);
+  const idx = 5;
+  const baseWilds = (() => { g.startLevel(idx); return g.level.wilds; })();
+  g.goLevels();
+  const win = () => { g.startLevel(idx); g.timeLeft = 30; g['endWin'](); };
+  win();
+  assert.equal(g.winStreak, 1);
+  g.startLevel(idx);
+  assert.equal(g.powerLeft, 1, '1 连胜送 1 钩强力抓');
+  g.timeLeft = 30; g['endWin']();
+  const t0 = (() => { const h = makeGame(15).g; h.startLevel(idx); return h.level.time; })();
+  g.startLevel(idx);
+  assert.equal(g.powerLeft, 2);
+  assert.equal(g.level.time, t0 + CONFIG.winStreakTime, '2 连胜起 +5 秒');
+  g.timeLeft = 30; g['endWin']();
+  g.startLevel(idx);
+  assert.equal(g.powerLeft, 3);
+  assert.equal(g.level.wilds, baseWilds + 1, '3 连胜起多 1 只万能团子');
+
+  // 复活后过关不中断
+  g['endFail']('time');
+  g.revive();
+  g.timeLeft = 30; g['endWin']();
+  assert.equal(g.winStreak, 4);
+
+  // 中途重开 = 中断
+  g.startLevel(idx);
+  g.startLevel(idx);
+  assert.equal(g.winStreak, 0, '中途重开连胜清零');
+  assert.equal(g.powerLeft, 0, '重开那局按 0 连胜，没有开局奖励');
+});
+
+test('开局连胜：失败后从失败面板返回选关清零，过关后返回选关不清零', () => {
+  const { g } = makeGame(16);
+  g.startLevel(3); g.timeLeft = 30; g['endWin']();
+  g.goLevels();
+  assert.equal(g.winStreak, 1, '过关后回选关不算放弃');
+  g.startLevel(3);
+  g['endFail']('full');
+  assert.equal(g.winStreak, 1, '刚失败时还没清零（还能复活）');
+  g.goLevels();
+  assert.equal(g.winStreak, 0);
+});
+
+test('局前准备卡：勾选加成扣金币、加时与多放万能团子，金币不够不让勾', () => {
+  const { g, events } = makeGame(17);
+  const idx = 6;
+  const ref = makeGame(17).g;
+  ref.startLevel(idx);
+  g.coins = BOOSTS.time.price + BOOSTS.wild.price;
+  assert.equal(g.needsPrep(0), false, '第 1 关不弹准备卡');
+  assert.equal(g.needsPrep(idx), true);
+  g.openPrep(idx);
+  assert.equal(g.scene, 'prep');
+  assert.equal(g.togglePrepBoost('time'), true);
+  assert.equal(g.togglePrepBoost('wild'), true);
+  assert.equal(g.prepCost(), BOOSTS.time.price + BOOSTS.wild.price);
+  g.confirmPrep();
+  assert.equal(g.scene, 'play');
+  assert.equal(g.coins, 0);
+  assert.equal(g.level.time, ref.level.time + CONFIG.boostTime);
+  assert.equal(g.level.wilds, ref.level.wilds + 1);
+  assert.equal(g.items.filter(it => it.typeId === 'wild').length, ref.items.filter(it => it.typeId === 'wild').length + 1);
+
+  g.openPrep(idx);
+  assert.equal(g.togglePrepBoost('time'), false, '金币不够');
+  assert.ok(events.some(e => e.type === 'toast' && e.text.includes('金币不够')));
+  g.confirmPrep();
+  assert.equal(g.level.time, ref.level.time);
 });
