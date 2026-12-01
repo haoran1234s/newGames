@@ -16,7 +16,7 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
 | `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符） |
-| `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
+| `assets/game-art/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图）；微信小游戏中为分包 |
 | `test/core.test.ts` | 玩法核心单元测试（68 项） |
 | `test/garden.test.ts` | 团子乐园单元测试（16 项） |
 | `test/rules.test.ts` | 章节规则单元测试（21 项） |
@@ -50,7 +50,7 @@ node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 �
 ```bash
 cd claw-machine-demo
 python -m http.server 8321            # 另开终端
-node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources/art/
+node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/art/
 ```
 
 `manifest.json` 字段：`w`/`h` 像素尺寸（3 倍图）；`anchorX`/`anchorY` Cocos 锚点；`left`/`top` 大图在 375×667 中的左上角；`refR` 基准半径（节点缩放 = 实际半径 / refR）。

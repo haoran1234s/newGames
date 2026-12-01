@@ -2,7 +2,7 @@
 """
 团子IP 素材接入脚本：
 把 团子IP/ 下的 3x3 表情图切成单个表情，去白底、按圆体半径归一化缩放，
-覆盖 assets/resources/art/atlas 下对应 png，并同步更新 manifest.json 的尺寸与锚点。
+覆盖 assets/game-art/art/atlas 下对应 png，并同步更新 manifest.json 的尺寸与锚点。
 用法：在 cocos-port 目录执行 python tools/ip-dolls.py [--preview]
 """
 import glob, json, sys
@@ -11,7 +11,7 @@ from PIL import Image
 from scipy import ndimage
 
 ROOT = '../团子IP'
-ART = 'assets/resources/art'
+ART = 'assets/game-art/art'
 SCALE = 3          # 素材导出倍率
 WORK = 1536        # 检测用的工作分辨率
 EDGE = 1.075       # 圆体外沿半径 / refR（含描边）

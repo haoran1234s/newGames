@@ -2,7 +2,7 @@
  * 游戏主组件：加载素材 → 驱动玩法核心与表现层 → 处理点击
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
-import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game } from 'cc';
+import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node } from 'cc';
 import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
@@ -14,7 +14,7 @@ import {
 import { STICKERS_PER_PAGE } from '../core/game-core';
 import type { Rect } from './renderer';
 import { GARDEN_HOUSE } from './garden-view';
-import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
+import { DESIGN_W, DESIGN_H, FONT_FAMILY, hex, PAL } from './theme';
 
 const { ccclass } = _decorator;
 
@@ -69,6 +69,7 @@ export class GameView extends Component {
 
   async start(): Promise<void> {
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
+    const loading = !bootUI && sys.platform === sys.Platform.WECHAT_GAME ? this.showLoading() : null;
     try {
       bootUI?.progress?.(70, '正在加载游戏素材…');
       const art = new Art();
@@ -92,12 +93,29 @@ export class GameView extends Component {
       ccGame.on(Game.EVENT_HIDE, this.onHide, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
+      if (loading) {
+        loading.node.active = false;
+        loading.node.destroy();
+      }
       bootUI?.done?.();
     } catch (err) {
       console.error('游戏启动失败:', err);
       const detail = err instanceof Error ? err.message : String(err);
       bootUI?.fail?.(detail, '游戏素材加载失败，请点击重试');
+      if (loading) loading.string = '游戏素材加载失败，请重新打开游戏';
     }
+  }
+
+  private showLoading(): Label {
+    const node = new Node('Loading');
+    node.layer = this.node.layer;
+    this.node.addChild(node);
+    const label = node.addComponent(Label);
+    label.string = '正在加载游戏素材…';
+    label.fontSize = 18;
+    label.lineHeight = 24;
+    label.color = hex(PAL.ink);
+    return label;
   }
 
   onDestroy(): void {
