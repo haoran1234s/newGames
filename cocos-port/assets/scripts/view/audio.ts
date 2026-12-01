@@ -505,9 +505,17 @@ export class Sfx {
   }
 }
 
-/** 震动（Web：navigator.vibrate；小游戏平台后续接 wx/tt.vibrateShort） */
+/** 震动（微信/抖音小游戏走 vibrateShort，Web 走 navigator.vibrate） */
 export function buzz(ms: number): void {
   try {
-    (globalThis as unknown as { navigator?: { vibrate?: (ms: number) => boolean } }).navigator?.vibrate?.(ms);
-  } catch { /* 部分浏览器禁止调用，忽略 */ }
+    const g = globalThis as unknown as {
+      wx?: { vibrateShort?: (opts: { type: 'light' | 'medium' | 'heavy' }) => void };
+      tt?: { vibrateShort?: (opts?: { type?: 'light' | 'medium' | 'heavy' }) => void };
+      navigator?: { vibrate?: (ms: number) => boolean };
+    };
+    const type: 'light' | 'medium' | 'heavy' = ms <= 18 ? 'light' : ms <= 35 ? 'medium' : 'heavy';
+    if (g.wx?.vibrateShort) { g.wx.vibrateShort({ type }); return; }
+    if (g.tt?.vibrateShort) { g.tt.vibrateShort({ type }); return; }
+    g.navigator?.vibrate?.(ms);
+  } catch { /* 部分浏览器或平台禁止调用，忽略 */ }
 }

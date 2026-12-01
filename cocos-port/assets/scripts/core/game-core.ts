@@ -970,6 +970,8 @@ export interface ClawState {
   /** 预设滑落高度（null = 本钩不滑落） */
   slipAtY: number | null;
   accuracy: number; stunT: number;
+  /** 命中瞬间物品相对钩子中心的水平偏移 px（表现层按偏心方向施加真实摆锤扭矩） */
+  grabOffset: number;
   /** 即将滑落时颤抖 */
   tremble: boolean;
   /** 本钩是否处于强力钩强化中 */
@@ -990,7 +992,7 @@ export interface ClawState {
 function newClaw(cx = CONFIG.W / 2, amp = CONFIG.clawSwingAmplitude, speedMul = 1, swingT = 0): ClawState {
   return {
     state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY, vy: 0,
-    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
+    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, grabOffset: 0, tremble: false, powered: false, buddy: null,
     aimX: null, swingAge: 0, cx, amp, speedMul, brushed: [],
   };
 }
@@ -3008,7 +3010,8 @@ export class ClawGame {
     if (it.magnet) this.magnetPull(it);
     claw.state = 'CLOSE'; claw.closeT = 0;
     claw.grabbed = it; it.state = 'hooked';
-    claw.accuracy = Math.max(0, 1 - Math.abs(it.x - claw.x) / (it.r + 20));
+    claw.grabOffset = it.x - claw.x;
+    claw.accuracy = Math.max(0, 1 - Math.abs(claw.grabOffset) / (it.r + 20));
     this.sfx('clamp');
     // 手感：顿帧 + 闪白 + 挤压回弹（表现层处理 hookHit）+ 短震
     this.emit({ type: 'hookHit', item: it });
@@ -3298,6 +3301,13 @@ export class ClawGame {
       case 'CLOSE': {
         claw.closeT += dt;
         claw.openAngle = Math.max(0, 1 - claw.closeT / CONFIG.closeAnimTime);
+        // 闭合时把偏心命中的团子平滑收进爪心，避免拉升首帧瞬移
+        if (claw.grabbed) {
+          const k = 1 - Math.exp(-16 * dt);
+          const targetY = claw.y + CONFIG.hookLen + claw.grabbed.r * 0.4;
+          claw.grabbed.x += (claw.x - claw.grabbed.x) * k;
+          claw.grabbed.y += (targetY - claw.grabbed.y) * k;
+        }
         if (claw.closeT >= CONFIG.closeAnimTime) {
           // 滑落判定：强力钩生效时跳过滑落；否则只有滑落高度落在上升路径内才生效
           const it = claw.grabbed;
@@ -3314,7 +3324,9 @@ export class ClawGame {
           claw.state = 'RISE';
           claw.vy = 0;   // 抓着东西从静止起步，像被拽住一下
           this.sfx('grab');
-          this.shake = Math.max(this.shake, 4);
+          const liftWeight = (it ? it.type.weight : 1) + (claw.buddy ? claw.buddy.type.weight * CONFIG.honeyWeight : 0);
+          this.buzz(Math.min(35, Math.round(10 + liftWeight * 10)));
+          this.shake = Math.max(this.shake, Math.min(6, 3 + liftWeight));
         }
         break;
       }
@@ -3362,6 +3374,7 @@ export class ClawGame {
           }
           claw.state = 'SWING';
           claw.vy = 0;
+          claw.grabOffset = 0;
           claw.aimX = null;
           claw.swingAge = 0;
           this.resyncSwing(claw);
