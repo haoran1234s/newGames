@@ -4,6 +4,7 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { ClawGame, DOLL_IDS, MemoryStorage, PondItem } from '../assets/scripts/core/game-core.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
+import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
 
 const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Color {
@@ -31,7 +32,7 @@ const hook = registerHooks({
     return nextLoad(url, context);
   },
 });
-const { Renderer } = await import('../assets/scripts/view/renderer.ts').finally(() => hook.deregister());
+const { Renderer, MAP_H } = await import('../assets/scripts/view/renderer.ts').finally(() => hook.deregister());
 
 function makeRenderer(storage: MemoryStorage = new MemoryStorage()) {
   const labels: string[] = [];
@@ -144,10 +145,15 @@ test('settled menu and level select retain their frame, but input and animation 
   assert.equal(frames.length, mapFrames);
   assert.equal(trims, 2);
 
+  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
+  advance(1);
+  assert.equal(frames.length, mapFrames + 2);
+  assert.equal(renderer.isIdle, true);
+
   renderer.beginMapDrag();
   renderer.dragMap(200);
   advance(1);
-  assert.equal(frames.length, mapFrames + 2);
+  assert.equal(frames.length, mapFrames + 4);
   assert.equal(renderer.isIdle, false);
   renderer.endMapDrag(-800);
   advance(60);

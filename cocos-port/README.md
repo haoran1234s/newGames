@@ -113,6 +113,8 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 
 ## 性能
 
+每次改动合并前都要做性能回归：在相同设备、分辨率和场景下对比改动前后，记录 FPS、帧耗时、draw call 和内存，并确认没有超出项目预算。用 `node tools/shots.js` 检查 Web 的 draw call；微信小游戏还需在目标手机上实测，不能用 Web 结果替代。
+
 - 发布包 2.76 MB（引擎 1.64 MB，已裁掉 Spine、龙骨、物理、瓦片地图、视频等 9 个用不到的模块）
 - 最复杂的第 8 关画面 33 次 draw call（未用图集时 122 次）
 
