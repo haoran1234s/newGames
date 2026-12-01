@@ -1699,3 +1699,44 @@ test('反应补偿：迷雾里的团子不吸（不泄露看不清的信息）�
   fog.tap();
   assert.equal(fog.claw.aimX, null, '迷雾里的团子不吸');
 });
+
+test('抓取物理触感：偏心命中记录偏移、闭合期平滑收进爪心、拉升按重量分级震动', () => {
+  const make = (typeId: string) => {
+    const { g, events } = makeGame(91);
+    const it = still(typeId, 198, 320, 18);
+    g.startLevel(1);
+    g.items = [it];
+    g.claw.x = 187;
+    g.claw.aimX = null;
+    g.claw.state = 'DROP';
+    g.claw.y = 320 - CONFIG.hookLen - 10;
+    return { g, it, events };
+  };
+
+  // 轻物品（cat weight=0.9）偏右 11px 命中
+  const light = make('cat');
+  while (light.g.claw.state === 'DROP') light.g.update(0.016);
+  assert.equal(light.g.claw.state, 'CLOSE');
+  assert.ok(light.g.claw.grabOffset > 5, '偏右命中记录正向 grabOffset');
+  const startDx = Math.abs(light.it.x - light.g.claw.x);
+  light.g.update(0.06);
+  assert.equal(light.g.claw.state, 'CLOSE');
+  const midDx = Math.abs(light.it.x - light.g.claw.x);
+  assert.ok(midDx < startDx, '闭合过程中团子应平滑收向爪心');
+
+  // 闭合结束进入拉升并记录轻物震动，回到摆动后重置 grabOffset
+  light.events.length = 0;
+  for (let i = 0; i < 120 && light.g.claw.state !== 'SWING'; i++) light.g.update(0.016);
+  assert.equal(light.g.claw.state, 'SWING');
+  assert.equal(light.g.claw.grabOffset, 0, '回到摆动后重置 grabOffset');
+  const lightBuzz = light.events.find(e => e.type === 'buzz')?.ms;
+
+  // 重物品（rock weight=1.9）拉升震动应更强
+  const heavy = make('rock');
+  while (heavy.g.claw.state === 'DROP') heavy.g.update(0.016);
+  heavy.events.length = 0;
+  while (heavy.g.claw.state === 'CLOSE') heavy.g.update(0.016);
+  const heavyBuzz = heavy.events.find(e => e.type === 'buzz')?.ms;
+  assert.ok(lightBuzz !== undefined && heavyBuzz !== undefined && heavyBuzz > lightBuzz,
+    `重物拉升震动(${heavyBuzz})应强于轻物(${lightBuzz})`);
+});
