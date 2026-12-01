@@ -31,3 +31,4 @@ node_modules/
 build-cli.log
 tools/shots/
 tools/compare/
+tools/playtest-results/
