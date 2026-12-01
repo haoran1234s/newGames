@@ -140,6 +140,10 @@ export class GardenView {
     }))];
   }
 
+  get animatingHouse(): boolean {
+    return this.flights.length > 0 || this.houseKick < 0.4;
+  }
+
   update(raw: number): void {
     this.t += raw;
     this.enterT += raw;

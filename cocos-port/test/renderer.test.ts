@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, MemoryStorage } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, DOLL_IDS, MemoryStorage, PondItem } from '../assets/scripts/core/game-core.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 
 const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
@@ -90,4 +90,75 @@ test('render finalizes every frame and reports each draw error with its stack on
   assert.equal(report.mock.callCount(), 2);
   assert.ok(report.mock.calls[0].arguments.includes(first.stack));
   assert.ok(report.mock.calls[1].arguments.includes(second.stack));
+});
+
+test('reel and bonus ticks run from gameplay-event timers, not frame updates', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { game, renderer } = makeRenderer();
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  game.startLevel(0);
+  game.intro = false;
+  game.claw.state = 'RISE';
+  game.claw.grabbed = new PondItem(DOLL_IDS[0], 100, 300, 10);
+  renderer.update(0.05, 0.05);
+  assert.equal(play.mock.callCount(), 0);
+
+  renderer.onEvent({ type: 'sfx', name: 'grab' });
+  t.mock.timers.tick(50 + 35 * game.claw.grabbed.type.weight + 1);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments[0]), ['grab', 'reel', 'reel']);
+  game.claw.state = 'IDLE';
+  game.clearT = 1.3;
+  game.timeLeft = 10;
+  renderer.onEvent({ type: 'clear' });
+  t.mock.timers.tick(200);
+  assert.deepEqual(play.mock.calls.at(-1)?.arguments, ['bonusTick', 0]);
+  renderer.stopRecurringSfx();
+  const count = play.mock.callCount();
+  t.mock.timers.tick(1000);
+  assert.equal(play.mock.callCount(), count);
+});
+
+test('settled menu and level select retain their frame, but input and animation redraw', () => {
+  const { game, renderer, ctx, frames } = makeRenderer();
+  let trims = 0;
+  ctx.releaseUnusedGraphics = () => { trims++; };
+  const advance = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      renderer.update(0.05, 0.05);
+      renderer.renderIfNeeded();
+    }
+  };
+
+  advance(15);
+  assert.equal(renderer.isIdle, true);
+  const menuFrames = frames.length;
+  advance(20);
+  assert.equal(frames.length, menuFrames);
+
+  game.goLevels();
+  advance(15);
+  assert.ok(frames.length > menuFrames);
+  assert.equal(renderer.isIdle, true);
+  const mapFrames = frames.length;
+  advance(20);
+  assert.equal(frames.length, mapFrames);
+  assert.equal(trims, 2);
+
+  renderer.beginMapDrag();
+  renderer.dragMap(200);
+  advance(1);
+  assert.equal(frames.length, mapFrames + 2);
+  assert.equal(renderer.isIdle, false);
+  renderer.endMapDrag(-800);
+  advance(60);
+  assert.equal(renderer.isIdle, true);
+  const scrollFrames = frames.length;
+  renderer.sfx.setMuted(true);
+  advance(1);
+  assert.equal(frames.length, scrollFrames + 2);
+
+  game.startLevel(0);
+  advance(2);
+  assert.equal(renderer.isIdle, false);
+  assert.equal(frames.length, scrollFrames + 6);
 });

@@ -96,8 +96,13 @@ class Pool<T> {
     return this.items[this.used++];
   }
   reset(): void { this.used = 0; }
-  /** 本帧未使用的元素 */
-  unused(): T[] { return this.items.slice(this.used); }
+  forUnused(visit: (item: T) => void): void {
+    for (let i = this.used; i < this.items.length; i++) visit(this.items[i]);
+  }
+  releaseUnused(release: (item: T) => void): void {
+    this.forUnused(release);
+    this.items.length = this.used;
+  }
 }
 
 /**
@@ -117,6 +122,7 @@ export class Ctx2D {
 
   /** 本帧按顺序排列的节点（决定遮挡关系） */
   private order: Node[] = [];
+  private readonly siblingCounts = new Map<Node, number>();
   /** 当前父节点栈（pushClip 时进入遮罩节点） */
   private parents: Node[] = [];
   /** 当前可继续追加矢量的 Graphics（被精灵/文字打断后需要新开一个） */
@@ -172,7 +178,7 @@ export class Ctx2D {
   /** 开始一帧 */
   begin(): void {
     [this.gfxPool, this.spritePool, this.labelPool, this.clipPool].forEach(p => p.reset());
-    this.order = [];
+    this.order.length = 0;
     this.parents = [this.root];
     this.activeGfx = null;
     this.st = Ctx2D.defaultState();
@@ -182,18 +188,26 @@ export class Ctx2D {
 
   /** 结束一帧：隐藏未用节点，按调用顺序排列兄弟节点 */
   end(): void {
-    this.gfxPool.unused().forEach(g => { g.clear(); g.node.active = false; });
-    this.spritePool.unused().forEach(s => { s.node.active = false; });
-    this.labelPool.unused().forEach(l => { l.node.active = false; });
-    this.clipPool.unused().forEach(n => { n.active = false; });
+    this.gfxPool.forUnused(g => {
+      if (g.node.active) { g.clear(); g.node.active = false; }
+    });
+    this.spritePool.forUnused(s => { s.node.active = false; });
+    this.labelPool.forUnused(l => { l.node.active = false; });
+    this.clipPool.forUnused(n => { n.active = false; });
     // 同一父节点下按出现顺序排列；顺序未变时 setSiblingIndex 不会产生开销
-    const counters = new Map<Node, number>();
+    const counters = this.siblingCounts;
     this.order.forEach(n => {
       const parent = n.parent as Node;
       const idx = counters.get(parent) ?? 0;
       counters.set(parent, idx + 1);
       if (n.getSiblingIndex() !== idx) n.setSiblingIndex(idx);
     });
+    counters.clear();
+  }
+
+  /** Graphics.clear 保留 GPU 缓冲；菜单稳定后释放上一场景剩余的矢量节点。 */
+  releaseUnusedGraphics(): void {
+    this.gfxPool.releaseUnused(g => g.node.destroy());
   }
 
   /** 把节点挂到当前父节点并登记顺序 */
@@ -271,20 +285,22 @@ export class Ctx2D {
   quadraticCurveTo(cx: number, cy: number, x: number, y: number): void {
     const [x0, y0] = this.last;
     const n = this.segments(Math.hypot(cx - x0, cy - y0) + Math.hypot(x - cx, y - cy));
-    Array.from({ length: n }, (_, i) => (i + 1) / n).forEach(t => {
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
       const u = 1 - t;
       this.lineTo(u * u * x0 + 2 * u * t * cx + t * t * x, u * u * y0 + 2 * u * t * cy + t * t * y);
-    });
+    }
   }
   bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number): void {
     const [x0, y0] = this.last;
     const n = this.segments(Math.hypot(c1x - x0, c1y - y0) + Math.hypot(c2x - c1x, c2y - c1y) + Math.hypot(x - c2x, y - c2y));
-    Array.from({ length: n }, (_, i) => (i + 1) / n).forEach(t => {
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
       const u = 1 - t;
       this.lineTo(
         u * u * u * x0 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x,
         u * u * u * y0 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y);
-    });
+    }
   }
   /** 椭圆弧（arc 的通用形式）；a0→a1 顺时针（屏幕坐标），ccw 为逆时针 */
   ellipse(cx: number, cy: number, rx: number, ry: number, rot: number, a0: number, a1: number, ccw = false): void {
@@ -292,7 +308,9 @@ export class Ctx2D {
     if (!ccw && sweep < 0) sweep = (sweep % TAU) + TAU;
     if (ccw && sweep > 0) sweep = (sweep % TAU) - TAU;
     if (Math.abs(sweep) > TAU) sweep = Math.sign(sweep) * TAU;
-    const n = Math.max(4, this.segments(Math.abs(sweep) * Math.max(rx, ry)));
+    const radius = Math.max(rx, ry) * this.matScale();
+    const step = 2 * Math.acos(1 - Math.min(1, 0.2 / Math.max(radius, 0.2)));
+    const n = Math.max(4, Math.min(64, Math.ceil(Math.abs(sweep) / step)));
     const cr = Math.cos(rot), sr = Math.sin(rot);
     const pt = (a: number): [number, number] => {
       const ex = Math.cos(a) * rx, ey = Math.sin(a) * ry;
@@ -301,10 +319,10 @@ export class Ctx2D {
     const [sx, sy] = pt(a0);
     // Canvas 语义：若已有当前子路径，从当前点连线到弧起点；否则新开子路径
     if (this.cur) this.lineTo(sx, sy); else this.moveTo(sx, sy);
-    Array.from({ length: n }, (_, i) => a0 + sweep * (i + 1) / n).forEach(a => {
-      const [x, y] = pt(a);
+    for (let i = 1; i <= n; i++) {
+      const [x, y] = pt(a0 + sweep * i / n);
       this.lineTo(x, y);
-    });
+    }
   }
   arc(cx: number, cy: number, r: number, a0: number, a1: number, ccw = false): void {
     this.ellipse(cx, cy, r, r, 0, a0, a1, ccw);
@@ -348,8 +366,7 @@ export class Ctx2D {
   /** 把子路径（原型屏幕坐标）写入 Graphics */
   private emit(g: Graphics, pts: number[], closed: boolean): void {
     g.moveTo(pts[0] - this.W / 2, this.H / 2 - pts[1]);
-    Array.from({ length: pts.length / 2 - 1 }, (_, i) => i + 1).forEach(i =>
-      g.lineTo(pts[i * 2] - this.W / 2, this.H / 2 - pts[i * 2 + 1]));
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] - this.W / 2, this.H / 2 - pts[i + 1]);
     if (closed) g.close();
   }
 

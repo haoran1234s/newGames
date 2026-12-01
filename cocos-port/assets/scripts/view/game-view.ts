@@ -2,10 +2,11 @@
  * 游戏主组件：加载素材 → 驱动玩法核心与表现层 → 处理点击
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
-import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node } from 'cc';
+import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node } from 'cc';
 import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
+import { WeChatPlayback } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
@@ -64,6 +65,7 @@ interface BootUI {
 export class GameView extends Component {
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
+  private audio?: WeChatPlayback;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
 
@@ -76,12 +78,21 @@ export class GameView extends Component {
       await art.load(p => {
         bootUI?.progress?.(70 + p * 28, `正在加载游戏素材 ${Math.round(p * 100)}%`);
       });
+      const isWeChat = sys.platform === sys.Platform.WECHAT_GAME;
+      const bundle = isWeChat ? assetManager.getBundle('game-art') : undefined;
+      if (bundle) {
+        bootUI?.progress?.(98, '正在加载音效…');
+        if (loading) loading.string = '正在加载音效…';
+        this.audio = new WeChatPlayback(this.node, bundle);
+        await this.audio.prepare();
+      }
+      if (!this.isValid) return;
       const ctx = new Ctx2D(this.node, art, DESIGN_W, DESIGN_H, FONT_FAMILY);
       // sys.localStorage 在 Web 与各小游戏平台均已适配
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
       const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
-      renderer = new Renderer(ctx, game, storage);
+      renderer = new Renderer(ctx, game, storage, this.audio, isWeChat);
       this.game = game;
       this.renderer = renderer;
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
@@ -91,6 +102,7 @@ export class GameView extends Component {
       input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
       input.on(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
       ccGame.on(Game.EVENT_HIDE, this.onHide, this);
+      ccGame.on(Game.EVENT_SHOW, this.onShow, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
       if (loading) {
@@ -119,17 +131,24 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.renderer?.stopRecurringSfx();
+    this.audio?.destroy();
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
     input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
     input.off(Input.EventType.TOUCH_END, this.onTouchEnd, this);
     input.off(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
     ccGame.off(Game.EVENT_HIDE, this.onHide, this);
+    ccGame.off(Game.EVENT_SHOW, this.onShow, this);
+    if (ccGame.frameRate === 30) ccGame.frameRate = 60;
   }
 
   /** 切到后台（来电、切应用、小游戏被挂起）时自动暂停，回来先看到暂停卡片再继续 */
   private onHide(): void {
     this.game?.pause();
+    this.audio?.stop();
   }
+
+  private onShow(): void { this.renderer?.invalidate(); }
 
   update(dt: number): void {
     const { game, renderer } = this;
@@ -139,7 +158,9 @@ export class GameView extends Component {
     game.hitStop = Math.max(0, game.hitStop - raw);
     game.update(logicDt);
     renderer.update(raw, logicDt);
-    renderer.render();
+    renderer.renderIfNeeded();
+    const frameRate = renderer.isIdle ? 30 : 60;
+    if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
   }
 
   /** 开新关（同时清空上一关残留特效） */
@@ -228,6 +249,7 @@ export class GameView extends Component {
   private onTouch(e: EventTouch): void {
     const { game, renderer } = this;
     if (!game || !renderer) return;
+    renderer.invalidate();
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
     renderer.sfx.resume();
