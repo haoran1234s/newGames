@@ -1265,7 +1265,10 @@ export class ClawGame {
 
   /* ------------------------------ 进度 ------------------------------ */
   /** 已解锁关卡数（至少 1） */
-  get unlock(): number { return parseInt(this.storage.getItem('tt_unlock') ?? '1', 10); }
+  get unlock(): number {
+    const n = parseInt(this.storage.getItem('tt_unlock') ?? '', 10);
+    return Number.isFinite(n) ? Math.max(1, n) : 1;
+  }
   set unlock(v: number) { this.storage.setItem('tt_unlock', String(v)); }
   /** 各关最高星级 */
   get stars(): Record<number, number> {
