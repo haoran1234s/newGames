@@ -13,6 +13,7 @@ import {
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
 import { PAL, CONFETTI, PRAISE_TIERS, REF_R, SLOT_R, MERGE_T } from './theme';
 import { Sfx, buzz } from './audio';
+import type { ClipPlayback } from './audio';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
 import { GardenView } from './garden-view';
 import { RuleView, RULE_COLOR } from './rule-view';
@@ -470,8 +471,8 @@ export class Renderer implements GardenKit {
   private introT = 9;
   private prevIntro = false;
 
-  constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
-    this.sfx = new Sfx(storage);
+  constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
+    this.sfx = new Sfx(storage, clips, preferClips);
     this.garden = new GardenView(ctx, game, this);
     this.ruleView = new RuleView(ctx, game);
   }
