@@ -40,6 +40,21 @@ node tools/shots.js                   # 45 个场景截图 → tools/shots/，�
 node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
 
+### Web 自动试玩（第 1–8 关）
+
+需要 Node 24 和 Chrome / Edge（Linux 默认用 `google-chrome`，Windows 默认用 Edge；可用 `EDGE_PATH` 指定浏览器）。在 `cocos-port/` 下运行：
+
+```bash
+# 测本次改动：先用 Cocos Creator 3.8.8 构建，再启动上面的静态服务
+node tools/playtest.js
+# 测线上已部署版本，每关 3 局（可用 --attempts 1 快测）
+node tools/playtest.js --url https://portfolio.horizondream.me/newGames/cocos/ --attempts 3
+```
+
+每局用独立的干净存档，仅预设目标关已解锁；机器人读取浏览器中当前钩位、池塘和槽位，通过真实触摸点击完成开局与放钩，不加成、不用道具、不复活，也不修改对局状态。关卡实时运行，全量试玩需要数分钟；随机池塘的少量样本只能用于回归观察，不代表真人胜率。
+
+默认输出到 `tools/playtest-results/<时间>/`（可用 `--out` 指定目录）：每关首局的开局说明、每局的结算截图和 `report.json`，其中记录逐局分数、剩余时间、失败原因和逐关过关率（过关局数 ÷ 已结算局数）。启动/操作异常会使进程非零退出，不计为游戏失败；也可加 `--min-pass-rate 0.25` 要求每关至少达到 25%。
+
 编辑器默认路径 `D:\Cocos\Creator\3.8.8\CocosCreator.exe`，可用环境变量 `COCOS_CREATOR` 覆盖。
 构建脚本会自动清除 `ELECTRON_RUN_AS_NODE`（在 IDE 终端里运行时会继承这个变量，导致编辑器报 `bad option: --project`）。
 
