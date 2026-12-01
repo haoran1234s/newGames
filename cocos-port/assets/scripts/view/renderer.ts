@@ -440,12 +440,12 @@ export class Renderer implements GardenKit {
   private panelKickT = 9;
   private toast: { text: string; life: number } | null = null;
   /** 持续性情绪层的节拍累计：收线棘轮音 / 心跳 / 狂热节奏与金星 / 过关结算计数音与欢呼 */
-  private reelAcc = 9;
+  private reelTimer?: ReturnType<typeof setTimeout>;
   private heartAcc = 9;
   private feverBeatAcc = 0;
   private feverBeatN = 0;
   private feverStarAcc = 0;
-  private bonusTickAcc = 0;
+  private bonusTickTimer?: ReturnType<typeof setTimeout>;
   private bonusTickN = 0;
   private cheerAcc = 0;
   /** 暗流水纹的累计位移 */
@@ -603,6 +603,7 @@ export class Renderer implements GardenKit {
         } else {
           this.sfx.play(e.name, e.arg);
         }
+        if (e.name === 'grab' && this.reelTimer === undefined) this.playReelTick();
         break;
       case 'buzz': buzz(e.ms); break;
       case 'burst': {
@@ -760,12 +761,13 @@ export class Renderer implements GardenKit {
         const last = this.merges[this.merges.length - 1];
         if (last) last.banner = 'clear';
         else this.startClearFx();
-        this.bonusTickAcc = 0;
+        if (this.bonusTickTimer !== undefined) clearTimeout(this.bonusTickTimer);
         this.bonusTickN = 0;
+        this.bonusTickTimer = setTimeout(() => this.playBonusTick(), CONFIG.clearTime * 120);
         this.cheerAcc = 0;
         break;
       }
-      case 'scene': break;
+      case 'scene': this.stopRecurringSfx(); break;
     }
   }
 
@@ -791,6 +793,7 @@ export class Renderer implements GardenKit {
 
   /** 新开一关时调用：清空残留特效（复活不调用） */
   resetLevelFx(): void {
+    this.stopRecurringSfx();
     this.particles = []; this.texts = []; this.rings = []; this.ripples = [];
     this.trail = []; this.bubbles = []; this.merges = []; this.orbs = [];
     this.flashStars = []; this.wandArcs = []; this.wandTargetRings = [];
@@ -807,9 +810,9 @@ export class Renderer implements GardenKit {
     this.comboFlashT = 0;
     this.barSweepT = 9;
     this.toast = null;
-    this.reelAcc = 9; this.heartAcc = 9;
+    this.heartAcc = 9;
     this.feverBeatAcc = 0; this.feverBeatN = 0; this.feverStarAcc = 0;
-    this.bonusTickAcc = 0; this.bonusTickN = 0; this.cheerAcc = 0;
+    this.cheerAcc = 0;
     this.flowX = 0;
     this.propArm = null;
   }
@@ -1239,28 +1242,47 @@ export class Renderer implements GardenKit {
     }
   }
 
-  /** 持续性的情绪层：收线棘轮音、槽位心跳、狂热节奏与金星、过关结算计数音与欢呼 */
+  stopRecurringSfx(): void {
+    if (this.reelTimer !== undefined) clearTimeout(this.reelTimer);
+    if (this.bonusTickTimer !== undefined) clearTimeout(this.bonusTickTimer);
+    this.reelTimer = this.bonusTickTimer = undefined;
+  }
+
+  private playReelTick(): void {
+    this.reelTimer = undefined;
+    const g = this.game, claw = g.claw;
+    if (g.scene !== 'play' || claw.state !== 'RISE' || !claw.grabbed || g.clearT > 0) return;
+    const w = claw.powered ? 0.6 : claw.grabbed.type.weight;
+    if (!g.paused && !g.intro && g.crisisT <= 0) {
+      this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
+    }
+    this.reelTimer = setTimeout(() => this.playReelTick(), g.paused ? 250 : 50 + 35 * w);
+  }
+
+  private playBonusTick(): void {
+    this.bonusTickTimer = undefined;
+    const g = this.game, k = 1 - g.clearT / CONFIG.clearTime;
+    if (g.scene !== 'play' || g.clearT <= 0 || k >= 0.88 || g.timeLeft < 1) return;
+    if (!g.paused && !g.intro && k > 0.12) {
+      this.sfx.play('bonusTick', this.bonusTickN++);
+      this.orbs.push({
+        sx: 296, sy: 56, cx: 210, cy: 98, tx: 112, ty: 74,
+        delay: 0, t: 0, dur: 0.28, color: PAL.gold, idx: 0, trail: [], quiet: true,
+      });
+    }
+    this.bonusTickTimer = setTimeout(() => this.playBonusTick(), g.paused ? 250 : 70);
+  }
+
+  /** 持续性的情绪层：槽位心跳、狂热节奏与金星、过关欢呼 */
   private updateMoodFx(raw: number): void {
     const g = this.game;
-    const claw = g.claw;
     const playing = g.scene === 'play' && !g.paused && !g.intro;   // 暂停、开局说明弹框时所有持续音效层都停
     const P = CONFIG.pond;
 
-    // 收线棘轮音：越重越慢、越低沉
-    if (playing && claw.state === 'RISE' && claw.grabbed && g.crisisT <= 0) {
-      const w = claw.powered ? 0.6 : claw.grabbed.type.weight;
-      this.reelAcc += raw;
-      if (this.reelAcc >= 0.05 + 0.035 * w) {
-        this.reelAcc = 0;
-        this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
-      }
-    } else {
-      this.reelAcc = 9;
-    }
-
     // 槽位心跳：5 格慢跳、6 格快跳、危机时刻最快（狂热与过关收尾时不响）
-    const filled = g.tray.filter(Boolean).length;
     const calm = !playing || g.clearT > 0 || (g.feverT > 0 && g.crisisT <= 0);
+    let filled = 0;
+    if (!calm && g.crisisT <= 0) for (const item of g.tray) if (item) filled++;
     const heartGap = calm ? 0 : g.crisisT > 0 ? 0.36 : filled >= 6 ? 0.55 : filled >= 5 ? 0.9 : 0;
     if (heartGap > 0) {
       this.heartAcc += raw;
@@ -1291,18 +1313,8 @@ export class Renderer implements GardenKit {
       }
     }
 
-    // 过关收尾：剩余时间逐格结算成分数（音高递增，金珠从倒计时飞向分数），池里团子头顶冒爱心
+    // 过关收尾：池里团子头顶冒爱心
     if (playing && g.clearT > 0) {
-      const k = 1 - g.clearT / CONFIG.clearTime;
-      this.bonusTickAcc += raw;
-      if (k > 0.12 && k < 0.88 && g.timeLeft >= 1 && this.bonusTickAcc >= 0.07) {
-        this.bonusTickAcc = 0;
-        this.sfx.play('bonusTick', this.bonusTickN++);
-        this.orbs.push({
-          sx: 296, sy: 56, cx: 210, cy: 98, tx: 112, ty: 74,
-          delay: 0, t: 0, dur: 0.28, color: PAL.gold, idx: 0, trail: [], quiet: true,
-        });
-      }
       this.cheerAcc += raw;
       if (!REDUCED && this.cheerAcc >= 0.16) {
         this.cheerAcc = 0;

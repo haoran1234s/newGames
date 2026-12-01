@@ -1,5 +1,5 @@
 /**
- * 音效引擎：WebAudio 合成、小游戏录音回放与背景音乐控制
+ * 音效引擎：WebAudio 合成与小游戏录音回放
  *  - 母带管线：masterGain → DynamicsCompressorNode（防爆音/破音）→ destination
  *  - 乐器原语：马林巴（弯音木槌+木质泛音）、水晶风铃（高八度泛音+柔长尾音）、滤波噪声（水花/礼花/碎石）
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
@@ -14,7 +14,7 @@ export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' |
 
 export interface ClipPlayback {
   playEffect(name: SoundName, arg: number): void;
-  startMusic(): void;
+  resume(): void;
   setMuted(muted: boolean): void;
 }
 
@@ -116,7 +116,7 @@ export class Sfx {
   /** 浏览器要求用户交互后才能出声：在首次点击时调用 */
   resume(): void {
     this.resumeSynth();
-    this.clips?.startMusic();
+    this.clips?.resume();
   }
 
   private resumeSynth(): void {
