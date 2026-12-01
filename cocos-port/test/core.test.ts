@@ -165,6 +165,34 @@ test('河豚爆炸：移除自身、推开邻近物品、触发顿帧', () => {
   assert.equal(g.shake, 14);
 });
 
+test('团子软分离：重叠的两只慢慢挪开，不会被弹飞', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  const a = new PondItem('cat', 180, 320, 20);
+  const b = new PondItem('cat', 182, 320, 20);
+  g.items = [a, b];
+  g['separateRoamers'](FRAME);
+  const d1 = Math.hypot(b.ax - a.ax, b.ay - a.ay);
+  assert.ok(d1 > 2 && d1 < 6, `单帧只推开一点（实际间距 ${d1.toFixed(2)}）`);
+  assert.equal(a.mvx, 0, '软分离不改速度');
+  for (let i = 0; i < 120; i++) g['separateRoamers'](FRAME);
+  const d2 = Math.hypot(b.ax - a.ax, b.ay - a.ay);
+  assert.ok(Math.abs(d2 - 40 * CONFIG.separateGap) < 0.5, `最终停在允许间距（实际 ${d2.toFixed(2)}）`);
+});
+
+test('团子撞墙：发出 wallBump 事件，法线指向池内', () => {
+  const { g, events } = makeGame();
+  g.startLevel(0);
+  const P = CONFIG.pond;
+  const a = new PondItem('cat', P.x0 + 30, (P.y0 + P.y1) / 2, 20);
+  Object.assign(a, { mvx: -60, mvy: 0, pauseT: 0, hasWaypoint: true, wpX: P.x0 - 100, wpY: a.ay });
+  g.items = [a];
+  events.length = 0;
+  for (let i = 0; i < 30; i++) g['updateItems'](FRAME);
+  const bump = events.find(e => e.type === 'wallBump');
+  assert.ok(bump && bump.type === 'wallBump' && bump.nx === 1 && bump.ny === 0 && bump.spd >= CONFIG.wallBumpMinSpd);
+});
+
 test('石头 +10 分并中断连击，时钟星 +5 秒，均不残留', () => {
   const { g } = makeGame();
   g.startLevel(0);
@@ -258,7 +286,7 @@ test('每一关都能生成且物品不越界，第 8 关压测无异常', () =>
     g.startLevel(i);
     // 订单干扰关在订单外多 1 组，所以团子数按本局实际配比算
     const expected = Object.values(g.level.dolls).reduce((a, b) => a + (b ?? 0), 0)
-      + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0);
+      + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
   });
   const { g } = makeGame(8);
@@ -316,8 +344,11 @@ test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
 /** 把钩尖放到 (x, tipY) 并做一次命中判定，返回会被抓到的物品 */
 function collideAt(g: ClawGame, x: number, tipY: number) {
   Object.assign(g.claw, { x, y: tipY - CONFIG.hookLen });
-  return (g as unknown as { hookCollide(): PondItem | null }).hookCollide();
+  return (g as unknown as { hookCollide(c: unknown): PondItem | null }).hookCollide(g.claw);
 }
+
+/** 本局萤火虫只数（夜晚规则额外放进池里的） */
+const fireflies = (g: ClawGame) => g.items.filter(it => it.typeId === 'firefly').length;
 
 /** 新建一只定身物品 */
 function still(id: ItemId, x: number, y: number, r: number) {
@@ -483,7 +514,7 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
     const dollTotal = DOLL_IDS.reduce((sum, id) => sum + (g.level.dolls[id] ?? 0), 0);
     const totalGroups = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3), 0);
     const totalScore = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3) * (ITEMS[id].score ?? 0), 0);
-    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0);
+    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
     assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
     assert.ok(lv.time >= 45 && lv.time <= 70, `第 ${i + 1} 关限时在 45~70 秒 (${lv.time})`);
@@ -520,6 +551,7 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
 
 test('团子全地图随机活动：覆盖四个象限及浅/深水区且不越界', () => {
   const { g } = makeGame(42);
+  g.forceRule = [];
   g.startLevel(7); // 第 8 关包含普通、稀有、传说与万能团子
   const P = CONFIG.pond;
   const midX = (P.x0 + P.x1) / 2;
@@ -567,6 +599,7 @@ test('团子全地图随机活动：覆盖四个象限及浅/深水区且不越�
 
 test('障碍物保持原地小幅漂浮且 driftAmp=0 兼容定身', () => {
   const { g } = makeGame(77);
+  g.forceRule = [];
   g.startLevel(7); // 含石头、河豚、时钟星
   const fixedObs = g.items.filter(it => !it.isRoamer());
   assert.ok(fixedObs.length > 0, '存在非漫游障碍物/时钟星');
@@ -822,6 +855,7 @@ test('两只团子同时在飞时不会抢同一个槽位', () => {
 /** 开一关并固定词条（null = 不要词条），避免随机词条干扰断言 */
 function startWith(g: ClawGame, idx: number, mod: ModId | null = null) {
   g.forceMod = mod;
+  g.forceRule = [];
   g.startLevel(idx);
 }
 
@@ -871,6 +905,7 @@ test('连击目标：时间窗内连着消除到指定连击才过关，断了�
 
 test('词条：第 9 关起每局随机一条且不连续重复，喘息关与连败保护只出温和词条', () => {
   const { g } = makeGame(43);
+  g.forceRule = [];   // 闯关第 6 关起有章节规则、不出词条；这里只测词条本身的抽法
   Array.from({ length: 8 }, (_, i) => i).forEach(i => {
     g.startLevel(i);
     assert.equal(g.mod, null, `第 ${i + 1} 关没有词条`);

@@ -356,7 +356,11 @@ export class GameView extends Component {
           // 点在道具栏以外：取消待确认的道具；只有点在水池及其上方才放钩，
           // 池塘下方的槽位 / 道具栏一带是拇指常停的位置，点到也不放钩，防误触
           renderer.disarmProp();
-          if (y <= CONFIG.pond.y1) game.tap();
+          if (y <= CONFIG.pond.y1) {
+            // 双钩关：点左半屏放左钩、右半屏放右钩
+            game.tap(x);
+            renderer.ruleView.onTwinTap(x);
+          }
           break;
         }
         const id = PROP_IDS[propIdx];

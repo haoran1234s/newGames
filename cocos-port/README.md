@@ -8,9 +8,10 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | 路径 | 说明 |
 |---|---|
 | `assets/main.scene` | 手写的空场景；相机、画布、所有节点由 `scripts/boot.ts` 在运行时创建，不依赖编辑器拖拽 |
-| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、5 种局内道具（含挪一挪暂存区）、金币/背包、开局连胜奖励、局前准备卡、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、蜂蜜 / 磁铁 / 泡泡团子与订单干扰、贴纸册、存钱罐、卡关分享、每日挑战（同日同种子）、30 关配置与生成器、连败保护、团子乐园（带回团子、合成、离线金币、闪光组），Node 可直接跑测试 |
+| `assets/scripts/core/game-core.ts` | 玩法核心（与渲染无关，不依赖 `cc`）：钩子状态机、7 格三消、连击时间窗与狂热模式、5 种局内道具（含挪一挪暂存区）、金币/背包、开局连胜奖励、局前准备卡、小卖部（关后折扣 / 常驻原价）、每日签到、暂停、蜂蜜 / 磁铁 / 泡泡团子与订单干扰、贴纸册、存钱罐、卡关分享、每日挑战（同日同种子）、章节专属规则（传送带 / 冰面 / 夜晚 / 双钩，多钩子）、30 关配置与生成器、连败保护、团子乐园（带回团子、合成、离线金币、闪光组），Node 可直接跑测试 |
 | `assets/scripts/view/ctx2d.ts` | Canvas 2D 兼容层：在 Graphics / Sprite / Label 上实现原型用到的绘制 API，保证 1:1 |
-| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、五件套道具栏、暂存区、暂停卡片、局前准备卡、小卖部、章节翻页选关页、团子图鉴、签到卡片及特效 |
+| `assets/scripts/view/renderer.ts` | 表现层：绘制池塘、五件套道具栏、暂存区、暂停卡片、局前准备卡、小卖部、章节翻页选关页（带规则胶囊）、团子图鉴、签到卡片及特效 |
+| `assets/scripts/view/rule-view.ts` | 章节规则的表现：水道与流向、冰面擦边与碎冰、夜晚遮罩与光柱、双钩滑轨与交换预警、规则卡与 HUD 规则标签 |
 | `assets/scripts/view/garden-view.ts` | 团子乐园界面：草地 4×4、篮子、拖拽 / 一键合成、团子散步与戳一戳、选关页小木屋徽章 |
 | `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
@@ -18,6 +19,7 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
 | `test/core.test.ts` | 玩法核心单元测试（68 项） |
 | `test/garden.test.ts` | 团子乐园单元测试（16 项） |
+| `test/rules.test.ts` | 章节规则单元测试（21 项） |
 | `tools/` | 构建、部署、截图对比、点击测试、关卡平衡模拟脚本 |
 | `tasks/` | 优化计划（`plan.md`）与任务清单（`todo.md`） |
 
@@ -27,12 +29,14 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 node --test "test/*.test.ts"          # 玩法核心单元测试（Node 24 直接运行 TS）
 node tools/balance-sim.ts             # 关卡平衡模拟：两种机器人跑全部 30 关，输出胜率 / 失败原因 / 星级 / 连击占比
 node tools/balance-sim.ts --mod fog   # 每局固定某条词条再跑（tide / current / school / golden / fog / none），看单条词条对胜率的影响
+node tools/balance-sim.ts --rule belt --lv 2 --boss  # 每局固定某条章节规则（belt / ice / night / twin / none）及强度 1~3，--boss 开 Boss 变化；叠加写 --rule belt:3+night:2
+node tools/balance-sim.ts --rule ice:3 --rset ice.kick=200/240/280      # 临时覆盖 RULE_CFG 调参（分级参数按 1/2/3 级用 / 分隔）
 node tools/build.js                   # 构建调试包 → build/web-mobile/
 node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
 
 # 截图对比与点击测试（先起服务：python -m http.server 8323 --directory build/web-mobile）
-node tools/shots.js                   # 36 个场景截图 → tools/shots/，并打印每个场景的 draw call
+node tools/shots.js                   # 45 个场景截图 → tools/shots/，并打印每个场景的 draw call
 node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
 
@@ -70,6 +74,12 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources
   - 配比随机化：关卡里的 `dolls` 只是模板，每局随机出具体哪几款、每款几组；各稀有度的款数与总组数不变，所以总分和富余组数不变
   - 新增两种目标：订单关（第 12 / 17 / 22 / 27 关，HUD 上 2~3 张小票，只有订单上的款才算进度）和连击关（第 14 / 24 关，7 秒内连着消除 3 次）
   - 局内词条：第 9 关起每局随机一条且不连续重复 —— 涨潮（周期性集体上浮）、暗流（物品被水流带着左右漂）、结伴（同款凑在一起游）、金色时刻（某一款双倍分并加 2 秒）、迷雾（深水区看不清）；喘息关和连败保护局只出结伴 / 金色时刻
+- **章节专属规则**（方案见 `CHAPTER-RULES-PLAN.md`，开发计划见 `tasks/chapter-rules-dev-plan.md`；数值在 `RULE_CFG`，每关用哪条在 `LEVEL_RULES`）：
+  - 第 2~5 章各一条规则：流水小湾·传送带（团子沿 3 条水道流动，上层有空隙才抓得到下层）、冰糖湖·冰面（钩子擦边会把东西推开滑走）、萤火夜潭·夜晚（只看得见钩下光柱，团子定时闪光，抓萤火虫照亮全池）、双子码头·双钩（点左 / 右半屏放对应的钩，两钩可同时下水）
+  - 章内强度 1 / 1 / 2 / 3，第 5 关 Boss 关再加 Boss 变化：水道定时反向、一组团子被冻住、炸弹团子不闪光、两钩每 20 秒交换位置
+  - 第 6 章星光秘境回顾：第 26~29 关各用一条 3 级规则（传送带放在喘息关），第 30 关冰面 + 夜晚两条叠加
+  - 第一次见到某条规则时开局弹规则卡（存档键 `tt_rules_seen`）；选关页圆钮下有规则胶囊，局内池塘左上角常驻规则标签
+  - 连败保护时规则降一级；有规则的关不再抽随机词条；每日挑战没有章节规则，仍是随机词条
 - **暂停菜单与选关大厅**（规则在 `game-core.ts`，布局常量在 `renderer.ts` 顶部）：
   - 局内暂停：池塘右上方的圆章（原静音章的位置）打开暂停卡片 —— 继续游戏 / 重新开始 / 返回选关，静音章收进卡片右上角；暂停时倒计时、钩子、连击窗、危机倒计时和持续音效全部冻结，卡片盖住池塘（不能暂停着慢慢看牌）；过关收尾期间不能暂停；切到后台自动暂停；中途重开 / 退出不计入连败保护
   - 选关页改为章节翻页手账：6 章 × 5 关，每章一页（章节名 + 吉祥物团子 + 弯弯小路串起 5 个圆钮），普通关珊瑚色、喘息关薄荷色、Boss 关薰衣草色带皇冠，圆钮下是星星和目标短语，分数 / 订单 / 连击关带角标；从首页进来翻到最新解锁的一章，打完一关回来翻到刚玩的那一章

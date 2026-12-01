@@ -7,14 +7,15 @@
 import type { Ctx2D, TextOpts } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
-  CHAPTER_ROSTERS, newDollsOf, DOLL_COLOR,
+  CHAPTER_ROSTERS, newDollsOf, DOLL_COLOR, RULES, LEVEL_RULES,
   STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
 } from '../core/game-core';
-import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
+import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
 import { PAL, CONFETTI, PRAISE_TIERS, REF_R, SLOT_R, MERGE_T } from './theme';
 import { Sfx, buzz } from './audio';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
 import { GardenView } from './garden-view';
+import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
 
 /* ------------------------------ 缓动与工具 ------------------------------ */
@@ -146,7 +147,11 @@ interface ChargeOrb { sx: number; sy: number; cx: number; cy: number; t: number;
 /** 洗牌池塘水波漩涡 */
 interface ShuffleVortex { x: number; y: number; life: number; maxLife: number }
 /** 物品的挤压回弹计时与闪白 */
-interface ItemFx { sqT: number; flash: number }
+interface ItemFx {
+  sqT: number; flash: number;
+  /** 碰壁 Q 弹：计时、墙面法线角度、回弹幅度 */
+  wallT: number; wallAng: number; wallAmp: number;
+}
 /** 多阶段漫画风红色爆炸动画 */
 interface ExplosionFx { x: number; y: number; r: number; t: number; dur: number; seed: number }
 /** 柔和全屏闪光 */
@@ -285,10 +290,10 @@ interface Chapter { name: string; mascot: DollId; tape: string; bg: string; deco
 const CHAPTERS: Chapter[] = [
   { name: '新手浅滩', mascot: 'cat', tape: PAL.coral, bg: '#FFF3DC', deco: 'shell' },
   // 第 2 章起吉祥物换成本章新登场的团子
-  { name: '彩虹小湾', mascot: 'sheep', tape: PAL.butter, bg: '#FFE9EE', deco: 'rainbow' },
-  { name: '订单码头', mascot: 'pig', tape: PAL.mintDeep, bg: '#E4F4EF', deco: 'pier' },
-  { name: '潮汐海岸', mascot: 'carrot', tape: PAL.blush, bg: '#FFE4DA', deco: 'wave' },
-  { name: '迷雾深潭', mascot: 'tangyuan', tape: PAL.lavender, bg: '#ECE5FA', deco: 'reed' },
+  { name: '流水小湾', mascot: 'sheep', tape: PAL.butter, bg: '#FFE9EE', deco: 'rainbow' },
+  { name: '冰糖湖', mascot: 'pig', tape: PAL.mintDeep, bg: '#E4F4EF', deco: 'pier' },
+  { name: '萤火夜潭', mascot: 'carrot', tape: PAL.blush, bg: '#FFE4DA', deco: 'wave' },
+  { name: '双子码头', mascot: 'tangyuan', tape: PAL.lavender, bg: '#ECE5FA', deco: 'reed' },
   { name: '星光秘境', mascot: 'pumpkin', tape: PAL.gold, bg: '#E2DCF8', deco: 'star' },
 ];
 /** 关卡圆钮右上角的目标类型角标（组数关不带角标） */
@@ -420,7 +425,10 @@ export class Renderer implements GardenKit {
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
     this.sfx = new Sfx(storage);
     this.garden = new GardenView(ctx, game, this);
+    this.ruleView = new RuleView(ctx, game);
   }
+  /** 章节规则的表现层 */
+  readonly ruleView: RuleView;
 
   /** 飘一行字（乐园摘花 +1 等） */
   floatText(x: number, y: number, text: string, color: string, size: number): void {
@@ -535,8 +543,12 @@ export class Renderer implements GardenKit {
   /* ============================ 事件 → 特效 ============================ */
   onEvent(e: GameEvent): void {
     switch (e.type) {
+      case 'rule':
+        this.ruleView.onRuleFx(e.fx, e.x, e.y);
+        break;
       case 'sfx':
-        if (e.name === 'explode' && e.arg !== undefined) {
+        if ((e.name === 'explode' || e.name === 'drop') && e.arg !== undefined) {
+          // 爆炸 / 双钩放钩：按 x 坐标做立体声声像
           const pan = ((e.arg / CONFIG.W) * 2 - 1) * 0.55;
           this.sfx.play(e.name, 0, pan);
         } else {
@@ -588,6 +600,14 @@ export class Renderer implements GardenKit {
         } else this.addRing(e.x, e.y, 44, '#F6C453', 3.5);
         break;
       case 'ripple': this.addRipple(e.x, e.y); break;
+      case 'wallBump': {
+        // 沿墙面法线挤扁再回弹，撞得越快幅度越大；墙边溅一圈小水纹
+        const fx = this.fxOf(e.item);
+        if (fx.wallT < 0.25) break;   // 回弹还没结束不重复触发，避免贴墙抖动
+        Object.assign(fx, { wallT: 0, wallAng: Math.atan2(e.ny, e.nx), wallAmp: Math.min(0.2, 0.07 + e.spd * 0.0025) });
+        this.addRipple(e.item.x - e.nx * e.item.r, e.item.y - e.ny * e.item.r);
+        break;
+      }
       case 'text': {
         const styles: Record<string, [string, number]> = {
           score: [PAL.scoreInk, 18], scoreBig: [PAL.scoreInk, 23], combo: [PAL.ink, 16],
@@ -730,6 +750,9 @@ export class Renderer implements GardenKit {
     this.displayScore = 0;
     this.trayCheerT = 0; this.barPulseT = 9; this.barShine = 0; this.scoreBumpT = 9; this.panelKickT = 9;
     this.clawTiltSpring.reset(0);
+    this.extraTilt = [];
+    this.extraPrevX = [];
+    this.ruleView.reset();
     this.prevClawX = CONFIG.W / 2;
     this.prevClawState = 'SWING';
     this.prevTipY = 0;
@@ -751,7 +774,7 @@ export class Renderer implements GardenKit {
 
   private fxOf(it: PondItem): ItemFx {
     let fx = this.itemFx.get(it);
-    if (!fx) { fx = { sqT: 9, flash: 0 }; this.itemFx.set(it, fx); }
+    if (!fx) { fx = { sqT: 9, flash: 0, wallT: 9, wallAng: 0, wallAmp: 0 }; this.itemFx.set(it, fx); }
     return fx;
   }
 
@@ -926,6 +949,7 @@ export class Renderer implements GardenKit {
     g.items.forEach(it => {
       const fx = this.fxOf(it);
       fx.sqT += raw;
+      fx.wallT += raw;
       fx.flash = Math.max(0, fx.flash - raw);
       const pv = this.itemVel.get(it);
       if (!pv) {
@@ -1196,6 +1220,16 @@ export class Renderer implements GardenKit {
     this.trail = this.trail.filter(p => p.life > 0);
 
     this.updateMoodFx(raw);
+    if (g.scene === 'play') {
+      this.updateExtraTilt(raw);
+      this.ruleView.update(raw);
+      // 双钩：第二个钩子起下落时也留拖尾
+      g.claws.slice(1).forEach(c => {
+        if (c.state === 'DROP' && this.trail.length < 32) {
+          this.trail.push({ x: c.x, y: c.y + CONFIG.hookLen, life: 0.22, maxLife: 0.22, color: 'rgba(255,255,255,0.85)' });
+        }
+      });
+    }
 
     // 池底气泡（涨潮时成串往上冒）；暗流水纹跟着流速走
     const P = CONFIG.pond;
@@ -1319,14 +1353,24 @@ export class Renderer implements GardenKit {
       this.drawPondWater();
       if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
       ctx.spriteAt('claw/rail');
-      if (game.mod && (game.scene === 'play' || game.scene === 'fail')) this.drawModTag(game.mod);
+      const showTag = game.scene === 'play' || game.scene === 'fail';
+      if (showTag && game.rules.length) this.drawRuleTag();
+      else if (game.mod && showTag) this.drawModTag(game.mod);
+      this.ruleView.drawUnder();
       this.drawTrail();
       const sortedItems = [...game.items].sort((a, b) => a.y - b.y);
       const pairWanted = this.pairWantedSet();
-      this.drawItemAuras(sortedItems, pairWanted);
+      const night = !!game.rule('night');
+      // 夜里看不见的团子不画同款呼吸圈（否则等于泄露位置）
+      this.drawItemAuras(night ? sortedItems.filter(it => it.state !== 'pond' || game.isLit(it)) : sortedItems, pairWanted);
       this.drawItemShadows(sortedItems);
       const fogY = game.fogY;
-      if (fogY === null) sortedItems.forEach(it => this.drawItem(it));
+      if (night) {
+        // 夜晚：先画池里的，再盖夜色（亮着的在遮罩上重画），最后画钩上来 / 在飞的
+        sortedItems.filter(it => it.state === 'pond').forEach(it => this.drawItem(it));
+        this.ruleView.drawNight(sortedItems, it => this.drawItem(it));
+        sortedItems.filter(it => it.state !== 'pond').forEach(it => this.drawItem(it));
+      } else if (fogY === null) sortedItems.forEach(it => this.drawItem(it));
       else {
         // 迷雾：先画池里的，再盖雾，最后画钩上来 / 在飞的（钩出水面才看得清）
         sortedItems.filter(it => it.state === 'pond').forEach(it => this.drawItem(it));
@@ -1334,7 +1378,8 @@ export class Renderer implements GardenKit {
         sortedItems.filter(it => it.state !== 'pond').forEach(it => this.drawItem(it));
       }
       this.drawItemFlashes(sortedItems);
-      this.drawClaw();
+      game.claws.forEach((c, i) => this.drawClaw(c, i));
+      this.ruleView.drawOver();
       this.drawTray();
       this.drawStash();
       if (game.scene === 'play' || game.scene === 'fail') this.drawPropBar();
@@ -1767,13 +1812,13 @@ export class Renderer implements GardenKit {
   }
 
   /* ------------------------------ 钩子 ------------------------------ */
-  private drawClaw(): void {
+  /** 画一个钩子：idx = 第几个钩子（双钩时右钩的绳子换个颜色区分；倾斜弹簧只跟第一个钩子） */
+  private drawClaw(claw: ClawState = this.game.claw, idx = 0): void {
     const { ctx, game } = this;
-    const claw = game.claw;
     const heavyRise = claw.state === 'RISE' && !!claw.grabbed && !claw.powered && claw.grabbed.type.weight >= 1.5;
     const x = claw.x + (claw.tremble ? rand(-1.6, 1.6) : heavyRise && !REDUCED ? Math.sin(game.pondT * 38) * 0.8 : 0);
     const y = claw.y;
-    const tilt = REDUCED ? 0 : this.clawTiltSpring.y;
+    const tilt = REDUCED ? 0 : idx === 0 ? this.clawTiltSpring.y : this.extraTilt[idx - 1] ?? 0;
     const hx = x + (claw.state === 'SWING' ? Math.sin(tilt) * 14 : 0);
 
     ctx.save(); ctx.translate(x, CONFIG.railY); ctx.sprite('claw/carriage'); ctx.restore();
@@ -1787,12 +1832,14 @@ export class Renderer implements GardenKit {
     } else {
       ctx.lineTo(hx, y);
     }
-    ctx.lineWidth = 2; ctx.strokeStyle = PAL.line; ctx.lineCap = 'butt'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = idx === 0 ? PAL.line : PAL.coral; ctx.lineCap = 'butt'; ctx.stroke();
 
     const powerOn = game.powerLeft > 0 || claw.powered;
     // 放钩蓄力与速度拉伸、空钩触底轻弹
     let sx = 1, sy = 1;
-    if (!REDUCED) {
+    if (!REDUCED && idx > 0) {
+      if (claw.state === 'DROP') { sx = 0.94; sy = 1.07; }
+    } else if (!REDUCED) {
       if (this.dropKickT < 0.045) {
         const k = Math.sin((this.dropKickT / 0.045) * Math.PI);
         sx = 1 + 0.07 * k;
@@ -1843,11 +1890,78 @@ export class Renderer implements GardenKit {
       });
     }
     ctx.restore();
-    if (powerOn) {
+    if (powerOn && idx === game.claws.length - 1) {
       const tagX = Math.min(CONFIG.W - 52, hx + 22);
       this.card(tagX, y - 4, 46, 18, 9, PAL.butter, 2);
       this.label(`强力×${game.powerLeft}`, tagX + 23, y + 5, { size: 10, weight: 800 });
     }
+  }
+
+  /** 第二个钩子起的倾斜量（双钩用；按各自的横向速度简单跟随，不带弹簧） */
+  private extraTilt: number[] = [];
+  /** 双钩：上一帧第二个钩子起各自的 x */
+  private extraPrevX: number[] = [];
+  /** 推进第二个钩子起的倾斜量 */
+  private updateExtraTilt(raw: number): void {
+    const extra = this.game.claws.slice(1);
+    this.extraTilt = extra.map((c, i) => {
+      const prev = this.extraPrevX[i] ?? c.x;
+      const vx = clamp((c.x - prev) / Math.max(0.004, raw), -500, 500);
+      const target = c.state === 'SWING' ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
+      const cur = this.extraTilt[i] ?? 0;
+      return cur + (target - cur) * Math.min(1, raw * 8);
+    });
+    this.extraPrevX = extra.map(c => c.x);
+  }
+
+  /**
+   * 选关页章节标题下方的规则胶囊：本章第 1 关的规则（第 6 章写「回顾」），没解锁的章节显示「？」。
+   * 第 1 章没有规则，不画
+   */
+  private drawChapterRulePill(ch: number, y: number, locked: boolean): void {
+    const { ctx } = this;
+    const first = ch * CHAPTER_SIZE;
+    const rule = LEVEL_RULES[first]?.[0];
+    if (!rule) return;
+    const text = locked ? '？' : ch >= 5 ? '规则回顾' : RULES[rule.id].name;
+    const w = textW(text, 10.5) + 26, h = 18;
+    const x = CONFIG.W / 2 + 12 - w / 2, top = y + 26;
+    ctx.save();
+    ctx.translate(CONFIG.W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02); ctx.translate(-CONFIG.W / 2, -y);
+    this.card(x, top, w, h, 9, locked ? PAL.track : PAL.paper, 2);
+    ctx.beginPath(); ctx.arc(x + 10, top + h / 2, 4, 0, 7);
+    this.fillStroke(locked ? PAL.track : RULE_COLOR[rule.id], 1.2);
+    this.label(text, x + 18, top + h / 2 + 0.5, { size: 10.5, weight: 800, align: 'left', color: locked ? PAL.ink2 : PAL.ink });
+    ctx.restore();
+  }
+
+  /** 局内规则标签：骑在池塘边框左上角，色点 + 规则名 + 强度小点 + 当前状态（两条规则时名字用「+」连起来） */
+  private drawRuleTag(): void {
+    const { ctx, game } = this;
+    const rules = game.rules;
+    const name = rules.map(r => RULES[r.id].name).join(' + ');
+    const hint = this.ruleView.hint(rules[0].id);
+    const lv = Math.max(...rules.map(r => r.lv));
+    const boss = rules.some(r => r.boss);
+    const nameW = textW(name, 12);
+    const dotsW = 3 * 7 + 4;
+    const x = 28, y = 222, h = 22;
+    const w = 24 + nameW + 6 + dotsW + textW(hint, 10.5) + 12;
+    // Boss 变化快到了：标签变黄跳动
+    const live = boss && ((!!game.rule('belt') && game.beltFlipT < 1.2) || (game.claws.length > 1 && game.twinSwapT < 1.2));
+    const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
+    this.card(x, y, w, h, 11, live ? PAL.butter : PAL.paper, 2);
+    ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5.5, 0, 7); this.fillStroke(RULE_COLOR[rules[0].id], 1.4);
+    // 强度小点：实心 = 当前强度；有 Boss 变化时第 3 个点换成珊瑚色
+    [0, 1, 2].forEach(k => {
+      ctx.beginPath(); ctx.arc(x + 24 + nameW + 6 + 3 + k * 7, y + h / 2, 2.6, 0, 7);
+      ctx.fillStyle = k < lv ? (boss && k === 2 ? PAL.coral : PAL.ink2) : PAL.track; ctx.fill();
+    });
+    this.label(name, x + 24, y + h / 2 + 0.5, { size: 12, weight: 800, align: 'left' });
+    this.label(hint, x + 24 + nameW + 6 + dotsW, y + h / 2 + 0.5, { size: 10.5, weight: 600, color: PAL.ink2, align: 'left' });
+    ctx.restore();
   }
 
   /* ------------------------------ 物品 ------------------------------ */
@@ -1915,7 +2029,7 @@ export class Renderer implements GardenKit {
   private drawItemShadows(items: PondItem[]): void {
     const { ctx } = this;
     items.forEach(it => {
-      if (it.state !== 'pond') return;
+      if (it.state !== 'pond' || this.beltFade(it) < 1) return;
       ctx.save();
       ctx.translate(it.x, it.y);
       ctx.sprite('fx/shadow', { scale: it.r / REF_R });
@@ -1938,8 +2052,34 @@ export class Renderer implements GardenKit {
     });
   }
 
+  /** 传送带：水道两端流出池塘的物品按露出的多少渐隐（池外的部分不画） */
+  private beltFade(it: PondItem): number {
+    if (it.lane < 0 || it.state !== 'pond') return 1;
+    const P = CONFIG.pond;
+    const d = Math.min(it.x - P.x0, P.x1 - it.x);
+    return clamp01((d + it.r * 0.1) / (it.r * 1.1));
+  }
+
   private drawItem(it: PondItem): void {
     if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash') return;
+    const fade = this.beltFade(it);
+    if (fade <= 0) return;
+    if (fade < 1) {
+      // 只有正从水道两端进出的几只才加矩形遮罩，裁掉伸出池框的部分
+      const { ctx } = this;
+      const P = CONFIG.pond;
+      const a = ctx.globalAlpha;
+      ctx.pushClip(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
+      ctx.globalAlpha = a * fade;
+      this.drawItemBody(it);
+      ctx.globalAlpha = a;
+      ctx.popClip();
+      return;
+    }
+    this.drawItemBody(it);
+  }
+
+  private drawItemBody(it: PondItem): void {
     const { ctx, game } = this;
     const fx = this.fxOf(it);
     // 过关收尾时池里团子原地蹦跳欢呼；狂热中也换上开心脸
@@ -1971,6 +2111,13 @@ export class Renderer implements GardenKit {
       ctx.scale(s * moveScale * flyStretch, s * moveScale / flyStretch);
       ctx.rotate(-flyAngle + sway * 0.35);
     } else {
+      // 碰壁 Q 弹：沿墙面法线方向压扁、切向鼓起（体积守恒），弹簧衰减回原形
+      const wq = REDUCED || it.state !== 'pond' ? 0 : spring(fx.wallT, fx.wallAmp);
+      if (Math.abs(wq) > 0.002) {
+        ctx.rotate(fx.wallAng);
+        ctx.scale(1 - wq, 1 + wq);
+        ctx.rotate(-fx.wallAng);
+      }
       ctx.rotate(sway);
       ctx.scale(s * moveScale * (1 + q), s * moveScale * (1 - q));
     }
@@ -1990,7 +2137,9 @@ export class Renderer implements GardenKit {
     else if (k === 'puffer') this.drawBombDoll(it);
     else if (k === 'star') this.drawClockItem(it);
     else if (k === 'bubble') this.drawBubble(it);
+    else if (k === 'firefly') this.ruleView.drawFirefly(it.r, it.phase);
     if (k === 'doll' && (it.honey || it.magnet) && !game.inFog(it)) this.drawTraitBadge(it);
+    if (it.frozen) this.ruleView.drawItemOverlay(it);
     ctx.restore();
   }
 
@@ -3007,6 +3156,12 @@ export class Renderer implements GardenKit {
     const rows: (IntroRow | null)[] = [
       tip,
       mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: MODS[mod].desc } : null,
+      // 章节规则：第一次见到写成「新规则」+ 怎么用；之后写本章规则 + 玩法（Boss 关写 Boss 变化）
+      ...game.rules.map((r): IntroRow => ({
+        icon: { kind: 'dot', color: RULE_COLOR[r.id] },
+        head: game.ruleFirst ? `新规则「${RULES[r.id].name}」` : `本章规则「${RULES[r.id].name}」`,
+        text: game.ruleFirst ? `${RULES[r.id].desc}` : r.boss ? `Boss：${RULES[r.id].bossDesc}` : RULES[r.id].desc,
+      })),
       fresh.length ? { icon: { kind: 'doll', id: fresh[0] }, head: '新朋友', text: this.freshText(fresh) } : null,
       teach ? { icon: { kind: 'prop', id: teach }, head: `新道具「${PROPS[teach].name}」`, text: PROPS[teach].desc } : null,
       game.introNote ? { icon: { kind: 'dot', color: PAL.gold }, head: '开局礼物', text: game.introNote } : null,
@@ -3399,6 +3554,7 @@ export class Renderer implements GardenKit {
       this.label(first >= unlock ? `通关第 ${first} 关后开启` : `本章星星 ${got} / ${n * 3}`, 12, 15,
         { size: 11.5, weight: 700, color: PAL.ink2 });
       ctx.restore();
+      this.drawChapterRulePill(ch, y, first >= unlock);
     });
     nodes.forEach(n => at(n, () => {
       const { r } = n;

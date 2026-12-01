@@ -43,6 +43,9 @@ export const CONFIG = {
   roamSpeedMax: 48,          // 团子最大巡航速度 px/s
   roamArriveDist: 12,        // 到达航点判定半径 px
   roamTurnRate: 2.8,         // 转向平滑插值速率
+  separateGap: 0.6,          // 团子软分离：两只中心距小于 (r1 + r2) × 该值时轻推开（允许半贴脸，不硬弹；0 = 关闭。0.85 时冰面/夜晚/Boss 关谨慎型胜率掉 5~10 个百分点，0.6 与关闭时基本持平）
+  separateRate: 3,           // 团子软分离：每秒最多推开 (允许距离 × 该值) px，越小越柔
+  wallBumpMinSpd: 14,        // 碰壁 Q 弹：撞墙速度低于该值 px/s 不触发表现（贴墙蹭动不抖）
   // —— 以下为 Cocos 版新增规则的调参（原型没有） ——
   comboWindow: 7,            // 连击时间窗：上一次消除后多少秒内再消除算连击
   comboMultMax: 5,           // 连击计分倍率上限
@@ -94,7 +97,7 @@ export const CONFIG = {
 
 /* ============================== 物品与关卡 ============================== */
 
-export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble';
+export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly';
 export type Rarity = 'common' | 'rare' | 'legend';
 export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unicorn'
   // 第 2 章起按章节登场的团子（见 CHAPTER_ROSTERS）
@@ -103,7 +106,7 @@ export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unico
   | 'onion' | 'carrot' | 'cucumber' | 'eggplant' | 'donut' | 'cookie' | 'pineapple' | 'pomegranate'
   | 'tangyuan' | 'matcha' | 'persimmon' | 'mushroom' | 'octopus2' | 'durian' | 'melon'
   | 'lotus' | 'pumpkin' | 'broccoli' | 'kiwi' | 'chestnut' | 'coconut';
-export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble';
+export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly';
 
 /** 物品类型定义 */
 export interface ItemType {
@@ -166,6 +169,7 @@ export const ITEMS: Record<ItemId, ItemType> = {
   star:       { kind: 'star',   name: '时钟星',   weight: 0.8 },
   wild:       { kind: 'wild',   name: '万能团子', weight: 1.0, score: 150 },
   bubble:     { kind: 'bubble', name: '弹弹泡',   weight: 1.0 },
+  firefly:    { kind: 'firefly', name: '萤火虫',  weight: 0.8 },
 };
 
 /** 可凑三的团子 id（不含万能） */
@@ -403,6 +407,101 @@ export const MODS: Record<ModId, ModDef> = {
   fog:     { name: '迷雾',     desc: '深水区起雾了，钩上来才知道是谁',   gentle: false },
 };
 
+/* ============================ 章节规则 ============================ */
+/** 章节规则 ID：传送带 / 冰面 / 夜晚 / 双钩 */
+export type RuleId = 'belt' | 'ice' | 'night' | 'twin';
+
+/** 规则遍历顺序（也是第 2~5 章的登场顺序） */
+export const RULE_IDS: RuleId[] = ['belt', 'ice', 'night', 'twin'];
+
+/** 一关生效的一条规则：id 规则，lv 强度 1~3，boss 是否开启 Boss 变化 */
+export interface LevelRule { id: RuleId; lv: number; boss: boolean }
+
+/** 规则说明文字：name 名称，desc 一句话玩法，teach 第一次见到时的提示，bossDesc Boss 变化说明 */
+export interface RuleDef { name: string; desc: string; teach: string; bossDesc: string }
+
+/** 规则注册表 */
+export const RULES: Record<RuleId, RuleDef> = {
+  belt:  { name: '传送带', desc: '团子沿水道流动，上层有空隙才抓得到下层', teach: '看准上层的空隙再放钩', bossDesc: '每隔几秒水道一起反向' },
+  ice:   { name: '冰面',   desc: '钩子擦边碰到的东西会被推开滑走',     teach: '擦着石头边放钩，能把它推开', bossDesc: '有一组团子被冻住，碰一下才碎冰' },
+  night: { name: '夜晚',   desc: '只看得见钩子下的光柱，团子会定时闪光', teach: '抓到萤火虫能照亮整个池塘', bossDesc: '炸弹团子不再闪光' },
+  twin:  { name: '双钩',   desc: '点左半屏放左钩，点右半屏放右钩',     teach: '两钩能同时下水，槽里记得留空位', bossDesc: '每 20 秒两个钩子交换位置' },
+};
+
+/**
+ * 规则调参：数组按强度 1~3 取值（用 ruleLv 读取）。改数值后用 tools/balance-sim.ts --rule 复核胜率。
+ * 与 CONFIG 分开放，CONFIG 只放标量，模拟工具的 --set 才能覆盖
+ */
+export const RULE_CFG = {
+  belt: {
+    lanes: [3, 3, 3],        // 水道条数（2 条时每条太挤，下层几乎抓不到，模拟胜率掉到 55% 以下）
+    speed: [28, 38, 56],     // 流速 px/s
+    gaps: [3, 2, 1],         // 最上层水道保证留出的空隙个数
+    gapW: 58,                // 每个空隙的长度 px（团子中心间距）
+    margin: 30,              // 水道在池塘左右两侧外延的长度 px（团子从这里流出再从另一侧流回）
+    bob: 3,                  // 团子在水道里上下浮动的幅度 px
+    flipEvery: 8,            // Boss 变化：每隔多少秒水道一起反向
+    flipWarn: 1,             // Boss 变化：反向前多少秒预警
+  },
+  ice: {
+    brush: [16, 14, 12],     // 擦边带宽 px：钩尖水平距离在抓取半径外这么宽的一圈里，算擦边推开
+    kick: [160, 200, 240],   // 擦边推出速度 px/s（再除以物品重量）
+    friction: [260, 200, 150], // 冰面摩擦减速 px/s²
+    turnMul: 0.4,            // 冰面上团子转向变慢的倍率（游起来会滑过头）
+    transfer: 0.7,           // 滑动物品撞到别的物品时传过去的速度比例
+    frozen: 3,               // Boss 变化：冻住几只团子（整组）
+  },
+  night: {
+    beam: [56, 40, 30],      // 光柱半宽 px
+    flashEvery: [4, 6, 8],   // 团子闪光周期秒数（万能团子、时钟星按 0.6 倍）
+    flashTime: 0.8,          // 每次闪光亮多久
+    fireflies: [2, 2, 1],    // 萤火虫个数
+    lightTime: [5, 3.5, 3],  // 抓到萤火虫照亮全池的秒数
+    openLight: 2,            // 本章第 1 关开局先亮几秒，让玩家看清池塘
+  },
+  twin: {
+    centers: [104, 271],     // 左右钩的摆动中心 x
+    amp: 66,                 // 摆动幅度 px（两钩在中间略有交叠，正中的团子两边都够得着）
+    swingMul: [0.8, 0.9, 1.0], // 摆速倍率（相对本关 swing）
+    rightMul: [1, 1, 1.1],   // 右钩额外的摆速倍率
+    swap: true,              // Boss 变化开关：两钩定时交换位置
+    swapEvery: 20,           // Boss 变化：每隔多少秒交换一次
+    swapTime: 1,             // Boss 变化：交换时沿滑轨滑过去的秒数（期间不能放钩）
+    goalPlus: 0,             // 组数关目标加几组（双钩出手快）
+    timeMinus: 0,            // 限时减几秒
+  },
+};
+
+/** 按规则强度取一个分级参数 */
+export const ruleLv = (rule: LevelRule, arr: number[]): number => arr[Math.max(1, Math.min(arr.length, rule.lv)) - 1];
+
+/**
+ * 第 6 章回顾关第 26~29 关各用哪条规则（3 级）。
+ * 传送带放在喘息关：第 27 关是订单关、障碍又多，传送带下模拟胜率只有 10%，订单关换成冰面
+ */
+export const REVIEW_RULES: RuleId[] = ['belt', 'ice', 'night', 'twin'];
+
+/**
+ * 第 30 关（最终 Boss）叠加的两条规则。
+ * 冰面 + 夜晚：模拟胜率约 53%。传送带 + 夜晚只有 3%（障碍多时水道被堵，夜里又看不清空隙），不用
+ */
+export const FINAL_RULES: LevelRule[] = [{ id: 'ice', lv: 3, boss: false }, { id: 'night', lv: 3, boss: false }];
+
+/**
+ * 每关的章节规则（第 1~5 关没有规则）：
+ *  - 第 2~5 章各一条规则，章内强度 1 / 1 / 2 / 3，第 5 关（Boss 关）在 3 级上再开 Boss 变化
+ *  - 第 6 章回顾：前 4 关按 REVIEW_RULES 各用一条 3 级规则，第 30 关按 FINAL_RULES 两条叠加
+ */
+export const LEVEL_RULES: LevelRule[][] = Array.from({ length: 30 }, (_, i): LevelRule[] => {
+  const ch = Math.floor(i / 5), p = i % 5;
+  if (ch === 0) return [];
+  if (ch <= RULE_IDS.length) {
+    return [{ id: RULE_IDS[ch - 1], lv: p < 2 ? 1 : p === 2 ? 2 : 3, boss: p === 4 }];
+  }
+  if (p < REVIEW_RULES.length) return [{ id: REVIEW_RULES[p], lv: 3, boss: false }];
+  return FINAL_RULES.map(r => ({ ...r }));
+});
+
 /** 订单行：指定款要消除几组 */
 export interface OrderLine { id: DollId; n: number }
 
@@ -435,6 +534,8 @@ export interface LevelDef {
   magnets?: number;
   /** 订单干扰：订单外的团子多 1 组，平时偏爱浅水区（槽位吃紧时仍以上浮辅助为准） */
   distract?: boolean;
+  /** 本局生效的章节规则（由 buildLevel 按 LEVEL_RULES 填入；LEVELS 模板里不写） */
+  rules?: LevelRule[];
 }
 
 /*
@@ -642,12 +743,17 @@ export const LEVELS: LevelDef[] = [
 /** 按稀有度分层的生成高度区间（适配缩高后的池塘 y1=512） */
 const SPAWN_BANDS: Record<string, [number, number]> = {
   common: [257, 371], rare: [367, 474], legend: [434, 488],
-  rock: [340, 488], puffer: [295, 443], star: [259, 398], wild: [367, 470], bubble: [280, 460],
+  rock: [340, 488], puffer: [295, 443], star: [259, 398], wild: [367, 470], bubble: [280, 460], firefly: [300, 470],
 };
 /** 各类物品半径区间 */
 const SIZE_RANGE: Record<string, [number, number]> = {
   common: [16, 20], rare: [17, 22], legend: [22, 25],
-  rock: [18, 22], puffer: [16, 20], star: [12, 13], wild: [17, 20], bubble: [17, 21],
+  rock: [18, 22], puffer: [16, 20], star: [12, 13], wild: [17, 20], bubble: [17, 21], firefly: [12, 13],
+};
+/** 传送带：各类物品进各条水道的权重（下标 = 上 / 中 / 下；越稀有越偏深处） */
+const BELT_LANE_PREF: Record<string, number[]> = {
+  common: [5, 3, 2], rare: [2, 4, 4], legend: [0, 3, 7],
+  rock: [0, 1, 9], puffer: [1, 4, 5], star: [5, 3, 2], wild: [3, 4, 3], bubble: [2, 4, 4], firefly: [3, 4, 3],
 };
 
 /* ================================ 实体 ================================ */
@@ -690,6 +796,14 @@ export class PondItem {
   magnet = false;
   /** 闪光团子：这款在乐园里合到 3 级后才会出现，消除得分翻倍、带回 2 级团子 */
   shiny = false;
+  /** 传送带：所在水道（-1 = 不在水道上，按原来的方式漫游） */
+  lane = -1;
+  /** 冰面：被擦边推开后的滑动速度 px/s（都为 0 = 没在滑） */
+  sx = 0; sy = 0;
+  /** 冰面 Boss：被冻在冰块里（钩子碰到或被撞到只碎冰） */
+  frozen = false;
+  /** 夜晚：自己闪光的相位（秒）。由 phase 推出，不额外消耗随机数，保证没有规则的关卡随机序列不变 */
+  flashPhase: number;
   private rng: Rng;
 
   constructor(typeId: ItemId, x: number, y: number, r: number, rng: Rng = Math.random) {
@@ -706,7 +820,11 @@ export class PondItem {
     this.blink = rand(0, 3);
     this.swimSpd = rand(CONFIG.roamSpeedMin, CONFIG.roamSpeedMax);
     this.pauseT = rand(0, 0.35);
+    this.flashPhase = this.phase * 1.7;
   }
+
+  /** 冰面滑动中 */
+  get sliding(): boolean { return this.sx !== 0 || this.sy !== 0; }
 
   /** 是否为可全图漫游的团子（普通团子或万能团子） */
   isRoamer(): boolean {
@@ -757,16 +875,20 @@ export class PondItem {
     this.y = this.ay + Math.sin(t * this.driftSpd * 1.3 + this.phase * 2) * 4;
   }
 
-  /** 每帧更新全图漫游轨迹（非漫游物品退化为原地漂浮） */
-  roam(dt: number, t: number, pond: PondRect): void {
+  /** 每帧更新全图漫游轨迹（非漫游物品退化为原地漂浮）；turnMul 为转向速率倍率（冰面上变慢，游起来会滑过头） */
+  /**
+   * 每帧更新全图漫游轨迹（非漫游物品退化为原地漂浮）；turnMul 为转向速率倍率（冰面上变慢，游起来会滑过头）。
+   * 返回本帧撞墙信息（墙面法线 + 撞击速度），没撞墙返回 null；只用于表现，不改变原有反弹逻辑
+   */
+  roam(dt: number, t: number, pond: PondRect, turnMul = 1): WallBump | null {
     if (this.driftAmp <= 0) {
       this.x = this.ax;
       this.y = this.ay;
-      return;
+      return null;
     }
     if (!this.isRoamer()) {
       this.drift(t);
-      return;
+      return null;
     }
     if (!this.hasWaypoint) this.pickWaypoint(pond);
 
@@ -795,7 +917,7 @@ export class PondItem {
         const spd = this.swimSpd * arrive;
         const dvx = (dx / dist) * spd;
         const dvy = (dy / dist) * spd;
-        const steer = Math.min(1, dt * CONFIG.roamTurnRate);
+        const steer = Math.min(1, dt * CONFIG.roamTurnRate * turnMul);
         this.mvx += (dvx - this.mvx) * steer;
         this.mvy += (dvy - this.mvy) * steer;
       }
@@ -803,17 +925,26 @@ export class PondItem {
 
     this.ax += this.mvx * dt;
     this.ay += this.mvy * dt;
-    if (this.ax < x0) { this.ax = x0; this.mvx = Math.abs(this.mvx) * 0.5; }
-    else if (this.ax > x1) { this.ax = x1; this.mvx = -Math.abs(this.mvx) * 0.5; }
-    if (this.ay < y0) { this.ay = y0; this.mvy = Math.abs(this.mvy) * 0.5; }
-    else if (this.ay > y1) { this.ay = y1; this.mvy = -Math.abs(this.mvy) * 0.5; }
+    // 碰壁：夹回边界并反向减速；记下撞得最狠的那面墙给表现层做 Q 弹
+    let bump: WallBump | null = null;
+    const hit = (nx: number, ny: number, spd: number): void => {
+      if (spd >= CONFIG.wallBumpMinSpd && spd > (bump?.spd ?? 0)) bump = { nx, ny, spd };
+    };
+    if (this.ax < x0) { hit(1, 0, -this.mvx); this.ax = x0; this.mvx = Math.abs(this.mvx) * 0.5; }
+    else if (this.ax > x1) { hit(-1, 0, this.mvx); this.ax = x1; this.mvx = -Math.abs(this.mvx) * 0.5; }
+    if (this.ay < y0) { hit(0, 1, -this.mvy); this.ay = y0; this.mvy = Math.abs(this.mvy) * 0.5; }
+    else if (this.ay > y1) { hit(0, -1, this.mvy); this.ay = y1; this.mvy = -Math.abs(this.mvy) * 0.5; }
 
     const bobX = Math.sin(t * this.driftSpd + this.phase) * 2.5;
     const bobY = Math.sin(t * this.driftSpd * 1.3 + this.phase * 2) * 2.5;
     this.x = Math.max(pond.x0 + this.r, Math.min(pond.x1 - this.r, this.ax + bobX));
     this.y = Math.max(pond.y0 + this.r, Math.min(pond.y1 - this.r, this.ay + bobY));
+    return bump;
   }
 }
+
+/** 团子撞墙信息：墙面法线（指向池内）与撞击速度 px/s */
+export interface WallBump { nx: number; ny: number; spd: number }
 
 export type ClawStateName = 'SWING' | 'DROP' | 'CLOSE' | 'RISE' | 'STUN';
 
@@ -837,7 +968,23 @@ export interface ClawState {
   aimX: number | null;
   /** 本次摆动已持续的秒数（反应补偿只回看这段轨迹，不跨越上一钩） */
   swingAge: number;
+  /** 摆动中心 x / 摆幅 px / 摆速倍率（单钩为屏幕正中、CONFIG 摆幅、1 倍；双钩各管半个池塘） */
+  cx: number; amp: number; speedMul: number;
+  /** 冰面：本次下落已经擦边推开过的物品（同一只不重复推；回到摆动时清空） */
+  brushed: PondItem[];
 }
+
+/** 新建一个待机的钩子 */
+function newClaw(cx = CONFIG.W / 2, amp = CONFIG.clawSwingAmplitude, speedMul = 1, swingT = 0): ClawState {
+  return {
+    state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY,
+    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
+    aimX: null, swingAge: 0, cx, amp, speedMul, brushed: [],
+  };
+}
+
+/** 规则特效事件的种类（表现层播粒子与音效） */
+export type RuleFx = 'beltWarn' | 'beltFlip' | 'iceKick' | 'iceHit' | 'iceBreak' | 'firefly' | 'twinSwap';
 
 /* ================================ 事件 ================================ */
 
@@ -845,7 +992,8 @@ export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminat
   | 'star' | 'tick' | 'win' | 'fail' | 'rock' | 'splash' | 'starPop'
   | 'tap' | 'coin' | 'power' | 'shuffle' | 'wand' | 'hammer' | 'rescue' | 'pairHint' | 'progressHit'
   | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash'
-  | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny';
+  | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny'
+  | 'beltWarn' | 'iceKick' | 'iceClink' | 'iceBreak' | 'firefly' | 'twinSwap';
 
 /** 槽位消除时的单只团子 */
 export interface MergePoint { x: number; y: number; item: PondItem }
@@ -859,6 +1007,8 @@ export type GameEvent =
   | { type: 'burst'; preset: 'puffer' | 'clock' | 'land' | 'winConfetti' | 'winHearts' | 'revive' | 'hammer' | 'wand' | 'bubble' | 'honey'; x: number; y: number; item?: PondItem }
   | { type: 'ring'; preset: 'puffer' | 'clock' | 'hammer' | 'magnet' | 'bubble'; x: number; y: number }
   | { type: 'ripple'; x: number; y: number }
+  /** 团子撞墙：沿墙面法线 (nx, ny) 挤扁回弹，spd 为撞击速度 */
+  | { type: 'wallBump'; item: PondItem; nx: number; ny: number; spd: number }
   | { type: 'text'; style: 'score' | 'scoreBig' | 'combo' | 'rock' | 'time' | 'boom'; x: number; y: number; text: string }
   | { type: 'hookHit'; item: PondItem }
   | { type: 'slotKick'; idx: number }
@@ -869,6 +1019,7 @@ export type GameEvent =
   | { type: 'clear' }
   | { type: 'toast'; text: string }
   | { type: 'prop'; id: PropId }
+  | { type: 'rule'; fx: RuleFx; x: number; y: number }
   | { type: 'scene'; scene: SceneName };
 
 export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy' | 'garden';
@@ -1019,11 +1170,27 @@ export class ClawGame {
   pondT = 0;
   /** 顿帧剩余秒数：期间逻辑时间放慢到 8% */
   hitStop = 0;
-  claw: ClawState = {
-    state: 'SWING', swingT: 0, x: CONFIG.W / 2, y: CONFIG.clawHomeY,
-    openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
-    aimX: null, swingAge: 0,
-  };
+  /** 本局的钩子（平时 1 个；双钩规则下左右 2 个，claws[0] 是左钩） */
+  claws: ClawState[] = [newClaw()];
+  /** 第一个钩子（单钩关卡就是唯一的钩子；表现层和测试沿用这个入口） */
+  get claw(): ClawState { return this.claws[0]; }
+
+  /* ---------------------------- 章节规则状态 ---------------------------- */
+  /** 调试 / 模拟用：指定之后每局的规则（undefined = 按关卡配置，[] = 不要规则） */
+  forceRule: LevelRule[] | undefined = undefined;
+  /** 传送带：本局水道中心 y（没有传送带时为空） */
+  beltLanes: number[] = [];
+  /** 传送带：每条水道的流向（1 = 向右，-1 = 向左） */
+  beltDirs: number[] = [];
+  /** 传送带 Boss：距离下次反向的秒数 */
+  beltFlipT = 0;
+  /** 夜晚：萤火虫照亮全池的剩余秒数 */
+  lightT = 0;
+  /** 双钩 Boss：距离下次交换的秒数 / 交换动画进度（< 1 表示正在交换） */
+  twinSwapT = 0;
+  twinSwapK = 1;
+  /** 是否本章第一次见到这条规则（开局弹框显示规则卡、池塘里画教学提示） */
+  ruleFirst = false;
 
   /** 本局生效的关卡定义 */
   private active: LevelDef = LEVELS[0];
@@ -1126,6 +1293,21 @@ export class ClawGame {
   private markPropSeen(id: PropId): void {
     const seen = this.propSeen;
     if (!seen.includes(id)) this.storage.setItem('tt_propSeen', JSON.stringify([...seen, id]));
+  }
+  /** 已经见过的章节规则（第一次见到时开局弹框显示规则卡） */
+  get rulesSeen(): RuleId[] {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_rules_seen') ?? '[]') as unknown;
+      return Array.isArray(raw) ? raw.filter((id): id is RuleId => RULE_IDS.includes(id as RuleId)) : [];
+    } catch {
+      return [];
+    }
+  }
+  /** 记下见过的规则 */
+  private markRulesSeen(ids: RuleId[]): void {
+    const seen = this.rulesSeen;
+    const add = ids.filter(id => !seen.includes(id));
+    if (add.length) this.storage.setItem('tt_rules_seen', JSON.stringify([...seen, ...add]));
   }
   /** 同一关的连败记录 */
   private get streak(): StreakRec {
@@ -1488,6 +1670,32 @@ export class ClawGame {
 
   /** 本局生效的关卡定义（团子配比每局随机，连败保护可能再放宽） */
   get level(): LevelDef { return this.active; }
+  /** 本局生效的章节规则 */
+  get rules(): LevelRule[] { return this.active.rules ?? []; }
+  /** 本局有没有某条规则（有则返回它） */
+  rule(id: RuleId): LevelRule | undefined { return this.rules.find(r => r.id === id); }
+  /** 夜晚：这只物品此刻看不看得见（光柱内 / 自己在闪光 / 萤火虫照亮 / 槽里差一只的款）；没有夜晚规则时都看得见 */
+  isLit(it: PondItem): boolean {
+    const night = this.rule('night');
+    if (!night || it.state !== 'pond' || this.lightT > 0) return true;
+    const beam = ruleLv(night, RULE_CFG.night.beam);
+    if (this.claws.some(c => Math.abs(it.x - c.x) < beam + it.r * 0.5)) return true;
+    if (this.flashOn(it)) return true;
+    return this.magnetTypes().has(it.typeId);
+  }
+  /** 夜晚：这只物品此刻是否在自己闪光（Boss 关炸弹不闪；萤火虫一直亮） */
+  flashOn(it: PondItem): boolean {
+    const night = this.rule('night');
+    if (!night) return false;
+    const k = it.type.kind;
+    if (k === 'firefly') return true;
+    if (k === 'puffer' && night.boss) return false;
+    if (k === 'rock' || k === 'bubble') return false;
+    const every = ruleLv(night, RULE_CFG.night.flashEvery) * (k === 'wild' || k === 'star' ? 0.6 : 1);
+    return (this.pondT + it.flashPhase) % every < RULE_CFG.night.flashTime;
+  }
+  /** 夜晚：此刻全池被照亮的程度 0~1（萤火虫照亮时为 1，最后 0.6 秒渐暗） */
+  get lightK(): number { return Math.min(1, this.lightT / 0.6); }
   /** 涨潮中：团子集体浮在浅水区（每个周期的最后 tideUpTime 秒） */
   get tideUp(): boolean {
     return this.mod === 'tide' && this.modT % CONFIG.tidePeriod >= CONFIG.tidePeriod - CONFIG.tideUpTime;
@@ -1516,7 +1724,7 @@ export class ClawGame {
   }
   /** 池塘中是否存在石头、炸弹团子或弹弹泡这类障碍物（清障锤能敲掉） */
   hasObstacles(): boolean {
-    return this.items.some(it => it.state === 'pond' && ClawGame.isObstacle(it));
+    return this.items.some(it => it.state === 'pond' && (ClawGame.isObstacle(it) || it.frozen));
   }
   /** 是否为清障锤能敲掉、洗牌时沉底的障碍物 */
   static isObstacle(it: PondItem): boolean {
@@ -1706,13 +1914,32 @@ export class ClawGame {
     else this.startLevel(this.levelIdx);
   }
 
+  /** 本局的章节规则：每日挑战不带规则；连败保护时强度降 1 级、关掉 Boss 变化 */
+  private rulesFor(idx: number): LevelRule[] {
+    const raw = this.forceRule ?? (this.daily ? [] : LEVEL_RULES[idx] ?? []);
+    return this.eased ? raw.map(r => ({ ...r, lv: Math.max(1, r.lv - 1), boss: false })) : raw.map(r => ({ ...r }));
+  }
+
+  /** 双钩：组数关目标加几组、限时减几秒（双钩出手快） */
+  private withTwin(lv: LevelDef): LevelDef {
+    const twin = lv.rules?.find(r => r.id === 'twin');
+    if (!twin) return lv;
+    const { goalPlus, timeMinus } = RULE_CFG.twin;
+    const goal: LevelGoal = lv.goal.type === 'groups' ? { ...lv.goal, n: lv.goal.n + goalPlus } : lv.goal;
+    return { ...lv, goal, time: lv.time - timeMinus };
+  }
+
   /** 生成本局生效的关卡：随机出团子配比；同一关连败后加时并去掉一款团子 */
   private buildLevel(idx: number): LevelDef {
     // 只从本章名单里抽；章节头两关优先让本章新团子露面
     const fresh = idx % CHAPTER_LEVELS < 2 ? newDollsOf(idx) : [];
-    const base: LevelDef = { ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng, rosterOf(idx), fresh) };
     const { lv, n } = this.streak;
     this.eased = !this.daily && lv === idx && n >= CONFIG.streakEaseFrom;
+    const rules = this.rulesFor(idx);
+    const base: LevelDef = this.withTwin({
+      ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng, rosterOf(idx), fresh),
+      ...(rules.length ? { rules } : {}),
+    });
     if (!this.eased) return base;
     type Dolls = Partial<Record<DollId, number>>;
     const groupsOf = (d: Dolls) => DOLL_IDS.reduce((sum, id) => sum + Math.floor((d[id] ?? 0) / 3), 0);
@@ -1757,6 +1984,7 @@ export class ClawGame {
   /** 抽本局词条：连败保护与喘息关只出温和的，且不与上一局相同 */
   private pickMod(idx: number, lv: LevelDef): ModId | null {
     if (this.forceMod !== undefined) return this.forceMod;
+    if (lv.rules?.length) return null;   // 有章节规则的关不再抽随机词条，免得两种规则叠在一起
     if (this.daily) return MOD_IDS[Math.floor(this.rng() * MOD_IDS.length)];   // 每日挑战不看上一局，保证同一天词条一致
     if (idx + 1 < CONFIG.modFromLevel) return null;
     const gentleOnly = this.eased || lv.kind === 'breather';
@@ -1816,9 +2044,11 @@ export class ClawGame {
     this.powerLeft = bonus.power;
     this.slipBanner = 0;
     this.hitStop = 0;
-    Object.assign(this.claw, { state: 'SWING', grabbed: null, buddy: null, openAngle: 1, slipAtY: null, tremble: false, powered: false, aimX: null, swingAge: 0 });
+    this.setupClaws(lv);
+    this.setupBelt();
+    this.lightT = 0;
 
-    // 生成物品：位置随机采样 + 碰撞排斥
+    // 生成物品：位置随机采样 + 碰撞排斥（传送带关改为按水道排队，见 placeOnBelt）
     const P = CONFIG.pond;
     const spawnOne = (typeId: ItemId, bandKey: string) => {
       const [y0, y1] = SPAWN_BANDS[bandKey];
@@ -1836,8 +2066,10 @@ export class ClawGame {
     (Object.keys(lv.dolls) as DollId[]).forEach(typeId => {
       Array.from({ length: lv.dolls[typeId] ?? 0 }).forEach(() => spawnOne(typeId, ITEMS[typeId].rarity as string));
     });
+    const night = lv.rules?.find(r => r.id === 'night');
     const extras: [ItemId, number][] = [
       ['rock', lv.rocks], ['puffer', lv.puffers], ['star', lv.stars], ['wild', lv.wilds], ['bubble', lv.bubbles ?? 0],
+      ['firefly', night ? ruleLv(night, RULE_CFG.night.fireflies) : 0],
     ];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
     // 蜂蜜 / 磁铁是团子身上的属性：从普通团子里随机挑，同一只不会两样都有
@@ -1845,6 +2077,13 @@ export class ClawGame {
     plain.slice(0, lv.honey ?? 0).forEach(it => { it.honey = true; });
     plain.slice(lv.honey ?? 0, (lv.honey ?? 0) + (lv.magnets ?? 0)).forEach(it => { it.magnet = true; });
     this.markShiny();
+    if (this.beltLanes.length) this.placeOnBelt();
+    this.markFrozen();
+    // 规则卡：本章第一次见到这条规则（看过就记下；每日挑战没有规则）
+    const ruleIds = this.rules.map(r => r.id);
+    this.ruleFirst = ruleIds.some(id => !this.rulesSeen.includes(id));
+    this.markRulesSeen(ruleIds);
+    if (night && this.ruleFirst) this.lightT = RULE_CFG.night.openLight;
 
     // 局内词条
     this.mod = this.pickMod(idx, lv);
@@ -1907,8 +2146,267 @@ export class ClawGame {
 
   /** 钩子是否正在干活（下落 / 闭合 / 拉升）或有团子正飞向槽位 */
   private hookBusy(): boolean {
-    const s = this.claw.state;
-    return s === 'DROP' || s === 'CLOSE' || s === 'RISE' || this.items.some(it => it.state === 'deliver');
+    return this.claws.some(c => c.state === 'DROP' || c.state === 'CLOSE' || c.state === 'RISE')
+      || this.items.some(it => it.state === 'deliver');
+  }
+
+  /* ------------------------------ 章节规则 ------------------------------ */
+  /** 开局摆好钩子：双钩规则下左右两个钩子反相摆动，否则一个钩子在正中 */
+  private setupClaws(lv: LevelDef): void {
+    const twin = lv.rules?.find(r => r.id === 'twin');
+    this.twinSwapK = 1;
+    if (!twin) {
+      this.claws = [newClaw()];
+      return;
+    }
+    const { centers, amp, swingMul, rightMul } = RULE_CFG.twin;
+    const mul = ruleLv(twin, swingMul);
+    this.claws = [
+      newClaw(centers[0], amp, mul, 0),
+      newClaw(centers[1], amp, mul * ruleLv(twin, rightMul), Math.PI),
+    ];
+    this.twinSwapT = RULE_CFG.twin.swapEvery;
+    this.twinSwapK = 1;
+  }
+
+  /** 传送带：按强度定水道条数和初始流向（上 → 中 ← 下 →） */
+  private setupBelt(): void {
+    const belt = this.rule('belt');
+    if (!belt) {
+      this.beltLanes = []; this.beltDirs = [];
+      return;
+    }
+    const n = ruleLv(belt, RULE_CFG.belt.lanes);
+    this.beltLanes = n >= 3 ? [292, 380, 468] : [314, 446];
+    this.beltDirs = this.beltLanes.map((_, i) => (i % 2 ? -1 : 1));
+    this.beltFlipT = RULE_CFG.belt.flipEvery;
+  }
+
+  /** 传送带一圈的长度（池塘宽 + 两侧外延） */
+  private get beltLoop(): { x0: number; len: number } {
+    const P = CONFIG.pond, m = RULE_CFG.belt.margin;
+    return { x0: P.x0 - m, len: P.x1 - P.x0 + m * 2 };
+  }
+
+  /**
+   * 传送带开局排队：物品按稀有度权重分进各条水道（好东西偏深处），每条水道里等间距排开；
+   * 最上层水道按强度留出 gaps 个空隙，空隙下方的下层团子才抓得到
+   */
+  private placeOnBelt(): void {
+    const belt = this.rule('belt');
+    if (!belt) return;
+    const lanes = this.beltLanes.length;
+    const pond = this.items.filter(it => it.state === 'pond');
+    const buckets: PondItem[][] = this.beltLanes.map(() => []);
+    // 加权分配：按权重算每条水道当前的「欠账」，谁欠得多先进谁
+    pond.forEach(it => {
+      const key = it.type.kind === 'doll' ? it.type.rarity ?? 'common' : it.typeId;
+      const pref = (BELT_LANE_PREF[key] ?? [1, 1, 1]).slice(0, 3);
+      const w = lanes === 2 ? [pref[0] + pref[1] * 0.5, pref[2] + pref[1] * 0.5] : pref;
+      const total = w.reduce((a, b) => a + b, 0) || 1;
+      const pick = w
+        .map((wi, i) => ({ i, score: (wi / total) * (pond.length / lanes) - buckets[i].length + this.rng() * 0.8 }))
+        .sort((a, b) => b.score - a.score)[0].i;
+      buckets[pick].push(it);
+    });
+    // 每条水道最多放得下的只数（留出空隙后）：上层放不下的往下挪，最下层放不下的往上挪
+    const { x0, len } = this.beltLoop;
+    const gap = RULE_CFG.belt.gapW;
+    const cap = (i: number) => Math.floor((len - (i === 0 ? ruleLv(belt, RULE_CFG.belt.gaps) * gap : 0)) / 34);
+    // 上层水道最多放平均数（上层太满就几乎没有空隙够到下层），多的往最下层匀
+    const avg = Math.ceil(pond.length / lanes);
+    if (buckets[0].length > avg) buckets[lanes - 1].push(...buckets[0].splice(avg));
+    // 每条放不下的挪到下一条（最下层的挪回最上层，上层的容量已经扣掉空隙）
+    buckets.forEach((b, i) => {
+      const over = b.splice(cap(i));
+      buckets[(i + 1) % lanes].push(...over);
+    });
+    buckets.forEach((b, i) => {
+      const items = shuffled(b, this.rng);
+      const gaps = i === 0 ? ruleLv(belt, RULE_CFG.belt.gaps) : 0;
+      // 一圈分成 items.length + gaps 份，空隙占的份额更宽
+      const unit = len / Math.max(1, items.length + gaps * (gap / 34));
+      const slots = Array.from({ length: items.length + gaps }, (_, k) => k);
+      // 空隙均匀插在队列里
+      const gapAt = new Set(Array.from({ length: gaps }, (_, g) => Math.floor(((g + 0.5) * slots.length) / Math.max(1, gaps))));
+      const start = this.rng() * len;
+      let pos = start, k = 0;
+      slots.forEach(s => {
+        if (gapAt.has(s)) { pos += unit * (gap / 34); return; }
+        const it = items[k++];
+        if (!it) return;
+        it.lane = i;
+        it.ax = x0 + (((pos % len) + len) % len);
+        it.ay = this.beltLanes[i];
+        it.x = it.ax; it.y = it.ay;
+        pos += unit;
+      });
+    });
+  }
+
+  /** 传送带：给一只回到池里的物品就近分配一条水道 */
+  private joinBelt(it: PondItem): void {
+    if (!this.beltLanes.length) return;
+    const lane = this.beltLanes
+      .map((y, i) => ({ i, d: Math.abs(y - it.ay) }))
+      .sort((a, b) => a.d - b.d)[0].i;
+    it.lane = lane;   // y 由 updateBeltItem 平滑滑到水道中心
+  }
+
+  /** 冰面 Boss：挑一款团子冻住一整组（3 只），保证碎冰后还能凑齐 */
+  private markFrozen(): void {
+    const ice = this.rule('ice');
+    if (!ice?.boss) return;
+    const kinds = DOLL_IDS.filter(id => this.items.filter(it => it.typeId === id).length >= 3);
+    const id = kinds[Math.floor(this.rng() * kinds.length)];
+    if (!id) return;
+    this.items.filter(it => it.typeId === id).slice(0, RULE_CFG.ice.frozen).forEach(it => { it.frozen = true; });
+  }
+
+  /** 冰面：碎冰（钩子碰到 / 被滑过来的东西撞到 / 清障锤） */
+  private breakIce(it: PondItem): void {
+    if (!it.frozen) return;
+    it.frozen = false;
+    this.emit({ type: 'rule', fx: 'iceBreak', x: it.x, y: it.y });
+    this.sfx('iceBreak');
+    this.buzz(20);
+  }
+
+  /** 冰面：下落途中擦边碰到的物品被推开滑走（不被抓）；炸弹被擦到也不爆 */
+  private iceBrush(c: ClawState): void {
+    const ice = this.rule('ice');
+    if (!ice) return;
+    const tipY = c.y + CONFIG.hookLen;
+    const reach = this.powerLeft > 0 ? CONFIG.powerReach : 0;
+    const band = ruleLv(ice, RULE_CFG.ice.brush) + reach;
+    const kick = ruleLv(ice, RULE_CFG.ice.kick);
+    this.items
+      .filter(it => it.state === 'pond' && !c.brushed.includes(it))
+      .forEach(it => {
+        // 按水平距离判断：正下方（会被抓的范围）不算擦边，只有钩子从旁边擦过、钩尖到了它的高度才算
+        const grab = it.r + 7 + reach;
+        const dx = Math.abs(it.x - c.x);
+        if (dx < grab || dx >= grab + band || tipY < it.y - it.r * 0.6 || tipY > it.y + it.r) return;
+        c.brushed.push(it);
+        if (it.frozen) { this.breakIce(it); return; }
+        // 往远离钩子的一侧推，稍微带一点往下
+        const dir = Math.sign(it.x - c.x) || (this.rng() < 0.5 ? -1 : 1);
+        const spd = kick / it.type.weight;
+        it.sx = dir * spd;
+        it.sy = spd * 0.18;
+        it.pauseT = 0;
+        this.emit({ type: 'rule', fx: 'iceKick', x: it.x, y: it.y });
+        this.sfx('iceKick');
+      });
+  }
+
+  /** 冰面：滑动中的物品按摩擦减速、碰壁反弹、撞到别的物品把速度传过去 */
+  private updateSlide(it: PondItem, dt: number): void {
+    const ice = this.rule('ice');
+    const P = CONFIG.pond;
+    const fr = ice ? ruleLv(ice, RULE_CFG.ice.friction) : 400;
+    const spd = Math.hypot(it.sx, it.sy);
+    const next = Math.max(0, spd - fr * dt);
+    if (next < 8) {
+      it.sx = 0; it.sy = 0;
+      it.resetRoam(P, 0.2, 0.5);
+      return;
+    }
+    it.sx *= next / spd; it.sy *= next / spd;
+    it.ax += it.sx * dt; it.ay += it.sy * dt;
+    const x0 = P.x0 + it.r + 4, x1 = P.x1 - it.r - 4, y0 = P.y0 + it.r + 4, y1 = P.y1 - it.r - 4;
+    if (it.ax < x0) { it.ax = x0; it.sx = Math.abs(it.sx) * 0.5; }
+    if (it.ax > x1) { it.ax = x1; it.sx = -Math.abs(it.sx) * 0.5; }
+    if (it.ay < y0) { it.ay = y0; it.sy = Math.abs(it.sy) * 0.5; }
+    if (it.ay > y1) { it.ay = y1; it.sy = -Math.abs(it.sy) * 0.5; }
+    it.x = it.ax; it.y = it.ay;
+    // 撞到别的物品：把一部分速度传过去（同一帧只撞第一个碰到的）
+    const hit = this.items.find(o => o !== it && o.state === 'pond' && dist2(o.ax, o.ay, it.ax, it.ay) < (o.r + it.r) ** 2);
+    if (!hit) return;
+    if (hit.frozen) {
+      this.breakIce(hit);
+    } else {
+      const k = RULE_CFG.ice.transfer / hit.type.weight;
+      hit.sx += it.sx * k; hit.sy += it.sy * k;
+      hit.pauseT = 0;
+    }
+    it.sx *= 1 - RULE_CFG.ice.transfer; it.sy *= 1 - RULE_CFG.ice.transfer;
+    // 推开一点，避免下一帧还重叠
+    const d = Math.sqrt(dist2(hit.ax, hit.ay, it.ax, it.ay)) || 1;
+    const push = (hit.r + it.r - d) + 1;
+    it.ax -= ((hit.ax - it.ax) / d) * push; it.ay -= ((hit.ay - it.ay) / d) * push;
+    this.emit({ type: 'rule', fx: 'iceHit', x: (it.x + hit.x) / 2, y: (it.y + hit.y) / 2 });
+    this.sfx('iceClink');
+  }
+
+  /** 传送带：沿水道匀速流动，流出一侧后从另一侧回来；水道中心线上下轻轻浮动 */
+  private updateBeltItem(it: PondItem): void {
+    const { x0, len } = this.beltLoop;
+    const belt = this.rule('belt');
+    if (!belt) return;
+    const v = ruleLv(belt, RULE_CFG.belt.speed) * (this.beltDirs[it.lane] ?? 1);
+    it.ax = x0 + (((it.ax - x0 + v * this.beltDt) % len) + len) % len;
+    // 上浮辅助：槽里正需要的款，上一条水道在它这个位置有空当就挤上去；不需要的往下一条沉
+    const to = it.lift > 0 ? it.lane - 1 : it.lift < 0 ? it.lane + 1 : -1;
+    if (to >= 0 && to < this.beltLanes.length && this.beltRoomAt(to, it)) it.lane = to;
+    // 换水道时 y 平滑滑过去，不瞬移
+    const ty = this.beltLanes[it.lane];
+    it.ay += (ty - it.ay) * Math.min(1, this.beltDt * 6);
+    it.x = it.ax;
+    it.y = it.ay + Math.sin(this.pondT * it.driftSpd * 1.6 + it.phase) * RULE_CFG.belt.bob;
+  }
+
+  /** 传送带：第 lane 条水道在 it 的位置附近有没有空当（前后各留一个身位） */
+  private beltRoomAt(lane: number, it: PondItem): boolean {
+    return !this.items.some(o => o !== it && o.state === 'pond' && o.lane === lane
+      && Math.abs(o.ax - it.ax) < o.r + it.r + 8);
+  }
+  /** 传送带这一帧的 dt（updateItems 里设置） */
+  private beltDt = 0;
+
+  /** 规则的计时：传送带 Boss 反向、萤火虫照亮倒计时、双钩 Boss 交换 */
+  private updateRules(dt: number): void {
+    this.lightT = Math.max(0, this.lightT - dt);
+    const belt = this.rule('belt');
+    if (belt?.boss) {
+      const before = this.beltFlipT;
+      this.beltFlipT -= dt;
+      const warn = RULE_CFG.belt.flipWarn;
+      if (before > warn && this.beltFlipT <= warn) {
+        this.emit({ type: 'rule', fx: 'beltWarn', x: CONFIG.W / 2, y: CONFIG.pond.y0 });
+        this.sfx('beltWarn');
+      }
+      if (this.beltFlipT <= 0) {
+        this.beltFlipT += RULE_CFG.belt.flipEvery;
+        this.beltDirs = this.beltDirs.map(d => -d);
+        this.emit({ type: 'rule', fx: 'beltFlip', x: CONFIG.W / 2, y: CONFIG.pond.y0 });
+      }
+    }
+    const twin = this.rule('twin');
+    if (twin?.boss && RULE_CFG.twin.swap && this.claws.length === 2) {
+      if (this.twinSwapK < 1) {
+        this.twinSwapK = Math.min(1, this.twinSwapK + dt / RULE_CFG.twin.swapTime);
+      } else {
+        this.twinSwapT -= dt;
+        // 两个钩子都在摆的时候才交换（不打断正在干活的钩子）
+        if (this.twinSwapT <= 0 && this.claws.every(c => c.state === 'SWING')) {
+          this.twinSwapT = RULE_CFG.twin.swapEvery;
+          this.twinSwapK = 0;
+          const [a, b] = this.claws;
+          [a.cx, b.cx] = [b.cx, a.cx];
+          this.emit({ type: 'rule', fx: 'twinSwap', x: CONFIG.W / 2, y: CONFIG.railY });
+          this.sfx('twinSwap');
+        }
+      }
+    }
+  }
+
+  /** 双钩：点击位置对应的钩子（交换中两个都不响应；单钩时就是唯一的钩子） */
+  private clawAt(x?: number): ClawState | null {
+    if (this.claws.length === 1) return this.claws[0];
+    if (this.twinSwapK < 1) return null;
+    const left = (x ?? CONFIG.W / 2) < CONFIG.W / 2;
+    return [...this.claws].sort((a, b) => (left ? a.cx - b.cx : b.cx - a.cx))[0];
   }
 
   /** 槽位吃紧时让池中同款与万能团子偏向浅水区、其余下沉（槽位变化后调用） */
@@ -1941,13 +2439,15 @@ export class ClawGame {
   resume(): void { this.paused = false; }
 
   /** 玩家点击（游戏中 = 放钩；暂停、开局说明弹框、时间已到、危机时刻、过关收尾期间不响应） */
-  tap(): void {
+  tap(x?: number): void {
     if (this.paused || this.intro) return;
-    if (this.scene === 'play' && this.claw.state === 'SWING' && this.timeLeft > 0 && this.crisisT <= 0 && this.clearT <= 0) {
-      this.claw.state = 'DROP';
-      this.claw.aimX = this.aimAssist();
-      this.sfx('drop');
-    }
+    if (this.scene !== 'play' || this.timeLeft <= 0 || this.crisisT > 0 || this.clearT > 0) return;
+    // 双钩：点左半屏放左钩、点右半屏放右钩；对应的钩子在忙就不响应
+    const c = this.clawAt(x);
+    if (!c || c.state !== 'SWING') return;
+    c.state = 'DROP';
+    c.aimX = this.aimAssist(c);
+    this.sfx('drop', this.claws.length > 1 ? Math.round(c.x) : undefined);
   }
 
   /** 某一水平位置放钩最先碰到的物品（与下落碰撞同一判定半径，不含强力钩加成） */
@@ -1955,6 +2455,16 @@ export class ClawGame {
     return this.items
       .filter(it => it.state === 'pond' && Math.abs(it.x - x) < it.r + 7)
       .reduce<PondItem | null>((top, it) => (!top || it.y < top.y ? it : top), null);
+  }
+
+  /** 钩子 c 摆到 swingT 相位时的 x */
+  private swingX(c: ClawState, swingT: number): number {
+    return c.cx + Math.sin(swingT) * c.amp;
+  }
+
+  /** 钩子 c 按当前位置反推摆动相位（恢复摆动时不瞬移） */
+  private resyncSwing(c: ClawState): void {
+    c.swingT = Math.asin(Math.max(-1, Math.min(1, (c.x - c.cx) / c.amp)));
   }
 
   /**
@@ -1966,13 +2476,12 @@ export class ClawGame {
    * 此刻正下方就是最高分目标时原地下落，不做任何修正。
    * @returns 吸附落点 x；无需吸附返回 null
    */
-  private aimAssist(): number | null {
-    const { claw } = this;
+  private aimAssist(claw: ClawState): number | null {
     const look = Math.min(CONFIG.aimGrace, claw.swingAge);
     if (look <= 0) return null;
-    // 迷雾里看不清是谁，不替玩家选（否则等于泄露迷雾下的信息）
+    // 迷雾里 / 夜里看不见的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
-      !!it && !this.inFog(it) && ['doll', 'star', 'wild'].includes(it.type.kind);
+      !!it && !this.inFog(it) && this.isLit(it) && !it.frozen && ['doll', 'star', 'wild', 'firefly'].includes(it.type.kind);
     const held = this.tray
       .filter((it): it is PondItem => !!it)
       .reduce((m, it) => m.set(it.typeId, (m.get(it.typeId) ?? 0) + 1), new Map<ItemId, number>());
@@ -1980,7 +2489,7 @@ export class ClawGame {
     // 按时间从近到远采样（约每 10ms 一个点），第 0 个是此刻位置
     const steps = Math.ceil(look / 0.01);
     const xs = [claw.x, ...Array.from({ length: steps }, (_, k) =>
-      CONFIG.W / 2 + Math.sin(claw.swingT - this.level.swing * look * (k + 1) / steps) * CONFIG.clawSwingAmplitude)];
+      this.swingX(claw, claw.swingT - this.level.swing * claw.speedMul * look * (k + 1) / steps))];
     const best = xs
       .map(x => ({ x, it: this.firstHitAt(x) }))
       .filter((c): c is { x: number; it: PondItem } => isTarget(c.it))
@@ -2217,6 +2726,8 @@ export class ClawGame {
         it.state = 'gone';
       });
       this.items = this.items.filter(x => x.state !== 'gone');
+      // 冰面 Boss：清障锤顺带敲碎冰块
+      this.items.filter(it => it.state === 'pond' && it.frozen).forEach(it => this.breakIce(it));
       this.shake = Math.max(this.shake, 10);
       this.hitStop = Math.max(this.hitStop, 0.08);
       this.buzz(40);
@@ -2438,8 +2949,8 @@ export class ClawGame {
 
   /* ------------------------------ 钩子 ------------------------------ */
   /** 下落中的碰撞检测：钩尖碰到第一个物品即命中 */
-  private hookCollide(): PondItem | null {
-    const { x, y } = this.claw;
+  private hookCollide(c: ClawState): PondItem | null {
+    const { x, y } = c;
     const tipY = y + CONFIG.hookLen;
     const reach = this.powerLeft > 0 ? CONFIG.powerReach : 0;
     // 磁吸关闭时也不做同款优先，只按离钩尖远近取
@@ -2463,8 +2974,13 @@ export class ClawGame {
   }
 
   /** 命中物品后的分流处理 */
-  private onHookHit(it: PondItem): void {
-    const claw = this.claw;
+  private onHookHit(claw: ClawState, it: PondItem): void {
+    if (it.frozen) {   // 冰封团子：只碎冰，这一钩算空钩
+      this.breakIce(it);
+      claw.state = 'RISE';
+      this.sfx('miss');
+      return;
+    }
     if (it.type.kind === 'puffer') {
       this.explodeAt(it);
       claw.state = 'STUN'; claw.stunT = CONFIG.stunTime;
@@ -2472,7 +2988,7 @@ export class ClawGame {
       return;
     }
     if (it.type.kind === 'bubble') {
-      this.bounceOff(it);
+      this.bounceOff(claw, it);
       return;
     }
     if (it.magnet) this.magnetPull(it);
@@ -2487,8 +3003,7 @@ export class ClawGame {
   }
 
   /** 弹弹泡：钩子被弹回去（短暂眩晕），泡泡自己被顶开一段 */
-  private bounceOff(bubble: PondItem): void {
-    const claw = this.claw;
+  private bounceOff(claw: ClawState, bubble: PondItem): void {
     claw.state = 'STUN'; claw.stunT = CONFIG.bubbleStun;
     claw.openAngle = 1;
     const P = CONFIG.pond;
@@ -2570,9 +3085,18 @@ export class ClawGame {
   }
 
   /** 物品被拉到顶后的分流：进槽 / 丢弃石头 / 加时间 */
-  private deliverItem(it: PondItem): void {
+  private deliverItem(it: PondItem, claw: ClawState = this.claw): void {
     const { kind } = it.type;
-    const claw = this.claw;
+    if (kind === 'firefly') {   // 萤火虫：不进槽，照亮整个池塘一阵
+      const night = this.rule('night');
+      this.lightT = night ? ruleLv(night, RULE_CFG.night.lightTime) : 4;
+      this.emit({ type: 'rule', fx: 'firefly', x: claw.x, y: claw.y + 30 });
+      this.emit({ type: 'text', style: 'time', x: claw.x, y: claw.y + 40, text: '照亮池塘！' });
+      it.state = 'gone';
+      this.items = this.items.filter(x => x !== it);
+      this.sfx('firefly');
+      return;
+    }
     if (kind === 'rock') {
       this.score += 10;
       this.emit({ type: 'text', style: 'rock', x: claw.x, y: claw.y + 40, text: '+10 只是块石头' });
@@ -2681,6 +3205,7 @@ export class ClawGame {
       this.schoolT -= dt;
       if (this.schoolT <= 0) { this.schoolT = CONFIG.schoolRetarget; this.retargetSchools(); }
     }
+    this.updateRules(dt);
     if (this.feverT > 0) {
       this.feverT -= dt;
       if (this.feverT <= 0) {   // 狂热结束：连击清零，重新攒
@@ -2708,14 +3233,27 @@ export class ClawGame {
     this.updateItems(dt);
   }
 
+  /** 推进所有钩子（双钩时两个钩子各走各的状态机） */
   private updateClaw(dt: number): void {
-    const claw = this.claw;
+    this.claws.forEach((c, i) => this.updateOneClaw(c, i, dt));
+  }
+
+  /** 推进一个钩子的状态机：摆动 → 下落 → 闭合 → 拉升（或眩晕）→ 摆动 */
+  private updateOneClaw(claw: ClawState, idx: number, dt: number): void {
     const feverSpeed = this.feverT > 0 ? CONFIG.feverSpeed : 1;
     switch (claw.state) {
       case 'SWING': {
-        claw.swingT += dt * this.level.swing;
-        claw.swingAge += dt;
-        claw.x = CONFIG.W / 2 + Math.sin(claw.swingT) * CONFIG.clawSwingAmplitude;
+        claw.brushed = [];
+        if (this.twinSwapK < 1) {
+          // 双钩交换位置：沿滑轨滑向新的摆动中心，到了以后从中心反相重新开摆
+          claw.x += (claw.cx - claw.x) * Math.min(1, dt * 7);
+          claw.swingT = idx === 0 ? 0 : Math.PI;
+          claw.swingAge = 0;
+        } else {
+          claw.swingT += dt * this.level.swing * claw.speedMul;
+          claw.swingAge += dt;
+          claw.x = this.swingX(claw, claw.swingT);
+        }
         claw.y = CONFIG.clawHomeY;
         claw.openAngle = Math.min(1, claw.openAngle + dt * 3);
         break;
@@ -2728,8 +3266,9 @@ export class ClawGame {
           const s = CONFIG.aimSlide * dt;
           claw.x = Math.abs(d) <= s ? claw.aimX : claw.x + Math.sign(d) * s;
         }
-        const hit = this.hookCollide();
-        if (hit) this.onHookHit(hit);
+        this.iceBrush(claw);
+        const hit = this.hookCollide(claw);
+        if (hit) this.onHookHit(claw, hit);
         else if (claw.y + CONFIG.hookLen >= CONFIG.pond.y1 + 10) {
           claw.state = 'RISE';   // 空钩到底，直接返回
           this.sfx('miss');
@@ -2792,14 +3331,14 @@ export class ClawGame {
             const buddy = claw.buddy;
             claw.grabbed = null;
             claw.buddy = null;
-            this.deliverItem(it);
+            this.deliverItem(it, claw);
             // 粘上来的那只也进槽：槽里没空位时掉回池塘（可能是好事，也可能把槽塞满）
-            if (buddy) this.deliverItem(buddy);
+            if (buddy) this.deliverItem(buddy, claw);
           }
           claw.state = 'SWING';
           claw.aimX = null;
           claw.swingAge = 0;
-          claw.swingT = Math.asin(Math.max(-1, Math.min(1, (claw.x - CONFIG.W / 2) / CONFIG.clawSwingAmplitude)));
+          this.resyncSwing(claw);
         }
         break;
       }
@@ -2808,10 +3347,8 @@ export class ClawGame {
         claw.y = Math.max(CONFIG.clawHomeY, claw.y - CONFIG.clawRiseBase * 1.8 * dt);
         if (claw.stunT <= 0) {
           // 反应补偿可能让钩子横移过：按当前位置反推摆动相位，避免恢复摆动时瞬移
-          Object.assign(claw, {
-            state: 'SWING', aimX: null, swingAge: 0,
-            swingT: Math.asin(Math.max(-1, Math.min(1, (claw.x - CONFIG.W / 2) / CONFIG.clawSwingAmplitude))),
-          });
+          Object.assign(claw, { state: 'SWING', aimX: null, swingAge: 0 });
+          this.resyncSwing(claw);
         }
         break;
       }
@@ -2821,11 +3358,18 @@ export class ClawGame {
   private updateItems(dt: number): void {
     const P = CONFIG.pond;
     const flow = this.currentV * dt;   // 暗流：池里所有物品的锚点一起横移
+    const turnMul = this.rule('ice') ? RULE_CFG.ice.turnMul : 1;
+    this.beltDt = dt;
     // 遍历快照：入槽结算可能替换 this.items
     [...this.items].forEach(it => {
       if (it.state === 'pond') {
-        if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
-        it.roam(dt, this.pondT, P);
+        if (it.lane >= 0 && this.beltLanes.length) this.updateBeltItem(it);   // 传送带：沿水道流动
+        else if (it.sliding) this.updateSlide(it, dt);                         // 冰面：被推开后滑行
+        else {
+          if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
+          const bump = it.roam(dt, this.pondT, P, turnMul);
+          if (bump) this.emit({ type: 'wallBump', item: it, ...bump });
+        }
       }
       else if (it.state === 'deliver') {
         it.dt += dt / CONFIG.deliverTime;
@@ -2842,7 +3386,9 @@ export class ClawGame {
           it.state = 'pond';
           it.ax = it.tx; it.ay = it.ty;
           it.x = it.tx; it.y = it.ty;
+          it.sx = 0; it.sy = 0;
           if (it.isRoamer()) it.resetRoam(P, 0.9, 1.5);
+          this.joinBelt(it);
           this.emit({ type: 'ripple', x: it.tx, y: it.ty });
         } else {
           const t = it.dt, e = t * (2 - t);
@@ -2857,12 +3403,42 @@ export class ClawGame {
           it.ax = Math.max(P.x0 + it.r, Math.min(P.x1 - it.r, it.x));
           it.x = it.ax; it.y = it.ay;
           it.state = 'pond';
+          it.sx = 0; it.sy = 0;
           if (it.isRoamer()) it.resetRoam(P, 0.3, 0.7);
+          this.joinBelt(it);
           this.emit({ type: 'burst', preset: 'land', x: it.x, y: it.y });
           this.emit({ type: 'ripple', x: it.x, y: it.y });
         }
       }
       it.blink += dt;
+    });
+    this.separateRoamers(dt);
+  }
+
+  /**
+   * 团子软分离：两只自由漫游的团子靠得太近时，沿连线把锚点各推开一点。
+   * 每帧推开量有上限，表现为慢慢挪开，不改速度、不连锁弹射，轨迹仍然好预判。
+   * 传送带、冰面滑行、冰冻中的团子不参与（它们有各自的运动规则）
+   */
+  private separateRoamers(dt: number): void {
+    const P = CONFIG.pond;
+    const free = this.items.filter(it =>
+      it.state === 'pond' && it.isRoamer() && it.driftAmp > 0 && it.lane < 0 && !it.sliding && !it.frozen);
+    free.forEach((a, i) => {
+      free.slice(i + 1).forEach(b => {
+        const minD = (a.r + b.r) * CONFIG.separateGap;
+        const dx = b.ax - a.ax, dy = b.ay - a.ay;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) return;
+        const d = Math.sqrt(d2);
+        // 完全重合时按水平方向推开
+        const [nx, ny] = d > 0.001 ? [dx / d, dy / d] : [1, 0];
+        const push = Math.min((minD - d) / 2, minD * CONFIG.separateRate * dt);
+        a.ax = Math.max(P.x0 + a.r + 4, Math.min(P.x1 - a.r - 4, a.ax - nx * push));
+        a.ay = Math.max(P.y0 + a.r + 4, Math.min(P.y1 - a.r - 4, a.ay - ny * push));
+        b.ax = Math.max(P.x0 + b.r + 4, Math.min(P.x1 - b.r - 4, b.ax + nx * push));
+        b.ay = Math.max(P.y0 + b.r + 4, Math.min(P.y1 - b.r - 4, b.ay + ny * push));
+      });
     });
   }
 }

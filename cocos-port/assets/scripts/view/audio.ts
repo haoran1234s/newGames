@@ -399,6 +399,30 @@ export class Sfx {
         this.noise({ dur: 0.20, vol: 0.16, when: 0.04, filterType: 'bandpass', f0: 1400, f1: 360, q: 1.1 });
         this.marimba(523.25, 0.11, 0.12);
         break;
+      // —— 章节规则 ——
+      case 'beltWarn':   // 传送带反向预警：两声上行提示
+        [659.25, 880].forEach((f, i) => this.tone({ f0: f, dur: 0.12, type: 'triangle', vol: 0.12, when: i * 0.14, attack: 0.004 }));
+        break;
+      case 'iceKick':    // 擦边推开：短促的「嗖」
+        this.noise({ dur: 0.14, vol: 0.09, filterType: 'bandpass', f0: 3200, f1: 1400, q: 1.4, pan });
+        this.tone({ f0: 1320, f1: 880, dur: 0.08, type: 'sine', vol: 0.05, attack: 0.002, pan });
+        break;
+      case 'iceClink':   // 冰面相撞：清脆「叮」
+        this.tone({ f0: 2093, dur: 0.16, type: 'sine', vol: 0.09, attack: 0.002, pan });
+        this.tone({ f0: 3136, dur: 0.09, type: 'sine', vol: 0.04, when: 0.01, attack: 0.002, pan });
+        break;
+      case 'iceBreak':   // 碎冰：「咔啦」+ 冰碴高频
+        this.noise({ dur: 0.18, vol: 0.16, filterType: 'highpass', f0: 2600, pan });
+        this.tone({ f0: 1760, f1: 990, dur: 0.12, type: 'triangle', vol: 0.08, attack: 0.002, pan });
+        this.tone({ f0: 2637, dur: 0.18, type: 'sine', vol: 0.05, when: 0.05, pan });
+        break;
+      case 'firefly':    // 萤火虫照亮：一段上行琶音
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.marimba(f, i * 0.06, 0.12, (i - 2) * 0.15, true));
+        break;
+      case 'twinSwap':   // 双钩交换：滑轨滑动 + 铃
+        this.noise({ dur: 0.4, vol: 0.06, filterType: 'bandpass', f0: 900, f1: 1800, q: 2 });
+        this.tone({ f0: 1174.66, dur: 0.22, type: 'sine', vol: 0.1, when: 0.32 });
+        break;
       case 'coin':
         this.tone({ f0: 1567.98, dur: 0.10, type: 'sine', vol: 0.13, attack: 0.003, pan: 0.25 });
         this.tone({ f0: 2093.0, dur: 0.24, type: 'sine', vol: 0.14, when: 0.065, attack: 0.003, pan: 0.25 });

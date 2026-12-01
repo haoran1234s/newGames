@@ -150,6 +150,28 @@ const SCENES = [
       __view.startLevel(9); ${PUT}
       ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'shiba', 'strawberry'].forEach((id, i) => put(i, id));
       __game.endFail('full');` },
+  // 章节规则：规则卡（第一次见到）、传送带 / 冰面 / 夜晚 / 双钩、Boss 变化、选关页规则胶囊
+  { name: '37-rule-card', wait: 900, setup: `
+      localStorage.removeItem('tt_rules_seen'); __game.forceRule = undefined; __view.startLevel(5);` },
+  { name: '38-rule-belt', wait: 1400, setup: `
+      __game.forceRule = undefined; __view.startLevel(7); __game.beginPlay();` },
+  { name: '39-rule-belt-boss', wait: 900, setup: `
+      __game.forceRule = undefined; __view.startLevel(9); __game.beginPlay(); __game.beltFlipT = 1.1;` },
+  { name: '40-rule-ice', wait: 1100, setup: `
+      __game.forceRule = undefined; __view.startLevel(14); __game.beginPlay();
+      const rock = __game.items.find(it => it.type.kind === 'rock');
+      if (rock) { rock.sx = 220; rock.sy = 30; }` },
+  { name: '41-rule-night', wait: 1200, setup: `
+      __game.forceRule = undefined; __view.startLevel(17); __game.beginPlay(); __game.lightT = 0;` },
+  { name: '42-rule-night-lit', wait: 500, setup: `
+      __game.forceRule = undefined; __view.startLevel(17); __game.beginPlay(); __game.lightT = 3;` },
+  { name: '43-rule-twin', wait: 900, setup: `
+      __game.forceRule = undefined; __view.startLevel(22); __game.beginPlay();
+      Object.assign(__game.claws[0], { state: 'DROP', y: 230 });` },
+  { name: '44-rule-final', wait: 1200, setup: `
+      __game.forceRule = undefined; __view.startLevel(29); __game.beginPlay(); __game.lightT = 0;` },
+  { name: '45-levels-rules', wait: 900, setup: `
+      localStorage.setItem('tt_unlock', '17'); __game.forceRule = undefined; __game.goLevels();` },
 ];
 
 (async () => {
