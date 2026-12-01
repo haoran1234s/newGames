@@ -417,6 +417,7 @@ export class Renderer implements GardenKit {
   private sceneT = 0;
   private sceneFadeT = 0;
   private prevScene: SceneName = 'menu';
+  private readonly renderErrors = new Set<string>();
   private displayScore = 0;
   private displayCoins = 0;
   private prevCoins = -1;
@@ -1313,8 +1314,29 @@ export class Renderer implements GardenKit {
 
   /* ============================== 绘制 ============================== */
   render(): void {
+    try {
+      this.ctx.begin();
+      this.drawFrame();
+    } catch (error) {
+      this.reportRenderError(error);
+    } finally {
+      try {
+        this.ctx.end();
+      } catch (error) {
+        this.reportRenderError(error);
+      }
+    }
+  }
+
+  private reportRenderError(error: unknown): void {
+    const { message, stack } = error instanceof Error ? error : new Error(String(error));
+    if (this.renderErrors.has(message)) return;
+    this.renderErrors.add(message);
+    console.error(`绘制失败 (${this.game.scene}): ${message}`, stack);
+  }
+
+  private drawFrame(): void {
     const { ctx, game } = this;
-    ctx.begin();
     ctx.save();
     const shake = game.shake * (REDUCED ? 0.3 : 1);
     if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
@@ -1412,7 +1434,6 @@ export class Renderer implements GardenKit {
       ctx.restore();
     }
     ctx.restore();
-    ctx.end();
   }
 
   /* ---------------------------- 绘制基础工具 ---------------------------- */
