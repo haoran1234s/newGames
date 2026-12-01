@@ -24,6 +24,16 @@ export const CONFIG = {
   clawDropSpeed: 540,        // 下落速度 px/s
   clawRiseBase: 400,         // 上升基准速度（实际速度 = 该值 / 物品重量）
   closeAnimTime: 0.18,       // 闭合动画秒数
+  // —— 钩子运动曲线（起步加速 / 入水阻力 / 到顶缓停；速度都朝目标值指数逼近） ——
+  // 调到每钩往返总时长与旧版匀速基本持平（浅水略慢 2~3%，深水略快 3~5%），平衡不变
+  motionPeak: 1.15,          // 巡航速度相对 clawDropSpeed / clawRiseBase 的倍率（补回起步与缓停损失的时间）
+  dropStart: 0.6,            // 放钩瞬间的初速度占下落速度的比例
+  dropAccel: 22,             // 下落加速快慢（逼近速率 1/s，越大越快到满速）
+  dropWaterDrag: 0.82,       // 钩尖入水那一刻速度乘以该值，随后重新加速
+  riseEmptyStart: 0.6,       // 空钩返回时的初速度占上升速度的比例（抓到物品时从 0 起步，像被拽住）
+  riseAccel: 22,             // 上升加速快慢（实际 = 该值 / √重量，越重起步越慢）
+  riseBrakeDist: 24,         // 离待机高度多少 px 内开始减速
+  riseBrakeMin: 0.5,         // 到顶减速的最低速度比例
   hookLen: 26,               // 钩尖到爪头的距离（碰撞点偏移）
   pond: { x0: 22, x1: 353, y0: 248, y1: 512 } as PondRect,
   trayY: 566,                // 槽位中心高度（池塘下方，道具栏在它下面贴屏幕底部）
@@ -952,6 +962,8 @@ export type ClawStateName = 'SWING' | 'DROP' | 'CLOSE' | 'RISE' | 'STUN';
 export interface ClawState {
   state: ClawStateName;
   swingT: number; x: number; y: number;
+  /** 竖直速度大小 px/s（下落与上升都记正值，用于起步加速与到顶缓停） */
+  vy: number;
   /** 爪臂张开度 1=全开 0=闭合 */
   openAngle: number; closeT: number;
   grabbed: PondItem | null;
@@ -977,7 +989,7 @@ export interface ClawState {
 /** 新建一个待机的钩子 */
 function newClaw(cx = CONFIG.W / 2, amp = CONFIG.clawSwingAmplitude, speedMul = 1, swingT = 0): ClawState {
   return {
-    state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY,
+    state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY, vy: 0,
     openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, tremble: false, powered: false, buddy: null,
     aimX: null, swingAge: 0, cx, amp, speedMul, brushed: [],
   };
@@ -2446,6 +2458,7 @@ export class ClawGame {
     const c = this.clawAt(x);
     if (!c || c.state !== 'SWING') return;
     c.state = 'DROP';
+    c.vy = CONFIG.clawDropSpeed * CONFIG.dropStart;
     c.aimX = this.aimAssist(c);
     this.sfx('drop', this.claws.length > 1 ? Math.round(c.x) : undefined);
   }
@@ -2978,6 +2991,7 @@ export class ClawGame {
     if (it.frozen) {   // 冰封团子：只碎冰，这一钩算空钩
       this.breakIce(it);
       claw.state = 'RISE';
+      claw.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
       this.sfx('miss');
       return;
     }
@@ -3259,7 +3273,12 @@ export class ClawGame {
         break;
       }
       case 'DROP': {
-        claw.y += CONFIG.clawDropSpeed * feverSpeed * dt;
+        // 起步加速逼近满速；钩尖入水那一刻被水拖慢一下再重新加速
+        const top = CONFIG.clawDropSpeed * CONFIG.motionPeak * feverSpeed;
+        claw.vy += (top - claw.vy) * (1 - Math.exp(-CONFIG.dropAccel * dt));
+        const tipBefore = claw.y + CONFIG.hookLen;
+        claw.y += claw.vy * dt;
+        if (tipBefore < CONFIG.pond.y0 && claw.y + CONFIG.hookLen >= CONFIG.pond.y0) claw.vy *= CONFIG.dropWaterDrag;
         // 反应补偿：边落边横移到吸附落点（入水前就能就位）
         if (claw.aimX !== null) {
           const d = claw.aimX - claw.x;
@@ -3271,6 +3290,7 @@ export class ClawGame {
         if (hit) this.onHookHit(claw, hit);
         else if (claw.y + CONFIG.hookLen >= CONFIG.pond.y1 + 10) {
           claw.state = 'RISE';   // 空钩到底，直接返回
+          claw.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
           this.sfx('miss');
         }
         break;
@@ -3292,6 +3312,7 @@ export class ClawGame {
             claw.slipAtY = at !== null && at > CONFIG.clawHomeY ? at : null;
           }
           claw.state = 'RISE';
+          claw.vy = 0;   // 抓着东西从静止起步，像被拽住一下
           this.sfx('grab');
           this.shake = Math.max(this.shake, 4);
         }
@@ -3304,7 +3325,11 @@ export class ClawGame {
         // 即将滑落：减速到 30% 并颤抖
         claw.tremble = claw.slipAtY !== null && claw.y - claw.slipAtY < 50;
         const speedMult = (claw.powered ? CONFIG.powerRiseMult : 1) * (claw.tremble ? 0.3 : 1) * feverSpeed;
-        claw.y -= (CONFIG.clawRiseBase / w) * dt * speedMult;
+        // 速度按重量逼近目标（越重起步越慢），离待机高度很近时缓停
+        const top = (CONFIG.clawRiseBase * CONFIG.motionPeak / w) * speedMult;
+        claw.vy += (top - claw.vy) * (1 - Math.exp(-(CONFIG.riseAccel / Math.sqrt(w)) * dt));
+        const brake = Math.max(CONFIG.riseBrakeMin, Math.min(1, (claw.y - CONFIG.clawHomeY) / CONFIG.riseBrakeDist));
+        claw.y -= claw.vy * brake * dt;
         if (claw.grabbed) {
           claw.grabbed.x = claw.x;
           claw.grabbed.y = claw.y + CONFIG.hookLen + claw.grabbed.r * 0.4;
@@ -3336,6 +3361,7 @@ export class ClawGame {
             if (buddy) this.deliverItem(buddy, claw);
           }
           claw.state = 'SWING';
+          claw.vy = 0;
           claw.aimX = null;
           claw.swingAge = 0;
           this.resyncSwing(claw);

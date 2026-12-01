@@ -738,10 +738,12 @@ test('狂热模式：连击达到阈值进入，得分翻倍、钩子加速，�
   assert.equal(g.score - before, 100 * 4 * CONFIG.feverScoreMult, '狂热中 x4 连击再翻倍');
 
   g.items = [];
-  Object.assign(g.claw, { state: 'DROP', y: CONFIG.clawHomeY });
+  // 已加速到满速的下落：每帧位移应为狂热下落速度
+  const cruise = CONFIG.clawDropSpeed * CONFIG.motionPeak * CONFIG.feverSpeed;
+  Object.assign(g.claw, { state: 'DROP', y: CONFIG.clawHomeY, vy: cruise });
   g.step(FRAME);
   assert.ok(
-    Math.abs(g.claw.y - CONFIG.clawHomeY - CONFIG.clawDropSpeed * CONFIG.feverSpeed * FRAME) < 1e-6,
+    Math.abs(g.claw.y - CONFIG.clawHomeY - cruise * FRAME) < 1e-6,
     '狂热中钩子下落更快',
   );
 

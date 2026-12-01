@@ -63,6 +63,11 @@ class Spring1D {
     this.yd = 0;
   }
 
+  /** 给弹簧一个瞬时速度冲量（被拽、被撞时用） */
+  kick(v: number): void {
+    this.yd += v;
+  }
+
   update(dt: number, x: number): number {
     const h = Math.min(dt, 0.05);
     if (h <= 0) return this.y;
@@ -74,6 +79,24 @@ class Spring1D {
     return this.y;
   }
 }
+/** 先往下沉再回弹的衰减曲线（t 为事件发生后的秒数，0 时刻为 0，返回偏移量） */
+const dip = (t: number, amp: number): number => amp * Math.exp(-8 * t) * Math.sin(20 * t);
+
+/** 每个钩子的表现状态（爪臂弹簧、抓取挤压、到顶回弹、钩头摆锤偏移） */
+interface ClawFx {
+  /** 爪臂张开度弹簧：闭合时冲过头「咔」地夹紧，张开时带一点抖 */
+  open: Spring1D;
+  /** 上一帧的状态（检测状态切换） */
+  prevState: ClawStateName;
+  /** 抓到东西开始拉升后的秒数（钩头挤压） */
+  grabT: number;
+  /** 拉到顶后的秒数（滑车与钩头下沉回弹） */
+  topT: number;
+  /** 钩头相对滑车正下方的水平偏移 px（摆锤滞后，抓着的物品跟着走） */
+  dx: number;
+}
+const newClawFx = (): ClawFx => ({ open: new Spring1D(5.5, 0.3, 0, 1), prevState: 'SWING', grabT: 9, topT: 9, dx: 0 });
+
 const LW = 2;
 /** 粒子上限，防止高连击下节点池与 draw call 暴涨 */
 const MAX_PARTICLES = 140;
@@ -377,6 +400,8 @@ export class Renderer implements GardenKit {
   private clawTiltSpring = new Spring1D(3.2, 0.42, 0.8, 0);
   private dropKickT = 9;
   private missBumpT = 9;
+  /** 各钩子的表现状态（下标与 game.claws 一致） */
+  private clawFx: ClawFx[] = [];
   private sweatDropAcc = 0;
   private prevCombo = 0;
   private comboPopT = 9;
@@ -620,6 +645,8 @@ export class Renderer implements GardenKit {
       case 'hookHit': {
         this.fxOf(e.item).sqT = 0;
         this.fxOf(e.item).flash = 0.12;
+        // 夹住的冲击：每次抓取都冒一圈细白环
+        this.addRing(e.item.x, e.item.y - e.item.r * 0.3, e.item.r + 16, '#FFFFFF', 2.5);
         const rarity = e.item.type.rarity;
         if (rarity === 'rare' || rarity === 'legend') {
           const c = rarity === 'legend' ? PAL.gold : PAL.coral;
@@ -750,6 +777,7 @@ export class Renderer implements GardenKit {
     this.displayScore = 0;
     this.trayCheerT = 0; this.barPulseT = 9; this.barShine = 0; this.scoreBumpT = 9; this.panelKickT = 9;
     this.clawTiltSpring.reset(0);
+    this.clawFx = [];
     this.extraTilt = [];
     this.extraPrevX = [];
     this.ruleView.reset();
@@ -1144,7 +1172,9 @@ export class Renderer implements GardenKit {
     const tipY = claw.y + CONFIG.hookLen;
     if (g.scene === 'play') {
       const vx = clamp((claw.x - this.prevClawX) / Math.max(0.004, raw), -500, 500);
-      const targetTilt = claw.state === 'SWING' ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
+      // 摆动与下落途中横移（反应补偿）都会让钩头滞后；放钩后惯性回摆到正下方
+      const swayable = claw.state === 'SWING' || claw.state === 'DROP';
+      const targetTilt = swayable ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
       this.clawTiltSpring.update(raw, targetTilt);
 
       if (this.prevClawState === 'SWING' && claw.state === 'DROP') this.dropKickT = 0;
@@ -1222,6 +1252,7 @@ export class Renderer implements GardenKit {
     this.updateMoodFx(raw);
     if (g.scene === 'play') {
       this.updateExtraTilt(raw);
+      this.updateClawFx(raw);
       this.ruleView.update(raw);
       // 双钩：第二个钩子起下落时也留拖尾
       g.claws.slice(1).forEach(c => {
@@ -1816,23 +1847,30 @@ export class Renderer implements GardenKit {
   private drawClaw(claw: ClawState = this.game.claw, idx = 0): void {
     const { ctx, game } = this;
     const heavyRise = claw.state === 'RISE' && !!claw.grabbed && !claw.powered && claw.grabbed.type.weight >= 1.5;
+    const fx = this.clawFx[idx];
     const x = claw.x + (claw.tremble ? rand(-1.6, 1.6) : heavyRise && !REDUCED ? Math.sin(game.pondT * 38) * 0.8 : 0);
-    const y = claw.y;
-    const tilt = REDUCED ? 0 : idx === 0 ? this.clawTiltSpring.y : this.extraTilt[idx - 1] ?? 0;
-    const hx = x + (claw.state === 'SWING' ? Math.sin(tilt) * 14 : 0);
+    // 拉到顶：滑车与钩头一起往下沉一下再弹回（急停的惯性）
+    const topDip = REDUCED || !fx ? 0 : dip(fx.topT, 5);
+    const y = claw.y + topDip;
+    const tilt = this.tiltOf(idx);
+    const hx = x + (fx?.dx ?? 0);
+    const ropeTop = CONFIG.railY + 7 + topDip * 0.4;
 
-    ctx.save(); ctx.translate(x, CONFIG.railY); ctx.sprite('claw/carriage'); ctx.restore();
+    ctx.save(); ctx.translate(x, CONFIG.railY + topDip * 0.4); ctx.sprite('claw/carriage'); ctx.restore();
+    // 绳子按张力画：抓着东西拉升时绷直加粗；空钩回收时松一点、带弧度
+    const taut = claw.state === 'RISE' && !!claw.grabbed;
+    const slack = !REDUCED && claw.state === 'RISE' && !claw.grabbed ? 3.5 : 0;
+    const midY = (ropeTop + y) * 0.5;
     ctx.beginPath();
-    ctx.moveTo(x, CONFIG.railY + 7);
+    ctx.moveTo(x, ropeTop);
     if (heavyRise && !REDUCED) {
-      const midY = (CONFIG.railY + 7 + y) * 0.5;
       ctx.quadraticCurveTo(x + Math.sin(game.pondT * 46) * 2.2, midY, hx, y);
-    } else if (Math.abs(hx - x) > 0.4) {
-      ctx.quadraticCurveTo(x, (CONFIG.railY + 7 + y) * 0.5, hx, y);
+    } else if (Math.abs(hx - x) > 0.4 || slack > 0) {
+      ctx.quadraticCurveTo(x + slack * Math.sin(game.pondT * 7), midY, hx, y);
     } else {
       ctx.lineTo(hx, y);
     }
-    ctx.lineWidth = 2; ctx.strokeStyle = idx === 0 ? PAL.line : PAL.coral; ctx.lineCap = 'butt'; ctx.stroke();
+    ctx.lineWidth = taut ? 2.6 : 2; ctx.strokeStyle = idx === 0 ? PAL.line : PAL.coral; ctx.lineCap = 'butt'; ctx.stroke();
 
     const powerOn = game.powerLeft > 0 || claw.powered;
     // 放钩蓄力与速度拉伸、空钩触底轻弹
@@ -1853,6 +1891,12 @@ export class Renderer implements GardenKit {
         sy = 1 - b;
       }
     }
+    // 抓到东西被往下拽：钩头先压扁再回弹（双钩每个钩子都有）
+    if (!REDUCED && fx && fx.grabT < 0.4) {
+      const g = spring(fx.grabT, 0.12);
+      sx *= 1 + g;
+      sy *= 1 - g;
+    }
 
     ctx.save();
     ctx.translate(hx, y + 8);
@@ -1868,7 +1912,9 @@ export class Renderer implements GardenKit {
       ctx.strokeStyle = 'rgba(229,168,43,0.65)'; ctx.stroke();
       ctx.setLineDash([]);
     }
-    const spread = 0.25 + claw.openAngle * 0.75;
+    // 爪臂开合走弹簧：夹紧时略微冲过头（往里扣一下），张开时轻轻抖开
+    const open = REDUCED || !fx ? claw.openAngle : clamp(fx.open.y, -0.12, 1.12);
+    const spread = 0.25 + open * 0.75;
     [-1, 1].forEach(s => {
       ctx.save(); ctx.rotate(s * spread); ctx.sprite(s < 0 ? 'claw/arm-left' : 'claw/arm-right'); ctx.restore();
     });
@@ -1897,6 +1943,41 @@ export class Renderer implements GardenKit {
     }
   }
 
+  /** 第 idx 个钩子当前的倾斜角 */
+  private tiltOf(idx: number): number {
+    if (REDUCED) return 0;
+    return idx === 0 ? this.clawTiltSpring.y : this.extraTilt[idx - 1] ?? 0;
+  }
+
+  /**
+   * 推进每个钩子的表现状态：
+   * 爪臂开合走弹簧（夹紧时冲过头）、抓到东西拉升时挤压并被拽得晃一下、拉到顶下沉回弹、钩头摆锤偏移
+   */
+  private updateClawFx(raw: number): void {
+    const { claws } = this.game;
+    if (this.clawFx.length !== claws.length) this.clawFx = claws.map(() => newClawFx());
+    claws.forEach((c, i) => {
+      const fx = this.clawFx[i];
+      fx.open.update(raw, c.openAngle);
+      fx.grabT += raw;
+      fx.topT += raw;
+      if (fx.prevState === 'CLOSE' && c.state === 'RISE' && c.grabbed) {
+        fx.grabT = 0;
+        // 被物品拽住：主钩的摆锤弹簧吃一记冲量，越重晃得越明显
+        if (i === 0 && !REDUCED) this.clawTiltSpring.kick((Math.random() < 0.5 ? -1 : 1) * Math.min(1.4, 0.5 * c.grabbed.type.weight));
+      }
+      if (fx.prevState === 'RISE' && c.state === 'SWING') fx.topT = 0;
+      fx.prevState = c.state;
+      fx.dx = Math.sin(this.tiltOf(i)) * 14;
+    });
+  }
+
+  /** 物品被哪个钩子抓着（含蜂蜜粘上来的那只），返回该钩子的钩头偏移 px */
+  private hookedDx(it: PondItem): number {
+    const i = this.game.claws.findIndex(c => c.grabbed === it || c.buddy === it);
+    return i >= 0 ? this.clawFx[i]?.dx ?? 0 : 0;
+  }
+
   /** 第二个钩子起的倾斜量（双钩用；按各自的横向速度简单跟随，不带弹簧） */
   private extraTilt: number[] = [];
   /** 双钩：上一帧第二个钩子起各自的 x */
@@ -1907,7 +1988,7 @@ export class Renderer implements GardenKit {
     this.extraTilt = extra.map((c, i) => {
       const prev = this.extraPrevX[i] ?? c.x;
       const vx = clamp((c.x - prev) / Math.max(0.004, raw), -500, 500);
-      const target = c.state === 'SWING' ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
+      const target = c.state === 'SWING' || c.state === 'DROP' ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
       const cur = this.extraTilt[i] ?? 0;
       return cur + (target - cur) * Math.min(1, raw * 8);
     });
@@ -2086,7 +2167,9 @@ export class Renderer implements GardenKit {
     const cheer = game.clearT > 0 && it.state === 'pond' && it.isRoamer();
     const joyful = cheer || (game.feverT > 0 && it.state === 'pond');
     ctx.save();
-    ctx.translate(it.x, it.y - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0));
+    // 被钩着的物品跟着钩头的摆锤偏移一起晃
+    const hookDx = it.state === 'hooked' ? this.hookedDx(it) : 0;
+    ctx.translate(it.x + hookDx, it.y - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0));
     const s = it.state === 'deliver'
       ? 1 + (SLOT_R / it.r - 1) * easeOutCubic(clamp01(it.dt))
       : 1;
