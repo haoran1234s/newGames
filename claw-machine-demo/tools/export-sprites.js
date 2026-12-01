@@ -4,7 +4,7 @@
  *
  * 用法：在 claw-machine-demo 目录起静态服务（python -m http.server 8321），然后
  *       node tools/export-sprites.js
- * 输出：../cocos-port/assets/resources/art/{atlas|screen}/<分类>/<名称>.png 与 manifest.json
+ * 输出：../cocos-port/assets/game-art/art/{atlas|screen}/<分类>/<名称>.png 与 manifest.json
  *       atlas/ 下有 Cocos 自动图集配置（art.pac），构建时打成一张图集以便合批
  *
  * 约定：
@@ -18,7 +18,7 @@ const path = require('path');
 const { openPage } = require('../test/cdp');
 
 const URL = process.env.SHOT_URL ?? 'http://127.0.0.1:8321/';
-const OUT = path.resolve(__dirname, '../../cocos-port/assets/resources/art');
+const OUT = path.resolve(__dirname, '../../cocos-port/assets/game-art/art');
 const K = 3;
 const REF_R = 20;
 /** 仅重导指定素材名（逗号分隔），未设置时全量导出 */

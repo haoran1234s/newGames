@@ -7,8 +7,8 @@
   "subMetas": {},
   "userData": {
     "isBundle": true,
-    "bundleConfigID": "default",
-    "bundleName": "resources",
+    "bundleConfigID": "game-art",
+    "bundleName": "game-art",
     "priority": 8
   }
 }
