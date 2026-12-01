@@ -1,9 +1,9 @@
 /**
- * 音效引擎：开心消消乐级多汁 WebAudio 合成（零外部音频依赖，无 BGM）
+ * 音效引擎：WebAudio 合成与小游戏录音回放
  *  - 母带管线：masterGain → DynamicsCompressorNode（防爆音/破音）→ destination
  *  - 乐器原语：马林巴（弯音木槌+木质泛音）、水晶风铃（高八度泛音+柔长尾音）、滤波噪声（水花/礼花/碎石）
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
- *  - 静音管理：支持持久化至 storage（键 tt_muted），小游戏无 WebAudio 时安全静默
+ *  - 静音管理：支持持久化至 storage（键 tt_muted）
  */
 import type { KVStorage, SfxName } from '../core/game-core';
 
@@ -11,6 +11,12 @@ type AudioCtor = new () => AudioContext;
 
 /** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
 export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke';
+
+export interface ClipPlayback {
+  playEffect(name: SoundName, arg: number): void;
+  resume(): void;
+  setMuted(muted: boolean): void;
+}
 
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
@@ -43,17 +49,21 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
-/** WebAudio 合成播放器（环境不支持时静默） */
+/** WebAudio 合成播放器（环境不支持时播放录制的音效） */
 export class Sfx {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private storage?: KVStorage;
+  private clips?: ClipPlayback;
   muted = false;
 
-  constructor(storage?: KVStorage) {
+  constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
     this.storage = storage;
+    this.clips = clips;
     this.muted = this.readMuted();
+    clips?.setMuted(this.muted);
+    if (preferClips) return;
     const g = globalThis as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
     const Ctor = g.AudioContext ?? g.webkitAudioContext;
     try {
@@ -89,6 +99,7 @@ export class Sfx {
   /** 设置并持久化静音状态 */
   setMuted(v: boolean): void {
     this.muted = v;
+    this.clips?.setMuted(v);
     try {
       const store = this.storage ?? (globalThis as unknown as { localStorage?: KVStorage }).localStorage;
       store?.setItem(MUTE_KEY, v ? '1' : '0');
@@ -104,7 +115,12 @@ export class Sfx {
 
   /** 浏览器要求用户交互后才能出声：在首次点击时调用 */
   resume(): void {
-    if (this.ac?.state === 'suspended') void this.ac.resume?.();
+    this.resumeSynth();
+    this.clips?.resume();
+  }
+
+  private resumeSynth(): void {
+    if (this.ac?.state === 'suspended') void this.ac.resume().catch(() => {});
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -203,8 +219,12 @@ export class Sfx {
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
-    if (this.muted || !this.ac || !this.master) return;
-    this.resume();
+    if (this.muted) return;
+    if (!this.ac || !this.master) {
+      this.clips?.playEffect(name, arg);
+      return;
+    }
+    this.resumeSynth();
     switch (name) {
       case 'tap':
         this.tone({ f0: 640, f1: 390, dur: 0.055, type: 'triangle', vol: 0.12, attack: 0.003, pan });

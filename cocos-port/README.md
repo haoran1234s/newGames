@@ -121,4 +121,6 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 ## 后续：上架小游戏
 
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包
-- 待接入：激励视频（复活、滑落挽回）、`wx.vibrateShort` 震动、分享、抖音侧边栏复访；小游戏平台没有 WebAudio 时需把 `audio.ts` 的音效表离线渲染为 WAV
+- 微信小游戏在素材分包加载后预解码 `game-art/audio/sfx/` 的音效，失败时使用预加载的 Cocos AudioClip；Web 保留原有实时合成音效。
+- 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。音效直接离线渲染 `audio.ts` 的合成图。
+- 待接入：激励视频（复活、滑落挽回）、`wx.vibrateShort` 震动、分享、抖音侧边栏复访
