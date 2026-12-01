@@ -418,6 +418,8 @@ export class Renderer implements GardenKit {
   private sceneT = 0;
   private sceneFadeT = 0;
   private prevScene: SceneName = 'menu';
+  private renderDirty = true;
+  private renderedMute = false;
   private readonly renderErrors = new Set<string>();
   private displayScore = 0;
   private displayCoins = 0;
@@ -479,6 +481,27 @@ export class Renderer implements GardenKit {
   /** 章节规则的表现层 */
   readonly ruleView: RuleView;
 
+  private get canRetainFrame(): boolean {
+    const scene = this.game.scene;
+    if (scene !== 'menu' && scene !== 'levels') return false;
+    if (scene !== this.prevScene || this.sceneT < 0.5 || this.sceneFadeT > 0 ||
+        this.game.shake > 0 || this.btnKick.size || this.toast) return false;
+    return scene === 'menu' || (!this.mapDragging && this.mapTarget === null && !this.mapVel &&
+      this.displayCoins === this.prevCoins && !this.garden.animatingHouse);
+  }
+
+  get isIdle(): boolean {
+    return this.canRetainFrame && !this.renderDirty && this.renderedMute === this.sfx.muted;
+  }
+
+  invalidate(): void { this.renderDirty = true; }
+
+  renderIfNeeded(): void {
+    if (this.isIdle) return;
+    this.render();
+    if (this.isIdle) this.ctx.releaseUnusedGraphics();
+  }
+
   /** 飘一行字（乐园摘花 +1 等） */
   floatText(x: number, y: number, text: string, color: string, size: number): void {
     this.texts.push({ x, y, text, color, size, life: 1.1, maxLife: 1.1 });
@@ -487,6 +510,7 @@ export class Renderer implements GardenKit {
   /* ============================ 交互反馈 ============================ */
   /** 按钮按下弹性回弹 + 迷你奶油星屑（silent=true 时不发 tap 音） */
   pressBtn(key: string, cx: number, cy: number, silent = false): void {
+    this.invalidate();
     this.btnKick.set(key, 0);
     if (!silent) this.sfx.play('tap');
     this.burst(cx, cy, [PAL.butter, PAL.coral, '#FFFFFF'], REDUCED ? 3 : 6, 'star');
@@ -525,7 +549,9 @@ export class Renderer implements GardenKit {
   }
   /** 手指拖动：dy 为手指本次下移的距离（手指往下拖 → 看到上方的关卡，滚动值减小） */
   dragMap(dy: number): void {
-    this.mapScroll = clamp(this.mapScroll - dy, 0, MAP_MAX_SCROLL);
+    const next = clamp(this.mapScroll - dy, 0, MAP_MAX_SCROLL);
+    if (next !== this.mapScroll) this.invalidate();
+    this.mapScroll = next;
   }
   /** 手指抬起：fingerVy 为抬手前手指的竖向速度（px/秒，向下为正），转成地图惯性 */
   endMapDrag(fingerVy = 0): void {
@@ -534,6 +560,7 @@ export class Renderer implements GardenKit {
   }
   /** 把第 i 关滚到屏幕偏下的位置（smooth=false 时立即跳过去） */
   focusLevel(i: number, smooth = false): void {
+    this.invalidate();
     const s = scrollForLevel(i);
     this.mapVel = 0;
     if (smooth && !REDUCED) this.mapTarget = s;
@@ -591,6 +618,7 @@ export class Renderer implements GardenKit {
 
   /* ============================ 事件 → 特效 ============================ */
   onEvent(e: GameEvent): void {
+    this.invalidate();
     switch (e.type) {
       case 'rule':
         this.ruleView.onRuleFx(e.fx, e.x, e.y);
@@ -879,6 +907,8 @@ export class Renderer implements GardenKit {
 
   /* ============================== 更新 ============================== */
   update(raw: number, logicDt: number): void {
+    if (this.isIdle) return;
+    this.invalidate();
     const g = this.game;
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
@@ -1327,6 +1357,8 @@ export class Renderer implements GardenKit {
 
   /* ============================== 绘制 ============================== */
   render(): void {
+    this.renderDirty = false;
+    this.renderedMute = this.sfx.muted;
     try {
       this.ctx.begin();
       this.drawFrame();

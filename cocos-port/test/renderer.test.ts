@@ -117,3 +117,48 @@ test('reel and bonus ticks run from gameplay-event timers, not frame updates', t
   t.mock.timers.tick(1000);
   assert.equal(play.mock.callCount(), count);
 });
+
+test('settled menu and level select retain their frame, but input and animation redraw', () => {
+  const { game, renderer, ctx, frames } = makeRenderer();
+  let trims = 0;
+  ctx.releaseUnusedGraphics = () => { trims++; };
+  const advance = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      renderer.update(0.05, 0.05);
+      renderer.renderIfNeeded();
+    }
+  };
+
+  advance(15);
+  assert.equal(renderer.isIdle, true);
+  const menuFrames = frames.length;
+  advance(20);
+  assert.equal(frames.length, menuFrames);
+
+  game.goLevels();
+  advance(15);
+  assert.ok(frames.length > menuFrames);
+  assert.equal(renderer.isIdle, true);
+  const mapFrames = frames.length;
+  advance(20);
+  assert.equal(frames.length, mapFrames);
+  assert.equal(trims, 2);
+
+  renderer.beginMapDrag();
+  renderer.dragMap(200);
+  advance(1);
+  assert.equal(frames.length, mapFrames + 2);
+  assert.equal(renderer.isIdle, false);
+  renderer.endMapDrag(-800);
+  advance(60);
+  assert.equal(renderer.isIdle, true);
+  const scrollFrames = frames.length;
+  renderer.sfx.setMuted(true);
+  advance(1);
+  assert.equal(frames.length, scrollFrames + 2);
+
+  game.startLevel(0);
+  advance(2);
+  assert.equal(renderer.isIdle, false);
+  assert.equal(frames.length, scrollFrames + 6);
+});

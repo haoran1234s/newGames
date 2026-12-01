@@ -102,6 +102,7 @@ export class GameView extends Component {
       input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
       input.on(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
       ccGame.on(Game.EVENT_HIDE, this.onHide, this);
+      ccGame.on(Game.EVENT_SHOW, this.onShow, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
       if (loading) {
@@ -137,6 +138,8 @@ export class GameView extends Component {
     input.off(Input.EventType.TOUCH_END, this.onTouchEnd, this);
     input.off(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
     ccGame.off(Game.EVENT_HIDE, this.onHide, this);
+    ccGame.off(Game.EVENT_SHOW, this.onShow, this);
+    if (ccGame.frameRate === 30) ccGame.frameRate = 60;
   }
 
   /** 切到后台（来电、切应用、小游戏被挂起）时自动暂停，回来先看到暂停卡片再继续 */
@@ -144,6 +147,8 @@ export class GameView extends Component {
     this.game?.pause();
     this.audio?.stop();
   }
+
+  private onShow(): void { this.renderer?.invalidate(); }
 
   update(dt: number): void {
     const { game, renderer } = this;
@@ -153,7 +158,9 @@ export class GameView extends Component {
     game.hitStop = Math.max(0, game.hitStop - raw);
     game.update(logicDt);
     renderer.update(raw, logicDt);
-    renderer.render();
+    renderer.renderIfNeeded();
+    const frameRate = renderer.isIdle ? 30 : 60;
+    if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
   }
 
   /** 开新关（同时清空上一关残留特效） */
@@ -242,6 +249,7 @@ export class GameView extends Component {
   private onTouch(e: EventTouch): void {
     const { game, renderer } = this;
     if (!game || !renderer) return;
+    renderer.invalidate();
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
     renderer.sfx.resume();
