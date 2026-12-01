@@ -12,6 +12,7 @@ const mock = 'data:text/javascript,' + encodeURIComponent(`
   export class AudioClip {}
   export class AudioSource {
     events = [];
+    volume = 1;
     isValid = true;
     play() { this.events.push('play'); }
     pause() { this.events.push('pause'); }
@@ -29,7 +30,7 @@ const { CocosPlayback } = await import('../assets/scripts/view/audio-playback.ts
 type ClipCallback = (error: null, clip: { path: string }) => void;
 
 function setupPlayback() {
-  const sources: { events: string[]; playOnAwake: boolean; loop: boolean }[] = [];
+  const sources: { events: string[]; playOnAwake: boolean; loop: boolean; volume: number }[] = [];
   const requests = new Map<string, ClipCallback>();
   const node = {
     addComponent(Ctor: new () => (typeof sources)[number]) {
@@ -63,6 +64,8 @@ test('WeChat plays a variant clip and starts music only on the first unmuted tap
   complete('audio/sfx/tap');
   await prepared;
   assert.equal(music.loop, true);
+  assert.ok(music.volume >= 0.30 && music.volume <= 0.40);
+  assert.equal(effects.volume, 1);
   assert.equal(music.playOnAwake, false);
   assert.deepEqual(music.events, []);
   sfx.resume();

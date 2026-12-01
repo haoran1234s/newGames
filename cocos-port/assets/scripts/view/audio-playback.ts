@@ -20,7 +20,7 @@ export class CocosPlayback implements ClipPlayback {
     this.music = node.addComponent(AudioSource);
     this.music.playOnAwake = false;
     this.music.loop = true;
-    this.music.volume = 0.34;
+    this.music.volume = 0.33;
     this.effects = node.addComponent(AudioSource);
     this.effects.playOnAwake = false;
   }
