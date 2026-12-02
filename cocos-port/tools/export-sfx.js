@@ -24,8 +24,10 @@ const VOICE_OUT = path.join(ROOT, 'assets/game-art/audio/voice');
 /** 与 render-audio.mjs 一致的采样率与码率 */
 const RATE = 32000;
 const KBPS = 64;
-/** 要导出的夸奖合成音 */
+/** 默认导出的夸奖合成音；可用 --sfx=a,b,c 指定要导出的音效列表 */
 const PRAISE_SOUNDS = ['praise', 'praiseShiny', 'praiseClutch', 'praisePhew'];
+const sfxFlag = process.argv.find(a => a.startsWith('--sfx='));
+const TARGET_SOUNDS = sfxFlag ? sfxFlag.slice('--sfx='.length).split(',').map(s => s.trim()).filter(Boolean) : PRAISE_SOUNDS;
 
 /**
  * 鼓励人声：[key, 文本]，与 theme.ts 中 PRAISE_TIERS / PRAISE_SPECIAL 的 voice 对应
@@ -95,7 +97,7 @@ async function exportPraise(lame, { soundFile, soundVariants }) {
         return [Array.from(buf.getChannelData(0)), Array.from(buf.getChannelData(1))];
       };
     })()`);
-    for (const name of PRAISE_SOUNDS) {
+    for (const name of TARGET_SOUNDS) {
       for (const arg of soundVariants[name] ?? [0]) {
         const [l, r] = await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`);
         // 去掉尾部静音，保留 15ms 余量

@@ -209,3 +209,20 @@ test('夸奖印章用到的盖章音与人声都有录音文件', () => {
   assert.ok(sounds.includes('praise-5') && sounds.includes('praisePhew'));
   sounds.forEach(f => assert.ok(existsSync(new URL(`../assets/game-art/audio/sfx/${f}.mp3`, import.meta.url)), `sfx/${f}`));
 });
+
+test('新增 6 个机制音效已在 audio.ts 注册并导出有效 MP3 文件', () => {
+  const synth = readFileSync(new URL('../assets/scripts/view/audio.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../assets/scripts/core/game-core.ts', import.meta.url), 'utf8');
+  const required = ['lotusFlip', 'vortexWarn', 'twinPair', 'morph', 'rescue', 'rankUp'] as const;
+  for (const name of required) {
+    assert.ok(synth.includes(`case '${name}':`), `audio.ts 应包含 case '${name}':`);
+    assert.ok(core.includes(`'${name}'`), `game-core.ts SfxName 应包含 '${name}'`);
+    const file = new URL(`../assets/game-art/audio/sfx/${soundFile(name)}.mp3`, import.meta.url);
+    assert.ok(existsSync(file), `缺少 MP3 文件: sfx/${name}.mp3`);
+    const bytes = readFileSync(file);
+    assert.ok(bytes.length > 512, `${name}.mp3 不应为空文件`);
+    const isMp3 = (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+      || (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33);
+    assert.ok(isMp3, `${name}.mp3 应为合法 MP3 文件头`);
+  }
+});

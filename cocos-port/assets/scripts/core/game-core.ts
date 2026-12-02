@@ -1314,7 +1314,7 @@ export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminat
   | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash'
   | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny'
   | 'beltWarn' | 'lotusFlip' | 'iceKick' | 'iceClink' | 'iceBreak' | 'vortexWarn' | 'firefly' | 'twinSwap'
-  | 'twinPair' | 'morph';
+  | 'twinPair' | 'morph' | 'rankUp';
 
 /** 槽位消除时的单只团子 */
 export interface MergePoint { x: number; y: number; item: PondItem }

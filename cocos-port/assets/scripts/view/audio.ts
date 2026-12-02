@@ -63,7 +63,7 @@ interface NoiseOpts {
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
 /** 同一帧高频碰撞/连发类音效的节流冷却（毫秒），避免叠加破音 */
-const THROTTLED_SFX = new Set<SoundName>(['iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo']);
+const THROTTLED_SFX = new Set<SoundName>(['iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo', 'lotusFlip']);
 const SFX_COOLDOWN_MS = 40;
 let buzzMuted = false;
 let lastBuzzAt = 0;
@@ -523,6 +523,11 @@ export class Sfx {
       case 'beltWarn':   // 传送带反向预警：两声上行提示
         [659.25, 880].forEach((f, i) => this.tone({ f0: f, dur: 0.12, type: 'triangle', vol: 0.12, when: i * 0.14, attack: 0.004 }));
         break;
+      case 'lotusFlip':  // 轻脆水花掀叶：水花过滤噪声 + 上滑音 + 脆水滴
+        this.noise({ dur: 0.16, vol: 0.10, filterType: 'bandpass', f0: 1400, f1: 3200, q: 1.5, pan });
+        this.tone({ f0: 380, f1: 780, dur: 0.09, type: 'sine', vol: 0.12, attack: 0.004, pan });
+        this.tone({ f0: 1174.66, dur: 0.14, type: 'triangle', vol: 0.09, when: 0.04, attack: 0.003, pan });
+        break;
       case 'iceKick':    // 擦边推开：短促的「嗖」
         this.noise({ dur: 0.14, vol: 0.09, filterType: 'bandpass', f0: 3200, f1: 1400, q: 1.4, pan });
         this.tone({ f0: 1320, f1: 880, dur: 0.08, type: 'sine', vol: 0.05, attack: 0.002, pan });
@@ -536,12 +541,37 @@ export class Sfx {
         this.tone({ f0: 1760, f1: 990, dur: 0.12, type: 'triangle', vol: 0.08, attack: 0.002, pan });
         this.tone({ f0: 2637, dur: 0.18, type: 'sine', vol: 0.05, when: 0.05, pan });
         break;
+      case 'vortexWarn': // 漩涡反转预警：水流扫过 + 上行双音提示
+        this.noise({ dur: 0.24, vol: 0.06, filterType: 'bandpass', f0: 700, f1: 2100, q: 1.8 });
+        [587.33, 880].forEach((f, i) =>
+          this.tone({ f0: f, f1: f * 1.06, dur: 0.13, type: 'triangle', vol: 0.12, when: i * 0.13, attack: 0.005 }));
+        break;
       case 'firefly':    // 萤火虫照亮：一段上行琶音
         [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.marimba(f, i * 0.06, 0.12, (i - 2) * 0.15, true));
         break;
       case 'twinSwap':   // 双钩交换：滑轨滑动 + 铃
         this.noise({ dur: 0.4, vol: 0.06, filterType: 'bandpass', f0: 900, f1: 1800, q: 2 });
         this.tone({ f0: 1174.66, dur: 0.22, type: 'sine', vol: 0.1, when: 0.32 });
+        break;
+      case 'twinPair':   // 丝带双胞胎拆分入槽：双连清脆啵咚
+        this.tone({ f0: 480, f1: 760, dur: 0.075, type: 'sine', vol: 0.13, attack: 0.003, pan: -0.18 });
+        this.marimba(783.99, 0.015, 0.13, -0.18);
+        this.tone({ f0: 580, f1: 920, dur: 0.08, type: 'sine', vol: 0.14, when: 0.085, attack: 0.003, pan: 0.18 });
+        this.marimba(1046.5, 0.10, 0.14, 0.18, true);
+        break;
+      case 'morph':      // 变脸团子切换形态：俏皮滑音 + 叮咚
+        this.tone({ f0: 520, f1: 980, dur: 0.09, type: 'triangle', vol: 0.09, attack: 0.004 });
+        this.tone({ f0: 1046.5, dur: 0.12, type: 'sine', vol: 0.11, when: 0.06, attack: 0.003, pan: -0.15 });
+        this.tone({ f0: 1318.51, dur: 0.20, type: 'sine', vol: 0.12, when: 0.13, attack: 0.003, pan: 0.15 });
+        break;
+      case 'rankUp':     // 手账周赛晋级：温暖竖琴琶音 + 星尘尾韵
+        [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1318.51].forEach((f, i) => {
+          const p = (i - 3) * 0.12;
+          this.tone({ f0: f, dur: 0.34, type: 'sine', vol: 0.12, when: i * 0.055, attack: 0.004, pan: p });
+          this.tone({ f0: f * 2, dur: 0.18, type: 'triangle', vol: 0.045, when: i * 0.055, attack: 0.003, pan: p });
+        });
+        this.marimba(1046.5, 0.38, 0.16, 0, true);
+        this.tone({ f0: 2093, dur: 0.42, type: 'sine', vol: 0.07, when: 0.43, attack: 0.006 });
         break;
       case 'coin':
         this.tone({ f0: 1567.98, dur: 0.10, type: 'sine', vol: 0.13, attack: 0.003, pan: 0.25 });

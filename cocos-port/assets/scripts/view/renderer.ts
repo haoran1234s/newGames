@@ -10,7 +10,7 @@ import {
   CHAPTER_ROSTERS, newDollsOf, DOLL_COLOR, RULES, LEVEL_RULES,
   STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
 } from '../core/game-core';
-import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
+import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
 import { PAL, CONFETTI, PRAISE_TIERS, PRAISE_SPECIAL, CLUTCH_SEC, REF_R, SLOT_R, MERGE_T } from './theme';
 import type { PraiseStyle, PraiseSpecial } from './theme';
 import { Sfx, buzz } from './audio';
@@ -138,8 +138,8 @@ const MAX_PARTICLES = 140;
 const MOD_COLOR: Record<ModId, string> = {
   tide: PAL.mintSpark, current: PAL.lavender, school: PAL.blush, golden: PAL.gold, fog: '#D9DDE8',
 };
-/** 开局说明弹框一行的图标：色点 / 团子头像 / 道具图标 */
-type IntroIcon = { kind: 'dot'; color: string } | { kind: 'doll'; id: DollId } | { kind: 'prop'; id: PropId };
+/** 开局说明弹框一行的图标：色点 / 团子头像 / 道具图标 / 规则动画图标 */
+type IntroIcon = { kind: 'dot'; color: string } | { kind: 'doll'; id: DollId } | { kind: 'prop'; id: PropId } | { kind: 'rule'; id: RuleId };
 /** 开局说明弹框的一行说明 */
 interface IntroRow { icon: IntroIcon; head: string; text: string }
 /** 开局说明弹框每行高度 */
@@ -243,8 +243,8 @@ export const STASH_BOX: Rect = {
   w: stashX(CONFIG.stashSlots - 1) - stashX(0) + 56,
   h: 58,
 };
-/** 局前准备卡第 i 项加成的勾选行 */
-export const PREP_BOOST = (i: number): Rect => ({ x: 44, y: 278 + i * 62, w: CONFIG.W - 88, h: 54 });
+/** 局前准备卡第 i 项加成的勾选行（3 格等距排布，与开始按钮留出清晰间距） */
+export const PREP_BOOST = (i: number): Rect => ({ x: 44, y: 248 + i * 57, w: CONFIG.W - 88, h: 50 });
 /** 局内暂停圆章：HUD 卡片里倒计时圆盘右边（对局进行中静音章收进暂停卡片） */
 export const PAUSE_BTN: Rect = { x: 326, y: 38, w: 28, h: 28 };
 /** 暂停圆章的点击区域（比画出来的圆章大一圈，好点中） */
@@ -291,8 +291,8 @@ export const BTN: Record<string, Button> = {
   shopAd: { x: CONFIG.W / 2 - 110, y: 478, w: 220, h: 44, label: '看广告免费领 1 个', icon: 'tv' },
   shopStart: { x: CONFIG.W / 2 - 90, y: 534, w: 180, h: 50, label: '开始下一关' },
   rescueWand: { x: CONFIG.W / 2 - 90, y: 332, w: 180, h: 42, label: '用魔法棒消一组' },
-  prepStart: { x: CONFIG.W / 2 - 90, y: 418, w: 180, h: 50, label: '开始' },
-  prepClose: { x: CONFIG.W / 2 - 70, y: 478, w: 140, h: 38, label: '返回' },
+  prepStart: { x: CONFIG.W / 2 - 90, y: 444, w: 180, h: 48, label: '开始' },
+  prepClose: { x: CONFIG.W / 2 - 70, y: 502, w: 140, h: 38, label: '返回' },
 };
 /* ---------------------- 选关页（纵向溯流地图）几何 ---------------------- */
 /** 每章的关卡数与章节总数 */
@@ -1428,7 +1428,8 @@ export class Renderer implements GardenKit {
   private playBonusTick(): void {
     this.bonusTickTimer = undefined;
     const g = this.game, k = 1 - g.clearT / CONFIG.clearTime;
-    if (g.scene !== 'play' || g.clearT <= 0 || k >= 0.88 || g.timeLeft < 1) return;
+    const remain = g.isHookLimited ? g.hooksLeft : g.timeLeft;
+    if (g.scene !== 'play' || g.clearT <= 0 || k >= 0.88 || remain < 1) return;
     if (!g.paused && !g.intro && k > 0.12) {
       this.sfx.play('bonusTick', this.bonusTickN++);
       this.orbs.push({
@@ -1561,6 +1562,7 @@ export class Renderer implements GardenKit {
       }
       this.drawItemFlashes(sortedItems);
       game.claws.forEach((c, i) => this.drawClaw(c, i));
+      if (game.scene === 'play' && game.aimGuideLeft > 0) this.drawAimBadge();
       this.ruleView.drawOver();
       this.drawTray();
       this.drawStash();
@@ -1814,11 +1816,14 @@ export class Renderer implements GardenKit {
   }
 
   /* ------------------------------ 团子精灵 ------------------------------ */
-  drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  private drawDollSprite(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     const { ctx } = this;
     const blinking = d.blink % 3 < 0.12 && (face === 'normal' || face === 'worried');
     const key = face === 'normal' ? (blinking ? 'blink' : 'normal') : face === 'worried' ? (blinking ? 'worried-blink' : 'worried') : face;
     ctx.sprite(`${set}/${d.typeId}-${key}`, { scale: d.r / REF_R });
+  }
+  drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+    this.drawDollSprite(d, face, set);
     this.drawRareSparkles(d.typeId, d.r);
   }
   private drawRareSparkles(id: ItemId, r: number): void {
@@ -2023,6 +2028,27 @@ export class Renderer implements GardenKit {
     const carriageDip = topDip * 0.4;
     const ropeTop = CONFIG.railY + 4 + carriageDip;
 
+    // 精准瞄准虚线：aimGuideLeft > 0 且钩子在 SWING 状态时，从钩尖向下画柔和棕虚线至池底
+    if (game.scene === 'play' && game.aimGuideLeft > 0 && claw.state === 'SWING') {
+      const tipY = y + CONFIG.hookLen;
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = PAL.ink2;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(hx, tipY);
+      ctx.lineTo(claw.x, CONFIG.pond.y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(claw.x, CONFIG.pond.y1, 3.2, 0, 7);
+      ctx.fillStyle = PAL.ink2;
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 绳子一直连到爪臂转轴，由金色轴环压住绳端
     const taut = (claw.state === 'RISE' || claw.state === 'CLOSE') && !!claw.grabbed;
     const slack = !REDUCED && claw.state === 'RISE' && !claw.grabbed ? 3.5 : 0;
@@ -2142,6 +2168,13 @@ export class Renderer implements GardenKit {
       ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
       ctx.restore();
     }
+  }
+
+  /** 滑轨旁精准虚线剩余钩数小角标 */
+  private drawAimBadge(): void {
+    const { game } = this;
+    this.card(14, 120, 52, 18, 9, PAL.butter, 2);
+    this.label(`瞄准×${game.aimGuideLeft}`, 40, 129.5, { size: 9.5, weight: 800, color: PAL.ink });
   }
 
   /** 第 idx 个钩子当前的倾斜角 */
@@ -2318,9 +2351,16 @@ export class Renderer implements GardenKit {
     const { ctx, game } = this;
     const rules = game.rules;
     const name = rules.map(r => RULES[r.id].name).join(' + ');
-    const hint = rules.length > 1 && game.rule('night') && game.lightT > 0
-      ? this.ruleView.hint('night')
-      : this.ruleView.hint(rules[0].id);
+    const urgentRule = rules.find(r => r.boss && (
+      (r.id === 'belt' && game.beltFlipT < 1.2)
+      || (r.id === 'vortex' && game.vortexFlipT < 1.2)
+      || (r.id === 'twin' && game.claws.length > 1 && game.twinSwapT < 1.2)
+    ));
+    const hint = urgentRule
+      ? this.ruleView.hint(urgentRule.id)
+      : rules.length > 1 && game.rule('night') && game.lightT > 0
+        ? this.ruleView.hint('night')
+        : this.ruleView.hint(rules[0].id);
     const lv = Math.max(...rules.map(r => r.lv));
     const boss = rules.some(r => r.boss);
     const nameW = textW(name, 12);
@@ -2328,7 +2368,11 @@ export class Renderer implements GardenKit {
     const x = 28, y = 222, h = 22;
     const w = 24 + nameW + 6 + dotsW + textW(hint, 10.5) + 12;
     // Boss 变化快到了：标签变黄跳动
-    const live = boss && ((!!game.rule('belt') && game.beltFlipT < 1.2) || (game.claws.length > 1 && game.twinSwapT < 1.2));
+    const live = boss && (
+      (!!game.rule('belt') && game.beltFlipT < 1.2)
+      || (!!game.rule('vortex') && game.vortexFlipT < 1.2)
+      || (game.claws.length > 1 && game.twinSwapT < 1.2)
+    );
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
@@ -2501,8 +2545,10 @@ export class Renderer implements GardenKit {
     ctx.save();
     // 被钩着的物品跟着钩头的摆锤弧线、绳索弹性与二级摇摆一起晃，并受爪臂夹紧微挤压
     const hookPose = it.state === 'hooked' ? this.hookedPose(it) : null;
+    const morphShake = it.morphId !== null && it.morphWarn && it.state === 'pond' && !REDUCED && !game.inFog(it)
+      ? Math.sin(game.pondT * 46 + it.phase) * 2.2 : 0;
     ctx.translate(
-      it.x + (hookPose?.dx ?? 0),
+      it.x + (hookPose?.dx ?? 0) + morphShake,
       it.y + (hookPose?.dy ?? 0) - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0),
     );
     const s = it.state === 'deliver'
@@ -2544,7 +2590,28 @@ export class Renderer implements GardenKit {
     if (k === 'doll' || k === 'wild') {
       const face = it.state === 'falling' ? 'shock'
         : (joyful || it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
-      this.drawDoll(it, face, 'dolls');
+      if (it.twinPair) {
+        // 丝带双胞胎：两只并肩小团子 + 顶部珊瑚色蝴蝶结
+        const subR = it.r * 0.62;
+        [-1, 1].forEach(side => {
+          ctx.save();
+          ctx.translate(side * it.r * 0.36, it.r * 0.12);
+          ctx.rotate(side * 0.08);
+          this.drawDollSprite({ typeId: it.typeId, r: subR, blink: it.blink }, face, 'dolls');
+          ctx.restore();
+        });
+        this.drawRareSparkles(it.typeId, it.r);
+        this.drawTwinBow(it.r);
+      } else {
+        this.drawDoll(it, face, 'dolls');
+      }
+      if (it.morphId !== null && it.morphWarn && it.state === 'pond' && !REDUCED && !game.inFog(it)) {
+        ctx.save();
+        ctx.globalAlpha = 0.25 + 0.3 * Math.abs(Math.sin(game.pondT * 24));
+        ctx.beginPath(); ctx.arc(0, 0, it.r * 1.02, 0, 7);
+        ctx.fillStyle = PAL.warmGlow; ctx.fill();
+        ctx.restore();
+      }
       if (it.shiny && !game.inFog(it)) this.drawShinySparkles(it.r, it.phase);
       if (it.typeId === game.goldenId && it.state === 'pond') {   // 金光团子头顶闪烁金星 + 迷你 ×2 角标
         ctx.save();
@@ -2565,11 +2632,13 @@ export class Renderer implements GardenKit {
         ctx.fillStyle = '#FFFFFF'; ctx.fill();
         ctx.restore();
       }
+      if (k === 'doll' && it.morphId !== null && !game.inFog(it)) this.drawMorphBadge(it);
     } else if (k === 'rock') this.drawRock(it);
     else if (k === 'puffer') this.drawBombDoll(it);
     else if (k === 'star') this.drawClockItem(it);
     else if (k === 'bubble') this.drawBubble(it);
     else if (k === 'firefly') this.ruleView.drawFirefly(it.r, it.phase);
+    else if (k === 'treasure') this.drawTreasure(it);
     if (k === 'doll' && (it.honey || it.magnet) && !game.inFog(it)) this.drawTraitBadge(it);
     if (it.frozen) this.ruleView.drawItemOverlay(it);
     ctx.restore();
@@ -2633,13 +2702,115 @@ export class Renderer implements GardenKit {
     ctx.restore();
   }
 
+  /** 丝带双胞胎顶部珊瑚色蝴蝶结 */
+  private drawTwinBow(r: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(0, -r * 0.52);
+    // 两根小丝带尾
+    ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2, 1); ctx.lineTo(-6, 7);
+    ctx.moveTo(2, 1); ctx.lineTo(6, 7);
+    ctx.stroke();
+    // 左右蝴蝶结环
+    [-1, 1].forEach(s => {
+      ctx.beginPath();
+      ctx.ellipse(s * 6, -1.5, 5.2, 3.4, s * 0.35, 0, 7);
+      this.fillStroke(PAL.coral, 1.4);
+    });
+    // 中心结
+    ctx.beginPath(); ctx.arc(0, -1, 2.8, 0, 7);
+    this.fillStroke(PAL.berry, 1.3);
+    ctx.restore();
+  }
+
+  /** 变脸团子头顶小星星变身徽章（morphWarn 时闪烁提示，旁附次形态色点） */
+  private drawMorphBadge(it: PondItem): void {
+    const { ctx, game } = this;
+    const warnBlink = it.morphWarn && !REDUCED && Math.sin(game.pondT * 24) > 0;
+    ctx.save();
+    ctx.translate(0, -it.r * 0.96);
+    ctx.beginPath(); ctx.arc(0, 0, 7.6, 0, 7);
+    this.fillStroke(warnBlink ? PAL.gold : PAL.lavender, 1.4);
+    this.starPath(0, 0, 4.4, 0.48);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.stroke();
+    if (it.morphId) {
+      ctx.beginPath(); ctx.arc(7.5, 2, 3.2, 0, 7);
+      this.fillStroke(DOLL_BODY[it.morphId] ?? PAL.paper, 1.1);
+    }
+    ctx.restore();
+  }
+
+  /** 寻宝大礼盒：奶油手账风箱身 + 珊瑚色丝带蝴蝶结 + 2px 深棕描边 + 微光 */
+  private drawTreasure(it: PondItem): void {
+    const { ctx, game } = this;
+    const s = it.r * 0.76;
+    const glowA = REDUCED ? 0.45 : 0.35 + 0.2 * Math.sin(game.pondT * 3.2 + it.phase);
+    ctx.save();
+    // 柔和金晕
+    ctx.save();
+    ctx.globalAlpha = glowA;
+    ctx.beginPath(); ctx.arc(0, 0, it.r * 1.24, 0, 7);
+    ctx.fillStyle = PAL.warmGlow; ctx.fill();
+    ctx.restore();
+    // 礼盒箱体
+    ctx.roundRect(-s, -s * 0.68, s * 2, s * 1.5, 6);
+    this.fillStroke(PAL.butter, 2);
+    // 横竖珊瑚丝带（箱体）
+    ctx.fillStyle = PAL.coral;
+    ctx.fillRect(-s * 0.22, -s * 0.68, s * 0.44, s * 1.5);
+    ctx.fillRect(-s, -s * 0.08, s * 2, s * 0.34);
+    ctx.roundRect(-s, -s * 0.68, s * 2, s * 1.5, 6);
+    ctx.lineWidth = 2; ctx.strokeStyle = PAL.line; ctx.stroke();
+    // 盒盖
+    ctx.roundRect(-s * 1.08, -s * 0.88, s * 2.16, s * 0.4, 4);
+    this.fillStroke(PAL.paper, 2);
+    ctx.fillStyle = PAL.coral;
+    ctx.fillRect(-s * 0.24, -s * 0.88, s * 0.48, s * 0.4);
+    ctx.roundRect(-s * 1.08, -s * 0.88, s * 2.16, s * 0.4, 4);
+    ctx.lineWidth = 2; ctx.strokeStyle = PAL.line; ctx.stroke();
+    // 顶部珊瑚蝴蝶结
+    ctx.save();
+    ctx.translate(0, -s * 0.92);
+    [-1, 1].forEach(side => {
+      ctx.beginPath();
+      ctx.ellipse(side * s * 0.36, -s * 0.12, s * 0.34, s * 0.2, side * 0.32, 0, 7);
+      this.fillStroke(PAL.coral, 1.8);
+    });
+    ctx.beginPath(); ctx.arc(0, -s * 0.06, s * 0.16, 0, 7);
+    this.fillStroke(PAL.berry, 1.5);
+    ctx.restore();
+    // 右上角微光星点
+    ctx.save();
+    ctx.translate(s * 0.86, -s * 0.96);
+    ctx.globalAlpha = REDUCED ? 0.8 : 0.55 + 0.45 * Math.sin(game.pondT * 4 + it.phase);
+    ctx.sprite('fx/sparkle-gold', { scale: it.r * 0.28 / 8 });
+    ctx.restore();
+    ctx.restore();
+  }
+
   private drawClockItem(it: PondItem): void {
     const { ctx, game } = this;
     const k = it.r / REF_R;
     ctx.sprite('fx/clock-glow', { scale: k * (1.7 + 0.15 * Math.sin(game.pondT * 3)) / 1.7 });
     ctx.save();
-    ctx.rotate(Math.sin(game.pondT * 9) * 0.08);
-    ctx.sprite('items/clock', { scale: k });
+    ctx.rotate(REDUCED ? 0 : Math.sin(game.pondT * 9) * 0.08);
+    if (game.isHookLimited) {
+      // 限钩关：「+2 钩」金钩牌样式
+      ctx.roundRect(-15, -13, 30, 26, 8);
+      this.fillStroke(PAL.gold, 2);
+      ctx.roundRect(-12, -10.5, 24, 6, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -10); ctx.lineTo(0, -5);
+      ctx.arc(-2.5, -5, 2.5, 0, Math.PI);
+      ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.btnInk; ctx.stroke();
+      this.label(`+${CONFIG.starHooks}钩`, 0, 4.5, { size: 9.5, weight: 800, color: PAL.btnInk });
+    } else {
+      ctx.sprite('items/clock', { scale: k });
+    }
     ctx.restore();
   }
 
@@ -3384,14 +3555,18 @@ export class Renderer implements GardenKit {
     const barBounce = 1 + spring(this.barPulseT, 0.14);
     const sb = 1 + spring(this.scoreBumpT, 0.16);
     const cb = REDUCED ? 1 : 1 + spring(this.comboPopT, 0.22);
-    // 过关收尾：剩余时间逐格折算成分数（仅显示层，结算数值由核心在收尾结束时写入）
+    // 过关收尾：剩余时间或剩余钩数逐格折算成分数（仅显示层，结算数值由核心在收尾结束时写入）
     const clearK = game.clearT > 0 ? easeOutCubic(clamp01((1 - game.clearT / CONFIG.clearTime - 0.12) / 0.76)) : 0;
-    const shownScore = Math.round(this.displayScore + Math.floor(game.timeLeft) * 10 * clearK);
+    const hookLimited = game.isHookLimited;
+    const hooksMax = Math.max(1, game.hooksMax || lv.hookLimit || 1);
+    const bonusScore = hookLimited ? Math.max(0, game.hooksLeft) * CONFIG.hookBonusScore : Math.floor(game.timeLeft) * 10;
+    const shownScore = Math.round(this.displayScore + bonusScore * clearK);
     const shownTime = game.timeLeft * (1 - clearK);
-    const tr = clamp01(shownTime / lv.time);
-    const urgent = game.clearT <= 0 && game.timeLeft <= 10;
+    const shownHooks = Math.max(0, game.hooksLeft) * (1 - clearK);
+    const tr = hookLimited ? clamp01(shownHooks / hooksMax) : clamp01(shownTime / lv.time);
+    const urgent = game.clearT <= 0 && (hookLimited ? game.hooksLeft <= 3 : game.timeLeft <= 10);
     const tc = urgent ? PAL.danger : PAL.timeInk;
-    const pulse = urgent ? 1 + 0.08 * Math.max(0, Math.sin(game.pondT * 12)) : 1;
+    const pulse = urgent && !REDUCED ? 1 + 0.08 * Math.max(0, Math.sin(game.pondT * 12)) : 1;
     // 连击胶囊：下沿是时间窗倒计时条；狂热时变金色，倒计时条换成狂热剩余时间
     const fever = game.feverT > 0;
     const comboOn = game.combo >= 1 && game.clearT <= 0;
@@ -3436,6 +3611,17 @@ export class Renderer implements GardenKit {
       ctx.sprite(`dolls-tray/${l.id}-${(game.kindDone[l.id] ?? 0) >= l.n ? 'happy' : 'normal'}`, { scale: 9 / REF_R });
       ctx.restore();
     });
+    if (goal.type === 'rescue') {
+      // 寻宝目标行右侧绘制迷你手账礼盒小图标
+      ctx.save();
+      ctx.translate(196, 30);
+      ctx.roundRect(-5, -4, 10, 8, 2);
+      this.fillStroke(PAL.butter, 1.3);
+      ctx.fillStyle = PAL.coral;
+      ctx.fillRect(-1.5, -4, 3, 8);
+      ctx.fillRect(-5, -1, 10, 2.5);
+      ctx.restore();
+    }
 
     // 3) 纯文字层：连续绘制 HUD 所有 Label
     const goalNames: Record<LevelGoal['type'], string> = {
@@ -3446,7 +3632,8 @@ export class Renderer implements GardenKit {
     this.label(game.daily ? '每日' : '第', 46, 39, { size: 9, weight: 700, color: PAL.btnInk });
     this.label(game.daily ? '挑战' : String(game.levelIdx + 1), 46, 55, { size: game.daily ? 13 : 20, weight: 800, color: PAL.btnInk });
     this.label(goalNames[goal.type], 82, 31, { size: 12, weight: 600, color: PAL.ink2, align: 'left' });
-    this.label(`${Math.min(cur, goal.n)} / ${goal.n}`, 262, 31, { size: 12, weight: 800, color: PAL.ink, align: 'right' });
+    const progressText = goal.type === 'rescue' ? `已救 ${Math.min(cur, goal.n)} / ${goal.n}` : `${Math.min(cur, goal.n)} / ${goal.n}`;
+    this.label(progressText, 262, 31, { size: 12, weight: 800, color: PAL.ink, align: 'right' });
     order.forEach((l, i) => {
       const done = (game.kindDone[l.id] ?? 0) >= l.n;
       this.label(done ? '✓' : `${Math.min(game.kindDone[l.id] ?? 0, l.n)}/${l.n}`, ORDER_CHIP_X(i) + (done ? 36 : 25), 50.5,
@@ -3467,8 +3654,8 @@ export class Renderer implements GardenKit {
 
     ctx.save();
     ctx.translate(TIMER_X, 52); ctx.scale(pulse, pulse);
-    this.label(String(Math.ceil(shownTime)), 0, -1, { size: 18, weight: 800, color: tc });
-    this.label('秒', 0, 14, { size: 9, weight: 700, color: PAL.ink2 });
+    this.label(hookLimited ? String(Math.round(shownHooks)) : String(Math.ceil(shownTime)), 0, -1, { size: 18, weight: 800, color: tc });
+    this.label(hookLimited ? '钩' : '秒', 0, 14, { size: 9, weight: 700, color: PAL.ink2 });
     ctx.restore();
     // 压哨「最后一钩！」明确加时提示胶囊
     if (game.overtime) {
@@ -3513,7 +3700,7 @@ export class Renderer implements GardenKit {
       }
     }
     ctx.roundRect(82, 43, 180, 14, 7); ctx.lineWidth = LW; ctx.strokeStyle = PAL.line; ctx.stroke();
-    if (goal.type === 'groups' || goal.type === 'combo') {
+    if (goal.type === 'groups' || goal.type === 'combo' || goal.type === 'rescue') {
       ctx.strokeStyle = 'rgba(107,74,58,0.35)'; ctx.lineWidth = 1.2;
       Array.from({ length: goal.n - 1 }, (_, k) => 82 + 180 * (k + 1) / goal.n).forEach(x => {
         ctx.beginPath(); ctx.moveTo(x, 46); ctx.lineTo(x, 54); ctx.stroke();
@@ -3547,7 +3734,7 @@ export class Renderer implements GardenKit {
     }
     if (mod === 'current') return g.currentV > 6 ? '水流向右' : g.currentV < -6 ? '水流向左' : '水流转向中';
     if (mod === 'school') return '同款凑在一起游';
-    if (mod === 'golden') return '双倍分 +2 秒';
+    if (mod === 'golden') return g.isHookLimited ? `双倍分 +${CONFIG.goldenHooks} 钩` : `双倍分 +${CONFIG.goldenTime} 秒`;
     return '深水区看不清';
   }
 
@@ -3636,12 +3823,15 @@ export class Renderer implements GardenKit {
       : game.daily ? { icon: { kind: 'dot', color: PAL.coral }, head: '每日挑战', text: '今天大家打的都是这一局' }
       : lv.tip ? { icon: { kind: 'dot', color: PAL.coral }, head: '小提示', text: lv.tip }
       : null;
+    const modDesc = mod === 'golden' && game.isHookLimited
+      ? `金光团子双倍分，消除还加 ${CONFIG.goldenHooks} 钩`
+      : mod ? MODS[mod].desc : '';
     const rows: (IntroRow | null)[] = [
       tip,
-      mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: MODS[mod].desc } : null,
+      mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: modDesc } : null,
       // 章节规则：第一次见到写成「新规则」+ 怎么用；之后写本章规则 + 玩法（Boss 关写 Boss 变化）
       ...game.rules.map((r): IntroRow => ({
-        icon: { kind: 'dot', color: RULE_COLOR[r.id] },
+        icon: { kind: 'rule', id: r.id },
         head: game.ruleFirst ? `新规则「${RULES[r.id].name}」` : `本章规则「${RULES[r.id].name}」`,
         text: game.ruleFirst ? `${RULES[r.id].desc}` : r.boss ? `Boss：${RULES[r.id].bossDesc}` : RULES[r.id].desc,
       })),
@@ -3690,8 +3880,8 @@ export class Renderer implements GardenKit {
     this.panelIn(top + h / 2, this.introT);
     this.card(36, top, CONFIG.W - 72, h, 24);
     this.washiTape(CONFIG.W / 2, top + 2, 110, 24, -0.03, PAL.butter);
-    // 1) 矢量层：限时小签 + 每行的图标底
-    const timeText = `限时 ${Math.ceil(game.timeLeft)} 秒`;
+    // 1) 矢量层：限时/限钩小签 + 每行的图标底
+    const timeText = game.isHookLimited ? `限钩 ${game.hooksMax} 钩` : `限时 ${Math.ceil(game.timeLeft)} 秒`;
     const tw = textW(timeText, 11) + 20;
     this.card(CONFIG.W / 2 - tw / 2, top + 82, tw, 20, 10, PAL.mint, 2);
     rows.forEach((r, i) => {
@@ -3699,6 +3889,7 @@ export class Renderer implements GardenKit {
       ctx.beginPath(); ctx.arc(66, cy, 13, 0, 7); this.fillStroke(PAL.cream, 1.6);
       if (r.icon.kind === 'dot') { ctx.beginPath(); ctx.arc(66, cy, 6, 0, 7); this.fillStroke(r.icon.color, 1.4); }
       if (r.icon.kind === 'prop') this.iconProp(r.icon.id, 66, cy, 6.5, PAL.ink);
+      if (r.icon.kind === 'rule') this.ruleView.drawCardIcon(r.icon.id, 66, cy, game.pondT);
     });
     // 2) 精灵层：新朋友头像
     rows.forEach((r, i) => {
@@ -4305,7 +4496,8 @@ export class Renderer implements GardenKit {
     this.card(36, 150, CONFIG.W - 72, 370, 24);
     this.washiTape(CONFIG.W / 2, 152, 110, 24, 0.03, PAL.butter);
     this.label('休息一下', CONFIG.W / 2, 198, { size: 26, weight: 800 });
-    this.label(`${game.levelLabel} · 进度 ${cur} / ${n} · 还剩 ${Math.ceil(game.timeLeft)} 秒`, CONFIG.W / 2, 226, { size: 12, weight: 600, color: PAL.ink2 });
+    const leftText = game.isHookLimited ? `还剩 ${game.hooksLeft} 钩` : `还剩 ${Math.ceil(game.timeLeft)} 秒`;
+    this.label(`${game.levelLabel} · 进度 ${cur} / ${n} · ${leftText}`, CONFIG.W / 2, 226, { size: 12, weight: 600, color: PAL.ink2 });
     ctx.save();
     ctx.translate(CONFIG.W / 2, 272);
     if (!REDUCED) ctx.rotate(Math.sin(this.pauseT * 2.4) * 0.05);
@@ -4324,15 +4516,24 @@ export class Renderer implements GardenKit {
     const { ctx, game } = this;
     const idx = game.prepIdx;
     const lv = LEVELS[idx];
+    const isHookLimited = (lv.hookLimit ?? 0) > 0;
     const goalText: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`, score: `目标：拿到 ${lv.goal.n} 分`,
       order: `目标：完成订单，共 ${lv.goal.n} 组`, combo: `目标：打出 x${lv.goal.n} 连击`,
       rescue: `目标：钩上 ${lv.goal.n} 个大礼盒`,
     };
+    const subTitle = isHookLimited ? `${goalText[lv.goal.type]} · 限钩 ${lv.hookLimit} 钩` : goalText[lv.goal.type];
     const streak = game.prepFrom === 'fail' ? 0 : game.winStreak;
-    const bonus = ClawGame.streakRewardText(streak);
+    const bonus = ClawGame.streakRewardText(streak, isHookLimited);
     const cost = game.prepCost();
-    const rows = BOOST_IDS.map((id, i) => ({ id, i, r: PREP_BOOST(i), on: game.prepPicks[id], def: BOOSTS[id], sc: this.btnScale(`boost_${id}`) }));
+    const boostDef = (id: BoostId) => (
+      id === 'time' && isHookLimited
+        ? { ...BOOSTS.time, name: `加钩 +${CONFIG.boostHooks} 钩`, desc: '这局可用钩数更宽裕' }
+        : BOOSTS[id]
+    );
+    const rows = BOOST_IDS.map((id, i) => ({
+      id, i, r: PREP_BOOST(i), on: game.prepPicks[id], def: boostDef(id), sc: this.btnScale(`boost_${id}`),
+    }));
     /** 以勾选行中心做按压缩放 */
     const at = (row: typeof rows[number], draw: () => void) => {
       const cx = row.r.x + row.r.w / 2, cy = row.r.y + row.r.h / 2;
@@ -4343,10 +4544,10 @@ export class Renderer implements GardenKit {
     };
     ctx.save();
     this.panelIn(320);
-    this.card(28, 116, CONFIG.W - 56, 416, 24);
-    this.washiTape(CONFIG.W / 2, 118, 110, 24, 0.03, PAL.coral);
+    this.card(28, 104, CONFIG.W - 56, 456, 24);
+    this.washiTape(CONFIG.W / 2, 106, 110, 24, 0.03, PAL.coral);
     // 1) 矢量层：连胜条 + 勾选行底卡与勾选框
-    this.card(44, 204, CONFIG.W - 88, 58, 14, streak > 0 ? PAL.butter : PAL.cream, 2);
+    this.card(44, 184, CONFIG.W - 88, 52, 14, streak > 0 ? PAL.butter : PAL.cream, 2);
     rows.forEach(row => at(row, () => {
       const { r, on } = row;
       this.card(r.x, r.y, r.w, r.h, 14, on ? PAL.mint : PAL.paper, 3);
@@ -4357,21 +4558,21 @@ export class Renderer implements GardenKit {
         ctx.moveTo(r.x + 19, r.y + r.h / 2); ctx.lineTo(r.x + 24, r.y + r.h / 2 + 5); ctx.lineTo(r.x + 31, r.y + r.h / 2 - 5);
         ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
       }
-      this.card(r.x + r.w - 74, r.y + r.h / 2 - 14, 62, 28, 14, PAL.butter, 2);
+      this.card(r.x + r.w - 74, r.y + r.h / 2 - 13, 62, 26, 13, PAL.butter, 2);
     }));
     // 2) 文字层
-    this.label(`第 ${idx + 1} 关`, CONFIG.W / 2, 158, { size: 24, weight: 800 });
-    this.label(goalText[lv.goal.type], CONFIG.W / 2, 186, { size: 13, weight: 700, color: PAL.ink2 });
-    this.drawCoinPill(CONFIG.W - 40, 158, game.coins);
-    this.label(streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', CONFIG.W / 2, 222, { size: 13, weight: 800, color: streak > 0 ? PAL.timeInk : PAL.ink });
-    this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', CONFIG.W / 2, 244, { size: 11, weight: 700, color: PAL.ink2 });
+    this.label(`第 ${idx + 1} 关`, CONFIG.W / 2, 142, { size: 24, weight: 800 });
+    this.label(subTitle, CONFIG.W / 2, 168, { size: 13, weight: 700, color: PAL.ink2 });
+    this.drawCoinPill(CONFIG.W - 40, 142, game.coins);
+    this.label(streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', CONFIG.W / 2, 200, { size: 13, weight: 800, color: streak > 0 ? PAL.timeInk : PAL.ink });
+    this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', CONFIG.W / 2, 220, { size: 11, weight: 700, color: PAL.ink2 });
     rows.forEach(row => at(row, () => {
       const { r, def } = row;
       this.label(def.name, r.x + 48, r.y + r.h / 2 - 8, { size: 14, weight: 800, align: 'left' });
-      this.label(def.desc, r.x + 48, r.y + r.h / 2 + 11, { size: 11, weight: 600, color: PAL.ink2, align: 'left' });
+      this.label(def.desc, r.x + 48, r.y + r.h / 2 + 10, { size: 11, weight: 600, color: PAL.ink2, align: 'left' });
       this.label(`${def.price}币`, r.x + r.w - 43, r.y + r.h / 2 + 1, { size: 13, weight: 800 });
     }));
-    this.label('加成只在这一局有效', CONFIG.W / 2, 404, { size: 10.5, weight: 600, color: PAL.ink2 });
+    this.label('加成只在这一局有效', CONFIG.W / 2, 428, { size: 10.5, weight: 600, color: PAL.ink2 });
     this.drawButton({ ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' }, true, 'prepStart');
     this.drawButton(BTN.prepClose, false, 'prepClose');
     ctx.restore();
@@ -4615,10 +4816,14 @@ export class Renderer implements GardenKit {
     });
     const shown = Math.round(game.winScore * easeOutCubic(clamp01((t - 0.35) / 0.8)));
     const coinsShown = Math.round(game.winCoins * easeOutCubic(clamp01((t - 0.55) / 0.6)));
-    const timeLeftPct = Math.floor(game.timeLeft / game.level.time * 100);
-    const twoStarPct = Math.round(CONFIG.starTimeRatio2 * 100);
-    const threeStarPct = Math.round(game.threeStarTimeRatio * 100);
-    this.label(`剩余时间 ${timeLeftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 266,
+    const leftPct = game.isHookLimited
+      ? Math.floor(game.hooksLeft / Math.max(1, game.hooksMax) * 100)
+      : Math.floor(game.timeLeft / game.level.time * 100);
+    const twoStarPct = Math.round((game.isHookLimited ? CONFIG.starHookRatio2 : CONFIG.starTimeRatio2) * 100);
+    const threeStarPct = Math.round((game.isHookLimited
+      ? (game.level.kind === 'boss' ? CONFIG.starHookRatio3Boss : CONFIG.starHookRatio3)
+      : game.threeStarTimeRatio) * 100);
+    this.label(`${game.isHookLimited ? '剩余钩数' : '剩余时间'} ${leftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 266,
       { size: 11, weight: 700, color: PAL.ink2 });
     this.label('本关得分', CONFIG.W / 2, 282, { size: 11, weight: 600, color: PAL.ink2 });
     this.label(String(shown), CONFIG.W / 2, 304, { size: 30, weight: 800, color: PAL.scoreInk });
@@ -4675,7 +4880,8 @@ export class Renderer implements GardenKit {
     this.card(36, 120, CONFIG.W - 72, 492, 24);
     this.washiTape(CONFIG.W / 2, 122, 110, 24, 0.04, PAL.mintDeep);
     const full = game.failReason === 'full';
-    this.label(full ? '槽位满啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
+    const hooksOut = game.failReason === 'hooks';
+    this.label(full ? '槽位满啦' : hooksOut ? '钩数用完啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
     // 写清楚离目标还差多少，「差一点」时用醒目的颜色，促使复活
     const gap = game.failGap();
     this.label(gap.text, CONFIG.W / 2, 200, { size: 14, weight: 800, color: gap.near ? PAL.danger : PAL.ink2 });
@@ -4696,7 +4902,10 @@ export class Renderer implements GardenKit {
       const label = rescue === 'wand' ? `魔法棒消一组 ×${inv.wand}` : `挪一挪腾 ${CONFIG.stashSlots} 格 ×${inv.undo}`;
       this.drawButton({ ...BTN.rescueWand, label }, false, 'rescueWand');
     } else if (!game.reviveUsed) {
-      this.label(full ? '看广告清槽续 10 秒，继续冲关' : '看广告加时续命，再冲一把', CONFIG.W / 2, 354, { size: 11.5, weight: 700, color: PAL.ink2 });
+      const reviveTip = full
+        ? (game.isHookLimited ? '看广告清槽复活，继续冲关' : '看广告清槽续 10 秒，继续冲关')
+        : hooksOut ? `看广告续 ${CONFIG.reviveHooks} 钩，再冲一把` : '看广告加时续命，再冲一把';
+      this.label(reviveTip, CONFIG.W / 2, 354, { size: 11.5, weight: 700, color: PAL.ink2 });
     } else {
       this.label('本局已复活过一次，换个节奏再来吧', CONFIG.W / 2, 410, { size: 12, weight: 700, color: PAL.ink2 });
     }
