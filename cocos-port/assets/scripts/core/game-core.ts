@@ -370,8 +370,17 @@ export const STICKER_STARS = [6, 12, 18, 24, 30];
 interface StickerRec { bought: number[]; claimed: number[] }
 /** 荣誉与外观记录（徽章 / 头衔 / 邮戳数） */
 export interface CosmeticsRec { badges: string[]; titles: string[]; stampCount: number }
-/** 每日挑战存档：最近一次挑战的日期、当天最高分、当天过关次数 */
-export interface DailyRec { day: string; best: number; wins: number }
+/** 每日挑战存档：最近一次挑战的日期、当天最高分、当天过关次数及公平榜记录 */
+export interface DailyRec {
+  day: string;
+  best: number;
+  wins: number;
+  noPropBest?: number;
+  bestSub?: number;
+  bestSubType?: 'time' | 'hooks';
+  bestNoProp?: boolean;
+  weeklyScored?: boolean;
+}
 
 /** 字符串散列（每日挑战用日期生成随机种子） */
 export function hashStr(str: string): number {
@@ -1335,7 +1344,7 @@ export type GameEvent =
   | { type: 'rule'; fx: RuleFx; x: number; y: number }
   | { type: 'scene'; scene: SceneName };
 
-export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy' | 'garden';
+export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy' | 'garden' | 'rank';
 export type FailReason = '' | 'full' | 'time' | 'hooks';
 
 /** 同一关的连败记录（连败保护用） */
@@ -1439,6 +1448,22 @@ export class ClawGame {
   winPiggy = 0;
   /** 本关章节 Boss 首通额外大奖（非首通或非 Boss 关为 null） */
   winBossBonus: { coins: number; prop: PropId; propCount: number; badgeId?: string } | null = null;
+  /** 最近一次过关的排行榜增量（供表现层上报好友榜 / 每日榜 / 周赛榜） */
+  lastWinDelta: {
+    daily: boolean;
+    day: string;
+    levelIdx: number;
+    score: number;
+    firstClear: boolean;
+    newStars: number;
+    dailyFirstWin: boolean;
+    noProp: boolean;
+    subScore: number;
+    subScoreType: 'time' | 'hooks';
+    weeklyDelta: number;
+  } | null = null;
+  /** 排行榜当前选中页签 */
+  rankTab: 'friends' | 'daily' | 'weekly' = 'friends';
   /** 当前这局是不是每日挑战 */
   daily = false;
   items: PondItem[] = [];
@@ -1799,12 +1824,19 @@ export class ClawGame {
   }
   /** 每日挑战存档（日期不是今天时视为今天还没打） */
   get dailyRec(): DailyRec {
+    const today = this.todayFn();
     try {
       const raw = JSON.parse(this.storage.getItem('tt_daily') ?? 'null') as Partial<DailyRec> | null;
-      const today = this.todayFn();
-      return raw?.day === today ? { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 } : { day: today, best: 0, wins: 0 };
+      if (raw?.day !== today) return { day: today, best: 0, wins: 0 };
+      const rec: DailyRec = { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 };
+      if (typeof raw.noPropBest === 'number' && Number.isFinite(raw.noPropBest)) rec.noPropBest = raw.noPropBest;
+      if (typeof raw.bestSub === 'number' && Number.isFinite(raw.bestSub)) rec.bestSub = raw.bestSub;
+      if (raw.bestSubType === 'time' || raw.bestSubType === 'hooks') rec.bestSubType = raw.bestSubType;
+      if (typeof raw.bestNoProp === 'boolean') rec.bestNoProp = raw.bestNoProp;
+      if (typeof raw.weeklyScored === 'boolean') rec.weeklyScored = raw.weeklyScored;
+      return rec;
     } catch {
-      return { day: this.todayFn(), best: 0, wins: 0 };
+      return { day: today, best: 0, wins: 0 };
     }
   }
   private set dailyRec(v: DailyRec) { this.storage.setItem('tt_daily', JSON.stringify(v)); }
@@ -2056,10 +2088,51 @@ export class ClawGame {
     return n;
   }
 
-  /** 今天的每日挑战用哪一关做模板（同一天所有人一样：第 9~100 关里的普通关） */
+  /** 今天的每日挑战用哪一关做模板（同一天所有人一样：第 9~100 关里排除夜晚/双钩章与含变脸团子的普通关） */
   dailyLevelIdx(): number {
-    const pool = LEVELS.map((lv, i) => ({ lv, i })).filter(({ lv, i }) => i >= 8 && (!lv.kind || lv.kind === 'normal')).map(({ i }) => i);
+    const pool = LEVELS
+      .map((lv, i) => ({ lv, i }))
+      .filter(({ lv, i }) => {
+        if (i < 8 || (lv.kind && lv.kind !== 'normal')) return false;
+        const ch = Math.floor(i / CHAPTER_LEVELS);
+        if (ch === 5 || ch === 6) return false;
+        if ((lv.morphs ?? 0) > 0) return false;
+        if (rulesForLevel(i).some(r => r.id === 'night' || r.id === 'twin')) return false;
+        return true;
+      })
+      .map(({ i }) => i);
     return pool[hashStr(this.todayFn()) % pool.length];
+  }
+  /** 今日每日挑战预览摘要（不改变当前状态，供排行榜 Tab 2 预览今日词条与目标） */
+  dailyPreview(): {
+    day: string;
+    levelIdx: number;
+    goal: LevelGoal;
+    hookLimit?: number;
+    mod: ModId | null;
+    best: number;
+    noPropBest: number;
+    wins: number;
+  } {
+    const day = this.todayFn();
+    const rec = this.dailyRec;
+    const probe = new ClawGame({ today: () => day });
+    probe.forceMod = this.forceMod;
+    probe.startDaily();
+    const goal: LevelGoal = {
+      ...probe.level.goal,
+      ...(probe.level.goal.order ? { order: probe.level.goal.order.map(l => ({ ...l })) } : {}),
+    };
+    return {
+      day,
+      levelIdx: probe.levelIdx,
+      goal,
+      ...(probe.level.hookLimit !== undefined ? { hookLimit: probe.level.hookLimit } : {}),
+      mod: probe.mod,
+      best: rec.best,
+      noPropBest: rec.noPropBest ?? 0,
+      wins: rec.wins,
+    };
   }
   /** 当前这局的名字（HUD / 暂停卡 / 结算面板用） */
   get levelLabel(): string { return this.daily ? '每日挑战' : `第 ${this.levelIdx + 1} 关`; }
@@ -2274,6 +2347,49 @@ export class ClawGame {
   goStickers(): void { this.setScene('stickers'); }
   /** 打开存钱罐（盖在选关页上的卡片） */
   goPiggy(): void { this.setScene('piggy'); }
+  /** 打开排行榜（Tab 1 好友 / Tab 2 每日 / Tab 3 周赛） */
+  goRank(tab: 'friends' | 'daily' | 'weekly' = 'friends'): void {
+    if (this.scene === 'play') this.abandonRun();
+    this.rankTab = tab;
+    this.setScene('rank');
+  }
+  /** 发放排行榜奖励（日榜 / 周赛结算）：累加金币、道具与邮戳/称号徽章 */
+  grantRankReward(reward: {
+    coins: number;
+    prop?: PropId;
+    propCount?: number;
+    badgeId?: string;
+    title?: string;
+    isDailyStamp?: boolean;
+  }): void {
+    const coins = Number.isFinite(reward.coins) ? Math.max(0, Math.floor(reward.coins)) : 0;
+    if (coins > 0) this.coins += coins;
+    if (reward.prop) {
+      const count = reward.propCount === undefined ? 1 : Math.max(0, Math.floor(reward.propCount));
+      if (count > 0) {
+        const inv = this.props;
+        this.props = { ...inv, [reward.prop]: (inv[reward.prop] ?? 0) + count };
+      }
+    }
+    const addStamp = !!reward.isDailyStamp || (!!reward.badgeId && reward.badgeId.includes('stamp'));
+    if (reward.badgeId || addStamp) {
+      const cos = this.cosmetics;
+      const badges = reward.badgeId && !cos.badges.includes(reward.badgeId)
+        ? [...cos.badges, reward.badgeId]
+        : cos.badges;
+      const isTierTitle = !!reward.badgeId && reward.badgeId.startsWith('tier_') && !!reward.title;
+      const titles = isTierTitle && reward.title && !cos.titles.includes(reward.title)
+        ? [...cos.titles, reward.title]
+        : cos.titles;
+      this.cosmetics = {
+        ...cos,
+        badges,
+        titles,
+        stampCount: cos.stampCount + (addStamp ? 1 : 0),
+      };
+    }
+    this.sfx(reward.badgeId ? 'rescue' : 'coin');
+  }
 
   /** 贴纸册：没攒够星星的贴纸用金币换 */
   buySticker(id: number): boolean {
@@ -2371,7 +2487,8 @@ export class ClawGame {
     const { lv, n } = this.streak;
     this.eased = !this.daily && lv === idx && n >= CONFIG.streakEaseFrom;
     const rules = this.rulesFor(idx);
-    const tpl = getLevelDef(idx);
+    const rawTpl = getLevelDef(idx);
+    const tpl = this.daily ? { ...rawTpl, morphs: 0 } : rawTpl;
     const base: LevelDef = this.withTwin({
       ...tpl, dolls: rollDolls(tpl.dolls, this.rng, rosterOf(idx), fresh),
       ...(rules.length ? { rules } : {}),
@@ -2507,6 +2624,7 @@ export class ClawGame {
     this.timeLeft = lv.time; this.lastTickSec = Math.ceil(lv.time);
     this.reviveUsed = false; this.failReason = '';
     this.winBossBonus = null;
+    this.lastWinDelta = null;
     this.items = []; this.tray = Array(CONFIG.traySlots).fill(null);
     this.stash = Array(CONFIG.stashSlots).fill(null);
     this.runCatch = []; this.lastCatch = [];
@@ -3798,18 +3916,48 @@ export class ClawGame {
     this.winScore = this.score + (this.isHookLimited ? Math.max(0, this.hooksLeft) * CONFIG.hookBonusScore : Math.floor(this.timeLeft) * 10);
     this.score = this.winScore;
     this.winBossBonus = null;
+    const day = this.todayFn();
+    const noProp = !this.usedAnyAid;
+    const subScoreType: 'time' | 'hooks' = this.isHookLimited ? 'hooks' : 'time';
+    const subScore = this.isHookLimited ? Math.max(0, this.hooksLeft) : Math.max(0, Math.floor(this.timeLeft));
+    let firstClear = false;
+    let newStars = 0;
+    let dailyFirstWin = false;
+    let weeklyDelta = 0;
+
     if (this.daily) {
       // 每日挑战：不动关卡进度与连胜；当天第一次过关奖励多，之后只给一点
       const rec = this.dailyRec;
-      this.winCoins = rec.wins === 0 ? CONFIG.dailyReward : CONFIG.dailyRetryCoins;
-      this.dailyRec = { ...rec, best: Math.max(rec.best, this.winScore), wins: rec.wins + 1 };
+      dailyFirstWin = rec.wins === 0;
+      weeklyDelta = dailyFirstWin && !rec.weeklyScored ? 15 : 0;
+      this.winCoins = dailyFirstWin ? CONFIG.dailyReward : CONFIG.dailyRetryCoins;
+      const noPropBest = noProp ? Math.max(rec.noPropBest ?? 0, this.winScore) : rec.noPropBest;
+      const prevSub = rec.bestSub ?? -1;
+      const isBetterBest = rec.wins === 0
+        || this.winScore > rec.best
+        || (this.winScore === rec.best && subScore > prevSub)
+        || (this.winScore === rec.best && subScore === prevSub && noProp && !rec.bestNoProp);
+      this.dailyRec = {
+        ...rec,
+        best: isBetterBest ? this.winScore : rec.best,
+        wins: rec.wins + 1,
+        ...(noPropBest !== undefined ? { noPropBest } : {}),
+        bestSub: isBetterBest ? subScore : rec.bestSub,
+        bestSubType: isBetterBest ? subScoreType : rec.bestSubType,
+        bestNoProp: isBetterBest ? noProp : rec.bestNoProp,
+        weeklyScored: true,
+      };
     } else {
       this.streak = { lv: -1, n: 0, gift: false };
       this.winStreak = this.winStreak + 1;
       this.runOpen = false;
       this.unlock = Math.max(this.unlock, this.levelIdx + 2);
       const stars = this.stars;
-      stars[this.levelIdx] = Math.max(stars[this.levelIdx] ?? 0, this.winStars);
+      const prevStars = stars[this.levelIdx] ?? 0;
+      firstClear = prevStars === 0;
+      newStars = Math.max(0, this.winStars - prevStars);
+      weeklyDelta = (firstClear ? 10 : 0) + newStars * 3;
+      stars[this.levelIdx] = Math.max(prevStars, this.winStars);
       this.stars = stars;
       this.winCoins = 20 + this.winStars * 15 + Math.floor(this.winScore / 100);
       // 章节 Boss 首通大奖（每章第 10 关仅首通 1 次；第 100 关额外发百关纪念邮戳与大奖）
@@ -3833,6 +3981,19 @@ export class ClawGame {
         this.winBossBonus = { coins: bonusCoins, prop, propCount, ...(badgeId ? { badgeId } : {}) };
       }
     }
+    this.lastWinDelta = {
+      daily: this.daily,
+      day,
+      levelIdx: this.levelIdx,
+      score: this.winScore,
+      firstClear,
+      newStars,
+      dailyFirstWin,
+      noProp,
+      subScore,
+      subScoreType,
+      weeklyDelta,
+    };
     this.coins += this.winCoins;
     this.flushCatch(1);
     // 存钱罐：过关金币的一部分另外存起来（满了就不再涨）
@@ -3856,6 +4017,7 @@ export class ClawGame {
   private endFail(reason: FailReason): void {
     if (this.scene !== 'play') return;   // 防止与过关判定同帧冲突
     this.failReason = reason;
+    this.lastWinDelta = null;
     this.crisisT = 0;
     if (!this.failCounted && !this.daily) {   // 每局只记一次连败（每日挑战不算）
       this.failCounted = true;
