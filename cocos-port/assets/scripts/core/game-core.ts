@@ -479,7 +479,7 @@ export const RULE_CFG = {
     flipWarn: 1,             // Boss 变化：反向前多少秒预警
   },
   lotus: {
-    leaves: [3, 4, 5],       // 荷叶数量占位（Task 4 实现运行时逻辑）
+    leaves: [3, 4, 5],       // 荷叶数量
     radius: 36,              // 荷叶遮盖半径 px
     driftSpd: 14,            // 水平漂浮速度 px/s
     bounceTime: 0.22,        // 掀叶后短距回弹秒数
@@ -496,7 +496,7 @@ export const RULE_CFG = {
     frozen: 3,               // Boss 变化：冻住几只团子（整组）
   },
   vortex: {
-    cx: 187.5,               // 漩涡中心 x（Task 4 实现运行时逻辑）
+    cx: 187.5,               // 漩涡中心 x
     cy: 380,                 // 漩涡中心 y
     outerRx: 132, outerRy: 98,
     innerRx: 66, innerRy: 50,
@@ -1090,6 +1090,9 @@ export class PondItem {
   shiny = false;
   /** 传送带：所在水道（-1 = 不在水道上，按原来的方式漫游） */
   lane = -1;
+  /** 漩涡：所在轨道（-1 = 不在漩涡中，0 = 外圈，1 = 内圈）与当前轨道角（弧度） */
+  vortexRing = -1;
+  vortexAngle = 0;
   /** 冰面：被擦边推开后的滑动速度 px/s（都为 0 = 没在滑） */
   sx = 0; sy = 0;
   /** 冰面 Boss：被冻在冰块里（钩子碰到或被撞到只碎冰） */
@@ -1241,6 +1244,9 @@ export class PondItem {
 /** 团子撞墙信息：墙面法线（指向池内）与撞击速度 px/s */
 export interface WallBump { nx: number; ny: number; spd: number }
 
+/** 荷叶遮掩：漂浮在水面的荷叶（radius 遮盖半径内的池中物品免疫抓取与碰撞） */
+export interface LotusLeaf { x: number; y: number; r: number; vx: number; lane: number; ring: number; angle: number }
+
 export type ClawStateName = 'SWING' | 'DROP' | 'CLOSE' | 'RISE' | 'STUN';
 
 /** 钩子状态 */
@@ -1249,6 +1255,8 @@ export interface ClawState {
   swingT: number; x: number; y: number;
   /** 竖直速度大小 px/s（下落与上升都记正值，用于起步加速与到顶缓停） */
   vy: number;
+  /** 掀飞荷叶时的短距快速回弹速度 px/s（0 = 走常规拉升曲线） */
+  reboundSpd: number;
   /** 爪臂张开度 1=全开 0=闭合 */
   openAngle: number; closeT: number;
   grabbed: PondItem | null;
@@ -1280,14 +1288,14 @@ export interface ClawState {
 /** 新建一个待机的钩子 */
 function newClaw(cx = CONFIG.W / 2, amp = CONFIG.clawSwingAmplitude, speedMul = 1, swingT = 0): ClawState {
   return {
-    state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY, vy: 0,
+    state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY, vy: 0, reboundSpd: 0,
     openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, grabOffset: 0, tremble: false, powered: false, buddy: null,
     aimX: null, swingAge: 0, cx, amp, speedMul, swingDir: Math.cos(swingT) >= 0 ? 1 : -1, tapBuffer: 0, brushed: [],
   };
 }
 
 /** 规则特效事件的种类（表现层播粒子与音效） */
-export type RuleFx = 'beltWarn' | 'beltFlip' | 'iceKick' | 'iceHit' | 'iceBreak' | 'firefly' | 'twinSwap';
+export type RuleFx = 'beltWarn' | 'beltFlip' | 'lotusFlip' | 'lotusSpawn' | 'iceKick' | 'iceHit' | 'iceBreak' | 'vortexWarn' | 'vortexFlip' | 'firefly' | 'twinSwap';
 
 /* ================================ 事件 ================================ */
 
@@ -1296,7 +1304,7 @@ export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminat
   | 'tap' | 'coin' | 'power' | 'shuffle' | 'wand' | 'hammer' | 'rescue' | 'pairHint' | 'progressHit'
   | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash'
   | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny'
-  | 'beltWarn' | 'iceKick' | 'iceClink' | 'iceBreak' | 'firefly' | 'twinSwap'
+  | 'beltWarn' | 'lotusFlip' | 'iceKick' | 'iceClink' | 'iceBreak' | 'vortexWarn' | 'firefly' | 'twinSwap'
   | 'twinPair' | 'morph';
 
 /** 槽位消除时的单只团子 */
@@ -1502,6 +1510,12 @@ export class ClawGame {
   beltDirs: number[] = [];
   /** 传送带 Boss：距离下次反向的秒数 */
   beltFlipT = 0;
+  /** 荷叶遮掩：当前池面漂浮的荷叶列表；Boss 补叶倒计时 */
+  lotusLeaves: LotusLeaf[] = [];
+  private lotusSpawnT = 0;
+  /** 漩涡池塘：公转方向倍率（1 = 默认，-1 = 反转）与 Boss 反转倒计时 */
+  vortexDir: 1 | -1 = 1;
+  private vortexFlipT = 0;
   /** 夜晚：萤火虫照亮全池的剩余秒数 */
   lightT = 0;
   /** 双钩 Boss：距离下次交换的秒数 / 交换动画进度（< 1 表示正在交换） */
@@ -2124,9 +2138,15 @@ export class ClawGame {
   hasPondDolls(): boolean {
     return this.items.some(it => it.state === 'pond' && (it.type.kind === 'doll' || it.type.kind === 'wild'));
   }
-  /** 池塘中是否存在石头、炸弹团子或弹弹泡这类障碍物（清障锤能敲掉） */
+  /** 荷叶：这只物品是否正被池面任一荷叶遮住（距离叶心 <= 遮盖半径） */
+  isCovered(it: PondItem): boolean {
+    return it.state === 'pond'
+      && this.lotusLeaves.some(leaf => Math.hypot(it.x - leaf.x, it.y - leaf.y) <= leaf.r);
+  }
+  /** 池塘中是否存在石头、炸弹团子、弹弹泡、冰封或荷叶这类障碍物（清障锤可用） */
   hasObstacles(): boolean {
-    return this.items.some(it => it.state === 'pond' && (ClawGame.isObstacle(it) || it.frozen));
+    return this.lotusLeaves.length > 0
+      || this.items.some(it => it.state === 'pond' && (ClawGame.isObstacle(it) || it.frozen));
   }
   /** 是否为清障锤能敲掉、洗牌时沉底的障碍物 */
   static isObstacle(it: PondItem): boolean {
@@ -2496,6 +2516,10 @@ export class ClawGame {
     this.hitStop = 0;
     this.setupClaws(lv);
     this.setupBelt();
+    this.lotusLeaves = [];
+    this.lotusSpawnT = 0;
+    this.vortexDir = 1;
+    this.vortexFlipT = 0;
     this.lightT = 0;
 
     // 生成物品：位置随机采样 + 碰撞排斥（传送带关改为按水道排队，见 placeOnBelt）
@@ -2566,6 +2590,8 @@ export class ClawGame {
     }
     this.markShiny();
     if (this.beltLanes.length) this.placeOnBelt();
+    this.setupVortex();
+    this.setupLotus();
     this.markFrozen();
     // 规则卡：本章第一次见到这条规则（看过就记下；每日挑战没有规则）
     const ruleIds = this.rules.map(r => r.id);
@@ -2755,6 +2781,238 @@ export class ClawGame {
     it.lane = lane;   // y 由 updateBeltItem 平滑滑到水道中心
   }
 
+  /** 漩涡：根据轨道（0=外圈，1=内圈）与角度计算椭圆轨道坐标 */
+  private vortexPos(ring: number, angle: number): { x: number; y: number } {
+    const { cx, cy, outerRx, outerRy, innerRx, innerRy } = RULE_CFG.vortex;
+    const rx = ring === 1 ? innerRx : outerRx;
+    const ry = ring === 1 ? innerRy : outerRy;
+    return { x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry };
+  }
+
+  /** 漩涡开局布阵：普通团子/石头/炸弹优先外圈，稀有/传说/万能/寻宝优先内圈，各环等角间距排列 */
+  private setupVortex(): void {
+    const vortex = this.rule('vortex');
+    this.vortexDir = 1;
+    this.vortexFlipT = vortex ? RULE_CFG.vortex.flipEvery : 0;
+    if (!vortex) return;
+    const pond = this.items.filter(it => it.state === 'pond');
+    const innerPri = (it: PondItem): number => {
+      if (it.type.kind === 'treasure') return 4;
+      if (it.type.kind === 'wild') return 3;
+      if (it.type.kind === 'doll' && it.type.rarity === 'legend') return 2;
+      if (it.type.kind === 'doll' && it.type.rarity === 'rare') return 1;
+      return 0;
+    };
+    const innerCand = shuffled(pond.filter(it => innerPri(it) > 0), this.rng)
+      .sort((a, b) => innerPri(b) - innerPri(a));
+    const innerCap = Math.max(8, Math.min(12, Math.ceil(pond.length * 0.45)));
+    const inner = innerCand.slice(0, innerCap);
+    const innerSet = new Set(inner);
+    const outer = shuffled(pond.filter(it => !innerSet.has(it)), this.rng);
+    const placeRing = (group: PondItem[], ring: number) => {
+      if (group.length === 0) return;
+      const base = this.rand(0, Math.PI * 2);
+      group.forEach((it, i) => {
+        const ang = base + (Math.PI * 2 * i) / group.length;
+        const pos = this.vortexPos(ring, ang);
+        it.vortexRing = ring;
+        it.vortexAngle = ang;
+        it.ax = pos.x; it.ay = pos.y;
+        it.x = pos.x; it.y = pos.y;
+      });
+    };
+    placeRing(outer, 0);
+    placeRing(inner, 1);
+  }
+
+  /** 漩涡：按角速度推进轨道角并计算新坐标（供物品与荷叶共用） */
+  private vortexStep(ring: number, angle: number, dt: number): { angle: number; x: number; y: number } {
+    const vortex = this.rule('vortex');
+    if (!vortex) return { angle, ...this.vortexPos(ring, angle) };
+    const spd = ruleLv(vortex, ring === 1 ? RULE_CFG.vortex.innerSpd : RULE_CFG.vortex.outerSpd) * this.vortexDir;
+    const next = angle + spd * dt;
+    return { angle: next, ...this.vortexPos(ring, next) };
+  }
+
+  /** 漩涡：推进单个在轨物品的公转角度并同步坐标 */
+  private updateVortexItem(it: PondItem, dt: number): void {
+    if (it.vortexRing < 0) return;
+    const { angle, x, y } = this.vortexStep(it.vortexRing, it.vortexAngle, dt);
+    it.vortexAngle = angle;
+    it.ax = x; it.ay = y;
+    it.x = x; it.y = y;
+  }
+
+  /** 漩涡：让落回池塘或复活飞回的物品按就近位置重新挂入轨道 */
+  private joinVortex(it: PondItem): void {
+    const vortex = this.rule('vortex');
+    if (!vortex) return;
+    const { cx, cy, outerRx, outerRy, innerRx, innerRy } = RULE_CFG.vortex;
+    const dOuter = Math.abs(Math.hypot((it.ax - cx) / outerRx, (it.ay - cy) / outerRy) - 1);
+    const dInner = Math.abs(Math.hypot((it.ax - cx) / innerRx, (it.ay - cy) / innerRy) - 1);
+    const ring = it.vortexRing >= 0 ? it.vortexRing : (dInner < dOuter ? 1 : 0);
+    const rx = ring === 1 ? innerRx : outerRx;
+    const ry = ring === 1 ? innerRy : outerRy;
+    it.vortexRing = ring;
+    it.vortexAngle = Math.atan2((it.ay - cy) / ry, (it.ax - cx) / rx);
+    const pos = this.vortexPos(ring, it.vortexAngle);
+    it.ax = pos.x; it.ay = pos.y;
+    it.x = pos.x; it.y = pos.y;
+  }
+
+  /** 荷叶：开局铺叶（lotus+vortex 挂外圈，lotus+belt 随上层水道，单规则水池慢漂） */
+  private setupLotus(): void {
+    const lotus = this.rule('lotus');
+    this.lotusLeaves = [];
+    this.lotusSpawnT = lotus?.boss ? RULE_CFG.lotus.bossEvery : 0;
+    if (!lotus) return;
+    const n = ruleLv(lotus, RULE_CFG.lotus.leaves);
+    const r = RULE_CFG.lotus.radius;
+    const P = CONFIG.pond;
+    if (this.rule('vortex')) {
+      const base = this.rand(0, Math.PI * 2);
+      for (let i = 0; i < n; i++) {
+        const angle = base + (Math.PI * 2 * i) / n;
+        const pos = this.vortexPos(0, angle);
+        this.lotusLeaves.push({ x: pos.x, y: pos.y, r, vx: 0, lane: -1, ring: 0, angle });
+      }
+      return;
+    }
+    if (this.beltLanes.length > 0) {
+      const { x0, len } = this.beltLoop;
+      const belt = this.rule('belt');
+      const vx = belt ? ruleLv(belt, RULE_CFG.belt.speed) * (this.beltDirs[0] ?? 1) : 0;
+      const y = this.beltLanes[0];
+      const wrapDist = (a: number, b: number) => {
+        const d = Math.abs(a - b) % len;
+        return Math.min(d, len - d);
+      };
+      const lane0 = shuffled(this.items.filter(it => it.state === 'pond' && it.lane === 0), this.rng);
+      const pickedX: number[] = [];
+      lane0.forEach(it => {
+        if (pickedX.length >= n) return;
+        if (pickedX.every(px => wrapDist(px, it.ax) >= r * 1.6)) pickedX.push(it.ax);
+      });
+      const base = this.rand(0, len);
+      for (let i = 0; pickedX.length < n && i < n * 4; i++) {
+        const cx = x0 + (((base + (len * i) / Math.max(n, 1)) % len) + len) % len;
+        if (pickedX.every(px => wrapDist(px, cx) >= r * 1.6)) pickedX.push(cx);
+      }
+      while (pickedX.length < n) {
+        pickedX.push(x0 + (((base + (len * pickedX.length) / n) % len) + len) % len);
+      }
+      pickedX.forEach(x => {
+        this.lotusLeaves.push({ x, y, r, vx, lane: 0, ring: -1, angle: 0 });
+      });
+      return;
+    }
+    const candidates = shuffled(this.items.filter(it => it.state === 'pond'), this.rng);
+    const xMin = P.x0 + r + 4, xMax = P.x1 - r - 4;
+    const yMin = P.y0 + r + 4, yMax = P.y1 - r - 4;
+    const clampLeaf = (x: number, y: number): [number, number] => [
+      Math.max(xMin, Math.min(xMax, x)),
+      Math.max(yMin, Math.min(yMax, y)),
+    ];
+    const fits = (x: number, y: number) =>
+      this.lotusLeaves.every(l => dist2(x, y, l.x, l.y) >= (r * 1.8) ** 2);
+    for (let i = 0; i < n; i++) {
+      let spot: [number, number] | null = null;
+      for (const it of candidates) {
+        const [cx, cy] = clampLeaf(it.ax, it.ay);
+        if (fits(cx, cy)) { spot = [cx, cy]; break; }
+      }
+      if (!spot) {
+        for (let k = 0; k < 40; k++) {
+          const cx = this.rand(xMin, xMax);
+          const cy = this.rand(yMin, yMax);
+          if (fits(cx, cy)) { spot = [cx, cy]; break; }
+        }
+      }
+      const [lx, ly] = spot ?? [this.rand(xMin, xMax), this.rand(yMin, yMax)];
+      const dir = i % 2 === 0 ? 1 : -1;
+      this.lotusLeaves.push({ x: lx, y: ly, r, vx: dir * RULE_CFG.lotus.driftSpd, lane: -1, ring: -1, angle: 0 });
+    }
+  }
+
+  /** 荷叶 Boss：每隔周期从边缘补出新荷叶（池中总数不超过 maxLeaves） */
+  private spawnBossLotus(): void {
+    const room = Math.max(0, RULE_CFG.lotus.maxLeaves - this.lotusLeaves.length);
+    const add = Math.min(RULE_CFG.lotus.bossAdd, room);
+    if (add <= 0) return;
+    const r = RULE_CFG.lotus.radius;
+    const P = CONFIG.pond;
+    for (let i = 0; i < add; i++) {
+      let leaf: LotusLeaf;
+      if (this.rule('vortex')) {
+        let bestAng = this.rand(0, Math.PI * 2);
+        let bestSep = -1;
+        for (let k = 0; k < 12; k++) {
+          const ang = (Math.PI * 2 * k) / 12 + this.rand(-0.1, 0.1);
+          const sep = this.lotusLeaves.reduce((m, l) => {
+            const d = Math.abs(Math.atan2(Math.sin(ang - l.angle), Math.cos(ang - l.angle)));
+            return Math.min(m, d);
+          }, Math.PI);
+          if (sep > bestSep) { bestSep = sep; bestAng = ang; }
+        }
+        const pos = this.vortexPos(0, bestAng);
+        leaf = { x: pos.x, y: pos.y, r, vx: 0, lane: -1, ring: 0, angle: bestAng };
+      } else if (this.beltLanes.length > 0) {
+        const { x0, len } = this.beltLoop;
+        const belt = this.rule('belt');
+        const dir = this.beltDirs[0] ?? 1;
+        const vx = belt ? ruleLv(belt, RULE_CFG.belt.speed) * dir : 0;
+        const entryX = dir >= 0 ? x0 + i * (r * 2.1) : x0 + len - i * (r * 2.1);
+        const x = x0 + (((entryX - x0) % len) + len) % len;
+        leaf = { x, y: this.beltLanes[0], r, vx, lane: 0, ring: -1, angle: 0 };
+      } else {
+        const fromLeft = (this.lotusLeaves.length + i) % 2 === 0;
+        const x = fromLeft ? P.x0 + r + 4 : P.x1 - r - 4;
+        const y = this.rand(P.y0 + r + 8, P.y1 - r - 8);
+        const vx = (fromLeft ? 1 : -1) * RULE_CFG.lotus.driftSpd;
+        leaf = { x, y, r, vx, lane: -1, ring: -1, angle: 0 };
+      }
+      this.lotusLeaves.push(leaf);
+      this.emit({ type: 'rule', fx: 'lotusSpawn', x: leaf.x, y: leaf.y });
+    }
+  }
+
+  /** 荷叶：检测钩尖下落片段 [tipBefore, tipY] 是否进入任一荷叶完整遮盖圆（<= leaf.r）；未命中返回 -1 */
+  private lotusCollide(c: ClawState, tipBefore = c.y + CONFIG.hookLen): number {
+    if (this.lotusLeaves.length === 0) return -1;
+    const tipY = c.y + CONFIG.hookLen;
+    const y0 = Math.min(tipBefore, tipY);
+    const y1 = Math.max(tipBefore, tipY);
+    let bestIdx = -1;
+    let bestY = Infinity;
+    this.lotusLeaves.forEach((leaf, idx) => {
+      const cy = Math.max(y0, Math.min(y1, leaf.y));
+      if (Math.hypot(c.x - leaf.x, cy - leaf.y) <= leaf.r) {
+        const enterY = leaf.y - Math.sqrt(Math.max(0, leaf.r * leaf.r - (c.x - leaf.x) ** 2));
+        if (enterY < bestY) { bestY = enterY; bestIdx = idx; }
+      }
+    });
+    return bestIdx;
+  }
+
+  /** 荷叶：掀飞第 idx 片荷叶；若由钩子触发则短弹回（~0.22s）并在限钩关返还本钩 */
+  private flipLotus(idx: number, claw?: ClawState): void {
+    if (idx < 0 || idx >= this.lotusLeaves.length) return;
+    const [leaf] = this.lotusLeaves.splice(idx, 1);
+    this.emit({ type: 'rule', fx: 'lotusFlip', x: leaf.x, y: leaf.y });
+    this.sfx('lotusFlip');
+    this.buzz(15);
+    if (claw) {
+      this.refundHook();
+      const dist = Math.max(0, claw.y - CONFIG.clawHomeY);
+      const spd = Math.max(CONFIG.clawRiseBase * CONFIG.motionPeak, dist / RULE_CFG.lotus.bounceTime);
+      claw.state = 'RISE';
+      claw.vy = spd;
+      claw.reboundSpd = spd;
+      claw.aimX = null;
+      claw.openAngle = 1;
+    }
+  }
+
   /** 冰面 Boss：挑一款团子冻住一整组（3 只），保证碎冰后还能凑齐 */
   private markFrozen(): void {
     const ice = this.rule('ice');
@@ -2783,7 +3041,7 @@ export class ClawGame {
     const tipY = c.y + CONFIG.hookLen;
     const kick = ruleLv(ice, RULE_CFG.ice.kick);
     this.items
-      .filter(it => it.state === 'pond' && !c.brushed.includes(it))
+      .filter(it => it.state === 'pond' && !this.isCovered(it) && !c.brushed.includes(it))
       .forEach(it => {
         // 按水平距离判断：正下方（会被抓的范围）不算擦边；强力抓仅扩大正向物品判定，障碍保持原判定
         const itemReach = this.powerLeft > 0 && !ClawGame.isObstacle(it) ? CONFIG.powerReach : 0;
@@ -2814,6 +3072,7 @@ export class ClawGame {
     if (next < 8) {
       it.sx = 0; it.sy = 0;
       it.resetRoam(P, 0.2, 0.5);
+      if (it.vortexRing >= 0) { it.vortexRing = -1; this.joinVortex(it); }
       return;
     }
     it.sx *= next / spd; it.sy *= next / spd;
@@ -2824,8 +3083,12 @@ export class ClawGame {
     if (it.ay < y0) { it.ay = y0; it.sy = Math.abs(it.sy) * 0.5; }
     if (it.ay > y1) { it.ay = y1; it.sy = -Math.abs(it.sy) * 0.5; }
     it.x = it.ax; it.y = it.ay;
-    // 撞到别的物品：把一部分速度传过去（同一帧只撞第一个碰到的）
-    const hit = this.items.find(o => o !== it && o.state === 'pond' && dist2(o.ax, o.ay, it.ax, it.ay) < (o.r + it.r) ** 2);
+    // 冰面 + 荷叶：滑动物品撞到荷叶可顺带掀飞荷叶
+    const leafIdx = this.lotusLeaves.findIndex(leaf => Math.hypot(it.x - leaf.x, it.y - leaf.y) <= leaf.r);
+    if (leafIdx >= 0) this.flipLotus(leafIdx);
+    // 撞到别的物品：把一部分速度传过去（跳过被荷叶遮住的物品；同一帧只撞第一个碰到的）
+    const hit = this.items.find(o => o !== it && o.state === 'pond' && !this.isCovered(o)
+      && dist2(o.ax, o.ay, it.ax, it.ay) < (o.r + it.r) ** 2);
     if (!hit) return;
     if (hit.frozen) {
       this.breakIce(hit);
@@ -2868,7 +3131,7 @@ export class ClawGame {
   /** 传送带这一帧的 dt（updateItems 里设置） */
   private beltDt = 0;
 
-  /** 规则的计时：传送带 Boss 反向、萤火虫照亮倒计时、双钩 Boss 交换 */
+  /** 规则的计时：传送带 Boss 反向、漩涡 Boss 反向、荷叶漂浮与 Boss 补叶、萤火虫照亮倒计时、双钩 Boss 交换 */
   private updateRules(dt: number): void {
     this.lightT = Math.max(0, this.lightT - dt);
     const belt = this.rule('belt');
@@ -2884,6 +3147,52 @@ export class ClawGame {
         this.beltFlipT += RULE_CFG.belt.flipEvery;
         this.beltDirs = this.beltDirs.map(d => -d);
         this.emit({ type: 'rule', fx: 'beltFlip', x: CONFIG.W / 2, y: CONFIG.pond.y0 });
+      }
+    }
+    const vortex = this.rule('vortex');
+    if (vortex?.boss) {
+      const before = this.vortexFlipT;
+      this.vortexFlipT -= dt;
+      const warn = RULE_CFG.vortex.flipWarn;
+      if (before > warn + 1e-9 && this.vortexFlipT <= warn + 1e-9) {
+        this.emit({ type: 'rule', fx: 'vortexWarn', x: RULE_CFG.vortex.cx, y: RULE_CFG.vortex.cy });
+        this.sfx('vortexWarn');
+      }
+      if (this.vortexFlipT <= 1e-9) {
+        this.vortexFlipT += RULE_CFG.vortex.flipEvery;
+        this.vortexDir = this.vortexDir === 1 ? -1 : 1;
+        this.emit({ type: 'rule', fx: 'vortexFlip', x: RULE_CFG.vortex.cx, y: RULE_CFG.vortex.cy });
+      }
+    }
+    const lotus = this.rule('lotus');
+    if (this.lotusLeaves.length > 0) {
+      const P = CONFIG.pond;
+      this.lotusLeaves.forEach(leaf => {
+        if (leaf.ring >= 0 && vortex) {
+          const { angle, x, y } = this.vortexStep(leaf.ring, leaf.angle, dt);
+          leaf.angle = angle;
+          leaf.x = x;
+          leaf.y = y;
+        } else if (leaf.lane >= 0 && this.beltLanes.length && belt) {
+          const { x0, len } = this.beltLoop;
+          const v = ruleLv(belt, RULE_CFG.belt.speed) * (this.beltDirs[leaf.lane] ?? 1);
+          leaf.vx = v;
+          leaf.x = x0 + (((leaf.x - x0 + v * dt) % len) + len) % len;
+          leaf.y = this.beltLanes[leaf.lane];
+        } else {
+          leaf.x += leaf.vx * dt;
+          const xMin = P.x0 + leaf.r + 4;
+          const xMax = P.x1 - leaf.r - 4;
+          if (leaf.x < xMin) { leaf.x = xMin; leaf.vx = Math.abs(leaf.vx); }
+          else if (leaf.x > xMax) { leaf.x = xMax; leaf.vx = -Math.abs(leaf.vx); }
+        }
+      });
+    }
+    if (lotus?.boss) {
+      this.lotusSpawnT -= dt;
+      if (this.lotusSpawnT <= 1e-9) {
+        this.lotusSpawnT += RULE_CFG.lotus.bossEvery;
+        this.spawnBossLotus();
       }
     }
     const twin = this.rule('twin');
@@ -2951,6 +3260,7 @@ export class ClawGame {
     if (this.aimGuideLeft > 0) this.aimGuideLeft -= 1;
     c.swingDir = Math.cos(c.swingT) >= 0 ? 1 : -1;
     c.tapBuffer = 0;
+    c.reboundSpd = 0;
     c.state = 'DROP';
     c.vy = CONFIG.clawDropSpeed * CONFIG.dropStart;
     c.aimX = this.aimAssist(c);
@@ -2979,11 +3289,23 @@ export class ClawGame {
     return false;
   }
 
-  /** 某一水平位置放钩最先碰到的物品（与下落碰撞同一判定半径，不含强力钩加成） */
+  /** 某一水平位置放钩最先碰到的物品（与下落碰撞同一判定半径，不含强力钩加成；跳过荷叶遮盖并考虑荷叶拦截） */
   private firstHitAt(x: number): PondItem | null {
-    return this.items
-      .filter(it => it.state === 'pond' && Math.abs(it.x - x) < it.r + 7)
-      .reduce<PondItem | null>((top, it) => (!top || it.y < top.y ? it : top), null);
+    const top = this.items
+      .filter(it => it.state === 'pond' && !this.isCovered(it) && Math.abs(it.x - x) < it.r + 7)
+      .reduce<PondItem | null>((best, it) => (!best || it.y < best.y ? it : best), null);
+    if (!top) return null;
+    if (this.lotusLeaves.length > 0) {
+      const itemTipY = top.y - Math.sqrt(Math.max(0, (top.r + 7) ** 2 - (top.x - x) ** 2));
+      const leafFirst = this.lotusLeaves.some(leaf => {
+        const dx = Math.abs(leaf.x - x);
+        if (dx > leaf.r) return false;
+        const leafTipY = leaf.y - Math.sqrt(Math.max(0, leaf.r * leaf.r - dx * dx));
+        return leafTipY <= itemTipY;
+      });
+      if (leafFirst) return null;
+    }
+    return top;
   }
 
   /** 钩子 c 摆到 swingT 相位时的 x */
@@ -3009,15 +3331,16 @@ export class ClawGame {
   private aimAssist(claw: ClawState): number | null {
     const look = Math.min(CONFIG.aimGrace, claw.swingAge);
     if (look <= 0) return null;
-    // 迷雾里 / 夜里看不见的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
+    // 迷雾里 / 夜里看不见 / 荷叶遮挡的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
-      !!it && !this.inFog(it) && this.isLit(it) && !it.frozen && ['doll', 'star', 'wild', 'firefly', 'treasure'].includes(it.type.kind);
+      !!it && !this.inFog(it) && this.isLit(it) && !this.isCovered(it) && !it.frozen
+      && ['doll', 'star', 'wild', 'firefly', 'treasure'].includes(it.type.kind);
     const now = this.firstHitAt(claw.x);
     // 冰面关：玩家刻意瞄准障碍擦边带（正下方没有目标物品）时，不拉偏它的擦边轨迹
     const ice = this.rule('ice');
     if (ice && !now) {
       const band = ruleLv(ice, RULE_CFG.ice.brush);
-      const brushingObs = this.items.some(it => it.state === 'pond' && (ClawGame.isObstacle(it) || it.frozen)
+      const brushingObs = this.items.some(it => it.state === 'pond' && !this.isCovered(it) && (ClawGame.isObstacle(it) || it.frozen)
         && Math.abs(it.x - claw.x) >= it.r + 7 && Math.abs(it.x - claw.x) < it.r + 7 + band);
       if (brushingObs) return null;
     }
@@ -3059,6 +3382,8 @@ export class ClawGame {
     const sendToPond = (it: PondItem, fx: number, fy: number) => {
       it.state = 'moving';
       it.dt = 0;
+      it.lane = -1;
+      it.vortexRing = -1;
       it.fromX = fx;
       it.fromY = fy;
       it.x = fx;
@@ -3087,7 +3412,7 @@ export class ClawGame {
       if (c.grabbed) { sendToPond(c.grabbed, c.grabbed.x, c.grabbed.y); c.grabbed = null; }
       if (c.buddy) { sendToPond(c.buddy, c.buddy.x, c.buddy.y); c.buddy = null; }
       Object.assign(c, {
-        state: 'SWING', y: CONFIG.clawHomeY, vy: 0, openAngle: 1, closeT: 0,
+        state: 'SWING', y: CONFIG.clawHomeY, vy: 0, reboundSpd: 0, openAngle: 1, closeT: 0,
         slipAtY: null, stunT: 0, grabOffset: 0, tremble: false, powered: false,
         aimX: null, swingAge: 0, tapBuffer: 0, brushed: [],
       });
@@ -3204,11 +3529,11 @@ export class ClawGame {
     return single;
   }
 
-  /** 规划魔法棒可凑齐的一组消除（忽略未锁定变脸团子；优先补全槽内数量最多的款，支持拆分双胞胎；优先未冰封） */
+  /** 规划魔法棒可凑齐的一组消除（忽略未锁定变脸团子与荷叶遮挡团子；优先补全槽内数量最多的款，支持拆分双胞胎；优先未冰封） */
   private wandPlan(): { id: DollId; trayIdxs: number[]; pondItems: PondItem[]; splitItem: PondItem | null } | null {
     const trayIdxsOf = (id: DollId) => this.tray.map((it, i) => (it && it.typeId === id ? i : -1)).filter(i => i >= 0);
     const pondSorted = (id: DollId) => this.items
-      .filter(it => it.state === 'pond' && it.typeId === id && it.morphId === null)
+      .filter(it => it.state === 'pond' && !this.isCovered(it) && it.typeId === id && it.morphId === null)
       .sort((a, b) => Number(a.frozen) - Number(b.frozen) || Number(a.twinPair) - Number(b.twinPair) || a.y - b.y);
     const pondUnits = (pond: PondItem[]) => pond.reduce((s, it) => s + (it.twinPair ? 2 : 1), 0);
     const trayOrder = [...DOLL_IDS]
@@ -3304,32 +3629,60 @@ export class ClawGame {
       const wanted = pondItems.filter(isWanted);
       const obstacles = pondItems.filter(isObs);
       const others = pondItems.filter(it => !isWanted(it) && !isObs(it));
-      const P = CONFIG.pond;
-      const placed: { x: number; y: number; r: number }[] = [];
-      const placeBand = (group: PondItem[], [y0, y1]: [number, number]) => {
-        group.forEach(it => {
-          let fx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
-          let fy = this.rand(y0, y1);
-          const spot = Array.from({ length: 40 }).reduce<[number, number] | null>((found) => {
-            if (found) return found;
-            const cx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
-            const cy = this.rand(y0, y1);
-            fx = cx; fy = cy;
-            return placed.some(q => dist2(cx, cy, q.x, q.y) < (it.r + q.r + 6) ** 2) ? null : [cx, cy];
-          }, null);
-          const [tx, ty] = spot ?? [fx, fy];
-          placed.push({ x: tx, y: ty, r: it.r });
-          it.state = 'moving';
-          it.dt = 0;
-          it.fromX = it.x;
-          it.fromY = it.y;
-          it.tx = tx;
-          it.ty = ty;
-        });
-      };
-      placeBand(wanted, [P.y0 + 22, P.y0 + 100]);
-      placeBand(others, [P.y0 + 100, P.y1 - 62]);
-      placeBand(obstacles, [P.y1 - 44, P.y1 - 22]);
+      if (this.rule('vortex')) {
+        // 漩涡洗牌：槽内已有款的同款切到外圈，其余按轨道容量重排角度
+        const innerCap = Math.min(12, Math.floor(pondItems.length * 0.4));
+        const innerCandidates = shuffled(others, this.rng);
+        const innerGroup = innerCandidates.slice(0, Math.min(innerCandidates.length, Math.max(1, innerCap)));
+        const innerSet = new Set(innerGroup);
+        const outerGroup = shuffled([...wanted, ...others.filter(it => !innerSet.has(it)), ...obstacles], this.rng);
+        const assignOrbit = (group: PondItem[], ring: number) => {
+          if (group.length === 0) return;
+          const base = this.rand(0, Math.PI * 2);
+          group.forEach((it, idx) => {
+            let ang = base + (Math.PI * 2 * idx) / group.length;
+            if (Math.abs(ang - it.vortexAngle) < 1e-4) ang += 0.35;
+            const pos = this.vortexPos(ring, ang);
+            it.vortexRing = ring;
+            it.vortexAngle = ang;
+            it.state = 'moving';
+            it.dt = 0;
+            it.fromX = it.x;
+            it.fromY = it.y;
+            it.tx = pos.x;
+            it.ty = pos.y;
+          });
+        };
+        assignOrbit(outerGroup, 0);
+        assignOrbit(innerGroup, 1);
+      } else {
+        const P = CONFIG.pond;
+        const placed: { x: number; y: number; r: number }[] = [];
+        const placeBand = (group: PondItem[], [y0, y1]: [number, number]) => {
+          group.forEach(it => {
+            let fx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
+            let fy = this.rand(y0, y1);
+            const spot = Array.from({ length: 40 }).reduce<[number, number] | null>((found) => {
+              if (found) return found;
+              const cx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
+              const cy = this.rand(y0, y1);
+              fx = cx; fy = cy;
+              return placed.some(q => dist2(cx, cy, q.x, q.y) < (it.r + q.r + 6) ** 2) ? null : [cx, cy];
+            }, null);
+            const [tx, ty] = spot ?? [fx, fy];
+            placed.push({ x: tx, y: ty, r: it.r });
+            it.state = 'moving';
+            it.dt = 0;
+            it.fromX = it.x;
+            it.fromY = it.y;
+            it.tx = tx;
+            it.ty = ty;
+          });
+        };
+        placeBand(wanted, [P.y0 + 22, P.y0 + 100]);
+        placeBand(others, [P.y0 + 100, P.y1 - 62]);
+        placeBand(obstacles, [P.y1 - 44, P.y1 - 22]);
+      }
       this.sfx('shuffle');
       this.shake = Math.max(this.shake, 3);
     } else if (id === 'undo') {
@@ -3342,6 +3695,12 @@ export class ClawGame {
       this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, extra, 'wand');
       this.sfx('wand');
     } else if (id === 'hammer') {
+      // 荷叶遮掩：清障锤一次吹散池中全部荷叶，随后清理障碍与冰块
+      this.lotusLeaves.forEach(leaf => {
+        this.emit({ type: 'rule', fx: 'lotusFlip', x: leaf.x, y: leaf.y });
+        this.emit({ type: 'burst', preset: 'hammer', x: leaf.x, y: leaf.y });
+      });
+      this.lotusLeaves = [];
       const obstacles = this.items.filter(it => it.state === 'pond' && ClawGame.isObstacle(it));
       obstacles.forEach(it => {
         this.emit({ type: 'burst', preset: 'hammer', x: it.x, y: it.y });
@@ -3523,7 +3882,7 @@ export class ClawGame {
     const pullOrphans = (id: DollId, count: number): PondItem[] => {
       const order: Record<string, number> = { pond: 0, moving: 1, falling: 2, stash: 3 };
       const others = this.items
-        .filter(it => it.typeId === id && it.morphId === null
+        .filter(it => it.typeId === id && it.morphId === null && !this.isCovered(it)
           && (it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash'))
         .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
       const pick = this.pickPondUnits(others, count);
@@ -3646,6 +4005,7 @@ export class ClawGame {
         if (c.state === 'DROP') {
           c.state = 'RISE';
           c.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
+          c.reboundSpd = 0;
           c.aimX = null;
         }
       });
@@ -3655,8 +4015,13 @@ export class ClawGame {
   }
 
   /* ------------------------------ 钩子 ------------------------------ */
-  /** 下落中的碰撞检测：钩尖碰到第一个物品即命中 */
+  /** 下落中的碰撞检测：先检测是否触及荷叶遮盖圆（触及则掀叶返还本钩并弹回），再检测未遮挡物品 */
   private hookCollide(c: ClawState): PondItem | null {
+    const leafIdx = this.lotusCollide(c);
+    if (leafIdx >= 0) {
+      this.flipLotus(leafIdx, c);
+      return null;
+    }
     const { x, y } = c;
     const tipY = y + CONFIG.hookLen;
     // 磁吸关闭时也不做同款优先，只按离钩尖远近取
@@ -3665,9 +4030,9 @@ export class ClawGame {
     const isMagnet = (it: PondItem) => magnet.has(it.typeId) || (magnet.size > 0 && it.type.kind === 'wild');
     // 强力抓只扩大团子/万能/时钟星/萤火虫的判定范围，不扩大炸弹/石头/泡泡，避免「开强力抓反而更容易撞雷」
     const powerBonus = (it: PondItem) => (this.powerLeft > 0 && !ClawGame.isObstacle(it) ? CONFIG.powerReach : 0);
-    // 同一帧可能同时碰到好几只：同款优先，其次取离钩尖最近的，避免按数组顺序误抓旁边的团子或石头
+    // 同一帧可能同时碰到好几只：同款优先，其次取离钩尖最近的，避免按数组顺序误抓旁边的团子或石头；荷叶下物品完全免疫
     return this.items
-      .filter(it => it.state === 'pond')
+      .filter(it => it.state === 'pond' && !this.isCovered(it))
       .map(it => ({ it, d2: dist2(x, tipY, it.x, it.y), magnet: isMagnet(it) }))
       .filter(({ it, d2, magnet: m }) => d2 < (it.r + 7 + powerBonus(it) + (m ? CONFIG.magnetReach : 0)) ** 2)
       .sort((a, b) => Number(b.magnet) - Number(a.magnet) || a.d2 - b.d2)[0]?.it ?? null;
@@ -3732,28 +4097,40 @@ export class ClawGame {
     this.shake = Math.max(this.shake, 3);
   }
 
-  /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区（跳过冰封团子） */
+  /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区（跳过冰封与荷叶遮挡；漩涡关吸到外圈 12 点钟位） */
   private magnetPull(it: PondItem): void {
     const P = CONFIG.pond;
     const mates = this.items
-      .filter(x => x !== it && x.state === 'pond' && !x.frozen && x.typeId === it.typeId)
+      .filter(x => x !== it && x.state === 'pond' && !x.frozen && !this.isCovered(x) && x.typeId === it.typeId)
       .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))
       .slice(0, CONFIG.magnetPull);
-    mates.forEach(m => {
-      Object.assign(m, {
-        state: 'moving', dt: 0, fromX: m.x, fromY: m.y,
-        tx: Math.max(P.x0 + m.r + 4, Math.min(P.x1 - m.r - 4, m.x)), ty: this.rand(P.y0 + 24, P.y0 + 74),
-      });
+    const vortex = this.rule('vortex');
+    mates.forEach((m, i) => {
+      if (vortex) {
+        const ang = -Math.PI / 2 + (i - (mates.length - 1) / 2) * 0.22;
+        const pos = this.vortexPos(0, ang);
+        m.vortexRing = 0;
+        m.vortexAngle = ang;
+        Object.assign(m, {
+          state: 'moving', dt: 0, fromX: m.x, fromY: m.y,
+          tx: pos.x, ty: pos.y,
+        });
+      } else {
+        Object.assign(m, {
+          state: 'moving', dt: 0, fromX: m.x, fromY: m.y,
+          tx: Math.max(P.x0 + m.r + 4, Math.min(P.x1 - m.r - 4, m.x)), ty: this.rand(P.y0 + 24, P.y0 + 74),
+        });
+      }
     });
     this.emit({ type: 'ring', preset: 'magnet', x: it.x, y: it.y });
     if (mates.length) this.sfx('magnet');
   }
 
-  /** 蜂蜜团子闭合时：粘住离它最近的一只团子（或万能团子）一起上来（跳过冰封团子） */
+  /** 蜂蜜团子闭合时：粘住离它最近的一只团子（或万能团子）一起上来（跳过冰封与荷叶遮挡） */
   private honeyBuddy(it: PondItem): PondItem | null {
     const r2 = CONFIG.honeyRadius ** 2;
     const near = this.items
-      .filter(x => x !== it && x.state === 'pond' && !x.frozen && x.isRoamer() && dist2(x.x, x.y, it.x, it.y) < r2)
+      .filter(x => x !== it && x.state === 'pond' && !x.frozen && !this.isCovered(x) && x.isRoamer() && dist2(x.x, x.y, it.x, it.y) < r2)
       .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))[0];
     if (!near) return null;
     near.state = 'hooked';
@@ -4092,12 +4469,19 @@ export class ClawGame {
           const s = CONFIG.aimSlide * dt;
           claw.x = Math.abs(d) <= s ? claw.aimX : claw.x + Math.sign(d) * s;
         }
+        // 荷叶遮掩：优先检查下落片段是否进入任一荷叶遮盖圆，命中立即掀飞并短弹回
+        const leafIdx = this.lotusCollide(claw, tipBefore);
+        if (leafIdx >= 0) {
+          this.flipLotus(leafIdx, claw);
+          break;
+        }
         this.iceBrush(claw);
         const hit = this.hookCollide(claw);
         if (hit) this.onHookHit(claw, hit);
         else if (claw.y + CONFIG.hookLen >= CONFIG.pond.y1 + 10) {
           claw.state = 'RISE';   // 空钩到底，直接返回
           claw.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
+          claw.reboundSpd = 0;
           this.sfx('miss');
         }
         break;
@@ -4136,17 +4520,22 @@ export class ClawGame {
         break;
       }
       case 'RISE': {
-        // 蜂蜜粘上来的那只按比例算进重量
-        const w = claw.powered ? 1
-          : (claw.grabbed ? claw.grabbed.liftWeight : 1) + (claw.buddy ? claw.buddy.liftWeight * CONFIG.honeyWeight : 0);
-        // 即将滑落：减速到 30% 并颤抖
-        claw.tremble = claw.slipAtY !== null && claw.y - claw.slipAtY < 50;
-        const speedMult = (claw.powered ? CONFIG.powerRiseMult : 1) * (claw.tremble ? 0.3 : 1) * feverSpeed;
-        // 速度按重量逼近目标（越重起步越慢），离待机高度很近时缓停
-        const top = (CONFIG.clawRiseBase * CONFIG.motionPeak / w) * speedMult;
-        claw.vy += (top - claw.vy) * (1 - Math.exp(-(CONFIG.riseAccel / Math.sqrt(w)) * dt));
-        const brake = Math.max(CONFIG.riseBrakeMin, Math.min(1, (claw.y - CONFIG.clawHomeY) / CONFIG.riseBrakeDist));
-        claw.y -= claw.vy * brake * dt;
+        if (claw.reboundSpd > 0) {
+          // 荷叶短弹回：恒速快速退回待机高度（~0.22s）
+          claw.y -= claw.reboundSpd * dt;
+        } else {
+          // 蜂蜜粘上来的那只按比例算进重量
+          const w = claw.powered ? 1
+            : (claw.grabbed ? claw.grabbed.liftWeight : 1) + (claw.buddy ? claw.buddy.liftWeight * CONFIG.honeyWeight : 0);
+          // 即将滑落：减速到 30% 并颤抖
+          claw.tremble = claw.slipAtY !== null && claw.y - claw.slipAtY < 50;
+          const speedMult = (claw.powered ? CONFIG.powerRiseMult : 1) * (claw.tremble ? 0.3 : 1) * feverSpeed;
+          // 速度按重量逼近目标（越重起步越慢），离待机高度很近时缓停
+          const top = (CONFIG.clawRiseBase * CONFIG.motionPeak / w) * speedMult;
+          claw.vy += (top - claw.vy) * (1 - Math.exp(-(CONFIG.riseAccel / Math.sqrt(w)) * dt));
+          const brake = Math.max(CONFIG.riseBrakeMin, Math.min(1, (claw.y - CONFIG.clawHomeY) / CONFIG.riseBrakeDist));
+          claw.y -= claw.vy * brake * dt;
+        }
         if (claw.grabbed) {
           claw.grabbed.x = claw.x;
           claw.grabbed.y = claw.y + CONFIG.hookLen + claw.grabbed.r * 0.4;
@@ -4179,6 +4568,7 @@ export class ClawGame {
           }
           claw.state = 'SWING';
           claw.vy = 0;
+          claw.reboundSpd = 0;
           claw.grabOffset = 0;
           claw.aimX = null;
           claw.swingAge = 0;
@@ -4220,6 +4610,8 @@ export class ClawGame {
           // 冰封团子定在冰块里不主动游动，只随暗流轻移
           if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
           it.x = it.ax; it.y = it.ay;
+        } else if (it.vortexRing >= 0 && this.rule('vortex')) {                // 漩涡：沿内外椭圆轨道公转
+          this.updateVortexItem(it, dt);
         } else {
           if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
           const bump = it.roam(dt, this.pondT, P, turnMul);
@@ -4259,6 +4651,7 @@ export class ClawGame {
           it.sx = 0; it.sy = 0;
           if (it.isRoamer()) it.resetRoam(P, 0.9, 1.5);
           this.joinBelt(it);
+          if (it.vortexRing < 0) this.joinVortex(it);
           this.emit({ type: 'ripple', x: it.tx, y: it.ty });
         } else {
           const t = it.dt, e = t * (2 - t);
@@ -4276,6 +4669,8 @@ export class ClawGame {
           it.sx = 0; it.sy = 0;
           if (it.isRoamer()) it.resetRoam(P, 0.3, 0.7);
           this.joinBelt(it);
+          it.vortexRing = -1;
+          this.joinVortex(it);
           this.emit({ type: 'burst', preset: 'land', x: it.x, y: it.y });
           this.emit({ type: 'ripple', x: it.x, y: it.y });
         }
@@ -4293,7 +4688,7 @@ export class ClawGame {
   private separateRoamers(dt: number): void {
     const P = CONFIG.pond;
     const free = this.items.filter(it =>
-      it.state === 'pond' && it.isRoamer() && it.driftAmp > 0 && it.lane < 0 && !it.sliding && !it.frozen);
+      it.state === 'pond' && it.isRoamer() && it.driftAmp > 0 && it.lane < 0 && it.vortexRing < 0 && !it.sliding && !it.frozen);
     free.forEach((a, i) => {
       free.slice(i + 1).forEach(b => {
         const minD = (a.r + b.r) * CONFIG.separateGap;

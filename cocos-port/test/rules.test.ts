@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, LEVEL_RULES, RULE_CFG, RULE_IDS, DOLL_IDS,
   CHAPTER_LEVELS, CHAPTER_BLUEPRINTS, RULE_PAIR_BLACKLIST,
-  ruleLv, type GameEvent, type LevelRule, type ItemId,
+  ruleLv, type GameEvent, type LevelRule, type ItemId, type LotusLeaf,
 } from '../assets/scripts/core/game-core.ts';
 
 const FRAME = 1 / 60;
@@ -409,4 +409,319 @@ test('双钩：每个钩子各自走反应补偿，强力抓次数共用', () =>
   let guard = 0;
   while (r.state !== 'SWING' && guard++ < 600) g.step(FRAME);
   assert.equal(g.powerLeft, 0, '右钩用掉了共用的强力抓次数');
+});
+
+/* ================================ 荷叶遮掩 ================================ */
+
+/** 新建一片荷叶 */
+function makeLeaf(x: number, y: number, r = RULE_CFG.lotus.radius, extra: Partial<LotusLeaf> = {}): LotusLeaf {
+  return { x, y, r, vx: 0, lane: -1, ring: -1, angle: 0, ...extra };
+}
+
+test('荷叶：遮盖中心与边缘内炸弹免疫爆炸和抓取，下钩触及完整圆即掀飞、短弹回且限钩关不耗钩', () => {
+  const { g, events } = makeGame(51);
+  // 第 24 关 (idx=23) 是 Ch.3 p=3 限钩荷叶关（或用 forceRule 搭配 hookLimit）
+  startRule(g, 6, [{ id: 'lotus', lv: 1, boss: false }]);
+  assert.equal(g.isHookLimited, true, '第 7 关作为限钩底座启用限钩');
+  const hooksBefore = g.hooksLeft;
+
+  const leaf: LotusLeaf = makeLeaf(187, 400, RULE_CFG.lotus.radius);
+  const centerBomb = still('puffer', 187, 400, 18);
+  const edgeBomb = still('puffer', 187 + 34, 400, 18);   // 距叶心 34 <= 36，仍在荷叶遮盖内，抓取圈外探至 187+34+25
+  const coveredRock = still('rock', 187 - 30, 400, 18);
+  g.lotusLeaves = [leaf];
+  g.items = [centerBomb, edgeBomb, coveredRock];
+  assert.equal(g.isCovered(centerBomb), true);
+  assert.equal(g.isCovered(edgeBomb), true);
+  assert.equal(g.isCovered(coveredRock), true);
+
+  // 1) 钩子落向边缘外探但未触及荷叶的 x=187+42：被遮盖炸弹完全免疫，空钩到底
+  Object.assign(g.claw, { x: 187 + 42, y: CONFIG.clawHomeY, state: 'SWING', swingT: 0 });
+  g.claw.x = 187 + 42;
+  g.tap();
+  assert.equal(g.hooksLeft, hooksBefore - 1, '放钩先扣 1 钩');
+  let guard = 0;
+  while (g.claw.state !== 'SWING' && guard++ < 400) g.step(FRAME);
+  assert.equal(edgeBomb.state, 'pond', '边缘被遮盖的炸弹未触叶前绝对免疫');
+  assert.ok(!events.some(e => e.type === 'sfx' && e.name === 'explode'), '未爆炸');
+  assert.equal(g.lotusLeaves.length, 1, '未碰到荷叶不掀飞');
+
+  // 2) 钩子触及荷叶边缘内（x=187+32，距中心 32 <= 36）：掀飞荷叶、短弹回(~0.22s)、不炸、且限钩返还本钩
+  const hooksBeforeFlip = g.hooksLeft;
+  g.claw.x = 187 + 32;
+  g.claw.y = CONFIG.clawHomeY;
+  g.claw.state = 'SWING';
+  g.tap();
+  assert.equal(g.hooksLeft, hooksBeforeFlip - 1);
+  guard = 0;
+  while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
+  assert.equal(g.lotusLeaves.length, 0, '触及荷叶完整遮盖圆立即掀飞移除');
+  assert.ok(events.some(e => e.type === 'rule' && e.fx === 'lotusFlip'), '发射 lotusFlip 规则事件');
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'lotusFlip'), '发射 lotusFlip 音效事件');
+  assert.equal(g.hooksLeft, hooksBeforeFlip, '限钩关掀叶调用 refundHook 返还本钩');
+  assert.equal(edgeBomb.state, 'pond', '掀叶当钩不引爆叶下炸弹');
+  assert.ok(!events.some(e => e.type === 'sfx' && e.name === 'explode'), '掀叶当钩无爆炸');
+  // 验证短弹回 ~0.22s 回到 SWING
+  pump(g, 0.28);
+  assert.equal(g.claw.state, 'SWING', '掀叶后钩子在 ~0.22s 短弹回并恢复摆动');
+
+  // 3) 荷叶已掀开，isCovered 为假，再次下钩正中炸弹才会爆炸
+  assert.equal(g.isCovered(centerBomb), false);
+  g.claw.x = 187;
+  g.claw.y = CONFIG.clawHomeY;
+  g.tap();
+  guard = 0;
+  while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'explode'), '掀叶后炸弹恢复正常碰撞');
+});
+
+test('荷叶：清障锤吹散全部荷叶；魔法棒/磁铁/蜂蜜/pullOrphans 不穿透荷叶；冰面滑动物可掀叶', () => {
+  // 1) 清障锤吹散全部荷叶（即便池中没有其它障碍物也可用）
+  {
+    const { g, events } = makeGame(52);
+    startRule(g, 20, [{ id: 'lotus', lv: 1, boss: false }]);
+    g.items = [still('cat', 187, 400)];
+    g.lotusLeaves = [makeLeaf(120, 340), makeLeaf(187, 400), makeLeaf(260, 360)];
+    g.props = { ...g.props, hammer: 1 };
+    assert.equal(g.hasObstacles(), true, '有荷叶时 hasObstacles 返回 true');
+    assert.equal(g.propReady('hammer'), true, '有荷叶时清障锤可用');
+    assert.equal(g.useProp('hammer'), true);
+    assert.equal(g.lotusLeaves.length, 0, '清障锤一次吹散全部荷叶');
+    assert.ok(events.some(e => e.type === 'rule' && e.fx === 'lotusFlip'));
+  }
+
+  // 2) 魔法棒 / pullOrphans 跳过 isCovered 的团子
+  {
+    const { g } = makeGame(53);
+    startRule(g, 20, [{ id: 'lotus', lv: 1, boss: false }]);
+    const t1 = still('cat', 0, 0); t1.state = 'tray'; t1.slotIdx = 0; g.tray[0] = t1;
+    const t2 = still('cat', 0, 0); t2.state = 'tray'; t2.slotIdx = 1; g.tray[1] = t2;
+    const coveredCat = still('cat', 187, 400);
+    g.items = [coveredCat];
+    g.lotusLeaves = [makeLeaf(187, 400)];
+    g.props = { ...g.props, wand: 1 };
+    assert.equal(g.useProp('wand'), false, '池中匹配团子被荷叶遮住时魔法棒不可选中');
+
+    // pullOrphans: 2 万能 + 1 cat 在槽，池中 cat 被荷叶遮住 -> 不吸走叶下 cat
+    const w1 = still('wild', 0, 0); w1.state = 'tray'; w1.slotIdx = 2; g.tray[2] = w1;
+    const w2 = still('wild', 0, 0); w2.state = 'tray'; w2.slotIdx = 3; g.tray[3] = w2;
+    g.tray[1] = null; // 槽里现在 1 cat + 2 wild
+    g['resolveTray']();
+    assert.equal(coveredCat.state, 'pond', 'pullOrphans 必须跳过叶下团子');
+  }
+
+  // 3) magnetPull 与 honeyBuddy 跳过 isCovered 的团子
+  {
+    const { g } = makeGame(54);
+    startRule(g, 20, [{ id: 'lotus', lv: 1, boss: false }]);
+    const leader = still('cat', 187, 310);
+    leader.magnet = true;
+    leader.honey = true;
+    const coveredMate = still('cat', 215, 360); // 距 leader 57.3px (< honeyRadius 62)，中心被荷叶盖住
+    const freeMate = still('cat', 100, 420);
+    g.items = [leader, coveredMate, freeMate];
+    g.lotusLeaves = [makeLeaf(215, 360)];
+    assert.equal(g.isCovered(leader), false, 'leader 未被荷叶遮住');
+    assert.equal(g.isCovered(coveredMate), true, 'coveredMate 被荷叶遮住');
+    dropAt(g, 187);
+    assert.equal(coveredMate.state, 'pond', 'magnetPull 跳过叶下团子');
+    assert.equal(freeMate.state, 'moving', '未被遮盖的同款会被磁铁吸往浅水区');
+    pump(g, 0.25); // 等待 CLOSE 结束触发 honeyBuddy
+    assert.equal(g.claw.buddy, null, 'honeyBuddy 不粘走叶下团子');
+    assert.equal(coveredMate.state, 'pond', '叶下团子仍留在原地');
+  }
+
+  // 4) firstHitAt 与 aimAssist 跳过被荷叶遮挡或被荷叶挡住的团子
+  {
+    const { g } = makeGame(541);
+    startRule(g, 20, [{ id: 'lotus', lv: 1, boss: false }]);
+    const coveredCat = still('cat', 187, 360);
+    const blockedUnder = still('cat', 187, 450); // 虽在叶外，但正上方有荷叶挡路
+    g.items = [coveredCat, blockedUnder];
+    g.lotusLeaves = [makeLeaf(187, 360)];
+    assert.equal(g['firstHitAt'](187), null, 'firstHitAt 跳过被荷叶遮挡及被荷叶挡路的物品');
+    Object.assign(g.claw, { x: 195, y: CONFIG.clawHomeY, state: 'SWING', swingT: 0.08, swingAge: 0.1 });
+    assert.equal(g['aimAssist'](g.claw), null, 'aimAssist 不瞄准叶下隐藏团子');
+  }
+
+  // 5) 冰面 + 荷叶：滑动物品撞到荷叶可掀飞荷叶，且未掀前叶下物品不受撞击
+  {
+    const { g, events } = makeGame(55);
+    startRule(g, 20, [{ id: 'lotus', lv: 1, boss: false }, { id: 'ice', lv: 1, boss: false }]);
+    const slider = still('rock', 120, 400);
+    const underDoll = still('cat', 210, 400);
+    g.items = [slider, underDoll];
+    g.lotusLeaves = [makeLeaf(200, 400)];
+    slider.sx = 300;
+    pump(g, 0.3);
+    assert.equal(g.lotusLeaves.length, 0, '冰面滑动物撞到荷叶将其掀飞');
+    assert.ok(events.some(e => e.type === 'rule' && e.fx === 'lotusFlip'));
+  }
+});
+
+test('荷叶 Boss 再生与双规则联动（lotus+vortex 公转、lotus+belt 水道流、twin+lotus 双钩）', () => {
+  // 1) Boss 关每 14s 补 2 片新荷叶，上限 maxLeaves = 5
+  {
+    const { g, events } = makeGame(56);
+    startRule(g, 29, [{ id: 'lotus', lv: 3, boss: true }]);
+    assert.equal(g.lotusLeaves.length, RULE_CFG.lotus.maxLeaves);
+    g.lotusLeaves = [];
+    pump(g, RULE_CFG.lotus.bossEvery - 0.1);
+    assert.equal(g.lotusLeaves.length, 0, '未到 14s 不补叶');
+    pump(g, 0.2);
+    assert.equal(g.lotusLeaves.length, RULE_CFG.lotus.bossAdd, '满 14s 自动补出 2 片新荷叶');
+    assert.ok(events.some(e => e.type === 'rule' && e.fx === 'lotusSpawn'), '发射 lotusSpawn 事件');
+
+    // 上限保护：当前 4 片时再过 14s 最多补到 5 片
+    g.lotusLeaves.push(makeLeaf(120, 320), makeLeaf(240, 320));
+    assert.equal(g.lotusLeaves.length, 4);
+    pump(g, RULE_CFG.lotus.bossEvery);
+    assert.equal(g.lotusLeaves.length, RULE_CFG.lotus.maxLeaves, '总数不超过 maxLeaves = 5');
+  }
+
+  // 2) lotus + vortex：荷叶挂在外圈轨道随水流公转
+  {
+    const { g } = makeGame(57);
+    const vortexRule: LevelRule = { id: 'vortex', lv: 2, boss: false };
+    startRule(g, 80, [{ id: 'lotus', lv: 1, boss: false }, vortexRule]);
+    assert.equal(g.lotusLeaves.length, 3);
+    assert.ok(g.lotusLeaves.every(l => l.ring === 0), 'lotus+vortex 下荷叶全部挂在外圈轨道');
+    const a0 = g.lotusLeaves[0].angle;
+    pump(g, 1.0);
+    const expectedSpd = ruleLv(vortexRule, RULE_CFG.vortex.outerSpd);
+    const dAngle = g.lotusLeaves[0].angle - a0;
+    assert.ok(Math.abs(dAngle - expectedSpd) < 0.08, `荷叶角速度应跟随外圈 (${dAngle.toFixed(3)} vs ${expectedSpd})`);
+    const { cx, cy, outerRx, outerRy } = RULE_CFG.vortex;
+    const ex = cx + Math.cos(g.lotusLeaves[0].angle) * outerRx;
+    const ey = cy + Math.sin(g.lotusLeaves[0].angle) * outerRy;
+    assert.ok(Math.hypot(g.lotusLeaves[0].x - ex, g.lotusLeaves[0].y - ey) < 1, '荷叶坐标严格落在外圈椭圆上');
+  }
+
+  // 3) lotus + belt：荷叶随上层水道 (lane === 0) 同步流动
+  {
+    const { g } = makeGame(58);
+    const beltRule: LevelRule = { id: 'belt', lv: 2, boss: true };
+    startRule(g, 81, [{ id: 'lotus', lv: 1, boss: false }, beltRule]);
+    assert.ok(g.lotusLeaves.every(l => l.lane === 0), 'lotus+belt 下荷叶全部绑定上层水道 lane=0');
+    const leaf = g.lotusLeaves[0];
+    const xBefore = leaf.x;
+    const dirBefore = g.beltDirs[0];
+    pump(g, 0.5);
+    const moved = leaf.x - xBefore;
+    if (Math.abs(moved) < 120) {
+      assert.equal(Math.sign(moved), dirBefore, '荷叶沿上层水道方向流动');
+    }
+    assert.equal(leaf.y, g.beltLanes[0], '荷叶垂直对齐上层水道中心');
+  }
+
+  // 4) twin + lotus：左钩掀左半区荷叶短弹回时，右钩照常独立运行
+  {
+    const { g } = makeGame(59);
+    startRule(g, 82, [{ id: 'twin', lv: 1, boss: false }, { id: 'lotus', lv: 1, boss: false }]);
+    g.items = [];
+    const [l, r] = g.claws;
+    g.lotusLeaves = [makeLeaf(l.cx, 350)];
+    l.x = l.cx;
+    g.tap(50);
+    let guard = 0;
+    while (l.state === 'DROP' && guard++ < 120) g.step(FRAME);
+    assert.equal(g.lotusLeaves.length, 0, '左钩掀开左半区荷叶');
+    assert.equal(r.state, 'SWING', '右钩不受影响');
+  }
+});
+
+/* ================================ 漩涡池塘 ================================ */
+
+test('漩涡：按稀有度/种类分配内外圈，推进时间后沿椭圆轨道反相公转，落回物品重新入轨', () => {
+  const { g } = makeGame(61);
+  const vortexRule: LevelRule = { id: 'vortex', lv: 2, boss: false };
+  startRule(g, 41, [vortexRule]);
+  const { cx, cy, outerRx, outerRy, innerRx, innerRy } = RULE_CFG.vortex;
+
+  const commons = g.items.filter(it => it.type.kind === 'doll' && it.type.rarity === 'common');
+  const rocksAndPuffers = g.items.filter(it => it.type.kind === 'rock' || it.type.kind === 'puffer');
+  const raresAndLegends = g.items.filter(it => it.type.kind === 'wild' || it.type.kind === 'treasure' || it.type.rarity === 'legend');
+
+  assert.ok(g.items.every(it => it.vortexRing === 0 || it.vortexRing === 1), '所有物品均分配至漩涡轨道');
+  assert.ok(commons.every(it => it.vortexRing === 0), '普通团子优先外圈');
+  assert.ok(rocksAndPuffers.every(it => it.vortexRing === 0), '石头与炸弹优先外圈');
+  assert.ok(raresAndLegends.every(it => it.vortexRing === 1), '传说/万能/寻宝优先内圈');
+
+  const outerIt = commons[0];
+  const innerIt = raresAndLegends[0];
+  const oa0 = outerIt.vortexAngle;
+  const ia0 = innerIt.vortexAngle;
+  pump(g, 1.0);
+  const dOuter = outerIt.vortexAngle - oa0;
+  const dInner = innerIt.vortexAngle - ia0;
+  assert.ok(dOuter > 0 && dInner < 0, `内外圈应反相旋转 (outer=${dOuter.toFixed(3)}, inner=${dInner.toFixed(3)})`);
+  assert.ok(Math.abs(dOuter - ruleLv(vortexRule, RULE_CFG.vortex.outerSpd)) < 0.08);
+  assert.ok(Math.abs(dInner - ruleLv(vortexRule, RULE_CFG.vortex.innerSpd)) < 0.08);
+
+  assert.ok(Math.hypot(outerIt.x - (cx + Math.cos(outerIt.vortexAngle) * outerRx), outerIt.y - (cy + Math.sin(outerIt.vortexAngle) * outerRy)) < 1);
+  assert.ok(Math.hypot(innerIt.x - (cx + Math.cos(innerIt.vortexAngle) * innerRx), innerIt.y - (cy + Math.sin(innerIt.vortexAngle) * innerRy)) < 1);
+
+  // 落回池塘的物品重新入轨
+  const falling = still('cat', 200, 480);
+  falling.state = 'falling';
+  falling.vy = 200;
+  g.items.push(falling);
+  pump(g, 0.3);
+  assert.equal(falling.state, 'pond');
+  assert.ok(falling.vortexRing === 0 || falling.vortexRing === 1, '落回池塘后重新入轨');
+});
+
+test('漩涡 Boss：每 12s 提前 1s 预警并反转方向；洗牌与磁铁适配轨道', () => {
+  const { g, events } = makeGame(62);
+  const bossRule: LevelRule = { id: 'vortex', lv: 3, boss: true };
+  startRule(g, 49, [bossRule]);
+  assert.equal(g.vortexDir, 1);
+
+  pump(g, RULE_CFG.vortex.flipEvery - RULE_CFG.vortex.flipWarn + 0.1);
+  assert.ok(events.some(e => e.type === 'rule' && e.fx === 'vortexWarn'), '反转前 1s 发射 vortexWarn');
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'vortexWarn'), '同时发射 vortexWarn 音效');
+  assert.equal(g.vortexDir, 1, '预警时方向尚未翻转');
+
+  pump(g, RULE_CFG.vortex.flipWarn);
+  assert.equal(g.vortexDir, -1, '满 12s 后翻转 vortexDir');
+  assert.ok(events.some(e => e.type === 'rule' && e.fx === 'vortexFlip'), '发射 vortexFlip 事件');
+
+  const outerIt = g.items.find(it => it.vortexRing === 0)!;
+  const angBefore = outerIt.vortexAngle;
+  pump(g, 0.5);
+  assert.ok(outerIt.vortexAngle < angBefore, '反转后外圈角速度反向');
+
+  // shuffle：槽里已有款的同款优先切到外圈并重排角度
+  const targetRare = g.items.find(it => it.type.kind === 'doll' && it.vortexRing === 1)!;
+  const trayMatch = still(targetRare.typeId, 0, 0);
+  trayMatch.state = 'tray';
+  trayMatch.slotIdx = 0;
+  g.tray[0] = trayMatch;
+  const angleBeforeShuffle = targetRare.vortexAngle;
+  g.props = { ...g.props, shuffle: 1 };
+  assert.equal(g.useProp('shuffle'), true);
+  assert.equal(targetRare.vortexRing, 0, '洗牌后槽内已有款的同款切到外圈');
+  assert.notEqual(targetRare.vortexAngle, angleBeforeShuffle, '洗牌重排轨道角度');
+  pump(g, 0.6);
+  assert.equal(targetRare.state, 'pond');
+  assert.equal(targetRare.vortexRing, 0, '洗牌落位后保持在外圈');
+
+  // magnetPull：将最近同款吸到外圈顶部 12 点钟位置 (angle ≈ -PI/2)
+  const { g: mg } = makeGame(63);
+  startRule(mg, 41, [{ id: 'vortex', lv: 1, boss: false }]);
+  const mag = still('unicorn', 187, 330);
+  mag.magnet = true;
+  mag.vortexRing = 1;
+  mag.vortexAngle = -Math.PI / 2;
+  const mate = still('unicorn', 187, 430);
+  mate.vortexRing = 1;
+  mate.vortexAngle = Math.PI / 2;
+  mg.items = [mag, mate];
+  dropAt(mg, 187);
+  assert.equal(mate.state, 'moving');
+  assert.equal(mate.vortexRing, 0, '磁铁将同款拉入外圈');
+  assert.ok(Math.abs(mate.vortexAngle - (-Math.PI / 2)) < 0.25, `目标角应在 12 点钟 (-PI/2) 附近，实际 ${mate.vortexAngle}`);
+  pump(mg, 0.55);
+  assert.equal(mate.state, 'pond');
+  assert.equal(mate.vortexRing, 0);
 });
