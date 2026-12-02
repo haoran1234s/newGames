@@ -67,10 +67,14 @@ export const CONFIG = {
   crisisTime: 3,             // 槽满危机时刻秒数（期间可用魔法棒自救）
   clearTime: 1.6,            // 达成目标后的庆祝收尾秒数
   assistFrom: 4,             // 槽内达到该只数后，池中同款与万能团子偏向浅水区
-  // 星级：过关即 1 星，三项条件每达成一项 +1 星，封顶 3 星（任意两项即三星）
-  starTimeRatio: 0.15,       // 「时间」条件：过关时剩余时间占比下限
-  starTrayPeak: 6,           // 「稳槽」条件：全程槽内最多只数上限（没被塞满过即可）
-  starCombo: 2,              // 「连击」条件：最高连击下限
+  // 星级：过关保底 1 星，更高星级看结算时的剩余时间占比
+  starTimeRatio2: 0.10,
+  starTimeRatio3: 0.50,
+  starEarlyLevels: 3,
+  starTimeRatio3Early: 0.40,
+  starTimeRatio3Boss: 0.25,
+  starTimeRatio3Twin: 0.80,
+  starTimeRatio3TwinBoss: 0.60,
   streakEaseFrom: 2,         // 同一关连败达到该次数后放宽难度
   streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个魔法棒
   streakTimeBonus: 8,        // 连败保护加时秒数
@@ -1147,10 +1151,6 @@ export class ClawGame {
   crisisT = 0;
   /** 达成目标后的庆祝收尾剩余秒数（> 0 时不再接受放钩） */
   clearT = 0;
-  /** 本关槽内出现过的最多只数（星级用） */
-  peakTray = 0;
-  /** 过关三项星级条件是否达成：[时间, 稳槽, 连击] */
-  winCrit: [boolean, boolean, boolean] = [false, false, false];
   /** 本局是否触发了连败保护（加时、少一款团子） */
   eased = false;
   /** 本局词条（第 9 关起每局随机一条；null = 没有） */
@@ -1687,6 +1687,12 @@ export class ClawGame {
 
   /** 本局生效的关卡定义（团子配比每局随机，连败保护可能再放宽） */
   get level(): LevelDef { return this.active; }
+  get threeStarTimeRatio(): number {
+    if (this.levelIdx < CONFIG.starEarlyLevels) return CONFIG.starTimeRatio3Early;
+    const boss = this.level.kind === 'boss';
+    if (this.rule('twin')) return boss ? CONFIG.starTimeRatio3TwinBoss : CONFIG.starTimeRatio3Twin;
+    return boss ? CONFIG.starTimeRatio3Boss : CONFIG.starTimeRatio3;
+  }
   /** 本局生效的章节规则 */
   get rules(): LevelRule[] { return this.active.rules ?? []; }
   /** 本局有没有某条规则（有则返回它） */
@@ -2051,7 +2057,7 @@ export class ClawGame {
     this.active = lv;
     this.runOpen = !this.daily;   // 每日挑战不影响连胜
     this.comboT = 0; this.feverT = 0; this.crisisT = 0; this.clearT = 0;
-    this.peakTray = 0; this.failCounted = false;
+    this.failCounted = false;
     this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 1;
     this.timeLeft = lv.time; this.lastTickSec = Math.ceil(lv.time);
     this.reviveUsed = false; this.failReason = '';
@@ -2597,7 +2603,6 @@ export class ClawGame {
     this.emit({ type: 'slotKick', idx: slot });
     const groups = this.resolveTray();
     const filled = this.tray.filter(Boolean).length;
-    this.peakTray = Math.max(this.peakTray, filled);
     // 放回后槽满且消不掉：同样进入危机时刻
     if (groups === 0 && this.scene === 'play' && this.clearT <= 0 && this.crisisT <= 0 && filled >= CONFIG.traySlots) {
       this.crisisT = CONFIG.crisisTime;
@@ -2818,14 +2823,8 @@ export class ClawGame {
   }
 
   private endWin(): void {
-    const lv = this.level;
-    // 星级：过关即 1 星，时间 / 稳槽 / 连击每达成一项 +1 星，封顶 3 星
-    this.winCrit = [
-      this.timeLeft / lv.time >= CONFIG.starTimeRatio,
-      this.peakTray <= CONFIG.starTrayPeak,
-      this.maxCombo >= CONFIG.starCombo,
-    ];
-    this.winStars = Math.min(3, 1 + this.winCrit.filter(Boolean).length);
+    const timeRatio = this.timeLeft / this.level.time;
+    this.winStars = timeRatio >= this.threeStarTimeRatio ? 3 : timeRatio >= CONFIG.starTimeRatio2 ? 2 : 1;
     this.winScore = this.score + Math.floor(this.timeLeft) * 10;   // 剩余时间奖励
     this.score = this.winScore;
     if (this.daily) {
@@ -3158,7 +3157,6 @@ export class ClawGame {
     this.buzz(8);
     const groups = this.resolveTray();
     const filled = this.tray.filter(Boolean).length;
-    this.peakTray = Math.max(this.peakTray, filled);
     if (groups === 0 && this.scene === 'play' && it.typeId !== 'wild') {
       const pairCount = this.tray.filter(s => s && s.typeId === it.typeId).length;
       if (pairCount === 2) this.sfx('pairHint', it.slotIdx);
