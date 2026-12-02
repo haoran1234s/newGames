@@ -236,8 +236,8 @@ export class LocalFriendBoardHost implements FriendBoardHost {
 
   async submitFriendProgress(levelReached: number, totalStars: number): Promise<void> {
     const rec: StoredFriendProgress = {
-      levelReached: Math.max(1, Math.floor(levelReached)),
-      totalStars: Math.max(0, Math.floor(totalStars)),
+      levelReached: Number.isFinite(levelReached) ? Math.max(1, Math.floor(levelReached)) : 1,
+      totalStars: Number.isFinite(totalStars) ? Math.max(0, Math.floor(totalStars)) : 0,
     };
     this.storage.setItem(FRIEND_RANK_KEY, JSON.stringify(rec));
   }

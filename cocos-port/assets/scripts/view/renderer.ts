@@ -468,7 +468,6 @@ export class Renderer implements GardenKit, RankKit {
   readonly garden: GardenView;
   /** 三层排行榜视图（好友 / 每日 / 周赛 + 结算页超越槽位） */
   readonly rank: RankView;
-  private readonly friendHost: FriendBoardHost;
   private trackedMapH = MAP_H;
   private particles: Particle[] = [];
   private texts: FloatText[] = [];
@@ -572,7 +571,6 @@ export class Renderer implements GardenKit, RankKit {
     const store = storage ?? new MemoryStorage();
     const rankSvc = ranking ?? new LocalSimRankingProvider(store, () => game.dailyRec.day);
     const friendSvc = friendHost ?? new LocalFriendBoardHost(store);
-    this.friendHost = friendSvc;
     this.rank = new RankView(ctx, game, this, rankSvc, friendSvc);
     this.trackedMapH = this.mapHeight();
     this.mapLayout = createMapLayout(CONFIG.H, this.trackedMapH);
@@ -595,7 +593,7 @@ export class Renderer implements GardenKit, RankKit {
 
   /** RankKit: 关闭排行榜并返回选关页 */
   leaveRank(): void {
-    this.friendHost.hideBoard();
+    this.rank.clearFriendHost();
     this.game.goLevels();
   }
 
@@ -1064,8 +1062,10 @@ export class Renderer implements GardenKit, RankKit {
 
   /** 达成目标：大字印章 + 两侧彩带 */
   private startClearFx(): void {
-    // 最后几秒才达成目标：换成「压哨过关」
-    const clutch = this.game.timeLeft > 0 && this.game.timeLeft <= CLUTCH_SEC;
+    // 最后几秒或限钩关余钩 <= 1 才达成目标：换成「压哨过关」
+    const clutch = this.game.isHookLimited
+      ? this.game.hooksLeft <= 1
+      : (this.game.timeLeft > 0 && this.game.timeLeft <= CLUTCH_SEC);
     this.stampPraise(PRAISE_SPECIAL[clutch ? 'clutch' : 'clear']);
     this.spray(24, 500, -1.35, -0.7, 240, 440, CONFETTI, 16, 'rect', 360);
     this.spray(CONFIG.W - 24, 500, -2.44, -1.79, 240, 440, CONFETTI, 16, 'rect', 360);
@@ -1168,13 +1168,13 @@ export class Renderer implements GardenKit, RankKit {
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
       if ((from === 'rank' || from === 'win') && g.scene !== 'rank' && g.scene !== 'win') {
-        this.friendHost.hideBoard();
+        this.rank.clearFriendHost();
       }
       if (g.scene === 'levels') this.syncMapHeight();
       if (g.scene === 'levels' && (from === 'menu' || from === 'play' || from === 'win' || from === 'fail')) {
-        // 从首页进来定位到最新解锁的一关；打完一关回来，若解锁了新关就定位到新关，否则停在刚玩的那一关；
+        // 从首页进来或打完每日挑战回来定位到玩家自身解锁进度；打完主线一关回来，若解锁了新关就定位到新关，否则停在刚玩的那一关；
         // 从小卖部 / 图鉴 / 签到 / 准备卡 / 排行榜回来保持原来的滚动位置
-        const focus = from === 'menu' ? this.mapCurIdx : Math.max(g.levelIdx, from === 'win' ? this.mapCurIdx : 0);
+        const focus = from === 'menu' || g.daily ? this.mapCurIdx : Math.max(g.levelIdx, from === 'win' ? this.mapCurIdx : 0);
         this.focusLevel(focus);
         this.mapT = 0;
       }
@@ -2870,14 +2870,14 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 变脸团子头顶小星星变身徽章（morphWarn 时闪烁提示，旁附次形态色点） */
+  /** 变脸团子头顶小星星变身徽章（morphWarn 时闪烁提示，减弱动效下保持静态金底，旁附次形态色点） */
   private drawMorphBadge(it: PondItem): void {
     const { ctx, game } = this;
-    const warnBlink = it.morphWarn && !REDUCED && Math.sin(game.pondT * 24) > 0;
+    const warnTint = it.morphWarn && (REDUCED || Math.sin(game.pondT * 24) > 0);
     ctx.save();
     ctx.translate(0, -it.r * 0.96);
     ctx.beginPath(); ctx.arc(0, 0, 7.6, 0, 7);
-    this.fillStroke(warnBlink ? PAL.gold : PAL.lavender, 1.4);
+    this.fillStroke(warnTint ? PAL.gold : PAL.lavender, 1.4);
     this.starPath(0, 0, 4.4, 0.48);
     ctx.fillStyle = '#FFFFFF'; ctx.fill();
     ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.stroke();
@@ -3756,10 +3756,17 @@ export class Renderer implements GardenKit, RankKit {
       ctx.sprite(`dolls-tray/${l.id}-${(game.kindDone[l.id] ?? 0) >= l.n ? 'happy' : 'normal'}`, { scale: 9 / REF_R });
       ctx.restore();
     });
+    const goalNames: Record<LevelGoal['type'], string> = {
+      groups: '目标  凑齐三只消除', score: '目标  拿到分数',
+      order: '订单  消除指定的团子', combo: `目标  连着消除 ${goal.n} 次`,
+      rescue: '目标  打捞大礼盒',
+    };
+    const progressText = `${Math.min(cur, goal.n)} / ${goal.n}`;
     if (goal.type === 'rescue') {
-      // 寻宝目标行右侧绘制迷你手账礼盒小图标
+      // 寻宝目标行右侧绘制迷你手账礼盒小图标（紧贴进度计数左侧，与两侧文字保持 >= 6px 间距）
+      const iconX = Math.max(82 + textW(goalNames.rescue, 12) + 12, 262 - textW(progressText, 12) - 13);
       ctx.save();
-      ctx.translate(196, 30);
+      ctx.translate(iconX, 30);
       ctx.roundRect(-5, -4, 10, 8, 2);
       this.fillStroke(PAL.butter, 1.3);
       ctx.fillStyle = PAL.coral;
@@ -3769,15 +3776,11 @@ export class Renderer implements GardenKit, RankKit {
     }
 
     // 3) 纯文字层：连续绘制 HUD 所有 Label
-    const goalNames: Record<LevelGoal['type'], string> = {
-      groups: '目标  凑齐三只消除', score: '目标  拿到分数',
-      order: '订单  消除指定的团子', combo: `目标  连着消除 ${goal.n} 次`,
-      rescue: '目标  打捞大礼盒',
-    };
+    const lvNum = game.levelIdx + 1;
+    const lvSize = game.daily ? 13 : lvNum >= 1000 ? 13 : lvNum >= 100 ? 16 : 20;
     this.label(game.daily ? '每日' : '第', 46, 39, { size: 9, weight: 700, color: PAL.btnInk });
-    this.label(game.daily ? '挑战' : String(game.levelIdx + 1), 46, 55, { size: game.daily ? 13 : 20, weight: 800, color: PAL.btnInk });
+    this.label(game.daily ? '挑战' : String(lvNum), 46, 55, { size: lvSize, weight: 800, color: PAL.btnInk });
     this.label(goalNames[goal.type], 82, 31, { size: 12, weight: 600, color: PAL.ink2, align: 'left' });
-    const progressText = goal.type === 'rescue' ? `已救 ${Math.min(cur, goal.n)} / ${goal.n}` : `${Math.min(cur, goal.n)} / ${goal.n}`;
     this.label(progressText, 262, 31, { size: 12, weight: 800, color: PAL.ink, align: 'right' });
     order.forEach((l, i) => {
       const done = (game.kindDone[l.id] ?? 0) >= l.n;
@@ -5155,7 +5158,9 @@ export class Renderer implements GardenKit, RankKit {
       this.drawButton({ ...BTN.rescueWand, label }, false, 'rescueWand');
     } else if (!game.reviveUsed) {
       const reviveTip = full
-        ? (game.isHookLimited ? '看广告清槽复活，继续冲关' : '看广告清槽续 10 秒，继续冲关')
+        ? (game.isHookLimited
+            ? (game.hooksLeft <= 0 ? `看广告清槽续 ${CONFIG.reviveHooks} 钩，继续冲关` : '看广告清槽复活，继续冲关')
+            : '看广告清槽续 10 秒，继续冲关')
         : hooksOut ? `看广告续 ${CONFIG.reviveHooks} 钩，再冲一把` : '看广告加时续命，再冲一把';
       this.label(reviveTip, CONFIG.W / 2, 354, { size: 11.5, weight: 700, color: PAL.ink2 });
     } else {

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ClawGame, MemoryStorage, seededRandom, CONFIG, CHAPTER_LEVELS, RULES,
+  ClawGame, MemoryStorage, seededRandom, CONFIG, CHAPTER_LEVELS,
   type PropId,
 } from '../assets/scripts/core/game-core.ts';
 import {
@@ -374,6 +374,13 @@ test('SceneName rank/goRank、lastWinDelta 计分与防刷、noPropBest 独立�
   assert.equal(g.coins, coinsBefore + 80);
   assert.equal(g.props.wand, wandBefore + 2);
   assert.ok(g.cosmetics.badges.includes('daily_stamp_2026-12-01'));
+  assert.equal(g.cosmetics.stampCount, stampsBefore + 1);
+  // 重复下发同一 badgeId 的日榜邮戳不得重复累加 stampCount
+  g.grantRankReward({
+    coins: 0,
+    badgeId: 'daily_stamp_2026-12-01',
+    isDailyStamp: true,
+  });
   assert.equal(g.cosmetics.stampCount, stampsBefore + 1);
 
   // 周赛段位奖励不重复写 badgeId 且不误增邮戳数，同时记录段位 title

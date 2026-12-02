@@ -77,6 +77,7 @@ function makeRenderer(
     now?: () => number;
     ranking?: RankingProvider;
     friendHost?: FriendBoardHost;
+    wireEvents?: boolean;
   },
 ) {
   const labels: string[] = [];
@@ -90,10 +91,18 @@ function makeRenderer(
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
   }) as unknown as Ctx2D;
-  const game = new ClawGame({ storage, today: opts?.today, now: opts?.now, random: seededRandom(1) });
+  let rendererRef: InstanceType<typeof Renderer> | null = null;
+  const game = new ClawGame({
+    storage,
+    today: opts?.today,
+    now: opts?.now,
+    random: seededRandom(1),
+    emit: opts?.wireEvents ? e => rendererRef?.onEvent(e) : undefined,
+  });
   const ranking = opts?.ranking ?? new LocalSimRankingProvider(storage, opts?.today ?? (() => game.dailyRec.day), opts?.now);
   const friendHost = opts?.friendHost ?? new LocalFriendBoardHost(storage);
   const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
+  rendererRef = renderer;
   return { ctx, game, renderer, ranking, friendHost, labels, frames, dashes };
 }
 
@@ -315,7 +324,7 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
       game.rescueDone = 1;
       renderer.update(0.05, 0.05);
       renderer.render();
-      assert.ok(labels.includes(`已救 1 / ${game.level.goal.n}`), '寻宝 HUD 应展示大礼盒已救进度');
+      assert.ok(labels.includes(`1 / ${game.level.goal.n}`), '寻宝 HUD 应展示大礼盒进度');
     } else if (c.idx === 20) {
       assert.match(renderer.ruleView.hint('lotus'), /剩余 \d+ 片荷叶/);
       // 叶下团子在槽里凑对时触发差一虚线环与微抖色点
@@ -438,8 +447,8 @@ test('活页贴纸册在 unlock=115 时可翻到第 11~12 页且无渲染异常'
 
 test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日领奖与单位区分、Tab 3 锁定/30人晋级/跨周领奖音效', async t => {
   const report = t.mock.method(console, 'error', () => {});
-  let today = '2026-12-02';
-  let now = Date.UTC(2026, 11, 2, 12);
+  let today = '2026-12-03';
+  let now = Date.UTC(2026, 11, 3, 12);
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '10');
   const ranking = new LocalSimRankingProvider(storage, () => today, () => now);
@@ -451,9 +460,9 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
     friendHost,
   });
 
-  // 先预置昨日日榜成绩，确保存在昨日可领奖 + 红点
+  // 先预置昨日日榜成绩，确保存在昨日可领奖 + 红点（2026-12-03 为非限钩日，同时验证 hooks 与 time 单位区分）
   await ranking.submitDailyScore('2026-12-01', 9999, 25, 'time', true);
-  await ranking.submitDailyScore('2026-12-02', 4200, 7, 'hooks', true);
+  await ranking.submitDailyScore('2026-12-03', 4200, 7, 'hooks', true);
   await friendHost.submitFriendProgress(10, 24);
   await renderer.rank.refresh();
   assert.equal(renderer.rank.hasRedDot, true, '有未领昨日日榜奖时 hasRedDot 必须为 true');
@@ -652,6 +661,7 @@ test('打开排行榜（RANK_BTN / 每日挑战入口）仅触发一次 RankingP
     const base = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
     const counts = { daily: 0, unclaimed: 0, weekly: 0 };
     const ranking: RankingProvider = {
+      mode: 'local-sim' as const,
       getDailyBoard(day) {
         counts.daily += 1;
         return defer(base.getDailyBoard(day));
@@ -743,6 +753,7 @@ test('RankingProvider 查询失败时不产生未捕获异常并渲染重试提�
   let shouldFail = true;
   let queryCount = 0;
   const ranking: RankingProvider = {
+    mode: 'local-sim' as const,
     async getDailyBoard(day) {
       queryCount += 1;
       if (shouldFail) throw new Error('mock daily board error');
@@ -848,6 +859,7 @@ test('claimDaily 与 claimWeekly 失败时不抛未捕获异常并释放 claimin
   let failDailyClaim = true;
   let failWeeklyClaim = true;
   const ranking: RankingProvider = {
+    mode: 'local-sim' as const,
     getDailyBoard: d => base.getDailyBoard(d),
     submitDailyScore: (d, s, sub, t, np) => base.submitDailyScore(d, s, sub, t, np),
     getUnclaimedDailyReward: d => base.getUnclaimedDailyReward(d),
@@ -910,5 +922,334 @@ test('claimDaily 与 claimWeekly 失败时不抛未捕获异常并释放 claimin
     assert.ok(game.coins > coins1, 'claiming 锁释放后重试 claimWeekly 应成功到账');
   } finally {
     process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+interface MockSpyCall {
+  arguments: unknown[];
+}
+
+interface MockTestContext {
+  mock: {
+    method(
+      target: object,
+      methodName: string,
+      implementation: (...args: unknown[]) => unknown,
+    ): { mock: { calls: MockSpyCall[] } };
+  };
+}
+
+test('C1/I2/I3/I4/I5/I6/I7 回归：限钩复活文案、每日返回选关视口、日榜单位统一、寻宝HUD、周赛音效、对比度溢出与好友宿主去重', async (t: MockTestContext) => {
+  // 1) C1: 限钩满槽 0 钩失败复活提示（即使持有 undo 也不退回挪一挪按钮，直接显示续钩复活提示）
+  {
+    const { game, renderer, labels } = makeRenderer();
+    game.startLevel(6);
+    game.props = { ...game.props, wand: 0, undo: 1 };
+    game.tray[0] = new PondItem('cat', 0, 0, 15);
+    game.hooksLeft = 0;
+    (game as unknown as { endFail(r: string): void }).endFail('full');
+    renderer.update(0.5, 0.5);
+    renderer.render();
+    assert.ok(
+      labels.includes(`看广告清槽续 ${CONFIG.reviveHooks} 钩，继续冲关`),
+      '限钩满槽且余钩为 0 时失败面板应提示续钩文案',
+    );
+  }
+
+  // 2) I2: 低关玩家打完高章每日挑战返回选关页保持在自己解锁章节
+  {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '10');
+    const { game, renderer } = makeRenderer(storage, { today: () => '2026-12-04' });
+    game.goLevels();
+    renderer.update(1 / 60, 1 / 60);
+    assert.equal(renderer.page, 0);
+
+    game.startDaily();
+    assert.ok(Math.floor(game.levelIdx / CHAPTER_SIZE) >= 3, '每日挑战模板应位于高章');
+    (game as unknown as { endWin(): void }).endWin();
+    renderer.update(1 / 60, 1 / 60);
+    game.goLevels();
+    renderer.update(1 / 60, 1 / 60);
+    assert.equal(renderer.page, 0, '每日挑战过关返回选关页时视口必须停留在解锁章');
+
+    // 从每日挑战局内直接退出回选关页也保持在解锁章
+    game.startDaily();
+    renderer.update(1 / 60, 1 / 60);
+    game.goLevels();
+    renderer.update(1 / 60, 1 / 60);
+    assert.equal(renderer.page, 0, '每日挑战局内退出回选关页时视口也必须停留在解锁章');
+  }
+
+  // 3) I3: 限钩每日挑战日（2026-12-02, hookLimit=22），全榜 21 人统一显示「余X钩」不混用「秒」
+  {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '20');
+    const today = () => '2026-12-02';
+    const ranking = new LocalSimRankingProvider(storage, today);
+    const { game, renderer, labels } = makeRenderer(storage, { today, ranking });
+    const preview = game.dailyPreview();
+    assert.ok((preview.hookLimit ?? 0) > 0, '2026-12-02 应为限钩每日挑战日');
+    const maxMapped = Math.max(1, Math.floor((preview.hookLimit ?? 1) * 0.45));
+    await ranking.submitDailyScore('2026-12-02', 3600, 6, 'hooks', true);
+    game.goRank('daily');
+    await renderer.rank.refresh();
+    renderer.update(0.3, 0.3);
+
+    labels.length = 0;
+    for (let s = 0; s < 12; s++) {
+      renderer.render();
+      renderer.rank.onDrag(-180);
+    }
+    const hookLabels = labels.filter(l => /^余\d+钩$/.test(l));
+    const secLabels = labels.filter(l => /^余\d+秒$/.test(l));
+    assert.ok(hookLabels.length >= 20, `限钩每日日榜应全员以 钩 为单位（实际 ${hookLabels.length}）`);
+    assert.equal(secLabels.length, 0, `限钩每日日榜不得出现 秒 单位（实际 ${secLabels.join(',')}）`);
+    // 验证模拟 Bot 的映射钩数落在 1..floor(hookLimit * 0.45) 范围内
+    const botNums = hookLabels.filter(l => l !== '余6钩').map(l => Number(l.slice(1, -1)));
+    assert.ok(botNums.length > 0 && botNums.every(n => n >= 1 && n <= maxMapped), 'Bot 映射余钩应落在 1..0.45*hookLimit');
+  }
+
+  // 4) I4: 寻宝 HUD 计数改为 `${cur} / ${n}` 且礼盒图标与左右文案间距 >= 6px
+  {
+    const storage = new MemoryStorage();
+    const game = new ClawGame({ storage, random: seededRandom(1) });
+    const labels: string[] = [];
+    const translations: Array<[number, number]> = [];
+    const ctx = new Proxy({
+      begin() {},
+      end() {},
+      text: (label: string) => labels.push(label),
+      translate: (x: number, y: number) => translations.push([x, y]),
+      setLineDash() {},
+    }, {
+      get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+    }) as unknown as Ctx2D;
+    const renderer = new Renderer(ctx, game, storage);
+    game.startLevel(13);
+    game.intro = false;
+    renderer.update(0.05, 0.05);
+    renderer.render();
+    const n = game.level.goal.n;
+    assert.ok(labels.includes(`0 / ${n}`), '寻宝 HUD 右侧应显示 0 / n');
+    assert.ok(!labels.some(l => l.includes('已救')), '寻宝 HUD 不应再带 已救 前缀');
+    const boxPos = translations.find(([, y]) => y === 30);
+    assert.ok(boxPos, '应绘制 y=30 的迷你礼盒图标');
+    const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
+    const leftRightEdge = 82 + textW('目标  打捞大礼盒', 12);
+    const rightLeftEdge = 262 - textW(`0 / ${n}`, 12);
+    assert.ok((boxPos![0] - 5) - leftRightEdge >= 6, '礼盒左边缘与目标文案间距应 >= 6px');
+    assert.ok(rightLeftEdge - (boxPos![0] + 5) >= 6, '礼盒右边缘与进度计数间距应 >= 6px');
+  }
+
+  // 5) I5: 周赛领奖音效：晋级仅播一次 rankUp；未晋级仅播 coin 且不播 rankUp
+  {
+    const today = () => '2026-12-02';
+    const now = () => Date.UTC(2026, 11, 2, 12);
+
+    // 5a) 晋级领奖：仅播 rankUp（不与 rescue/coin 双响）
+    const sPromo = new MemoryStorage();
+    sPromo.setItem('tt_unlock', '20');
+    const rPromo = new LocalSimRankingProvider(sPromo, today, now);
+    await rPromo.addWeeklyPoints(isoWeekId('2026-11-25'), 320, 'level');
+    const mPromo = makeRenderer(sPromo, { today, now, ranking: rPromo, wireEvents: true });
+    try {
+      const spyPromo = t.mock.method(mPromo.renderer.sfx, 'play', () => {});
+      mPromo.game.goRank('weekly');
+      await mPromo.renderer.rank.refresh();
+      assert.equal(mPromo.renderer.rank.onTap(WEEKLY_CLAIM_BTN.x + 20, WEEKLY_CLAIM_BTN.y + 10), true);
+      await new Promise(resolve => setTimeout(resolve, 15));
+      const promoCalls = spyPromo.mock.calls.map((c: MockSpyCall) => c.arguments[0]);
+      assert.deepEqual(promoCalls, ['rankUp'], '周赛晋级领奖应只播放一次 rankUp，不得与 grantRankReward 双响');
+    } finally {
+      mPromo.renderer.stopRecurringSfx();
+      mPromo.renderer.sfx.destroy();
+    }
+
+    // 5b) 未晋级领奖（第 >8 名）：仅播 coin，不播 rankUp
+    const sStay = new MemoryStorage();
+    sStay.setItem('tt_unlock', '20');
+    const rStay = new LocalSimRankingProvider(sStay, today, now);
+    await rStay.addWeeklyPoints(isoWeekId('2026-11-25'), 10, 'level');
+    const mStay = makeRenderer(sStay, { today, now, ranking: rStay, wireEvents: true });
+    try {
+      const spyStay = t.mock.method(mStay.renderer.sfx, 'play', () => {});
+      mStay.game.goRank('weekly');
+      await mStay.renderer.rank.refresh();
+      assert.equal(mStay.renderer.rank.onTap(WEEKLY_CLAIM_BTN.x + 20, WEEKLY_CLAIM_BTN.y + 10), true);
+      await new Promise(resolve => setTimeout(resolve, 15));
+      const stayCalls = spyStay.mock.calls.map((c: MockSpyCall) => c.arguments[0]);
+      assert.ok(!stayCalls.includes('rankUp'), '未晋级周赛领奖不得播放 rankUp');
+      assert.deepEqual(stayCalls, ['coin'], '未晋级周赛领奖应只播放一次 coin');
+    } finally {
+      mStay.renderer.stopRecurringSfx();
+      mStay.renderer.sfx.destroy();
+    }
+  }
+
+  // 6) I6: rank-view 对比度颜色与满段位长称号缩放不溢出
+  {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '110');
+    storage.setItem('tt_cosmetics', JSON.stringify({
+      badges: ['stamp_100', 'weekly_crown'],
+      titles: ['团子大魔王·荣耀连冠'],
+      stampCount: 1,
+    }));
+    const today = () => '2026-12-02';
+    const base = new LocalSimRankingProvider(storage, today);
+    const longRank: RankingProvider = {
+      ...base,
+      mode: 'local-sim',
+      getDailyBoard: d => base.getDailyBoard(d),
+      submitDailyScore: (d, s, sub, ty, np) => base.submitDailyScore(d, s, sub, ty, np),
+      getUnclaimedDailyReward: d => base.getUnclaimedDailyReward(d),
+      claimDailyReward: d => base.claimDailyReward(d),
+      addWeeklyPoints: (w, d, r) => base.addWeeklyPoints(w, d, r),
+      claimWeeklyReward: w => base.claimWeeklyReward(w),
+      async getWeeklyLeague(weekId) {
+        const st = await base.getWeeklyLeague(weekId);
+        return { ...st, tier: 4, crowns: 12 };
+      },
+    };
+    const recorded: Array<{ text: string; size: number; color?: string }> = [];
+    const game = new ClawGame({ storage, today, random: seededRandom(1) });
+    const ctx = new Proxy({
+      begin() {},
+      end() {},
+      text: (label: string, _x: number, _y: number, o?: { size?: number; color?: string }) => {
+        recorded.push({ text: label, size: o?.size ?? 14, color: o?.color });
+      },
+      setLineDash() {},
+    }, {
+      get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+    }) as unknown as Ctx2D;
+    const renderer = new Renderer(ctx, game, storage, undefined, false, longRank);
+    game.goRank('weekly');
+    await renderer.rank.refresh();
+    renderer.update(0.3, 0.3);
+    renderer.render();
+
+    const promoLine = recorded.find(r => r.text === '▲ 前 8 名晋级线 ▲');
+    assert.equal(promoLine?.color, '#C8394F', '晋级线文案应使用高对比 PAL.danger');
+    const rank4 = recorded.find(r => r.text === '4');
+    assert.equal(rank4?.color, '#4A2E24', '前 8 名徽章数字应使用高对比 PAL.btnInk');
+    const titleLine = recorded.find(r => r.text.startsWith('称号：团子大魔王·荣耀连冠'));
+    assert.ok(titleLine, '应渲染满段位长称号与连冠邮戳');
+    const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
+    assert.ok(textW(titleLine!.text, titleLine!.size) <= 240, '满段位长称号行宽度不可超出卡片右边界');
+
+    // Tab 1 摘要条无邮戳时展示长称号胶囊也不溢出 92px
+    storage.setItem('tt_cosmetics', JSON.stringify({
+      badges: ['weekly_crown'],
+      titles: ['团子大魔王·荣耀连冠'],
+      stampCount: 0,
+    }));
+    recorded.length = 0;
+    game.goRank('friends');
+    renderer.update(0.3, 0.3);
+    renderer.render();
+    const pillTitle = recorded.find(r => r.text.startsWith('团子大魔王'));
+    assert.ok(pillTitle, '好友榜摘要条应展示长称号胶囊');
+    assert.ok(textW(pillTitle!.text, pillTitle!.size) <= 82, 'Tab 1 长称号胶囊不得超出 92px 胶囊安全宽度');
+  }
+
+  // 8) 润色回归：限钩压哨夸奖 & HUD >=100 / >=1000 关字号缩档
+  {
+    const recorded: Array<{ text: string; size: number }> = [];
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '1005');
+    let rendererRef: InstanceType<typeof Renderer> | null = null;
+    const game = new ClawGame({ storage, random: seededRandom(1), emit: e => rendererRef?.onEvent(e) });
+    const ctx = new Proxy({
+      begin() {},
+      end() {},
+      text: (label: string, _x: number, _y: number, o?: { size?: number }) => {
+        recorded.push({ text: label, size: o?.size ?? 14 });
+      },
+      setLineDash() {},
+    }, {
+      get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+    }) as unknown as Ctx2D;
+    const renderer = new Renderer(ctx, game, storage);
+    rendererRef = renderer;
+    try {
+      game.startLevel(99);
+      game.intro = false;
+      recorded.length = 0;
+      renderer.render();
+      assert.equal(recorded.find(r => r.text === '100')?.size, 16, '3 位数关卡号应缩为 16px');
+
+      game.startLevel(999);
+      game.intro = false;
+      recorded.length = 0;
+      renderer.render();
+      assert.equal(recorded.find(r => r.text === '1000')?.size, 13, '4 位数关卡号应缩为 13px');
+
+      game.startLevel(6);
+      game.intro = false;
+      game.hooksLeft = 1;
+      game.groupsDone = game.level.goal.n;
+      game.checkGoal();
+      renderer.update(0.35, 0.35);
+      recorded.length = 0;
+      renderer.render();
+      assert.ok(recorded.some(r => r.text === '压哨过关！'), '限钩关余钩 <= 1 过关应触发压哨过关印章');
+    } finally {
+      renderer.stopRecurringSfx();
+      renderer.sfx.destroy();
+    }
+  }
+
+  // 7) I7: FriendBoardHost.showBoard / hideBoard 在连续 60fps 渲染中去重，不每帧重复触发
+  {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '20');
+    const baseHost = new LocalFriendBoardHost(storage);
+    let showCalls = 0;
+    let hideCalls = 0;
+    const spyHost: FriendBoardHost = {
+      mode: 'local-sim',
+      submitFriendProgress: (lv, st) => baseHost.submitFriendProgress(lv, st),
+      showBoard(slot, rect) {
+        showCalls += 1;
+        baseHost.showBoard(slot, rect);
+      },
+      hideBoard() {
+        hideCalls += 1;
+        baseHost.hideBoard();
+      },
+      getSimEntries: () => baseHost.getSimEntries(),
+    };
+    const { game, renderer } = makeRenderer(storage, { friendHost: spyHost });
+    game.goRank('friends');
+    await renderer.rank.refresh();
+
+    // 连续渲染 5 帧 Tab 1：showBoard 只应调用 1 次，hideBoard 0 次
+    for (let i = 0; i < 5; i++) {
+      renderer.update(1 / 60, 1 / 60);
+      renderer.render();
+    }
+    assert.equal(showCalls, 1, '连续 5 帧渲染 Tab 1 时 showBoard 只应调用 1 次');
+    assert.equal(hideCalls, 0);
+
+    // 切到 Tab 2 并连续渲染 5 帧：hideBoard 只应调用 1 次（非 5 次）
+    const dailyTab = RANK_TABS.find(x => x.tab === 'daily')!.rect;
+    assert.equal(renderer.rank.onTap(dailyTab.x + dailyTab.w / 2, dailyTab.y + dailyTab.h / 2), true);
+    for (let i = 0; i < 5; i++) {
+      renderer.update(1 / 60, 1 / 60);
+      renderer.render();
+    }
+    assert.equal(hideCalls, 1, '切换到 Tab 2 并连续渲染 5 帧时 hideBoard 只应调用 1 次');
+
+    // 切回 Tab 1 再离开排行榜：各再触发 1 次
+    const friendsTab = RANK_TABS.find(x => x.tab === 'friends')!.rect;
+    assert.equal(renderer.rank.onTap(friendsTab.x + friendsTab.w / 2, friendsTab.y + friendsTab.h / 2), true);
+    renderer.update(1 / 60, 1 / 60);
+    renderer.render();
+    assert.equal(showCalls, 2);
+    game.goLevels();
+    renderer.update(1 / 60, 1 / 60);
+    assert.equal(hideCalls, 2);
   }
 });

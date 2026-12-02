@@ -222,7 +222,7 @@ export class GameView extends Component {
         tasks.push(ranking.submitDailyScore(delta.day, delta.score, delta.subScore, delta.subScoreType, delta.noProp));
       }
       if (delta.weeklyDelta > 0 && game.unlock >= 11) {
-        tasks.push(ranking.addWeeklyPoints(isoWeekId(delta.day), delta.weeklyDelta, delta.daily ? 'daily' : 'level'));
+        tasks.push(ranking.addWeeklyPoints(isoWeekId(delta.day), delta.weeklyDelta, delta.daily ? 'daily' : delta.firstClear ? 'level' : 'star'));
       }
     }
     void Promise.all(tasks).then(() => renderer.rank.refresh()).catch(() => {});

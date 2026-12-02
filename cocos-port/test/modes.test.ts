@@ -393,3 +393,48 @@ test('局前第 3 槽 aim：配置正确，开局前 5 钩精准虚线递增递�
   gRev.startLevel(3);
   assert.equal(gRev.usedAnyAid, false, '开新局无加成时 usedAnyAid 重置为 false');
 });
+
+test('C1 回归：限钩关最后一钩槽满失败后不提示挪一挪，复活续 +5 钩且推进 60 帧保持 play', () => {
+  const { g } = makeGame(401);
+  g.startLevel(6);
+  assert.equal(g.isHookLimited, true);
+  g.props = { ...g.props, wand: 0, undo: 2 };
+
+  // 先在槽里放 6 只互不凑三的团子
+  (['cat', 'cat', 'rabbit', 'rabbit', 'bear', 'bear'] as ItemId[]).forEach((id, i) => putTray(g, i, id));
+
+  // 池塘只留 1 只不匹配的第 7 只团子在钩子正下方，剩余 1 钩抓起它
+  const seventh = new PondItem('strawberry', 187, 320, 20);
+  seventh.driftAmp = 0;
+  g.items = [seventh];
+  g.hooksLeft = 1;
+  Object.assign(g.claw, { x: 187, aimX: null, swingDir: 1 });
+  assert.equal(g.tap(), true);
+  assert.equal(g.hooksLeft, 0);
+
+  // 推进到入槽触发槽满危机
+  let guard = 0;
+  while (g.crisisT <= 0 && guard++ < 600) g.step(FRAME);
+  assert.ok(g.crisisT > 0, '第 7 只入槽后应进入槽满危机时刻');
+
+  // 危机倒计时耗尽 → 判 full 失败
+  pump(g, CONFIG.crisisTime + 0.05);
+  assert.equal(g.scene, 'fail');
+  assert.equal(g.failReason, 'full');
+  assert.equal(g.hooksLeft, 0);
+
+  // 余钩为 0 时 rescueProp() 不应返回 'undo'，且不能消耗 undo 回到 0 钩下一帧暴毙
+  assert.notEqual(g.rescueProp(), 'undo', '0 钩满槽失败不可提示挪一挪');
+  assert.equal(g.rescueProp(), null);
+  assert.equal(g.useProp('undo'), false, '0 钩满槽失败不可使用挪一挪');
+  assert.equal(g.props.undo, 2, 'undo 道具数量不应被消耗');
+
+  // 复活清槽并续 +5 钩，推进 60 帧（1 秒）保持 play
+  assert.equal(g.revive(), true);
+  assert.equal(g.scene, 'play');
+  assert.equal(g.hooksLeft, CONFIG.reviveHooks);
+  assert.ok(g.tray.every(s => s === null), '复活后槽位应清空');
+  Array.from({ length: 60 }).forEach(() => g.step(FRAME));
+  assert.equal(g.scene, 'play', '复活后推进 60 帧应保持在 play，不可因 0 钩暴毙');
+  assert.equal(g.hooksLeft, 5);
+});

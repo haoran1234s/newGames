@@ -27,7 +27,7 @@ import {
   ClawGame, MemoryStorage, seededRandom, getLevelDef, rulesForLevel, INITIAL_LEVEL_COUNT,
   DOLL_IDS, CONFIG, MODS, RULES, RULE_IDS, RULE_CFG, ruleLv,
 } from '../assets/scripts/core/game-core.ts';
-import type { PondItem, LevelDef, ModId, ClawState, LevelRule, RuleId, LotusLeaf, DollId } from '../assets/scripts/core/game-core.ts';
+import type { PondItem, LevelDef, ModId, ClawState, LevelRule, RuleId, LotusLeaf } from '../assets/scripts/core/game-core.ts';
 
 type Bot = 'careful' | 'casual';
 
@@ -175,7 +175,7 @@ function held(g: ClawGame): Map<string, number> {
   const ids = [
     ...g.tray.filter((it): it is PondItem => !!it).map(it => it.typeId),
     ...g.items.filter(it => it.state === 'deliver').map(it => it.typeId),
-    ...g.items.filter(it => it.state === 'hooked' && it.type.kind === 'doll').flatMap(it => (it.twinPair ? [it.typeId, it.typeId] : [it.typeId])),
+    ...g.items.filter(it => it.state === 'hooked' && (it.type.kind === 'doll' || it.type.kind === 'wild')).flatMap(it => (it.twinPair ? [it.typeId, it.typeId] : [it.typeId])),
   ];
   return ids.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map<string, number>());
 }

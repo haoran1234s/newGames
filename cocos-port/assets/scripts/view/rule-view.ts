@@ -8,7 +8,7 @@
  */
 import type { Ctx2D } from './ctx2d';
 import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
-import type { ClawGame, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
+import type { ClawGame, DollId, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
 import { PAL } from './theme';
 import { clamp01, rand, REDUCED } from './ease';
 
@@ -538,7 +538,7 @@ export class RuleView {
         const ang = Math.atan2(peek.y - leaf.y, peek.x - leaf.x) || -0.6;
         const px = lx + Math.cos(ang) * (leaf.r - 2);
         const py = ly + Math.sin(ang) * (leaf.r - 2);
-        const dotColor = DOLL_COLOR[peek.typeId]
+        const dotColor = (peek.type.kind === 'doll' ? DOLL_COLOR[peek.typeId as DollId] : undefined)
           ?? (peek.type.kind === 'puffer' ? PAL.danger : peek.type.kind === 'rock' ? PAL.ink2 : PAL.gold);
         ctx.save();
         ctx.globalAlpha = REDUCED ? 0.85 : 0.7 + 0.3 * Math.abs(Math.sin(game.pondT * 12));

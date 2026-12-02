@@ -61,6 +61,18 @@ export const RANK_RETRY_BTN: RankRect = { x: 88, y: 384, w: 199, h: 46 };
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
+const textW = (s: string, size: number) =>
+  Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
+
+function fitText(text: string, maxW: number, maxSize: number, minSize = 8): { text: string; size: number } {
+  for (let size = maxSize; size >= minSize - 1e-6; size -= 0.5) {
+    if (textW(text, size) <= maxW) return { text, size };
+  }
+  const chars = Array.from(text);
+  while (chars.length > 0 && textW(`${chars.join('')}…`, minSize) > maxW) chars.pop();
+  return { text: chars.length > 0 ? `${chars.join('')}…` : '…', size: minSize };
+}
+
 function goalSummary(goal: LevelGoal): string {
   switch (goal.type) {
     case 'groups': return `消 ${goal.n} 组`;
@@ -105,6 +117,7 @@ export class RankView {
   private loading = false;
   private loadError = false;
   private claiming = false;
+  private hostSlotKey: string | null = null;
 
   constructor(
     ctx: Ctx2D,
@@ -124,6 +137,22 @@ export class RankView {
   setServices(ranking: RankingProvider, friendHost: FriendBoardHost): void {
     this.ranking = ranking;
     this.friendHost = friendHost;
+    this.hostSlotKey = null;
+  }
+
+  /** 去重同步好友榜宿主槽位（避免 60fps 渲染中重复调用 showBoard） */
+  syncFriendHost(slot: 'tab' | 'win-surpass', rect: RankRect): void {
+    const key = `${slot}:${rect.x},${rect.y},${rect.w},${rect.h}`;
+    if (this.hostSlotKey === key) return;
+    this.hostSlotKey = key;
+    this.friendHost.showBoard(slot, rect);
+  }
+
+  /** 仅当当前挂载着好友榜槽位时才调用 hideBoard，并清空缓存键 */
+  clearFriendHost(): void {
+    if (this.hostSlotKey === null) return;
+    this.hostSlotKey = null;
+    this.friendHost.hideBoard();
   }
 
   get hasUnclaimedDaily(): boolean {
@@ -275,7 +304,7 @@ export class RankView {
       if (hit(x, y, item.rect)) {
         kit.pressBtn(`rankTab_${item.tab}`, item.rect.x + item.rect.w / 2, item.rect.y + item.rect.h / 2);
         if (game.rankTab !== item.tab) {
-          if (item.tab !== 'friends') this.friendHost.hideBoard();
+          if (item.tab !== 'friends') this.clearFriendHost();
           game.rankTab = item.tab;
           this.scroll = 0;
           this.maxScroll = 0;
@@ -297,7 +326,7 @@ export class RankView {
     if (game.rankTab === 'daily') {
       if (hit(x, y, DAILY_PLAY_BTN)) {
         kit.pressBtn('dailyPlay', DAILY_PLAY_BTN.x + DAILY_PLAY_BTN.w / 2, DAILY_PLAY_BTN.y + DAILY_PLAY_BTN.h / 2);
-        this.friendHost.hideBoard();
+        this.clearFriendHost();
         kit.startDaily();
         return true;
       }
@@ -356,8 +385,9 @@ export class RankView {
     try {
       const reward = await this.ranking.claimWeeklyReward(settle.prevWeekId);
       if (!reward) return;
-      this.game.grantRankReward(reward);
-      this.kit.sfx.play('rankUp');
+      const playRankUp = settle.promoted || reward.badgeId === 'weekly_crown';
+      this.game.grantRankReward(reward, playRankUp);
+      if (playRankUp) this.kit.sfx.play('rankUp');
       const cx = WEEKLY_CLAIM_BTN.x + WEEKLY_CLAIM_BTN.w / 2;
       const cy = WEEKLY_CLAIM_BTN.y + WEEKLY_CLAIM_BTN.h / 2;
       this.kit.burst(cx, cy, [PAL.gold, PAL.coral, '#FFFFFF'], 22, 'star');
@@ -420,10 +450,10 @@ export class RankView {
     if (game.rankTab === 'friends') {
       this.drawFriendsTab();
     } else if (game.rankTab === 'daily') {
-      this.friendHost.hideBoard();
+      this.clearFriendHost();
       this.drawDailyTab();
     } else {
-      this.friendHost.hideBoard();
+      this.clearFriendHost();
       this.drawWeeklyTab();
     }
 
@@ -480,12 +510,13 @@ export class RankView {
       kit.label(`邮戳 ×${cos.stampCount}`, 301, 172.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
     } else if (cos.titles.length > 0) {
       const latest = cos.titles[cos.titles.length - 1];
+      const fit = fitText(latest, 82, 10, 8);
       kit.card(244, 160, 92, 24, 12, PAL.butter, 1);
-      kit.label(latest, 290, 172.5, { size: 10, weight: 800, color: PAL.btnInk });
+      kit.label(fit.text, 290, 172.5, { size: fit.size, weight: 800, color: PAL.btnInk });
     }
 
     // 1A：通知宿主当前槽位矩形；一期有 sim 数据则在槽位内渲染，二期返回 null 时留空给开放数据域/原生画布
-    this.friendHost.showBoard('tab', FRIEND_TAB_RECT);
+    this.syncFriendHost('tab', FRIEND_TAB_RECT);
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (entries === null) {
       this.maxScroll = 0;
@@ -636,7 +667,15 @@ export class RankView {
         color: PAL.ink,
       });
       if (entry.subScore !== undefined) {
-        const subText = entry.subScoreType === 'hooks' ? `余${entry.subScore}钩` : `余${entry.subScore}秒`;
+        const hookLimit = preview.hookLimit ?? 0;
+        let subText: string;
+        if (hookLimit > 0 && entry.isBot && entry.subScoreType !== 'hooks') {
+          const maxHooks = Math.max(1, Math.floor(hookLimit * 0.45));
+          const mappedHooks = Math.max(1, Math.min(maxHooks, 1 + Math.round(clamp01(entry.subScore / 30) * (maxHooks - 1))));
+          subText = `余${mappedHooks}钩`;
+        } else {
+          subText = entry.subScoreType === 'hooks' ? `余${entry.subScore}钩` : `余${entry.subScore}秒`;
+        }
         kit.label(subText, rx + rw - 12, ry + 31, {
           size: 10.5,
           weight: 700,
@@ -712,8 +751,9 @@ export class RankView {
     kit.label('前 8 名晋级 · 永不掉段', 92, 199, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
     const crownTag = state.crowns > 0 ? ` · 连冠×${state.crowns}` : '';
     const stampTag = cos.badges.includes('stamp_100') ? ' · 百关邮戳' : '';
-    kit.label(`称号：${activeTitle}${crownTag}${stampTag}`, 92, 221, {
-      size: 10.5,
+    const titleFit = fitText(`称号：${activeTitle}${crownTag}${stampTag}`, 240, 10.5, 8);
+    kit.label(titleFit.text, 92, 221, {
+      size: titleFit.size,
       weight: 800,
       align: 'left',
       color: PAL.timeInk,
@@ -798,7 +838,7 @@ export class RankView {
         ctx.stroke();
         ctx.setLineDash([]);
         kit.card(W / 2 - 58, promoY - 9, 116, 18, 9, PAL.paper, 0);
-        kit.label('▲ 前 8 名晋级线 ▲', W / 2, promoY + 0.5, { size: 9.5, weight: 800, color: PAL.coral });
+        kit.label('▲ 前 8 名晋级线 ▲', W / 2, promoY + 0.5, { size: 9.5, weight: 800, color: PAL.danger });
         ctx.restore();
       }
     }
@@ -809,7 +849,7 @@ export class RankView {
   drawWinSurpass(y: number): void {
     const { ctx, game, kit } = this;
     const rect: RankRect = { x: 48, y, w: W - 96, h: 34 };
-    this.friendHost.showBoard('win-surpass', rect);
+    this.syncFriendHost('win-surpass', rect);
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (!entries || entries.length === 0) return;
 
@@ -862,7 +902,7 @@ export class RankView {
       ctx.beginPath();
       ctx.arc(cx, cy, 10, 0, 7);
       kit.fillStroke(PAL.mint, 1.2);
-      kit.label(String(rank), cx, cy + 0.5, { size: 10.5, weight: 800, color: PAL.timeInk });
+      kit.label(String(rank), cx, cy + 0.5, { size: 10.5, weight: 800, color: PAL.btnInk });
     } else {
       kit.label(String(rank), cx, cy + 0.5, { size: 11.5, weight: 800, color: PAL.ink2 });
     }

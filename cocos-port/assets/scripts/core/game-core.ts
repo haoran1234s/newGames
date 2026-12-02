@@ -2287,12 +2287,12 @@ export class ClawGame {
   canStash(): boolean {
     return this.tray.some(Boolean) && this.stash.some(s => s === null);
   }
-  /** 满槽失败面板上可用来救场的道具（优先魔法棒；都用不了时为 null） */
+  /** 满槽失败面板上可用来救场的道具（优先魔法棒；限钩且余钩耗尽时不提示挪一挪，避免回到游戏下一帧即判 hooks 负） */
   rescueProp(): PropId | null {
     if (this.scene !== 'fail' || this.failReason !== 'full') return null;
     const inv = this.props;
     if (inv.wand > 0 && this.canWand()) return 'wand';
-    if (inv.undo > 0 && this.canStash()) return 'undo';
+    if (inv.undo > 0 && this.canStash() && !(this.isHookLimited && this.hooksLeft <= 0)) return 'undo';
     return null;
   }
   /** 失败时离目标还差多少：gap = 还差几组 / 几分 / 几个，near = 是否「差一点」（≤2 组，分数关 ≥80%，连击关差 1 连，寻宝关差 1 个） */
@@ -2404,7 +2404,7 @@ export class ClawGame {
     this.rankTab = tab;
     this.setScene('rank');
   }
-  /** 发放排行榜奖励（日榜 / 周赛结算）：累加金币、道具与邮戳/称号徽章 */
+  /** 发放排行榜奖励（日榜 / 周赛结算）：累加金币、道具与邮戳/称号徽章；silent 为 true 时不发音效事件（由调用方独占播 rankUp） */
   grantRankReward(reward: {
     coins: number;
     prop?: PropId;
@@ -2412,7 +2412,7 @@ export class ClawGame {
     badgeId?: string;
     title?: string;
     isDailyStamp?: boolean;
-  }): void {
+  }, silent = false): void {
     const coins = Number.isFinite(reward.coins) ? Math.max(0, Math.floor(reward.coins)) : 0;
     if (coins > 0) this.coins += coins;
     if (reward.prop) {
@@ -2425,7 +2425,8 @@ export class ClawGame {
     const addStamp = !!reward.isDailyStamp || (!!reward.badgeId && reward.badgeId.includes('stamp'));
     if (reward.badgeId || addStamp) {
       const cos = this.cosmetics;
-      const badges = reward.badgeId && !cos.badges.includes(reward.badgeId)
+      const isNewBadge = !reward.badgeId || !cos.badges.includes(reward.badgeId);
+      const badges = reward.badgeId && isNewBadge
         ? [...cos.badges, reward.badgeId]
         : cos.badges;
       const isTierTitle = !!reward.badgeId
@@ -2438,10 +2439,10 @@ export class ClawGame {
         ...cos,
         badges,
         titles,
-        stampCount: cos.stampCount + (addStamp ? 1 : 0),
+        stampCount: cos.stampCount + (addStamp && isNewBadge ? 1 : 0),
       };
     }
-    this.sfx(reward.badgeId ? 'rescue' : 'coin');
+    if (!silent) this.sfx(reward.badgeId ? 'rescue' : 'coin');
   }
 
   /** 贴纸册：没攒够星星的贴纸用金币换 */
@@ -3597,7 +3598,7 @@ export class ClawGame {
       }
     });
     if (this.isHookLimited) {
-      if (reason === 'hooks') this.hooksLeft += CONFIG.reviveHooks;
+      if (reason === 'hooks' || (this.isHookLimited && this.hooksLeft <= 0)) this.hooksLeft += CONFIG.reviveHooks;
     } else {
       this.timeLeft += 10;
     }
@@ -3733,9 +3734,10 @@ export class ClawGame {
     return { id: pondMatch.id, trayIdxs: [], pondItems: pick.items, splitItem: pick.split };
   }
 
-  /** 使用局内道具（play 场景可用；满槽失败时可用魔法棒直接消一组救场） */
+  /** 使用局内道具（play 场景可用；满槽失败时可用魔法棒直接消一组救场，非 0 钩时亦可用挪一挪） */
   useProp(id: PropId): boolean {
-    const canRescue = this.scene === 'fail' && this.failReason === 'full' && ClawGame.isRescueProp(id);
+    const canRescue = this.scene === 'fail' && this.failReason === 'full'
+      && (id === 'wand' || (id === 'undo' && !(this.isHookLimited && this.hooksLeft <= 0)));
     if (this.scene !== 'play' && !canRescue) return false;
     if (this.clearT > 0 || this.paused || this.intro) return false;
     if (this.crisisT > 0 && !ClawGame.isRescueProp(id)) {
