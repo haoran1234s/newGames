@@ -50,7 +50,7 @@ export class RuleView {
   /** 规则特效事件 */
   onRuleFx(fx: RuleFx, x: number, y: number): void {
     if (fx === 'beltWarn') this.beltWarnT = RULE_CFG.belt.flipWarn;
-    else if (fx === 'iceKick') this.scratches.push({ x, y, dx: 0, life: 0.5 });
+    else if (fx === 'iceKick') this.scratches.push({ x, y, dx: (Math.random() < 0.5 ? -1 : 1) * 14, life: 0.5 });
     else if (fx === 'iceHit') this.burst(x, y, ['#FFFFFF', '#DFF3FB'], 5, 1.6);
     else if (fx === 'iceBreak') this.burst(x, y, ['#FFFFFF', '#BFE3F5', '#9ED3EC'], REDUCED ? 6 : 12, 2.6);
     else if (fx === 'firefly') { this.lightPop = 0.5; this.burst(x, y, [PAL.gold, '#FFF6B0', '#FFFFFF'], REDUCED ? 6 : 14, 2.2); }
@@ -138,12 +138,14 @@ export class RuleView {
     ctx.fillRect(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
     ctx.globalAlpha = 0.35;
     ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    const drift = REDUCED ? 0 : (game.pondT * 6) % 120;
+    const drift = REDUCED ? 0 : (game.pondT * 6) % 96;
     ctx.beginPath();
-    [0, 1, 2, 3].forEach(k => {
+    [-1, 0, 1, 2, 3].forEach(k => {
       const x = P.x0 + 20 + k * 96 + drift;
       ctx.moveTo(x, P.y0 + 30); ctx.lineTo(x - 40, P.y0 + 110);
       ctx.moveTo(x + 14, P.y0 + 40); ctx.lineTo(x - 6, P.y0 + 80);
+      // 下半池补充柔和冰面反光，避免只有上半屏反光
+      ctx.moveTo(x + 48, P.y0 + 152); ctx.lineTo(x + 12, P.y0 + 224);
     });
     ctx.stroke();
     ctx.restore();
@@ -203,72 +205,81 @@ export class RuleView {
     if (!night) return;
     const P = CONFIG.pond;
     const dark = 0.86 * (1 - game.lightK);
+    // 池塘四角圆角（半径 14）：收束夜色竖条上下沿，防止直角探出圆角池框
+    const cornerInset = (x: number) => {
+      const d = Math.min(x - (P.x0 + 2), (P.x1 - 2) - x);
+      return d < 14 ? 14 - Math.sqrt(Math.max(0, 196 - (14 - d) ** 2)) : 0;
+    };
+    const topY = (x: number) => P.y0 + 2 + cornerInset(x);
+    const botY = (x: number) => P.y1 - 2 - cornerInset(x);
     if (dark > 0.01) {
       const beam = ruleLv(night, RULE_CFG.night.beam);
-      // 光柱：遮罩按竖条拼，光柱范围内的竖条按离中心的距离降低浓度（模拟渐隐）
-      const step = 6;
-      const cols = Math.ceil((P.x1 - P.x0) / step);
+      // 光柱：遮罩按竖条拼，6 档透明度让光柱边缘过渡更柔和
+      const step = 5;
+      const xStart = P.x0 + 2;
+      const xEnd = P.x1 - 2;
+      const cols = Math.ceil((xEnd - xStart) / step);
       ctx.save();
       ctx.fillStyle = NIGHT_INK;
-      // 按浓度分 4 档批量填充，减少状态切换
-      const levels = [1, 0.72, 0.42, 0.16];
+      const levels = [1, 0.84, 0.64, 0.42, 0.22, 0.08];
       levels.forEach((lvAlpha, li) => {
         ctx.globalAlpha = dark * lvAlpha;
         ctx.beginPath();
-        Array.from({ length: cols }, (_, c) => P.x0 + c * step).forEach(x0 => {
-          const cx = x0 + step / 2;
-          const d = Math.min(...game.claws.map(c => Math.abs(cx - c.x)));
-          const k = d >= beam ? 0 : d >= beam * 0.75 ? 1 : d >= beam * 0.45 ? 2 : 3;
-          if (k !== li) return;
-          const w = Math.min(step, P.x1 - x0);
-          ctx.moveTo(x0, P.y0); ctx.lineTo(x0 + w, P.y0); ctx.lineTo(x0 + w, P.y1); ctx.lineTo(x0, P.y1);
+        for (let c = 0; c < cols; c++) {
+          const x0 = xStart + c * step;
+          const x1 = Math.min(xEnd, x0 + step);
+          const cx = (x0 + x1) * 0.5;
+          const d = Math.min(...game.claws.map(cl => Math.abs(cx - cl.x)));
+          const k = d >= beam ? 0 : d >= beam * 0.84 ? 1 : d >= beam * 0.68 ? 2 : d >= beam * 0.5 ? 3 : d >= beam * 0.3 ? 4 : 5;
+          if (k !== li) continue;
+          ctx.moveTo(x0, topY(x0)); ctx.lineTo(x1, topY(x1)); ctx.lineTo(x1, botY(x1)); ctx.lineTo(x0, botY(x0));
           ctx.closePath();
-        });
+        }
         ctx.fill();
       });
+      // 提灯投射在水面上沿的柔暖光晕
+      game.claws.forEach(cl => {
+        const lx = Math.max(P.x0 + 24, Math.min(P.x1 - 24, cl.x));
+        ctx.globalAlpha = dark * 0.14;
+        ctx.fillStyle = '#FFF3B0';
+        ctx.beginPath(); ctx.ellipse(lx, P.y0 + 18, beam * 0.72, 22, 0, 0, 7); ctx.fill();
+      });
       ctx.restore();
-      // 亮着的物品（自己闪光 / 槽里差一只）在遮罩上再画一遍；光柱里的本来就透出来了
+      // 亮着的物品（自己闪光 / 槽里差一只 / 萤火虫）在遮罩上再画一遍；光柱里的本来就透出来了
       items
         .filter(it => it.state === 'pond' && game.isLit(it) && !game.claws.some(c => Math.abs(it.x - c.x) < beam * 0.45))
         .forEach(it => {
           const flash = game.flashOn(it);
-          if (flash) {
+          if (flash && it.type.kind !== 'firefly') {
             ctx.save();
-            ctx.globalAlpha = 0.55;
+            ctx.globalAlpha = 0.5;
             ctx.beginPath(); ctx.arc(it.x, it.y, it.r + 6, 0, 7);
-            ctx.fillStyle = it.type.kind === 'firefly' ? '#FFF6B0' : '#FFF2C6'; ctx.fill();
+            ctx.fillStyle = '#FFF2C6'; ctx.fill();
             ctx.restore();
           }
           redraw(it);
         });
     }
-    // 萤火虫：一直发光的小光点
-    items.filter(it => it.state === 'pond' && it.typeId === 'firefly').forEach(it => this.drawFireflyGlow(it));
     if (this.lightPop > 0) {
       ctx.save();
       ctx.globalAlpha = (this.lightPop / 0.5) * 0.35;
       ctx.fillStyle = '#FFF6B0';
-      ctx.fillRect(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
+      ctx.roundRect(P.x0 + 2, P.y0 + 2, P.x1 - P.x0 - 4, P.y1 - P.y0 - 4, 14);
+      ctx.fill();
       ctx.restore();
     }
   }
 
-  /** 萤火虫身上的呼吸光晕（原点为世界坐标） */
-  private drawFireflyGlow(it: PondItem): void {
-    const { ctx, game } = this;
-    const k = REDUCED ? 1 : 0.7 + 0.3 * Math.sin(game.pondT * 6 + it.phase);
-    ctx.save();
-    ctx.globalAlpha = 0.45 * k;
-    ctx.beginPath(); ctx.arc(it.x, it.y, it.r + 8 * k, 0, 7);
-    ctx.fillStyle = '#FFF6B0'; ctx.fill();
-    ctx.restore();
-  }
-
-  /** 萤火虫本体（原点 = 物品中心）：圆身子 + 两片翅膀 + 发光的尾巴 */
+  /** 萤火虫本体（原点 = 物品中心）：底层呼吸光晕 + 翅膀 + 发光尾巴 + 小脑袋 */
   drawFirefly(r: number, phase: number): void {
     const { ctx, game } = this;
+    const k = REDUCED ? 1 : 0.7 + 0.3 * Math.sin(game.pondT * 6 + phase);
     const flap = REDUCED ? 0.5 : Math.abs(Math.sin(game.pondT * 16 + phase));
     ctx.save();
+    // 呼吸光晕画在本体之下，避免盖淡萤火虫五官
+    ctx.globalAlpha = 0.42 * k;
+    ctx.beginPath(); ctx.arc(0, 0, r + 8 * k, 0, 7);
+    ctx.fillStyle = '#FFF6B0'; ctx.fill();
     // 翅膀
     ctx.globalAlpha = 0.75;
     ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.4;
@@ -307,7 +318,8 @@ export class RuleView {
       ctx.save();
       ctx.globalAlpha = clamp01(this.swapT / RULE_CFG.twin.swapTime);
       ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      const y = CONFIG.railY - 14;
+      // 放在滑轨下方空白处，避免被顶部 HUD 卡片遮住
+      const y = CONFIG.railY + 20;
       const [a, b] = RULE_CFG.twin.centers;
       ctx.beginPath();
       ctx.moveTo(a + 10, y); ctx.lineTo(b - 10, y);
@@ -327,34 +339,52 @@ export class RuleView {
     ctx.save();
     ctx.strokeStyle = PAL.coral; ctx.fillStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (id === 'belt') {
-      // 上层水道的空隙上方画向下箭头：找最上层水道里离钩子最近的一段空当
+      // 上层水道的空隙上方画向下箭头：找最上层水道里离钩子最近的一段空当，避开左上规则胶囊
       const top = game.items.filter(it => it.state === 'pond' && it.lane === 0).map(it => it.x).sort((a, b) => a - b);
       const P = CONFIG.pond;
       const gaps = top.slice(1).map((x, i) => ({ mid: (x + top[i]) / 2, w: x - top[i] })).filter(g2 => g2.w >= 50 && g2.mid > P.x0 + 20 && g2.mid < P.x1 - 20);
       const best = gaps.sort((a, b) => b.w - a.w)[0];
       if (best) {
-        const y = (game.beltLanes[0] ?? P.y0 + 40) - 36 + bob;
+        const y = Math.max(P.y0 + 34, (game.beltLanes[0] ?? P.y0 + 40) - 24) + bob;
         ctx.beginPath(); ctx.moveTo(best.mid, y - 14); ctx.lineTo(best.mid, y);
         ctx.moveTo(best.mid - 7, y - 7); ctx.lineTo(best.mid, y); ctx.lineTo(best.mid + 7, y - 7);
         ctx.stroke();
       }
     } else if (id === 'ice') {
-      // 第一块挡在团子上方的石头旁边：「擦这里」虚线圈
+      // 第一块挡在团子上方的石头旁边：「擦这里」虚线圈 + 侧推小箭头
       const rock = game.items.find(it => it.state === 'pond' && it.type.kind === 'rock'
         && game.items.some(o => o.type.kind === 'doll' && o.state === 'pond' && o.y > it.y && Math.abs(o.x - it.x) < 26));
       if (rock) {
-        const x = rock.x + rock.r + 7 + 6;
+        const side = rock.x + rock.r + 24 < CONFIG.pond.x1 ? 1 : -1;
+        const x = rock.x + side * (rock.r + 13);
         ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.arc(x, rock.y, 10 + bob * 0.6, 0, 7); ctx.stroke();
         ctx.setLineDash([]);
+        ctx.text('擦边', x, rock.y - 16, { size: 10, weight: 800, color: PAL.coral });
+      }
+    } else if (id === 'night') {
+      // 夜晚教学：给池中萤火虫套一圈金色呼吸提示圈，引导先抓萤火虫照亮池塘
+      const ff = game.items.find(it => it.state === 'pond' && it.type.kind === 'firefly');
+      if (ff && game.lightT <= 0) {
+        ctx.strokeStyle = PAL.gold;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.arc(ff.x, ff.y, ff.r + 10 + bob * 0.5, 0, 7); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.text('抓它照亮', ff.x, ff.y - ff.r - 16, { size: 10, weight: 800, color: PAL.gold });
       }
     } else if (id === 'twin') {
-      // 左右半屏各一个小手指圆点
+      // 左右半屏各一个小提示圆点（放在池内上部，避开顶部规则胶囊和滑轨）
       const P = CONFIG.pond;
+      ctx.save();
+      ctx.globalAlpha = 0.25;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(CONFIG.W / 2, P.y0 + 14); ctx.lineTo(CONFIG.W / 2, P.y1 - 14); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
       [CONFIG.W * 0.25, CONFIG.W * 0.75].forEach((x, k) => {
         const on = Math.floor(game.pondT * 1.2) % 2 === k;
         ctx.globalAlpha = on ? 0.9 : 0.35;
-        ctx.beginPath(); ctx.arc(x, P.y0 - 26 + (on ? bob : 0), 7, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, P.y0 + 28 + (on ? bob : 0), 7, 0, 7); ctx.fill();
       });
     }
     ctx.restore();
@@ -379,7 +409,7 @@ export class RuleView {
     if (!r) return '';
     if (id === 'belt') return r.boss ? `${Math.ceil(g.beltFlipT)} 秒后反向` : '等上层空出来再放钩';
     if (id === 'ice') return g.items.some(it => it.frozen) ? '还有团子被冻住' : '擦边能把东西推开';
-    if (id === 'night') return g.lightT > 0 ? '池塘被照亮了' : '团子会时不时闪光';
+    if (id === 'night') return g.lightT > 0 ? `照亮中 ${Math.ceil(g.lightT)} 秒` : '团子会时不时闪光';
     return r.boss && RULE_CFG.twin.swap ? `${Math.ceil(g.twinSwapT)} 秒后交换` : '左右半屏各放一钩';
   }
 

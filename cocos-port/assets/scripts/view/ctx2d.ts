@@ -74,6 +74,7 @@ function parseColor(s: string): [number, number, number, number] {
       out = [+r, +g, +b, Math.round(parseFloat(a) * 255)];
     }
   }
+  if (colorCache.size >= 256) colorCache.clear();
   colorCache.set(s, out);
   return out;
 }
@@ -129,9 +130,9 @@ export class Ctx2D {
   private activeGfx: Graphics | null = null;
 
   private gfxPool: Pool<Graphics>;
-  private spritePool: Pool<Sprite>;
-  private labelPool: Pool<Label>;
-  private clipPool: Pool<Node>;
+  private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
+  private labelPool: Pool<{ l: Label; ut: UITransform }>;
+  private clipPool: Pool<{ n: Node; ut: UITransform }>;
 
   constructor(root: Node, art: ArtSource, W: number, H: number, fontFamily = 'sans-serif') {
     this.root = root;
@@ -141,29 +142,31 @@ export class Ctx2D {
     const mk = (name: string) => {
       const n = new Node(name);
       n.layer = Layers.Enum.UI_2D;
-      n.addComponent(UITransform);
-      return n;
+      const ut = n.addComponent(UITransform);
+      return { n, ut };
     };
-    this.gfxPool = new Pool(() => mk('gfx').addComponent(Graphics));
+    this.gfxPool = new Pool(() => mk('gfx').n.addComponent(Graphics));
     this.spritePool = new Pool(() => {
-      const s = mk('sprite').addComponent(Sprite);
+      const { n, ut } = mk('sprite');
+      const s = n.addComponent(Sprite);
       s.sizeMode = Sprite.SizeMode.CUSTOM;
       s.trim = false;
-      return s;
+      return { s, ut };
     });
     this.labelPool = new Pool(() => {
-      const l = mk('label').addComponent(Label);
+      const { n, ut } = mk('label');
+      const l = n.addComponent(Label);
       l.useSystemFont = true;
       l.fontFamily = fontFamily;
       l.overflow = Label.Overflow.NONE;
-      l.cacheMode = Label.CacheMode.NONE;
-      return l;
+      l.cacheMode = Label.CacheMode.CHAR;
+      return { l, ut };
     });
     this.clipPool = new Pool(() => {
-      const n = mk('clip');
+      const { n, ut } = mk('clip');
       const mask = n.addComponent(Mask);
       mask.type = Mask.Type.GRAPHICS_RECT;
-      return n;
+      return { n, ut };
     });
   }
 
@@ -191,9 +194,9 @@ export class Ctx2D {
     this.gfxPool.forUnused(g => {
       if (g.node.active) { g.clear(); g.node.active = false; }
     });
-    this.spritePool.forUnused(s => { s.node.active = false; });
-    this.labelPool.forUnused(l => { l.node.active = false; });
-    this.clipPool.forUnused(n => { n.active = false; });
+    this.spritePool.forUnused(({ s }) => { s.node.active = false; });
+    this.labelPool.forUnused(({ l }) => { l.node.active = false; });
+    this.clipPool.forUnused(({ n }) => { n.active = false; });
     // 同一父节点下按出现顺序排列；顺序未变时 setSiblingIndex 不会产生开销
     const counters = this.siblingCounts;
     this.order.forEach(n => {
@@ -271,7 +274,13 @@ export class Ctx2D {
   }
   lineTo(x: number, y: number): void {
     if (!this.cur) { this.moveTo(x, y); return; }
-    this.cur.pts.push(...this.tx(x, y));
+    const [px, py] = this.tx(x, y);
+    const pts = this.cur.pts;
+    if (pts.length >= 2 && Math.abs(px - pts[pts.length - 2]) < 1e-3 && Math.abs(py - pts[pts.length - 1]) < 1e-3) {
+      this.last = [x, y];
+      return;
+    }
+    pts.push(px, py);
     this.last = [x, y];
   }
   /** 闭合子路径，当前点回到起点（Canvas 语义） */
@@ -332,18 +341,26 @@ export class Ctx2D {
     return Math.max(2, Math.min(64, Math.ceil(len * this.matScale() / 2.5)));
   }
 
-  /** 原型 roundRect：四角用 90° 圆弧（等价于原型 arcTo 实现） */
+  /** 原型 roundRect：四角用 90° 圆弧（等价于原型 arcTo 实现），避开胶囊形零长度边导致的描边毛刺 */
   roundRect(x: number, y: number, w: number, h: number, r: number): void {
     const rr = Math.max(0, Math.min(r, w / 2, h / 2));
     this.beginPath();
+    if (rr <= 1e-3) {
+      this.moveTo(x, y);
+      this.lineTo(x + w, y);
+      this.lineTo(x + w, y + h);
+      this.lineTo(x, y + h);
+      this.closePath();
+      return;
+    }
     this.moveTo(x + rr, y);
-    this.lineTo(x + w - rr, y);
+    if (w > rr * 2 + 1e-3) this.lineTo(x + w - rr, y);
     this.arc(x + w - rr, y + rr, rr, -Math.PI / 2, 0);
-    this.lineTo(x + w, y + h - rr);
+    if (h > rr * 2 + 1e-3) this.lineTo(x + w, y + h - rr);
     this.arc(x + w - rr, y + h - rr, rr, 0, Math.PI / 2);
-    this.lineTo(x + rr, y + h);
+    if (w > rr * 2 + 1e-3) this.lineTo(x + rr, y + h);
     this.arc(x + rr, y + h - rr, rr, Math.PI / 2, Math.PI);
-    this.lineTo(x, y + rr);
+    if (h > rr * 2 + 1e-3) this.lineTo(x, y + rr);
     this.arc(x + rr, y + rr, rr, Math.PI, Math.PI * 1.5);
     this.closePath();
   }
@@ -363,10 +380,14 @@ export class Ctx2D {
     return this.activeGfx;
   }
 
-  /** 把子路径（原型屏幕坐标）写入 Graphics */
+  /** 把子路径（原型屏幕坐标）写入 Graphics；闭合时去掉与起点重合的尾点，让 close() 干净封口 */
   private emit(g: Graphics, pts: number[], closed: boolean): void {
+    let end = pts.length;
+    if (closed && end >= 6 && Math.abs(pts[end - 2] - pts[0]) < 1e-3 && Math.abs(pts[end - 1] - pts[1]) < 1e-3) {
+      end -= 2;
+    }
     g.moveTo(pts[0] - this.W / 2, this.H / 2 - pts[1]);
-    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] - this.W / 2, this.H / 2 - pts[i + 1]);
+    for (let i = 2; i < end; i += 2) g.lineTo(pts[i] - this.W / 2, this.H / 2 - pts[i + 1]);
     if (closed) g.close();
   }
 
@@ -391,9 +412,12 @@ export class Ctx2D {
     g.strokeColor = ccColor(this.st.stroke, this.st.alpha);
     const dash = this.st.dash.map(d => d * this.matScale());
     subs.forEach(p => {
-      const pts = p.closed ? [...p.pts, p.pts[0], p.pts[1]] : p.pts;
-      if (dash.length) this.emitDashed(g, pts, dash);
-      else this.emit(g, pts, false);
+      if (dash.length) {
+        const pts = p.closed ? [...p.pts, p.pts[0], p.pts[1]] : p.pts;
+        this.emitDashed(g, pts, dash);
+      } else {
+        this.emit(g, p.pts, p.closed);
+      }
     });
     g.stroke();
   }
@@ -403,9 +427,9 @@ export class Ctx2D {
     let di = 0, left = dash[0], on = true;
     let seg: number[] = [pts[0], pts[1]];
     const flush = () => { if (on && seg.length >= 4) this.emit(g, seg, false); };
-    Array.from({ length: pts.length / 2 - 1 }, (_, i) => i).forEach(i => {
-      let [x0, y0] = [pts[i * 2], pts[i * 2 + 1]];
-      const [x1, y1] = [pts[i * 2 + 2], pts[i * 2 + 3]];
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      let x0 = pts[i], y0 = pts[i + 1];
+      const x1 = pts[i + 2], y1 = pts[i + 3];
       let len = Math.hypot(x1 - x0, y1 - y0);
       while (len > 0) {
         const step = Math.min(left, len);
@@ -419,7 +443,7 @@ export class Ctx2D {
           seg = [x0, y0];
         }
       }
-    });
+    }
     flush();
   }
 
@@ -440,10 +464,9 @@ export class Ctx2D {
     const frame = this.art.frame(name);
     if (!meta || !frame) return;
     this.activeGfx = null;
-    const s = this.spritePool.take();
+    const { s, ut } = this.spritePool.take();
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
     const n = s.node;
-    const ut = n.getComponent(UITransform) as UITransform;
     const k = (opts.scale ?? 1) / this.art.scale;
     ut.setContentSize(meta.w * k, meta.h * k);
     ut.setAnchorPoint(meta.anchorX, meta.anchorY);
@@ -466,9 +489,8 @@ export class Ctx2D {
     const frame = this.art.frame(name);
     if (!frame) return;
     this.activeGfx = null;
-    const s = this.spritePool.take();
+    const { s, ut } = this.spritePool.take();
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
-    const ut = s.node.getComponent(UITransform) as UITransform;
     ut.setContentSize(meta.w / this.art.scale, meta.h / this.art.scale);
     ut.setAnchorPoint(0, 1);
     this.placeNode(s.node);
@@ -476,23 +498,28 @@ export class Ctx2D {
     this.attach(s.node);
   }
 
-  /** 用当前矩阵设置节点位置/旋转/缩放（矩阵按 T·R·S 分解） */
+  /** 用当前矩阵设置节点位置/旋转/缩放（矩阵按 T·R·S 分解，保留负缩放镜像符号） */
   private placeNode(n: Node): void {
     const [a, b, c, d, e, f] = this.st.m;
-    const sx = Math.hypot(a, b), sy = Math.hypot(c, d);
+    const sx = Math.hypot(a, b);
+    const det = a * d - b * c;
+    const sy = det < 0 ? -Math.hypot(c, d) : Math.hypot(c, d);
     const rot = Math.atan2(b, a);
     n.setPosition(e - this.W / 2, this.H / 2 - f, 0);
     n.angle = -rot * 180 / Math.PI;
     n.setScale(sx, sy, 1);
   }
 
-  /** 文字（对应原型 label()），基线居中 */
+  /** 文字（对应原型 label()），基线居中；无描边文字走 CHAR 字符图集合批以大幅降低 Draw Call */
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
     const { size = 14, weight = 700, color = '#000000', align = 'center', outline = null } = o;
+    const fontSize = Math.max(8, Math.round(size));
     this.activeGfx = null;
-    const l = this.labelPool.take();
+    const { l, ut } = this.labelPool.take();
+    const wantCache = outline ? Label.CacheMode.NONE : Label.CacheMode.CHAR;
+    if (l.cacheMode !== wantCache) l.cacheMode = wantCache;
     if (l.string !== str) l.string = str;
-    if (l.fontSize !== size) { l.fontSize = size; l.lineHeight = Math.ceil(size * 1.25); }
+    if (l.fontSize !== fontSize) { l.fontSize = fontSize; l.lineHeight = Math.ceil(fontSize * 1.25); }
     // 与浏览器一致：系统中文字体只有常规/粗体两档，font-weight ≥ 600 时浏览器选用粗体
     const bold = weight >= 600;
     if (l.isBold !== bold) l.isBold = bold;
@@ -501,10 +528,9 @@ export class Ctx2D {
     if (outline) {
       l.enableOutline = true;
       // 原型描边宽度为 max(3, size·0.28)，以字形边缘为中心，外露一半
-      l.outlineWidth = Math.max(3, size * 0.28) / 2;
+      l.outlineWidth = Math.max(3, fontSize * 0.28) / 2;
       l.outlineColor = ccColor(outline, this.st.alpha);
     } else if (l.enableOutline) l.enableOutline = false;
-    const ut = l.node.getComponent(UITransform) as UITransform;
     ut.setAnchorPoint(align === 'left' ? 0 : align === 'right' ? 1 : 0.5, 0.5);
     this.save();
     this.translate(x, y);
@@ -514,15 +540,15 @@ export class Ctx2D {
   }
 
   /* ============================== 裁剪 ============================== */
-  /** 矩形遮罩：之后的绘制都放进遮罩节点，直到 popClip */
+  /** 矩形遮罩：之后的绘制都放进遮罩节点，直到 popClip（同步当前平移矩阵，震屏时不错位） */
   pushClip(x: number, y: number, w: number, h: number): void {
     this.activeGfx = null;
-    const n = this.clipPool.take();
-    const ut = n.getComponent(UITransform) as UITransform;
+    const { n, ut } = this.clipPool.take();
     ut.setContentSize(w, h);
     // 遮罩按 UITransform 锚点绘制矩形（见引擎 mask.ts _updateGraphics）：
-    // 节点留在原点，用锚点把矩形放到 (x, y, w, h)，这样遮罩内子节点坐标与外部完全一致
-    ut.setAnchorPoint((this.W / 2 - x) / w, (y + h - this.H / 2) / h);
+    // 节点留在原点，用锚点把矩形放到 (x + tx, y + ty, w, h)，这样遮罩内子节点坐标与外部完全一致
+    const cx = x + this.st.m[4], cy = y + this.st.m[5];
+    ut.setAnchorPoint((this.W / 2 - cx) / w, (cy + h - this.H / 2) / h);
     n.setPosition(0, 0, 0);
     n.angle = 0;
     n.setScale(1, 1, 1);
@@ -531,6 +557,6 @@ export class Ctx2D {
   }
   popClip(): void {
     this.activeGfx = null;
-    this.parents.pop();
+    if (this.parents.length > 1) this.parents.pop();
   }
 }

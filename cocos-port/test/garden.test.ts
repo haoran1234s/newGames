@@ -64,6 +64,8 @@ test('过关带回全部凑三的团子；闪光组带回 2 级', () => {
   g['endWin']();
   assert.deepEqual(g.lastCatch.map(x => `${x.id}${x.tier}`).sort(), ['bear2', 'cat1']);
   assert.equal(g.gardenBasket.length, 2);
+  assert.equal(g.gardenBest('cat'), 1, '带回 1 级团子立刻同步图鉴最高等级');
+  assert.equal(g.gardenBest('bear'), 2, '闪光组带回 2 级团子立刻同步图鉴最高等级');
   assert.equal(g.gardenFresh, 2);
   assert.equal(g.takeFlyCatch().length, 2);
   assert.equal(g.takeFlyCatch().length, 0, '飞入动画只取一次');

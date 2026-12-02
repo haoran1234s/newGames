@@ -22,7 +22,7 @@ export interface GardenKit {
   fillStroke(fill: string, lw?: number): void;
   washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void;
   drawButton(b: Button, primary?: boolean, kickKey?: string): void;
-  drawRoundBtn(r: Rect, icon: 'home' | 'prev' | 'next' | 'pause', key: string): void;
+  drawRoundBtn(r: Rect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key: string): void;
   drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void;
   drawCoinPill(rx: number, cy: number, coins: number): void;
   redDot(x: number, y: number): void;
@@ -97,8 +97,8 @@ const newPet = (): Pet => ({
   pokeN: 0, pokeIdle: 9, happy: 0, pop: 9, blink: rand(0, 3),
 });
 
-/** 拖拽中的团子 */
-interface Drag { from: number; x: number; y: number; sx: number; sy: number; moved: boolean }
+/** 拖拽中的团子（记录 touchId 防多指串扰） */
+interface Drag { from: number; x: number; y: number; sx: number; sy: number; moved: boolean; touchId?: number }
 /** 草地上冒出来的小花 / 露珠 */
 interface Flower { x: number; y: number; t: number; kind: 'flower' | 'dew' }
 /** 选关页上飞进小屋的团子 */
@@ -204,14 +204,23 @@ export class GardenView {
       }
     }
 
-    // 草地上随机冒小花 / 露珠（最多 3 个）
+    // 草地上随机冒小花 / 露珠（最多 3 个，避开已被团子占住的位置）
     this.flowerAcc += raw;
     if (this.flowerAcc >= 30 && this.flowers.length < 3) {
       this.flowerAcc = rand(0, 6);
       const g = GARDEN_GRASS;
-      this.flowers = [...this.flowers, {
-        x: rand(g.x + 18, g.x + g.w - 18), y: rand(g.y + 14, g.y + g.h - 14), t: 0, kind: Math.random() < 0.6 ? 'flower' : 'dew',
-      }];
+      let fx = rand(g.x + 18, g.x + g.w - 18), fy = rand(g.y + 14, g.y + g.h - 14);
+      for (let tries = 0; tries < 12; tries++) {
+        const cx = rand(g.x + 18, g.x + g.w - 18), cy = rand(g.y + 14, g.y + g.h - 14);
+        const crowded = this.game.gardenSlots.some((d, i) => {
+          if (!d) return false;
+          const p = this.petPos(i);
+          return Math.hypot(cx - p.x, cy - p.y) < dollR(d.tier) + 18;
+        });
+        fx = cx; fy = cy;
+        if (!crowded) break;
+      }
+      this.flowers = [...this.flowers, { x: fx, y: fy, t: 0, kind: Math.random() < 0.6 ? 'flower' : 'dew' }];
     }
     this.flowers.forEach(f => { f.t += raw; });
   }
@@ -223,17 +232,26 @@ export class GardenView {
     return { x: c.x + p.ox, y: c.y + p.oy };
   }
 
+  /** 点击「去捞团子」的回调（由 GameView 注入直接进入当前关，缺省回选关页） */
+  onPlay?: () => void;
+
   /** 手指按下：按在团子上就开始拖；其它是按钮 */
-  touchStart(x: number, y: number): void {
+  touchStart(x: number, y: number, touchId?: number): void {
     const { game, kit } = this;
     const slots = game.gardenSlots;
-    const idx = slots.findIndex((d, i) => {
-      if (!d) return false;
+    // 按屏幕下方优先（倒序），点中重叠区域时命中画在前面的团子
+    let idx = -1;
+    for (let i = slots.length - 1; i >= 0; i--) {
+      const d = slots[i];
+      if (!d) continue;
       const p = this.petPos(i);
-      return (x - p.x) ** 2 + (y - p.y) ** 2 < (dollR(d.tier) + 10) ** 2;
-    });
+      if ((x - p.x) ** 2 + (y - p.y) ** 2 < (dollR(d.tier) + 10) ** 2) {
+        idx = i;
+        break;
+      }
+    }
     if (idx >= 0) {
-      this.drag = { from: idx, x, y, sx: x, sy: y, moved: false };
+      this.drag = { from: idx, x, y, sx: x, sy: y, moved: false, touchId };
       return;
     }
     // 小花 / 露珠
@@ -256,28 +274,42 @@ export class GardenView {
     else if (game.gardenCoins > 0 && press('gardenCoin', COIN_BUBBLE, true)) this.collect();
     else if (press('gardenBasket', BASKET, true)) this.place();
     else if (press('gardenMerge', MERGE_BTN, true)) this.mergeAll();
-    else if (press('gardenPlay', PLAY_BTN)) game.goLevels();
+    else if (press('gardenPlay', PLAY_BTN)) {
+      if (this.onPlay) this.onPlay();
+      else game.goLevels();
+    }
   }
 
-  /** 手指移动：拖着团子走 */
-  touchMove(x: number, y: number): void {
+  /** 手指移动：拖着团子走（仅响应同一根手指） */
+  touchMove(x: number, y: number, touchId?: number): void {
     const d = this.drag;
-    if (!d) return;
-    d.x = x; d.y = y;
+    if (!d || (touchId !== undefined && d.touchId !== undefined && d.touchId !== touchId)) return;
+    d.x = clamp(x, GARDEN_GRASS.x + 14, GARDEN_GRASS.x + GARDEN_GRASS.w - 14);
+    d.y = clamp(y, GARDEN_GRASS.y + 16, GARDEN_GRASS.y + GARDEN_GRASS.h - 6);
     if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 8) d.moved = true;
   }
 
-  /** 手指抬起：没拖动 = 戳一下；拖到同款身上 = 合成；拖到别处 = 换位置 */
-  touchEnd(): void {
+  /** 取消拖拽（切后台 / 系统打断触摸）：把团子温和放回原位，不触发戳一戳或合成 */
+  touchCancel(touchId?: number): void {
     const d = this.drag;
+    if (!d || (touchId !== undefined && d.touchId !== undefined && d.touchId !== touchId)) return;
     this.drag = null;
-    if (!d) return;
+    const p = this.pets[d.from];
+    if (p) { p.tx = 0; p.ty = 0; p.sq = 0; }
+  }
+
+  /** 手指抬起：没拖动 = 戳一下；拖到同款身上 = 合成；拖到别处 = 换位置 */
+  touchEnd(touchId?: number): void {
+    const d = this.drag;
+    if (!d || (touchId !== undefined && d.touchId !== undefined && d.touchId !== touchId)) return;
+    this.drag = null;
     const { game, kit } = this;
     if (!d.moved) {
       this.poke(d.from);
       return;
     }
-    const to = cellAt(d.x, d.y);
+    // 落点与视觉绘制中心 (d.x, d.y - 10) 对齐，避免边缘松手偏格
+    const to = cellAt(d.x, d.y - 10);
     const slots = game.gardenSlots;
     const a = slots[d.from], b = to >= 0 ? slots[to] : null;
     // 落点相对新格子的偏移，让团子从松手的位置落下去（看起来是被放下的）
@@ -329,7 +361,8 @@ export class GardenView {
     if (slot < 0) return;
     const c = slotCenter(slot);
     const p = newPet();
-    p.ox = clamp(BASKET.x + 36 - c.x, -200, 200); p.oy = clamp(BASKET.y + 20 - c.y, -320, 0);
+    // 篮子在草地下方（BASKET.y > c.y），竖向起点偏移应为正值才能从篮子飞入草地
+    p.ox = clamp(BASKET.x + 36 - c.x, -200, 200); p.oy = clamp(BASKET.y + 20 - c.y, 0, 320);
     p.pop = 0; p.sq = 0.05; p.wait = 1.2;
     this.pets[slot] = p;
   }
@@ -360,15 +393,17 @@ export class GardenView {
     kit.addRing(pos.x, pos.y, big ? 50 : 32, PAL.coral, 3);
     kit.burst(pos.x, pos.y, [PAL.gold, PAL.coral, PAL.mintSpark, '#FFFFFF'], big ? 22 : 12, 'star', 300);
     kit.burst(pos.x, pos.y, PAL.coral, big ? 8 : 4, 'heart', 200);
+    kit.floatText(pos.x, pos.y - 26, big ? '满级传说！' : `${step.tier} 级升级！`, big ? PAL.coral : PAL.scoreInk, big ? 16 : 13);
   }
 
-  /** 领取金币泡泡：金币星屑飞向金币栏 */
+  /** 领取金币泡泡：金币星屑与飘字反馈 */
   private collect(): void {
     const n = this.game.gardenCollect();
     if (n <= 0) return;
     const cx = COIN_BUBBLE.x + COIN_BUBBLE.w / 2, cy = COIN_BUBBLE.y + COIN_BUBBLE.h / 2;
-    this.kit.burst(cx, cy, [PAL.gold, PAL.goldDeep, '#FFFFFF'], 14, 'dot', 120);
+    this.kit.burst(cx, cy, [PAL.gold, PAL.goldDeep, '#FFFFFF'], 14, 'star', 120);
     this.kit.addRing(cx, cy, 50, PAL.gold, 3.5);
+    this.kit.floatText(cx, cy - 12, `+${n} 金币`, PAL.scoreInk, 16);
   }
 
   /* ============================== 绘制：乐园 ============================== */
@@ -380,11 +415,12 @@ export class GardenView {
     const canMerge = game.gardenCanMerge;
 
     // 1) 顶栏
-    kit.drawRoundBtn(BACK, 'prev', 'gardenBack');
+    kit.drawRoundBtn(BACK, 'back', 'gardenBack');
     this.scaled('gardenCodex', CODEX_PILL, () => {
       kit.card(CODEX_PILL.x, CODEX_PILL.y, CODEX_PILL.w, CODEX_PILL.h, 13, PAL.paper, 2);
       ctx.roundRect(CODEX_PILL.x + 10, CODEX_PILL.y + 6, 12, 15, 2);
       kit.fillStroke(PAL.lavender, 1.4);
+      kit.label('图鉴', CODEX_PILL.x + 44, CODEX_PILL.y + 13.5, { size: 12, weight: 800 });
     });
     kit.drawCoinPill(W - 58, 42, game.coins);
 
@@ -398,17 +434,24 @@ export class GardenView {
       ctx.lineTo(g.x + dx + 1, g.y + dy + 6); ctx.lineTo(g.x + dx + 4, g.y + dy - 6); ctx.lineTo(g.x + dx + 7, g.y + dy + 6);
       ctx.closePath(); ctx.fill();
     });
-    const dragOver = this.drag?.moved ? cellAt(this.drag.x, this.drag.y) : -1;
+    const dragOver = this.drag?.moved ? cellAt(this.drag.x, this.drag.y - 10) : -1;
     const dragDoll = this.drag ? slots[this.drag.from] : null;
+    // 拖拽预览：统计同款同级总数，满 3 只时把全部可合成目标标出呼吸金圈
+    const matchTotal = this.drag?.moved && dragDoll && dragDoll.tier < GARDEN_MAX_TIER
+      ? slots.filter(d => !!d && d.id === dragDoll.id && d.tier === dragDoll.tier).length
+        + basket.filter(d => d.id === dragDoll.id && d.tier === dragDoll.tier).length
+      : 0;
     slots.forEach((d, i) => {
       const c = slotCenter(i);
       const over = i === dragOver && i !== this.drag?.from;
-      const match = over && !!d && !!dragDoll && d.id === dragDoll.id && d.tier === dragDoll.tier && d.tier < GARDEN_MAX_TIER;
-      ctx.beginPath(); ctx.ellipse(c.x, c.y + 22, over ? 30 : 24, over ? 9 : 7, 0, 0, 7);
-      ctx.fillStyle = match ? PAL.butter : over ? 'rgba(255,255,255,0.7)' : d ? 'rgba(107,74,58,0.13)' : 'rgba(255,255,255,0.5)';
+      const sameKind = this.drag?.moved && i !== this.drag.from && !!d && !!dragDoll
+        && d.id === dragDoll.id && d.tier === dragDoll.tier && d.tier < GARDEN_MAX_TIER;
+      const canMergeHere = sameKind && matchTotal >= 3;
+      ctx.beginPath(); ctx.ellipse(c.x, c.y + 22, over || canMergeHere ? 30 : 24, over || canMergeHere ? 9 : 7, 0, 0, 7);
+      ctx.fillStyle = canMergeHere ? PAL.butter : sameKind ? 'rgba(255,232,163,0.6)' : over ? 'rgba(255,255,255,0.75)' : d ? 'rgba(107,74,58,0.13)' : 'rgba(255,255,255,0.5)';
       ctx.fill();
-      if (match) {
-        ctx.lineWidth = 2; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
+      if (canMergeHere) {
+        ctx.lineWidth = over ? 2.6 : 1.8; ctx.strokeStyle = over ? PAL.coral : PAL.goldDeep; ctx.stroke();
       }
     });
     // 小花 / 露珠
@@ -420,9 +463,17 @@ export class GardenView {
     order.forEach(({ d, i }) => this.drawPet(d, i));
 
     // 4) 篮子 / 一键合成 / 去捞团子
+    const bx = BASKET.x + 74;
     this.scaled('gardenBasket', BASKET, () => {
       kit.card(BASKET.x, BASKET.y, BASKET.w, BASKET.h, 18, PAL.paper, 3);
       this.drawBasket(BASKET.x + 38, BASKET.y + 44, basket[0] ?? null);
+      if (basket.length > 0) {
+        kit.label(`篮子 ${basket.length} 只`, bx, BASKET.y + 26, { size: 14, weight: 800, align: 'left' });
+        kit.label(slots.some(dd => dd === null) ? '点一下放出来' : '草地满啦，先合成', bx, BASKET.y + 48, { size: 10.5, weight: 700, color: PAL.ink2, align: 'left' });
+      } else {
+        kit.label('篮子空空', bx, BASKET.y + 26, { size: 14, weight: 800, align: 'left' });
+        kit.label('去池塘捞团子', bx, BASKET.y + 48, { size: 10.5, weight: 700, color: PAL.ink2, align: 'left' });
+      }
     });
     if (basket.length > 0 && slots.some(d => d === null)) kit.redDot(BASKET.x + BASKET.w - 8, BASKET.y + 6);
     kit.drawButton(MERGE_BTN, canMerge, 'gardenMerge');
@@ -442,10 +493,15 @@ export class GardenView {
       ctx.restore();
     }
 
-    // 6) 拖着的团子：跟手、手脚乱蹬（惊讶脸 + 左右晃）
+    // 6) 拖着的团子：带柔和腾空投影、跟手晃动（惊讶脸）
     if (this.drag && dragDoll) {
       const { x, y, moved } = this.drag;
       const pos = moved ? { x, y: y - 10 } : this.petPos(this.drag.from);
+      if (moved) {
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + dollR(dragDoll.tier) + 12, dollR(dragDoll.tier) * 0.85, 6, 0, 0, 7);
+        ctx.fillStyle = 'rgba(107,74,58,0.18)'; ctx.fill();
+      }
       ctx.save();
       ctx.translate(pos.x, pos.y);
       if (moved && !REDUCED) ctx.rotate(Math.sin(this.t * 18) * 0.12);
@@ -455,27 +511,21 @@ export class GardenView {
     }
 
     // 7) 文字
-    kit.label('图鉴', CODEX_PILL.x + 44, CODEX_PILL.y + 13.5, { size: 12, weight: 800 });
     kit.washiTape(W / 2, 80, 120, 22, -0.03, PAL.mintDeep);
     kit.label('团子乐园', W / 2, 80, { size: 20, weight: 800 });
     kit.label(this.subtitle(), W / 2, 102, { size: 11, weight: 700, color: PAL.ink2 });
-    const bx = BASKET.x + 74;
-    if (basket.length > 0) {
-      kit.label(`篮子 ${basket.length} 只`, bx, BASKET.y + 26, { size: 14, weight: 800, align: 'left' });
-      kit.label(slots.some(dd => dd === null) ? '点一下放出来' : '草地满啦，先合成', bx, BASKET.y + 48, { size: 10.5, weight: 700, color: PAL.ink2, align: 'left' });
-    } else {
-      kit.label('篮子空空', bx, BASKET.y + 26, { size: 14, weight: 800, align: 'left' });
-      kit.label('去池塘捞团子', bx, BASKET.y + 48, { size: 10.5, weight: 700, color: PAL.ink2, align: 'left' });
-    }
-    // 打瞌睡的团子头顶 zZ
+    // 打瞌睡的团子头顶 zZ（固定整数字号 + scale，配合 CHAR 字符图集避免字号碎片化）
     order.forEach(({ d, i }) => {
       const p = this.pets[i];
       if (p.sleep <= 0) return;
       const pos = this.petPos(i);
       const k = (this.t * 0.8 + i * 0.3) % 1;
+      const sc = 0.78 + k * 0.28;
       ctx.save();
       ctx.globalAlpha = Math.sin(k * Math.PI);
-      kit.label('z', pos.x + dollR(d.tier) * 0.7 + k * 8, pos.y - dollR(d.tier) - k * 12, { size: 11 + k * 4, weight: 800, color: PAL.ink2 });
+      ctx.translate(pos.x + dollR(d.tier) * 0.7 + k * 8, pos.y - dollR(d.tier) - k * 12);
+      ctx.scale(sc, sc);
+      kit.label('z', 0, 0, { size: 14, weight: 800, color: PAL.ink2 });
       ctx.restore();
     });
   }
@@ -656,21 +706,24 @@ export class GardenView {
     kit.fillStroke(PAL.coral, 1.6);
     ctx.roundRect(-7, 2, 14, 14, 6);
     ctx.fillStyle = PAL.ink; ctx.fill();
-    // 门口探头的团子（最高级的那只；乐园还空着就是小猫）
+    // 门口探头的团子（最高级的那只；乐园还空着就是小猫），尺寸贴合门拱避免探出墙底
     const all = [...game.gardenSlots.filter((d): d is GardenDoll => !!d), ...game.gardenBasket];
     const best = all.reduce<GardenDoll | null>((m, d) => (!m || d.tier > m.tier ? d : m), null);
-    const peek = REDUCED ? 0 : Math.max(0, Math.sin(this.t * 1.3)) * 5;
+    const peek = REDUCED ? 0 : Math.max(0, Math.sin(this.t * 1.3)) * 3.5;
     ctx.save();
-    ctx.translate(0, 12 - peek);
-    kit.drawDoll({ typeId: best?.id ?? 'cat', r: 8, blink: this.t }, 'normal', 'dolls');
+    ctx.translate(0, 10 - peek);
+    kit.drawDoll({ typeId: best?.id ?? 'cat', r: 6.2, blink: this.t }, 'normal', 'dolls');
     ctx.restore();
+    // 门前台阶压住团子底边，视觉上更像从门拱里探出头
+    ctx.roundRect(-15, 14.5, 30, 3.5, 1.8);
+    kit.fillStroke(PAL.mint, 1.2);
     ctx.restore();
     // 红点：篮子里有新团子，或者有能合成的
     if (game.gardenFresh > 0 || game.gardenCanMerge) kit.redDot(r.x + r.w - 6, r.y + 6);
-    // 金币泡泡：在小屋左边轻轻浮动
+    // 金币泡泡：贴着小屋左下方浮动，避开顶部章节胶囊（y=68..90）
     const coins = game.gardenCoins;
     if (coins > 0) {
-      const by = r.y + 8 + (REDUCED ? 0 : Math.sin(this.t * 2.4) * 2);
+      const by = r.y + 32 + (REDUCED ? 0 : Math.sin(this.t * 2.4) * 2);
       const label = `+${coins}`;
       const bw = 26 + label.length * 7;
       kit.card(r.x - bw - 4, by, bw, 20, 10, PAL.butter, 2);
@@ -680,14 +733,14 @@ export class GardenView {
     // 小标签
     kit.card(cx - 20, r.y + r.h + 1, 40, 17, 8.5, PAL.paper, 2);
     kit.label('乐园', cx, r.y + r.h + 9.5, { size: 10.5, weight: 800 });
-    // 第一次开放：一张小提示卡指着小屋
+    // 第一次开放：一张小提示卡紧贴小屋下方右侧，避免遮挡中轴关卡圆钮
     if (fresh) {
-      const ax = r.x - 12 + (REDUCED ? 0 : Math.sin(this.t * 6) * 3);
-      const ty = r.y + r.h + 26;
-      kit.card(r.x - 112, ty, 128, 24, 12, PAL.butter, 2);
-      kit.label('团子乐园开张啦', r.x - 48, ty + 12.5, { size: 11.5, weight: 800, color: PAL.btnInk });
+      const ax = r.x + 8 + (REDUCED ? 0 : Math.sin(this.t * 6) * 2);
+      const ty = r.y + r.h + 24;
+      kit.card(r.x - 86, ty, 128, 24, 12, PAL.butter, 2);
+      kit.label('团子乐园开张啦', r.x - 22, ty + 12.5, { size: 11.5, weight: 800, color: PAL.btnInk });
       ctx.beginPath();
-      ctx.moveTo(ax + 18, ty - 2); ctx.lineTo(ax + 30, ty - 12); ctx.lineTo(ax + 24, ty - 1);
+      ctx.moveTo(ax + 12, ty - 1); ctx.lineTo(ax + 20, ty - 10); ctx.lineTo(ax + 24, ty - 1);
       ctx.closePath(); kit.fillStroke(PAL.butter, 1.4);
     }
     // 飞进小屋的团子：从下方弧线飞入，越近越小
@@ -705,9 +758,16 @@ export class GardenView {
     });
   }
 
-  /** 选关页小屋的点击判定（没开放时不响应） */
+  /** 选关页小屋的点击判定（没开放时不响应；含左侧金币泡泡） */
   hitHouse(x: number, y: number): boolean {
+    if (!this.game.gardenOpen) return false;
     const r = this.house;
-    return this.game.gardenOpen && hit(x, y, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 22 });
+    if (hit(x, y, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 22 })) return true;
+    const coins = this.game.gardenCoins;
+    if (coins > 0) {
+      const bw = 26 + `+${coins}`.length * 7;
+      if (hit(x, y, { x: r.x - bw - 8, y: r.y + 28, w: bw + 8, h: 28 })) return true;
+    }
+    return false;
   }
 }

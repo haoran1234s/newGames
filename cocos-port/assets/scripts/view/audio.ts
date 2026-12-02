@@ -7,6 +7,13 @@
  */
 import type { KVStorage, SfxName } from '../core/game-core';
 
+const REDUCED_MOTION = ((): boolean => {
+  try {
+    const mm = (globalThis as unknown as { matchMedia?: (q: string) => { matches: boolean } }).matchMedia;
+    return mm?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  } catch { return false; }
+})();
+
 type AudioCtor = new () => AudioContext;
 
 /** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
@@ -55,11 +62,18 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
+/** 同一帧高频碰撞/连发类音效的节流冷却（毫秒），避免叠加破音 */
+const THROTTLED_SFX = new Set<SoundName>(['iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo']);
+const SFX_COOLDOWN_MS = 40;
+let buzzMuted = false;
+let lastBuzzAt = 0;
+
 /** WebAudio 合成播放器（环境不支持时播放录制的音效） */
 export class Sfx {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private readonly lastPlayed = new Map<SoundName, number>();
   private storage?: KVStorage;
   private clips?: ClipPlayback;
   muted = false;
@@ -68,6 +82,7 @@ export class Sfx {
     this.storage = storage;
     this.clips = clips;
     this.muted = this.readMuted();
+    buzzMuted = this.muted;
     clips?.setMuted(this.muted);
     if (preferClips) return;
     const g = globalThis as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
@@ -76,7 +91,7 @@ export class Sfx {
       this.ac = Ctor ? new Ctor() : null;
       if (this.ac) {
         const master = this.ac.createGain();
-        master.gain.value = 0.85;
+        master.gain.value = this.muted ? 0 : 0.85;
         const comp = this.ac.createDynamicsCompressor();
         comp.threshold.value = -14;
         comp.knee.value = 18;
@@ -102,9 +117,11 @@ export class Sfx {
     }
   }
 
-  /** 设置并持久化静音状态 */
+  /** 设置并持久化静音状态（同时立即切断 WebAudio 母带增益与震动） */
   setMuted(v: boolean): void {
     this.muted = v;
+    buzzMuted = v;
+    if (this.master) this.master.gain.value = v ? 0 : 0.85;
     this.clips?.setMuted(v);
     try {
       const store = this.storage ?? (globalThis as unknown as { localStorage?: KVStorage }).localStorage;
@@ -119,14 +136,30 @@ export class Sfx {
     return this.muted;
   }
 
-  /** 浏览器要求用户交互后才能出声：在首次点击时调用 */
+  /** 浏览器要求用户交互后才能出声：在首次点击或切回前台时调用 */
   resume(): void {
     this.resumeSynth();
     this.clips?.resume();
   }
 
+  /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
+  suspend(): void {
+    if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
+  }
+
+  /** 组件销毁时释放 WebAudio 资源 */
+  destroy(): void {
+    if (this.ac) {
+      void this.ac.close().catch(() => {});
+      this.ac = null;
+      this.master = null;
+      this.noiseBuf = null;
+    }
+  }
+
   private resumeSynth(): void {
-    if (this.ac?.state === 'suspended') void this.ac.resume().catch(() => {});
+    const st = this.ac?.state as string | undefined;
+    if (st === 'suspended' || st === 'interrupted') void this.ac?.resume().catch(() => {});
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -231,6 +264,11 @@ export class Sfx {
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted) return;
+    if (THROTTLED_SFX.has(name)) {
+      const now = Date.now();
+      if (now - (this.lastPlayed.get(name) ?? 0) < SFX_COOLDOWN_MS) return;
+      this.lastPlayed.set(name, now);
+    }
     if (!this.ac || !this.master) {
       this.clips?.playEffect(name, arg);
       return;
@@ -587,8 +625,12 @@ export class Sfx {
   }
 }
 
-/** 震动（微信/抖音小游戏走 vibrateShort，Web 走 navigator.vibrate） */
+/** 震动（微信/抖音小游戏走 vibrateShort，Web 走 navigator.vibrate；静音/降动效关闭且 35ms 节流） */
 export function buzz(ms: number): void {
+  if (REDUCED_MOTION || buzzMuted) return;
+  const now = Date.now();
+  if (now - lastBuzzAt < 35) return;
+  lastBuzzAt = now;
   try {
     const g = globalThis as unknown as {
       wx?: { vibrateShort?: (opts: { type: 'light' | 'medium' | 'heavy' }) => void };

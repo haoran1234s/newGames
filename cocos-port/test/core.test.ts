@@ -1582,8 +1582,8 @@ test('按章节登场：每关只出本章名单里的团子，章节首关新�
 });
 
 test('同屏不撞色：抽出的团子两两色差达到下限，名单凑不到时取能做到的最大值', () => {
-  // 第 1 章只有 6 款没有挑选余地；第 2 章、第 5 章名单里凑满 SET6 时最多只能做到 18.4 / 19.0
-  const floorOf = (i: number) => (i < 5 ? 0 : [0, 18.4, COLOR_DIFF_MIN, COLOR_DIFF_MIN, 19, COLOR_DIFF_MIN][Math.min(5, Math.floor(i / 5))]);
+  // 第 1 章只有 6 款没有挑选余地；按真实 IP 贴图主色采样后，第 2 章（含橘猫与柴犬 ΔE≈16.0）、第 5 章凑满 SET6 时分别可达到 16.0 / 19.0
+  const floorOf = (i: number) => (i < 5 ? 0 : [0, 16.0, COLOR_DIFF_MIN, COLOR_DIFF_MIN, 19, COLOR_DIFF_MIN][Math.min(5, Math.floor(i / 5))]);
   LEVELS.forEach((_, i) => {
     Array.from({ length: 8 }, (_, k) => k).forEach(k => {
       const { g } = makeGame(i * 53 + k);
@@ -1750,4 +1750,113 @@ test('抓取物理触感：偏心命中记录偏移、闭合期平滑收进爪�
   const heavyBuzz = heavy.events.find(e => e.type === 'buzz')?.ms;
   assert.ok(lightBuzz !== undefined && heavyBuzz !== undefined && heavyBuzz > lightBuzz,
     `重物拉升震动(${heavyBuzz})应强于轻物(${lightBuzz})`);
+});
+
+/* ======================= 第二波：玩法边界 Bug 与手感回归测试 ======================= */
+
+test('挪一挪与飞行投递并发：压缩槽位时重映射飞行目标格，不覆写已有团子', () => {
+  const { g } = makeGame(401);
+  g.startLevel(4);
+  g.items = [];
+  ['cat', 'bear', 'rabbit', 'shiba', 'unicorn'].forEach((id, i) => putTray(g, i, id as ItemId));
+  const flying = new PondItem('strawberry', 187, 300, 18);
+  flying.state = 'deliver';
+  flying.dt = 0.2;
+  flying.slotIdx = 1; // 压缩后 1 号格会被 unicorn 占住
+  g.items.push(...g.tray.filter((x): x is PondItem => !!x), flying);
+  g.props = { ...g.props, undo: 1 };
+  assert.equal(g.useProp('undo'), true);
+  assert.equal(g.tray[1]?.typeId, 'unicorn');
+  assert.ok(flying.slotIdx >= 2 && g.tray[flying.slotIdx] === null, `飞行团子目标格应重映射到空位（实际 ${flying.slotIdx}）`);
+  pump(g, 0.5);
+  assert.equal(g.tray.filter(Boolean).length, 3, '原有 2 只 + 飞行落地 1 只均保留，无覆写丢失');
+});
+
+test('危机时刻飞行团子落地凑三消除：自动解除危机并播 rescue', () => {
+  const { g, events } = makeGame(402);
+  g.startLevel(4);
+  g.checkGoal = () => {};
+  g.items = [];
+  ['cat', 'cat', 'bear', 'rabbit', 'shiba', 'unicorn'].forEach((id, i) => putTray(g, i, id as ItemId));
+  g.crisisT = CONFIG.crisisTime;
+  const third = new PondItem('cat', 187, 300, 18);
+  third.slotIdx = 6;
+  g.items.push(...g.tray.filter((x): x is PondItem => !!x), third);
+  g.trayArrive(third);
+  assert.equal(g.crisisT, 0, '凑三腾出空位后危机立即解除');
+  assert.ok(events.some(e => e.type === 'crisis' && !e.on));
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'rescue'));
+});
+
+test('多万能消除：2 万能 + 1 同款（顺带吸 2 只孤儿）与 3 万能直接消除', () => {
+  const { g } = makeGame(403);
+  g.startLevel(0);
+  g.checkGoal = () => {};
+  const catsBefore = g.items.filter(it => it.typeId === 'cat').length;
+  moveToTray(g, 0, 'cat');
+  putTray(g, 1, 'wild');
+  putTray(g, 2, 'wild');
+  assert.equal(g.resolveTray(), 1, '2 万能 + 1 同款应消除 1 组');
+  assert.equal(g.items.filter(it => it.typeId === 'cat').length, catsBefore - 3, '吸走 2 只池中同款保持 3 的倍数');
+  putTray(g, 0, 'wild'); putTray(g, 1, 'wild'); putTray(g, 2, 'wild');
+  assert.equal(g.resolveTray(), 1, '3 万能可直接消除');
+  assert.equal(g.tray.filter(Boolean).length, 0);
+});
+
+test('深水眩晕结束转空钩拉回，不瞬移回水面顶部', () => {
+  const { g } = makeGame(404);
+  g.startLevel(0);
+  g.items = [];
+  Object.assign(g.claw, { state: 'STUN', stunT: 0.05, y: 460 });
+  pump(g, 0.08);
+  assert.equal(g.claw.state, 'RISE', '深水眩晕结束应平滑空钩拉回而非瞬移 SWING');
+  assert.ok(g.claw.y > CONFIG.clawHomeY + 100);
+});
+
+test('保持摆向 + 120ms 放钩输入缓冲 + 强力抓不扩大障碍物判定', () => {
+  const { g } = makeGame(405);
+  g.startLevel(0);
+  g.items = [];
+  // 向左摆动（cos(swingT) < 0）时放钩，收钩回摆应继续向左（cos(swingT) <= 0）
+  g.claw.swingT = Math.PI * 0.85;
+  g.claw.x = g.claw.cx + Math.sin(g.claw.swingT) * g.claw.amp;
+  assert.equal(g.tap(), true);
+  assert.equal(g.claw.swingDir, -1);
+  // 模拟拉升临近到顶提前点放钩（120ms 缓冲）
+  Object.assign(g.claw, { state: 'RISE', y: CONFIG.clawHomeY + 20, vy: 400 });
+  assert.equal(g.tap(), false, '收钩中不立刻放钩，写入缓冲');
+  assert.ok(g.claw.tapBuffer > 0);
+  pump(g, 0.15);
+  assert.equal(g.claw.state, 'DROP', '到顶后自动消费输入缓冲顺滑放钩');
+
+  // 强力抓不扩大炸弹判定半径
+  const bomb = still('puffer', 187 + 18 + 7 + 8, 300, 18);
+  g.items = [bomb];
+  g.powerLeft = 2;
+  assert.equal(collideAt(g, 187, 300), null, '强力抓不扩大炸弹命中半径');
+});
+
+test('失败页进准备卡再返回：保留连胜与复活机会；常驻商店免费广告按日限一次', () => {
+  const { g, setDay } = makeDated('2026-12-01', 406);
+  g.startLevel(3); g.timeLeft = 30; g['endWin']();
+  assert.equal(g.winStreak, 1);
+  g.startLevel(3);
+  g['endFail']('time');
+  g.openPrep(3);
+  assert.equal(g.scene, 'prep');
+  assert.equal(g.winStreak, 1, '刚打开准备卡时不提前清空连胜');
+  g.closePrep();
+  assert.equal(g.scene, 'fail', '从失败页点返回回到失败页');
+  assert.equal(g.winStreak, 1, '退回失败页连胜完好，仍可复活');
+  assert.equal(g.revive(), true);
+
+  g.openShop();
+  assert.equal(g.shopAdUsed, false);
+  assert.ok(g.adReward('power'));
+  assert.equal(g.shopAdUsed, true);
+  g.openShop();
+  assert.equal(g.shopAdUsed, true, '同一天重进常驻商店不能重复白嫖免费广告');
+  setDay('2026-12-02');
+  g.openShop();
+  assert.equal(g.shopAdUsed, false, '次日刷新免费广告次数');
 });

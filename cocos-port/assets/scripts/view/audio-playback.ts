@@ -34,6 +34,8 @@ export class WeChatPlayback implements ClipPlayback {
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly clips = new Map<string, AudioClip>();
   private readonly voices = new Set<AudioBufferSourceNode>();
+  /** 当前正在播放的鼓励人声节点（独占通道：新人声到来时先打断旧人声，避免两句人声重叠） */
+  private activeVoice: AudioBufferSourceNode | null = null;
   private readonly fallback: { source: AudioSource; freeAt: number }[] = [];
   private muted = false;
   private destroyed = false;
@@ -94,7 +96,8 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   resume(): void {
-    if (this.context?.state !== 'suspended' || !this.context.resume || this.resuming) return;
+    const state = this.context?.state as string | undefined;
+    if ((state !== 'suspended' && state !== 'interrupted') || !this.context?.resume || this.resuming) return;
     this.resuming = true;
     void Promise.resolve(this.context.resume()).catch(() => {}).finally(() => { this.resuming = false; });
   }
@@ -105,20 +108,24 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   playEffect(name: SoundName, arg: number): void {
-    this.playKey(soundFile(name, arg), 1);
+    this.playKey(soundFile(name, arg), 1, false);
   }
 
-  /** 播放鼓励人声（audio/voice/<key>.mp3） */
+  /** 播放鼓励人声（audio/voice/<key>.mp3，独占打断上一句人声） */
   playVoice(key: string): void {
-    this.playKey(`voice/${key}`, VOICE_VOL);
+    this.playKey(`voice/${key}`, VOICE_VOL, true);
   }
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲，其次 AudioSource 兜底 */
-  private playKey(key: string, volume: number): void {
+  private playKey(key: string, volume: number, exclusiveVoice: boolean): void {
     if (this.muted || this.destroyed) return;
     const buffer = this.buffers.get(key);
     const context = this.context;
     if (buffer && context) {
+      if (exclusiveVoice && this.activeVoice) {
+        this.stopVoice(this.activeVoice);
+        this.activeVoice = null;
+      }
       if (this.voices.size >= MAX_VOICES) {
         const oldest = this.voices.values().next().value;
         if (oldest) this.stopVoice(oldest);
@@ -135,16 +142,33 @@ export class WeChatPlayback implements ClipPlayback {
         source.connect(context.destination);
       }
       source.onended = () => {
+        if (this.activeVoice === source) this.activeVoice = null;
         this.voices.delete(source);
         source.disconnect();
       };
       this.voices.add(source);
+      if (exclusiveVoice) this.activeVoice = source;
       source.start(0);
       return;
     }
     const clip = this.clips.get(key);
     if (!clip) return;
     const now = Date.now();
+    if (exclusiveVoice) {
+      const slot = this.fallback[0];
+      if (!slot) return;
+      slot.freeAt = now + 1000 * (clip.duration || 0.2);
+      const src = slot.source;
+      if (typeof src.stop === 'function' && typeof src.play === 'function') {
+        src.stop();
+        src.clip = clip;
+        src.volume = volume;
+        src.play();
+      } else {
+        src.playOneShot(clip, volume);
+      }
+      return;
+    }
     const voice = this.fallback.find(v => v.freeAt <= now);
     if (!voice) return;
     voice.freeAt = now + 1000 * (clip.duration || 0.2);
@@ -152,10 +176,16 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   stop(): void {
+    this.activeVoice = null;
     for (const voice of this.voices) this.stopVoice(voice);
+    for (const slot of this.fallback) {
+      if (slot.source.isValid && typeof slot.source.stop === 'function') slot.source.stop();
+      slot.freeAt = 0;
+    }
   }
 
   private stopVoice(source: AudioBufferSourceNode): void {
+    if (this.activeVoice === source) this.activeVoice = null;
     this.voices.delete(source);
     source.onended = null;
     source.stop();

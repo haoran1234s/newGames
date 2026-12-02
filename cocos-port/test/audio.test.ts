@@ -179,6 +179,26 @@ test('鼓励人声只加载 audio/voice，缓存键加 voice/ 前缀，不和同
   playback.destroy();
 });
 
+test('鼓励人声独占打断与 iOS interrupted 恢复', async () => {
+  const { playback, voices, context } = setupPlayback(true);
+  await playback.prepare();
+  // 模拟 iOS 来电中断后恢复
+  (context as { state: string }).state = 'interrupted';
+  playback.resume();
+  assert.equal(context.state, 'running', 'interrupted 状态应可恢复为 running');
+  // 塞入两条解码后的人声缓冲测试独占打断
+  (playback as unknown as { buffers: Map<string, object> }).buffers.set('voice/great', {});
+  (playback as unknown as { buffers: Map<string, object> }).buffers.set('voice/amazing', {});
+  playback.playVoice('great');
+  assert.equal(voices.length, 1);
+  assert.equal(voices[0].stopped, false);
+  playback.playVoice('amazing');
+  assert.equal(voices.length, 2);
+  assert.equal(voices[0].stopped, true, '播新人声时必须先打断上一句人声，避免叠音');
+  assert.equal(voices[1].stopped, false);
+  playback.destroy();
+});
+
 test('夸奖印章用到的盖章音与人声都有录音文件', () => {
   // theme.ts 依赖 cc，这里直接从源码里取 voice 与 sound 配置
   const src = readFileSync(new URL('../assets/scripts/view/theme.ts', import.meta.url), 'utf8');

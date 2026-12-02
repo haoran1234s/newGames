@@ -190,11 +190,11 @@ export const ITEMS: Record<ItemId, ItemType> = {
 export const DOLL_IDS = (Object.keys(ITEMS) as ItemId[]).filter(k => ITEMS[k].kind === 'doll') as DollId[];
 
 /**
- * 团子主体色：第 1 章 6 款取设计色，其余取贴图主体平均色。
+ * 团子主体色：全部取自当前 IP 贴图主体平均色。
  * 用途：表现层的复活 / 消除粒子颜色，以及开局抽团子时避开撞色
  */
 export const DOLL_COLOR: Record<DollId, string> = {
-  cat: '#FFF3E4', rabbit: '#CFCBE0', bear: '#DCEEFF', strawberry: '#FFB7C9', shiba: '#F7B24A', unicorn: '#E8D5FF',
+  cat: '#FABE7A', rabbit: '#FAF5F3', bear: '#F7BDC4', strawberry: '#F4BEC3', shiba: '#F8C29C', unicorn: '#F199A4',
   pig: '#E2BFB8', sheep: '#DBD0CB', mouse: '#D4C1C0', octopus: '#BCAFC9', blueberry: '#7079A1', cheese: '#E7C07D',
   potato: '#D8AF93', avocado: '#D0D3A3', onion: '#DED1D2', octopus2: '#E3897B', eggplant: '#8F729E', corn: '#E3C454',
   watermelon: '#A29263', persimmon: '#E38054', kiwi: '#AFB874', tangyuan: '#E2DBDA', chocolate: '#AC7461',
@@ -250,9 +250,9 @@ export interface PropDef {
 export const PROPS: Record<PropId, PropDef> = {
   power:   { name: '强力抓', price: 60,  desc: '3 钩范围大、拉升更快' },
   shuffle: { name: '洗牌',   price: 80,  desc: '槽里同款团子浮到最上层' },
-  undo:    { name: '挪一挪', price: 90,  desc: '槽里前 3 只挪到暂存区，点它放回' },
+  undo:    { name: '挪一挪', price: 90,  desc: '前 3 只移暂存区，点它放回' },
   wand:    { name: '魔法棒', price: 120, desc: '自动凑齐一组并消除' },
-  hammer:  { name: '清障锤', price: 80,  desc: '敲碎全部石头和炸弹团子' },
+  hammer:  { name: '清障锤', price: 80,  desc: '敲碎石头、炸弹、泡泡和冰块' },
 };
 
 /**
@@ -689,7 +689,7 @@ const BASE_LEVELS: LevelDef[] = [
     dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 5 },  time: 58, swing: 1.8, tip: '彩虹团子可以替代任意一只',
     dolls: SET5_EASY, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
-  { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.9, tip: '最终考验：全员出动',
+  { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.9, tip: '流水小湾渐入佳境，瞄准高分团子',
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
 ];
 
@@ -712,7 +712,7 @@ function genLevel(n: number): LevelDef {
   const magnets = n >= 21 ? 2 : 0;
   const bubbles = n >= 17 ? (n >= 26 ? 2 : 1) : 0;
   const tips: Record<number, string> = {
-    9: '新章节：卡住了就用下面的道具',
+    9: '卡住了别硬撑，善用底部道具翻盘',
     11: '蜂蜜团子会粘住旁边一只一起上来',
     12: '订单关：只有订单上的团子才算数',
     14: '连击关：7 秒内连着消除才算连击',
@@ -988,6 +988,10 @@ export interface ClawState {
   swingAge: number;
   /** 摆动中心 x / 摆幅 px / 摆速倍率（单钩为屏幕正中、CONFIG 摆幅、1 倍；双钩各管半个池塘） */
   cx: number; amp: number; speedMul: number;
+  /** 下落前的水平摆动方向（1 = 向右，-1 = 向左），恢复摆动时保持原方向不突跳 */
+  swingDir: 1 | -1;
+  /** 放钩输入缓冲剩余秒数（收钩临近到顶或眩晕尾声提前点屏幕时自动顺滑续钩） */
+  tapBuffer: number;
   /** 冰面：本次下落已经擦边推开过的物品（同一只不重复推；回到摆动时清空） */
   brushed: PondItem[];
 }
@@ -997,7 +1001,7 @@ function newClaw(cx = CONFIG.W / 2, amp = CONFIG.clawSwingAmplitude, speedMul = 
   return {
     state: 'SWING', swingT, x: cx + Math.sin(swingT) * amp, y: CONFIG.clawHomeY, vy: 0,
     openAngle: 1, closeT: 0, grabbed: null, slipAtY: null, accuracy: 0, stunT: 0, grabOffset: 0, tremble: false, powered: false, buddy: null,
-    aimX: null, swingAge: 0, cx, amp, speedMul, brushed: [],
+    aimX: null, swingAge: 0, cx, amp, speedMul, swingDir: Math.cos(swingT) >= 0 ? 1 : -1, tapBuffer: 0, brushed: [],
   };
 }
 
@@ -1137,8 +1141,9 @@ export class ClawGame {
   tray: (PondItem | null)[] = Array(CONFIG.traySlots).fill(null);
   /** 「挪一挪」暂存区（点暂存区的团子放回槽里） */
   stash: (PondItem | null)[] = Array(CONFIG.stashSlots).fill(null);
-  /** 局前准备卡：要开的关卡与已勾选的加成 */
+  /** 局前准备卡：要开的关卡、来源场景与已勾选的加成 */
   prepIdx = 0;
+  prepFrom: 'levels' | 'fail' = 'levels';
   prepPicks: Record<BoostId, boolean> = { time: false, wild: false };
   /** 本局开局生效的连胜档位（0 = 没有连胜奖励） */
   streakBonus = 0;
@@ -1524,14 +1529,16 @@ export class ClawGame {
     }
   }
 
-  /** 把带回来的团子放进乐园：先进篮子；篮子满了换成金币 */
+  /** 把带回来的团子放进乐园：先进篮子并同步图鉴最高等级；篮子满了换成金币 */
   private addToGarden(dolls: GardenDoll[]): void {
     if (dolls.length === 0) return;
     const rec = this.garden;
     const room = Math.max(0, GARDEN.basketCap - rec.basket.length);
     const kept = dolls.slice(0, room);
     const extra = dolls.slice(room).reduce((sum, d) => sum + d.tier * GARDEN.overflowCoins, 0);
-    this.garden = { ...rec, basket: [...rec.basket, ...kept], fresh: rec.fresh + kept.length };
+    const best = { ...rec.best };
+    dolls.forEach(d => { best[d.id] = Math.max(best[d.id] ?? 0, d.tier); });
+    this.garden = { ...rec, basket: [...rec.basket, ...kept], best, fresh: rec.fresh + kept.length };
     if (extra > 0) {
       this.coins += extra;
       this.emit({ type: 'toast', text: `乐园篮子满啦，多出来的团子换成 ${extra} 金币` });
@@ -1802,12 +1809,19 @@ export class ClawGame {
   goLevels(): void { this.abandonRun(); this.setScene('levels'); }
   /** 第 idx 关进关前是否先弹局前准备卡（第 1 关是教学关，直接开） */
   needsPrep(idx: number): boolean { return idx > 0; }
-  /** 打开第 idx 关的局前准备卡（从失败面板过来等于放弃上一局，连胜先清零，卡上显示的奖励才准） */
+  /** 打开第 idx 关的局前准备卡（从失败面板进入时不立即清零连胜，点返回还能回到失败面板复活） */
   openPrep(idx: number): void {
-    this.abandonRun();
+    this.prepFrom = this.scene === 'fail' ? 'fail' : 'levels';
+    if (this.prepFrom !== 'fail') this.abandonRun();
     this.prepIdx = idx;
     this.prepPicks = { time: false, wild: false };
     this.setScene('prep');
+  }
+  /** 关闭局前准备卡：从失败面板来的回到失败面板保留复活机会，其余回选关页 */
+  closePrep(): void {
+    if (this.scene !== 'prep') return;
+    if (this.prepFrom === 'fail') this.setScene('fail');
+    else this.goLevels();
   }
   /** 准备卡上勾选 / 取消一项加成（金币不够时不让勾） */
   togglePrepBoost(id: BoostId): boolean {
@@ -1825,24 +1839,27 @@ export class ClawGame {
   prepCost(): number {
     return BOOST_IDS.filter(id => this.prepPicks[id]).reduce((sum, id) => sum + BOOSTS[id].price, 0);
   }
-  /** 准备卡「开始」：扣金币并带着加成开局 */
+  /** 准备卡「开始」：扣金币并带着加成开局；无新增教学/词条/提示的常规关直接开打，省去二次弹窗 */
   confirmPrep(): void {
     if (this.scene !== 'prep') return;
     const cost = this.prepCost();
     const ok = cost <= this.coins;
     if (ok) this.coins -= cost;
     this.startLevel(this.prepIdx, ok ? this.prepPicks : { time: false, wild: false });
+    const hasNewInfo = this.ruleFirst || !!this.teachProp || !!this.mod || !!this.introNote
+      || this.levelIdx % CHAPTER_LEVELS === 0 || !!this.level.tip || this.level.goal.type === 'order';
+    if (this.intro && !hasNewInfo) this.intro = false;
   }
   /** 进入关后小卖部（货架是过关时生成的随机折扣报价） */
   goShop(): void {
     this.shopFrom = 'win';
     this.setScene('shop');
   }
-  /** 从选关页进入常驻小卖部：四种道具原价上架、可重复购买 */
+  /** 从选关页进入常驻小卖部：五种道具原价上架、可重复购买；免费广告每天限 1 次 */
   openShop(): void {
     this.shopFrom = 'hub';
     this.shopOffers = PROP_IDS.map(id => ({ id, price: PROPS[id].price, sold: false }));
-    this.shopAdUsed = false;
+    this.shopAdUsed = this.storage.getItem('tt_shop_ad_day') === this.todayFn();
     this.setScene('shop');
   }
   /** 图鉴是从哪里打开的（返回时回到那里） */
@@ -2059,13 +2076,14 @@ export class ClawGame {
     this.runOpen = !this.daily;   // 每日挑战不影响连胜
     this.comboT = 0; this.feverT = 0; this.crisisT = 0; this.clearT = 0;
     this.failCounted = false;
-    this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 1;
+    this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 0;
     this.timeLeft = lv.time; this.lastTickSec = Math.ceil(lv.time);
     this.reviveUsed = false; this.failReason = '';
     this.items = []; this.tray = Array(CONFIG.traySlots).fill(null);
     this.stash = Array(CONFIG.stashSlots).fill(null);
     this.runCatch = []; this.lastCatch = [];
     this.powerLeft = bonus.power;
+    this.shake = 0;
     this.slipBanner = 0;
     this.hitStop = 0;
     this.setupClaws(lv);
@@ -2301,14 +2319,14 @@ export class ClawGame {
     const ice = this.rule('ice');
     if (!ice) return;
     const tipY = c.y + CONFIG.hookLen;
-    const reach = this.powerLeft > 0 ? CONFIG.powerReach : 0;
-    const band = ruleLv(ice, RULE_CFG.ice.brush) + reach;
     const kick = ruleLv(ice, RULE_CFG.ice.kick);
     this.items
       .filter(it => it.state === 'pond' && !c.brushed.includes(it))
       .forEach(it => {
-        // 按水平距离判断：正下方（会被抓的范围）不算擦边，只有钩子从旁边擦过、钩尖到了它的高度才算
-        const grab = it.r + 7 + reach;
+        // 按水平距离判断：正下方（会被抓的范围）不算擦边；强力抓仅扩大正向物品判定，障碍保持原判定
+        const itemReach = this.powerLeft > 0 && !ClawGame.isObstacle(it) ? CONFIG.powerReach : 0;
+        const grab = it.r + 7 + itemReach;
+        const band = ruleLv(ice, RULE_CFG.ice.brush) + itemReach;
         const dx = Math.abs(it.x - c.x);
         if (dx < grab || dx >= grab + band || tipY < it.y - it.r * 0.6 || tipY > it.y + it.r) return;
         c.brushed.push(it);
@@ -2411,7 +2429,7 @@ export class ClawGame {
       if (this.twinSwapK < 1) {
         this.twinSwapK = Math.min(1, this.twinSwapK + dt / RULE_CFG.twin.swapTime);
       } else {
-        this.twinSwapT -= dt;
+        this.twinSwapT = Math.max(0, this.twinSwapT - dt);
         // 两个钩子都在摆的时候才交换（不打断正在干活的钩子）
         if (this.twinSwapT <= 0 && this.claws.every(c => c.state === 'SWING')) {
           this.twinSwapT = RULE_CFG.twin.swapEvery;
@@ -2462,17 +2480,35 @@ export class ClawGame {
   /** 继续本局 */
   resume(): void { this.paused = false; }
 
-  /** 玩家点击（游戏中 = 放钩；暂停、开局说明弹框、时间已到、危机时刻、过关收尾期间不响应） */
-  tap(x?: number): void {
-    if (this.paused || this.intro) return;
-    if (this.scene !== 'play' || this.timeLeft <= 0 || this.crisisT > 0 || this.clearT > 0) return;
-    // 双钩：点左半屏放左钩、点右半屏放右钩；对应的钩子在忙就不响应
-    const c = this.clawAt(x);
-    if (!c || c.state !== 'SWING') return;
+  /** 立即释放指定钩子 */
+  private launchClaw(c: ClawState): void {
+    c.swingDir = Math.cos(c.swingT) >= 0 ? 1 : -1;
+    c.tapBuffer = 0;
     c.state = 'DROP';
     c.vy = CONFIG.clawDropSpeed * CONFIG.dropStart;
     c.aimX = this.aimAssist(c);
     this.sfx('drop', this.claws.length > 1 ? Math.round(c.x) : undefined);
+  }
+
+  /**
+   * 玩家点击（游戏中 = 放钩；暂停、开局说明弹框、时间已到、危机时刻、过关收尾期间不响应）。
+   * 若钩子临近收完（距待机高度 <= 42px）或眩晕尾声（<= 120ms），自动记入 120ms 输入缓冲，回到摆动立即顺滑放钩。
+   * 返回 true 表示本次点击立即放出了钩子。
+   */
+  tap(x?: number): boolean {
+    if (this.paused || this.intro) return false;
+    if (this.scene !== 'play' || this.timeLeft <= 0 || this.crisisT > 0 || this.clearT > 0) return false;
+    // 双钩：点左半屏放左钩、点右半屏放右钩；对应的钩子在忙就不响应（临近收尾记入缓冲）
+    const c = this.clawAt(x);
+    if (!c) return false;
+    if (c.state === 'SWING') {
+      this.launchClaw(c);
+      return true;
+    }
+    const nearReady = (c.state === 'RISE' && c.y - CONFIG.clawHomeY <= 42)
+      || (c.state === 'STUN' && c.stunT <= 0.12 && c.y - CONFIG.clawHomeY <= 42);
+    if (nearReady) c.tapBuffer = 0.12;
+    return false;
   }
 
   /** 某一水平位置放钩最先碰到的物品（与下落碰撞同一判定半径，不含强力钩加成） */
@@ -2487,9 +2523,10 @@ export class ClawGame {
     return c.cx + Math.sin(swingT) * c.amp;
   }
 
-  /** 钩子 c 按当前位置反推摆动相位（恢复摆动时不瞬移） */
+  /** 钩子 c 按当前位置与下落前摆动方向反推相位（恢复摆动时不瞬移也不强行折返向右） */
   private resyncSwing(c: ClawState): void {
-    c.swingT = Math.asin(Math.max(-1, Math.min(1, (c.x - c.cx) / c.amp)));
+    const a = Math.asin(Math.max(-1, Math.min(1, (c.x - c.cx) / c.amp)));
+    c.swingT = c.swingDir >= 0 ? a : Math.PI - a;
   }
 
   /**
@@ -2497,8 +2534,8 @@ export class ClawGame {
    * 按下时正下方可能换成了障碍、空水或另一款团子。
    * 做法：沿过去 aimGrace 秒的摆动轨迹（只看本次摆动，不跨越上一钩）连同此刻位置一起，
    * 列出各位置放钩会先碰到的团子 / 星星 / 万能团子，按「玩家大概想要谁」打分：
-   *   槽里同款越多分越高（凑对意图），星星 / 万能团子按 1 分，其余 0 分；同分取时间上最近的（此刻优先）。
-   * 此刻正下方就是最高分目标时原地下落，不做任何修正。
+   *   槽里同款越多分越高（凑对意图），订单关未完成款额外加权，星星 / 万能团子按 1 分，其余 0 分；同分取时间上最近的（此刻优先）。
+   * 此刻正下方就是最高分目标（或冰面关正在主动擦边推障碍）时原地下落，不做任何修正。
    * @returns 吸附落点 x；无需吸附返回 null
    */
   private aimAssist(claw: ClawState): number | null {
@@ -2507,10 +2544,26 @@ export class ClawGame {
     // 迷雾里 / 夜里看不见的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
       !!it && !this.inFog(it) && this.isLit(it) && !it.frozen && ['doll', 'star', 'wild', 'firefly'].includes(it.type.kind);
+    const now = this.firstHitAt(claw.x);
+    // 冰面关：玩家刻意瞄准障碍擦边带（正下方没有目标物品）时，不拉偏它的擦边轨迹
+    const ice = this.rule('ice');
+    if (ice && !now) {
+      const band = ruleLv(ice, RULE_CFG.ice.brush);
+      const brushingObs = this.items.some(it => it.state === 'pond' && (ClawGame.isObstacle(it) || it.frozen)
+        && Math.abs(it.x - claw.x) >= it.r + 7 && Math.abs(it.x - claw.x) < it.r + 7 + band);
+      if (brushingObs) return null;
+    }
     const held = this.tray
       .filter((it): it is PondItem => !!it)
       .reduce((m, it) => m.set(it.typeId, (m.get(it.typeId) ?? 0) + 1), new Map<ItemId, number>());
-    const scoreOf = (it: PondItem) => (it.type.kind === 'doll' ? held.get(it.typeId) ?? 0 : 1);
+    const orderNeed = new Set<ItemId>(
+      (this.level.goal.type === 'order' ? this.level.goal.order ?? [] : [])
+        .filter(l => (this.kindDone[l.id] ?? 0) < l.n)
+        .map(l => l.id),
+    );
+    const scoreOf = (it: PondItem) => (it.type.kind === 'doll'
+      ? (held.get(it.typeId) ?? 0) + (orderNeed.has(it.typeId) ? 0.5 : 0)
+      : 1);
     // 按时间从近到远采样（约每 10ms 一个点），第 0 个是此刻位置
     const steps = Math.ceil(look / 0.01);
     const xs = [claw.x, ...Array.from({ length: steps }, (_, k) =>
@@ -2521,41 +2574,56 @@ export class ClawGame {
       .reduce<{ x: number; it: PondItem } | null>((b, c) => (!b || scoreOf(c.it) > scoreOf(b.it) ? c : b), null);
     if (!best || best.x === claw.x) return null;
     // 此刻正下方的目标与最佳目标同分：尊重玩家此刻的位置
-    const now = this.firstHitAt(claw.x);
     if (isTarget(now) && scoreOf(now) >= scoreOf(best.it)) return null;
     // 落点尽量对准目标中心（而不是轨迹刚擦到的边缘）；中心上方被别的物品挡住时保留擦边位置
     return this.firstHitAt(best.it.x) === best.it ? best.it.x : best.x;
   }
 
-  /** 看广告复活：清空槽位 + 续 10 秒（每关限 1 次） */
+  /** 看广告复活：清空槽位 + 续 10 秒 + 重置所有钩子与飞行/被抓物品（每关限 1 次） */
   revive(): boolean {
     if (this.scene !== 'fail' || this.reviveUsed) return false;
     this.reviveUsed = true;
     const P = CONFIG.pond;
+    const sendToPond = (it: PondItem, fx: number, fy: number) => {
+      it.state = 'moving';
+      it.dt = 0;
+      it.fromX = fx;
+      it.fromY = fy;
+      it.x = fx;
+      it.y = fy;
+      it.tx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
+      it.ty = this.rand(P.y0 + it.r + 20, P.y1 - it.r - 20);
+      if (this.items.indexOf(it) < 0) this.items.push(it);
+    };
     this.tray.forEach((it, i) => {
       if (it) {
         this.emit({ type: 'burst', preset: 'revive', x: slotX(i), y: CONFIG.trayY, item: it });
         // 团子跳回池塘而不是消失：每款总数保持 3 的倍数，不会留下凑不齐的孤儿
-        it.state = 'moving';
-        it.dt = 0;
-        it.fromX = slotX(i);
-        it.fromY = CONFIG.trayY;
-        it.x = it.fromX;
-        it.y = it.fromY;
-        it.tx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
-        it.ty = this.rand(P.y0 + it.r + 20, P.y1 - it.r - 20);
-        if (this.items.indexOf(it) < 0) this.items.push(it);
+        sendToPond(it, slotX(i), CONFIG.trayY);
       }
       this.tray[i] = null;
     });
     // 暂存区的团子也跳回池塘（复活等于重整，避免槽外还压着团子）
     this.stash.forEach((it, i) => {
       if (!it) return;
-      Object.assign(it, {
-        state: 'moving', dt: 0, fromX: stashX(i), fromY: CONFIG.stashY, x: stashX(i), y: CONFIG.stashY,
-        tx: this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4), ty: this.rand(P.y0 + it.r + 20, P.y1 - it.r - 20),
-      });
+      sendToPond(it, stashX(i), CONFIG.stashY);
       this.stash[i] = null;
+    });
+    // 复位所有钩子，避免满槽/双钩中途失败复活后残留被抓、眩晕或飞行中的物品
+    this.claws.forEach(c => {
+      if (c.grabbed) { sendToPond(c.grabbed, c.grabbed.x, c.grabbed.y); c.grabbed = null; }
+      if (c.buddy) { sendToPond(c.buddy, c.buddy.x, c.buddy.y); c.buddy = null; }
+      Object.assign(c, {
+        state: 'SWING', y: CONFIG.clawHomeY, vy: 0, openAngle: 1, closeT: 0,
+        slipAtY: null, stunT: 0, grabOffset: 0, tremble: false, powered: false,
+        aimX: null, swingAge: 0, tapBuffer: 0, brushed: [],
+      });
+      this.resyncSwing(c);
+    });
+    this.items.forEach(it => {
+      if (it.state === 'deliver' || it.state === 'falling' || it.state === 'hooked') {
+        sendToPond(it, it.x, it.y);
+      }
     });
     this.timeLeft += 10;
     this.combo = 0; this.comboT = 0; this.feverT = 0; this.crisisT = 0;
@@ -2581,6 +2649,19 @@ export class ClawGame {
     const rest = this.tray.filter((it): it is PondItem => !!it && moved.indexOf(it) < 0);
     this.tray = Array.from({ length: CONFIG.traySlots }, (_, i) => rest[i] ?? null);
     this.tray.forEach((it, i) => { if (it) it.slotIdx = i; });
+    // 重映射正在飞向槽位的团子目标格，防止左移压缩后落地覆写已有团子
+    const used = new Set<number>(this.tray.map((it, i) => (it ? i : -1)).filter(i => i >= 0));
+    this.items.forEach(it => {
+      if (it.state !== 'deliver') return;
+      if (!used.has(it.slotIdx)) { used.add(it.slotIdx); return; }
+      const next = Array.from({ length: CONFIG.traySlots }, (_, i) => i).find(i => !used.has(i));
+      if (next !== undefined) {
+        it.slotIdx = next;
+        used.add(next);
+      } else {
+        it.state = 'falling'; it.vx = this.rand(-90, 90); it.vy = -50;
+      }
+    });
     this.sfx('stash');
     this.buzz(15);
   }
@@ -2615,12 +2696,12 @@ export class ClawGame {
     return true;
   }
 
-  /** 规划魔法棒可凑齐的一组消除（优先补全槽内数量最多的款，否则取池中最多的款） */
+  /** 规划魔法棒可凑齐的一组消除（优先补全槽内数量最多的款，否则取池中最多的款；优先挑未冰封的团子） */
   private wandPlan(): { id: DollId; trayIdxs: number[]; pondItems: PondItem[] } | null {
     const trayIdxsOf = (id: DollId) => this.tray.map((it, i) => (it && it.typeId === id ? i : -1)).filter(i => i >= 0);
     const pondSorted = (id: DollId) => this.items
       .filter(it => it.state === 'pond' && it.typeId === id)
-      .sort((a, b) => a.y - b.y);
+      .sort((a, b) => Number(a.frozen) - Number(b.frozen) || a.y - b.y);
     const trayOrder = [...DOLL_IDS]
       .map(id => ({ id, idxs: trayIdxsOf(id), ord: DOLL_IDS.indexOf(id) }))
       .filter(x => x.idxs.length > 0)
@@ -2739,6 +2820,8 @@ export class ClawGame {
     } else if (id === 'undo') {
       this.stashFront();
     } else if (id === 'wand' && plan) {
+      // 若池中只剩冰封团子，魔法棒先替它碎冰再吸拢消除
+      plan.pondItems.forEach(it => { if (it.frozen) this.breakIce(it); });
       this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, plan.pondItems, 'wand');
       this.sfx('wand');
     } else if (id === 'hammer') {
@@ -2800,7 +2883,10 @@ export class ClawGame {
     const inv = this.props;
     inv[picked] = (inv[picked] ?? 0) + 1;
     this.props = inv;
-    if (this.scene === 'shop') this.shopAdUsed = true;
+    if (this.scene === 'shop') {
+      this.shopAdUsed = true;
+      if (this.shopFrom === 'hub') this.storage.setItem('tt_shop_ad_day', this.todayFn());
+    }
     if (this.crisisT > 0) this.crisisT = CONFIG.crisisTime;   // 危机时刻里领到道具：重新给足使用时间
     this.sfx('star');
     this.emit({ type: 'toast', text: `演示：看完广告获得 1 个${PROPS[picked].name}` });
@@ -2877,9 +2963,34 @@ export class ClawGame {
   }
 
   /* ------------------------------ 槽位 ------------------------------ */
-  /** 入槽后消除结算，返回消除组数 */
+  /** 入槽后消除结算，返回消除组数（支持同款三消、1 万能+2 同款、2 万能+1 同款、3 万能直接消） */
   resolveTray(): number {
     const indicesOf = (id: ItemId) => this.tray.map((it, i) => (it && it.typeId === id ? i : -1)).filter(i => i >= 0);
+    const wildPriority = (id: DollId): number => {
+      let score = 0;
+      const orderNeed = this.level.goal.type === 'order'
+        && (this.level.goal.order ?? []).some(l => l.id === id && (this.kindDone[l.id] ?? 0) < l.n);
+      if (orderNeed) score += 100;
+      if (id === this.goldenId) score += 20;
+      if (this.tray.some(it => it?.typeId === id && it.shiny)) score += 10;
+      return score;
+    };
+    const pullOrphans = (id: DollId, count: number): PondItem[] => {
+      const others = this.items.filter(it => it.typeId === id && it.state !== 'gone' && it.state !== 'tray');
+      if (others.length % 3 !== count) return [];
+      const order: Record<string, number> = { pond: 0, moving: 1, falling: 2, stash: 3 };
+      const picked = [...others]
+        .filter(it => it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash')
+        .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9))
+        .slice(0, count);
+      picked.forEach(it => {
+        if (it.state === 'stash') {
+          const si = this.stash.indexOf(it);
+          if (si >= 0) this.stash[si] = null;
+        }
+      });
+      return picked;
+    };
     let groups = 0;
     let again = true;
     while (again) {
@@ -2890,14 +3001,32 @@ export class ClawGame {
         this.eliminate(indicesOf(triple).slice(0, 3), ITEMS[triple].score ?? 0);
         groups++; again = true; continue;
       }
-      // 2) 万能团子补对：任意同款一对 + 万能 = 消除
-      const wildIdx = this.tray.findIndex(it => it?.typeId === 'wild');
-      const pair = wildIdx >= 0 ? DOLL_IDS.find(id => indicesOf(id).length === 2) : undefined;
-      if (pair) {
-        // 万能补对只消 2 只同款，会让该款总数不再是 3 的倍数：顺带吸走池里一只，避免留下永远凑不齐的孤儿
-        const others = this.items.filter(it => it.typeId === pair && it.state !== 'gone' && it.state !== 'tray');
-        const orphan = others.length % 3 === 1 ? others.find(it => it.state === 'pond') : undefined;
-        this.eliminate([...indicesOf(pair), wildIdx], ITEMS[pair].score ?? 0, orphan ? [orphan] : []);
+      const wildIdxs = indicesOf('wild');
+      // 2) 1 万能 + 2 同款（优先未完成订单 / 金光 / 闪光）
+      if (wildIdxs.length >= 1) {
+        const pairs = DOLL_IDS.filter(id => indicesOf(id).length === 2)
+          .sort((a, b) => wildPriority(b) - wildPriority(a));
+        if (pairs.length > 0) {
+          const pair = pairs[0];
+          const extra = pullOrphans(pair, 1);
+          this.eliminate([...indicesOf(pair), wildIdxs[0]], ITEMS[pair].score ?? 0, extra);
+          groups++; again = true; continue;
+        }
+      }
+      // 3) 2 万能 + 1 同款（顺带吸走 2 只同款孤儿，保持每款总数仍是 3 的倍数）
+      if (wildIdxs.length >= 2) {
+        const singles = DOLL_IDS.filter(id => indicesOf(id).length === 1)
+          .sort((a, b) => wildPriority(b) - wildPriority(a));
+        if (singles.length > 0) {
+          const one = singles[0];
+          const extra = pullOrphans(one, 2);
+          this.eliminate([...indicesOf(one), wildIdxs[0], wildIdxs[1]], ITEMS[one].score ?? 0, extra);
+          groups++; again = true; continue;
+        }
+      }
+      // 4) 3 万能直接消除
+      if (wildIdxs.length >= 3) {
+        this.eliminate(wildIdxs.slice(0, 3), ITEMS.wild.score ?? 150);
         groups++; again = true;
       }
     }
@@ -2962,6 +3091,15 @@ export class ClawGame {
     if (cur >= n && this.scene === 'play' && this.clearT <= 0) {
       this.clearT = CONFIG.clearTime;
       this.crisisT = 0;
+      // 过关收尾时把正在下落的钩子直接拉回，避免庆祝期间误撞炸弹
+      this.claws.forEach(c => {
+        c.tapBuffer = 0;
+        if (c.state === 'DROP') {
+          c.state = 'RISE';
+          c.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
+          c.aimX = null;
+        }
+      });
       this.emit({ type: 'clear' });
       this.sfx('clear');
     }
@@ -2972,16 +3110,17 @@ export class ClawGame {
   private hookCollide(c: ClawState): PondItem | null {
     const { x, y } = c;
     const tipY = y + CONFIG.hookLen;
-    const reach = this.powerLeft > 0 ? CONFIG.powerReach : 0;
     // 磁吸关闭时也不做同款优先，只按离钩尖远近取
     const magnet = CONFIG.magnetReach > 0 ? this.magnetTypes() : new Set<ItemId>();
     /** 是否享受同款磁吸（槽里已成对的款，以及有对子时的万能团子） */
     const isMagnet = (it: PondItem) => magnet.has(it.typeId) || (magnet.size > 0 && it.type.kind === 'wild');
+    // 强力抓只扩大团子/万能/时钟星/萤火虫的判定范围，不扩大炸弹/石头/泡泡，避免「开强力抓反而更容易撞雷」
+    const powerBonus = (it: PondItem) => (this.powerLeft > 0 && !ClawGame.isObstacle(it) ? CONFIG.powerReach : 0);
     // 同一帧可能同时碰到好几只：同款优先，其次取离钩尖最近的，避免按数组顺序误抓旁边的团子或石头
     return this.items
       .filter(it => it.state === 'pond')
       .map(it => ({ it, d2: dist2(x, tipY, it.x, it.y), magnet: isMagnet(it) }))
-      .filter(({ it, d2, magnet: m }) => d2 < (it.r + 7 + reach + (m ? CONFIG.magnetReach : 0)) ** 2)
+      .filter(({ it, d2, magnet: m }) => d2 < (it.r + 7 + powerBonus(it) + (m ? CONFIG.magnetReach : 0)) ** 2)
       .sort((a, b) => Number(b.magnet) - Number(a.magnet) || a.d2 - b.d2)[0]?.it ?? null;
   }
 
@@ -3040,11 +3179,11 @@ export class ClawGame {
     this.shake = Math.max(this.shake, 3);
   }
 
-  /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区 */
+  /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区（跳过冰封团子） */
   private magnetPull(it: PondItem): void {
     const P = CONFIG.pond;
     const mates = this.items
-      .filter(x => x !== it && x.state === 'pond' && x.typeId === it.typeId)
+      .filter(x => x !== it && x.state === 'pond' && !x.frozen && x.typeId === it.typeId)
       .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))
       .slice(0, CONFIG.magnetPull);
     mates.forEach(m => {
@@ -3057,11 +3196,11 @@ export class ClawGame {
     if (mates.length) this.sfx('magnet');
   }
 
-  /** 蜂蜜团子闭合时：粘住离它最近的一只团子（或万能团子）一起上来 */
+  /** 蜂蜜团子闭合时：粘住离它最近的一只团子（或万能团子）一起上来（跳过冰封团子） */
   private honeyBuddy(it: PondItem): PondItem | null {
     const r2 = CONFIG.honeyRadius ** 2;
     const near = this.items
-      .filter(x => x !== it && x.state === 'pond' && x.isRoamer() && dist2(x.x, x.y, it.x, it.y) < r2)
+      .filter(x => x !== it && x.state === 'pond' && !x.frozen && x.isRoamer() && dist2(x.x, x.y, it.x, it.y) < r2)
       .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))[0];
     if (!near) return null;
     near.state = 'hooked';
@@ -3121,7 +3260,8 @@ export class ClawGame {
     }
     if (kind === 'rock') {
       this.score += 10;
-      this.emit({ type: 'text', style: 'rock', x: claw.x, y: claw.y + 40, text: '+10 只是块石头' });
+      const brokeCombo = this.feverT <= 0 && this.combo > 0;
+      this.emit({ type: 'text', style: 'rock', x: claw.x, y: claw.y + 40, text: brokeCombo ? '+10 石头 · 连击中断' : '+10 只是块石头' });
       it.state = 'gone';
       this.items = this.items.filter(x => x !== it);
       this.sfx('rock');
@@ -3138,9 +3278,14 @@ export class ClawGame {
       this.sfx('star');
       return;
     }
-    // 选空格时排除已有团子正在飞去的格子（狂热加速后两钩间隔可能短于飞行时间）
+    // 选空格时排除已有团子正在飞去的格子；优先落到槽里同款团子相邻空位，视觉更整齐
     const flying = this.items.filter(x => x.state === 'deliver').map(x => x.slotIdx);
-    const slotIdx = this.tray.findIndex((s, i) => s === null && flying.indexOf(i) < 0);
+    const freeSlots = this.tray
+      .map((s, i) => (s === null && flying.indexOf(i) < 0 ? i : -1))
+      .filter(i => i >= 0);
+    const adjacent = freeSlots.find(i =>
+      (i > 0 && this.tray[i - 1]?.typeId === it.typeId) || (i + 1 < CONFIG.traySlots && this.tray[i + 1]?.typeId === it.typeId));
+    const slotIdx = adjacent ?? freeSlots[0] ?? -1;
     if (slotIdx < 0) {   // 没有可用格子：掉回池塘（不销毁，保持每款数量是 3 的倍数）
       it.state = 'falling';
       it.vx = this.rand(-90, 90);
@@ -3160,12 +3305,18 @@ export class ClawGame {
     this.buzz(8);
     const groups = this.resolveTray();
     const filled = this.tray.filter(Boolean).length;
+    // 危机时刻里若有飞行团子落地并凑三消空出格子 → 立刻解除危机
+    if (this.crisisT > 0 && filled < CONFIG.traySlots) {
+      this.crisisT = 0;
+      this.emit({ type: 'crisis', on: false });
+      this.sfx('rescue');
+    }
     if (groups === 0 && this.scene === 'play' && it.typeId !== 'wild') {
       const pairCount = this.tray.filter(s => s && s.typeId === it.typeId).length;
       if (pairCount === 2) this.sfx('pairHint', it.slotIdx);
     }
     // 槽满且消不掉：不直接判负，先进入危机时刻，留出用魔法棒自救的时间
-    if (this.scene === 'play' && this.clearT <= 0 && filled >= CONFIG.traySlots) {
+    if (this.scene === 'play' && this.clearT <= 0 && this.crisisT <= 0 && filled >= CONFIG.traySlots) {
       this.crisisT = CONFIG.crisisTime;
       this.emit({ type: 'crisis', on: true });
       this.sfx('crisis');
@@ -3234,7 +3385,8 @@ export class ClawGame {
         this.emit({ type: 'fever', on: false });
         this.sfx('feverOff');
       }
-    } else if (this.comboT > 0) {
+    } else if (this.comboT > 0 && !this.items.some(it => it.state === 'deliver')) {
+      // 有团子正在飞向槽位时暂停衰减连击窗，避免眼看要消掉却在飞行 0.35 秒里断连
       this.comboT -= dt;
       if (this.comboT <= 0) { this.comboT = 0; this.combo = 0; }
     }
@@ -3242,8 +3394,10 @@ export class ClawGame {
       this.timeLeft = Math.max(0, this.timeLeft - dt);
       const sec = Math.ceil(this.timeLeft);
       if (sec !== this.lastTickSec) {
+        const dropped = sec < this.lastTickSec;
         this.lastTickSec = sec;
-        if (sec <= 10 && sec > 0) this.sfx('tick', sec);
+        // 只有倒计时向下跳秒时才播嘀嗒，避免时钟星/金光加时误触发紧迫音
+        if (dropped && sec <= 10 && sec > 0) this.sfx('tick', sec);
       }
       if (this.timeLeft <= 0 && this.hookBusy()) this.emit({ type: 'toast', text: '最后一钩！' });
     }
@@ -3262,6 +3416,7 @@ export class ClawGame {
   /** 推进一个钩子的状态机：摆动 → 下落 → 闭合 → 拉升（或眩晕）→ 摆动 */
   private updateOneClaw(claw: ClawState, idx: number, dt: number): void {
     const feverSpeed = this.feverT > 0 ? CONFIG.feverSpeed : 1;
+    if (claw.tapBuffer > 0) claw.tapBuffer = Math.max(0, claw.tapBuffer - dt);
     switch (claw.state) {
       case 'SWING': {
         claw.brushed = [];
@@ -3269,11 +3424,19 @@ export class ClawGame {
           // 双钩交换位置：沿滑轨滑向新的摆动中心，到了以后从中心反相重新开摆
           claw.x += (claw.cx - claw.x) * Math.min(1, dt * 7);
           claw.swingT = idx === 0 ? 0 : Math.PI;
+          claw.swingDir = idx === 0 ? 1 : -1;
           claw.swingAge = 0;
+          claw.tapBuffer = 0;
         } else {
           claw.swingT += dt * this.level.swing * claw.speedMul;
           claw.swingAge += dt;
           claw.x = this.swingX(claw, claw.swingT);
+          // 消费 120ms 放钩输入缓冲：回到摆动立即顺滑放钩
+          if (claw.tapBuffer > 0 && this.timeLeft > 0 && this.crisisT <= 0 && this.clearT <= 0) {
+            claw.y = CONFIG.clawHomeY;
+            this.launchClaw(claw);
+            break;
+          }
         }
         claw.y = CONFIG.clawHomeY;
         claw.openAngle = Math.min(1, claw.openAngle + dt * 3);
@@ -3313,11 +3476,12 @@ export class ClawGame {
           claw.grabbed.y += (targetY - claw.grabbed.y) * k;
         }
         if (claw.closeT >= CONFIG.closeAnimTime) {
-          // 滑落判定：强力钩生效时跳过滑落；否则只有滑落高度落在上升路径内才生效
+          // 滑落判定：强力钩生效时跳过滑落；抓时钟星与萤火虫不白白消耗强力次数
           const it = claw.grabbed;
           claw.slipAtY = null;
           claw.buddy = it?.honey ? this.honeyBuddy(it) : null;
-          if (it && this.powerLeft > 0) {
+          const usesPower = !!it && it.type.kind !== 'star' && it.type.kind !== 'firefly';
+          if (usesPower && this.powerLeft > 0) {
             claw.powered = true;
             this.powerLeft--;
           } else if (CONFIG.slipBase > 0 && it && it.type.slippery) {
@@ -3389,9 +3553,16 @@ export class ClawGame {
         claw.stunT -= dt;
         claw.y = Math.max(CONFIG.clawHomeY, claw.y - CONFIG.clawRiseBase * 1.8 * dt);
         if (claw.stunT <= 0) {
-          // 反应补偿可能让钩子横移过：按当前位置反推摆动相位，避免恢复摆动时瞬移
-          Object.assign(claw, { state: 'SWING', aimX: null, swingAge: 0 });
-          this.resyncSwing(claw);
+          claw.stunT = 0;
+          // 深水撞弹弹泡/炸弹时眩晕结束若还没回到水面顶部，转空钩平滑拉回，避免瞬移到顶
+          if (claw.y > CONFIG.clawHomeY + 1) {
+            claw.state = 'RISE';
+            claw.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
+            claw.aimX = null;
+          } else {
+            Object.assign(claw, { state: 'SWING', y: CONFIG.clawHomeY, aimX: null, swingAge: 0 });
+            this.resyncSwing(claw);
+          }
         }
         break;
       }
@@ -3408,7 +3579,11 @@ export class ClawGame {
       if (it.state === 'pond') {
         if (it.lane >= 0 && this.beltLanes.length) this.updateBeltItem(it);   // 传送带：沿水道流动
         else if (it.sliding) this.updateSlide(it, dt);                         // 冰面：被推开后滑行
-        else {
+        else if (it.frozen) {
+          // 冰封团子定在冰块里不主动游动，只随暗流轻移
+          if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
+          it.x = it.ax; it.y = it.ay;
+        } else {
           if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
           const bump = it.roam(dt, this.pondT, P, turnMul);
           if (bump) this.emit({ type: 'wallBump', item: it, ...bump });
