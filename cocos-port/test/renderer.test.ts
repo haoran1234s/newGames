@@ -307,3 +307,19 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
 
   assert.equal(report.mock.callCount(), 0, '所有新规则与新机制渲染过程中不应产生任何绘制异常');
 });
+
+test('荷叶下万能团子在槽内已有 2 只万能团子时正确点亮差一虚线环', () => {
+  const { game, renderer, dashes } = makeRenderer();
+  game.startLevel(20);
+  game.intro = false;
+  game.groupsDone = 1; // 关闭首钩教学虚线，确保只测荷叶差一虚线环
+  const leaf = game.lotusLeaves[0];
+  game.items = [new PondItem('wild', leaf.x, leaf.y, 18)];
+  game.tray = Array(CONFIG.traySlots).fill(null);
+  game.tray[0] = new PondItem('wild', 0, 0, 15);
+  game.tray[1] = new PondItem('wild', 0, 0, 15);
+  dashes.length = 0;
+  renderer.update(0.05, 0.05);
+  renderer.render();
+  assert.ok(dashes.some(d => d[0] === 5 && d[1] === 4), '槽内有 2 只 wild 时，荷叶下第 3 只 wild 应点亮差一虚线环');
+});

@@ -470,11 +470,11 @@ export class RuleView {
   private pairWantedSet(): Set<ItemId> {
     const counts = new Map<ItemId, number>();
     this.game.tray.forEach(it => {
-      if (it && it.typeId !== 'wild') counts.set(it.typeId, (counts.get(it.typeId) ?? 0) + 1);
+      if (it) counts.set(it.typeId, (counts.get(it.typeId) ?? 0) + 1);
     });
     const wanted = new Set<ItemId>();
     let hasPair = false;
-    counts.forEach((n, id) => { if (n === 2) { wanted.add(id); hasPair = true; } });
+    counts.forEach((n, id) => { if (id !== 'wild' && n === 2) { wanted.add(id); hasPair = true; } });
     if (hasPair || (counts.get('wild') ?? 0) >= 2) wanted.add('wild');
     return wanted;
   }

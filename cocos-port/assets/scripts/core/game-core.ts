@@ -1537,10 +1537,10 @@ export class ClawGame {
   beltFlipT = 0;
   /** 荷叶遮掩：当前池面漂浮的荷叶列表；Boss 补叶倒计时 */
   lotusLeaves: LotusLeaf[] = [];
-  private lotusSpawnT = 0;
+  lotusSpawnT = 0;
   /** 漩涡池塘：公转方向倍率（1 = 默认，-1 = 反转）与 Boss 反转倒计时 */
   vortexDir: 1 | -1 = 1;
-  private vortexFlipT = 0;
+  vortexFlipT = 0;
   /** 夜晚：萤火虫照亮全池的剩余秒数 */
   lightT = 0;
   /** 双钩 Boss：距离下次交换的秒数 / 交换动画进度（< 1 表示正在交换） */
