@@ -79,7 +79,7 @@ export const CONFIG = {
   starHookRatio3: 0.25,
   starHookRatio3Boss: 0.18,
   streakEaseFrom: 2,         // 同一关连败达到该次数后放宽难度
-  streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个魔法棒
+  streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个对症道具
   streakTimeBonus: 8,        // 连败保护加时秒数
   streakHookBonus: 4,        // 连败保护限钩关加钩数
   stashSlots: 3,             // 「挪一挪」暂存区格数
@@ -488,11 +488,11 @@ export const RULE_CFG = {
     flipWarn: 1,             // Boss 变化：反向前多少秒预警
   },
   lotus: {
-    leaves: [3, 4, 5],       // 荷叶数量
-    radius: 36,              // 荷叶遮盖半径 px
+    leaves: [3, 3, 5],       // 荷叶数量
+    radius: 34,              // 荷叶遮盖半径 px
     driftSpd: 14,            // 水平漂浮速度 px/s
     bounceTime: 0.22,        // 掀叶后短距回弹秒数
-    bossEvery: 14,           // Boss 变化：补叶周期秒数
+    bossEvery: 20,           // Boss 变化：补叶周期秒数
     bossAdd: 2,              // Boss 变化：每次补叶数量
     maxLeaves: 5,            // 池中荷叶数量上限
   },
@@ -509,29 +509,29 @@ export const RULE_CFG = {
     cy: 380,                 // 漩涡中心 y
     outerRx: 132, outerRy: 98,
     innerRx: 66, innerRy: 50,
-    outerSpd: [0.35, 0.48, 0.62],
-    innerSpd: [-0.52, -0.70, -0.88],
+    outerSpd: [0.20, 0.27, 0.34],
+    innerSpd: [-0.28, -0.38, -0.48],
     flipEvery: 12,           // Boss 变化：反转周期秒数
     flipWarn: 1,             // Boss 变化：反转预警秒数
   },
   night: {
-    beam: [56, 40, 30],      // 光柱半宽 px
-    flashEvery: [4, 6, 8],   // 团子闪光周期秒数（万能团子、时钟星按 0.6 倍）
-    flashTime: 0.8,          // 每次闪光亮多久
-    fireflies: [2, 2, 1],    // 萤火虫个数
-    lightTime: [5, 3.5, 3],  // 抓到萤火虫照亮全池的秒数
+    beam: [60, 46, 36],      // 光柱半宽 px
+    flashEvery: [3.5, 5, 6.5], // 团子闪光周期秒数（万能团子、时钟星按 0.6 倍）
+    flashTime: 0.9,          // 每次闪光亮多久
+    fireflies: [2, 2, 2],    // 萤火虫个数
+    lightTime: [6, 4.5, 4],  // 抓到萤火虫照亮全池的秒数
     openLight: 2,            // 本章第 1 关开局先亮几秒，让玩家看清池塘
   },
   twin: {
     centers: [104, 271],     // 左右钩的摆动中心 x
-    amp: 66,                 // 摆动幅度 px（两钩在中间略有交叠，正中的团子两边都够得着）
-    swingMul: [0.8, 0.9, 1.0], // 摆速倍率（相对本关 swing）
-    rightMul: [1, 1, 1.1],   // 右钩额外的摆速倍率
+    amp: 78,                 // 摆动幅度 px（两钩在中间几乎无缝衔接，正中团子两边都够得着）
+    swingMul: [0.8, 0.88, 0.95], // 摆速倍率（相对本关 swing）
+    rightMul: [1, 1, 1.08],  // 右钩额外的摆速倍率
     swap: true,              // Boss 变化开关：两钩定时交换位置
     swapEvery: 20,           // Boss 变化：每隔多少秒交换一次
     swapTime: 1,             // Boss 变化：交换时沿滑轨滑过去的秒数（期间不能放钩）
     goalPlus: 0,             // 组数关目标加几组（双钩出手快）
-    timeMinus: 0,            // 限时减几秒
+    timeMinus: 4,            // 限时减几秒
   },
 };
 
@@ -584,7 +584,7 @@ export const CHAPTER_BLUEPRINTS: ChapterBlueprint[] = [
   { id: 5,  name: '甜心漩涡',   rules: ['vortex'],                                     themeKey: 'vortex',   mascot: 'cookie' },
   { id: 6,  name: '萤火夜潭',   rules: ['night'],                                      themeKey: 'night',    mascot: 'pumpkin' },
   { id: 7,  name: '双子码头',   rules: ['twin'],                                       themeKey: 'pier',     mascot: 'mouse' },
-  { id: 8,  name: '潮汐游园',   rules: ['ice', 'lotus', 'vortex', 'belt', 'twin'],     themeKey: 'tide',     mascot: 'matcha' },
+  { id: 8,  name: '潮汐游园',   rules: ['lotus', 'ice', 'vortex', 'belt', 'twin'],     themeKey: 'tide',     mascot: 'matcha' },
   {
     id: 9, name: '星河秘境',
     rules: ['ice', 'night', 'lotus', 'vortex', 'twin', 'belt'],
@@ -731,6 +731,9 @@ const SET5: DollSet = { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 3 };
 const SET5_EASY: DollSet = { cat: 6, rabbit: 6, bear: 6, strawberry: 6, shiba: 3 };
 const SET5_UNICORN: DollSet = { cat: 6, rabbit: 6, strawberry: 6, shiba: 3, unicorn: 3 };
 const SET6: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 6, unicorn: 3 };
+const SET5_BOSS: DollSet = { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 6 };
+const SET5_RESCUE: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 3, shiba: 3 };
+const SET6_SCORE: DollSet = { cat: 3, rabbit: 3, bear: 3, strawberry: 6, shiba: 9, unicorn: 6 };
 
 /** 配比随机化时单款团子最多几组 */
 const MAX_GROUPS_PER_KIND = 3;
@@ -850,17 +853,17 @@ export const HANDCRAFTED_LEVELS: LevelDef[] = [
     dolls: SET3_BERRY, rocks: 1, puffers: 0, stars: 1, wilds: 0 },
   { goal: { type: 'score', n: 700 }, time: 52, swing: 1.65, tip: '小心红色炸弹团子，钩到会爆炸',
     dolls: SET4, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 4 },  time: 52, swing: 1.7, tip: '团子变成 5 款了，槽位要省着用',
-    dolls: SET5_EASY, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'score', n: 800 }, time: 56, swing: 1.75, tip: '火龙果超值 500 分，但很重哦',
-    dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
+  { goal: { type: 'groups', n: 4 },  time: 55, swing: 1.7, tip: '团子变成 5 款了，槽位要省着用',
+    dolls: SET5_EASY, rocks: 2, puffers: 1, stars: 1, wilds: 1 },
+  { goal: { type: 'score', n: 800 }, time: 58, swing: 1.75, tip: '火龙果超值 500 分，但很重哦',
+    dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 2 },
   { goal: { type: 'groups', n: 4 },  time: 58, hookLimit: 18, swing: 1.8, tip: '限钩关：共 18 钩，彩虹团子可以替代任意一只',
     dolls: SET5_EASY, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
-  { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.85, tip: '流水小湾在前方，瞄准高分团子',
+  { goal: { type: 'score', n: 1000 }, time: 62, swing: 1.85, tip: '流水小湾在前方，瞄准高分团子',
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
   { goal: { type: 'groups', n: 6 },  time: 60, swing: 1.88, tip: '卡住了别硬撑，善用底部道具翻盘',
     dolls: SET5, rocks: 3, puffers: 2, stars: 1, wilds: 1 },
-  { goal: { type: 'groups', n: 6 },  time: 62, swing: 1.92, kind: 'boss', tip: '新手 Boss 关：要消 6 组，稳住节奏',
+  { goal: { type: 'groups', n: 6 },  time: 64, swing: 1.92, kind: 'boss', tip: '新手 Boss 关：要消 6 组，稳住节奏',
     dolls: SET6, rocks: 3, puffers: 2, stars: 2, wilds: 1 },
 ];
 
@@ -903,8 +906,17 @@ export function getLevelDef(idx: number): LevelDef {
   const isBreather = p === 0 || p === 5;
   const isHard = p === 4 || p === 8;
 
+  const rules = rulesForLevel(idx);
+  const hasVortex = rules.some(r => r.id === 'vortex');
+  const hasLotus = rules.some(r => r.id === 'lotus');
+  const hasTwin = rules.some(r => r.id === 'twin');
+  const hasIce = rules.some(r => r.id === 'ice');
+  const hasBelt = rules.some(r => r.id === 'belt');
+  const hasNight = rules.some(r => r.id === 'night');
+
   const rawSwing = 1.78 + Math.min(0.26, (ch - 1) * 0.028) + p * 0.008
     + (isBreather ? -0.05 : isHard ? 0.02 : isBoss ? 0.04 : 0)
+    + (hasVortex ? -0.10 : 0)
     + (rng ? (rng() - 0.5) * 0.04 : 0);
   const swing = Math.min(2.15, +rawSwing.toFixed(2));
 
@@ -949,79 +961,118 @@ export function getLevelDef(idx: number): LevelDef {
   };
 
   if (p === 0) {
-    return { ...shared, goal: { type: 'groups', n: 5 }, time: 56, kind: 'breather', dolls: SET4, wilds: 2 };
+    return { ...shared, goal: { type: 'groups', n: 5 }, time: 50, kind: 'breather', dolls: SET4, wilds: ch >= 8 ? 1 : 2 };
   }
   if (p === 1) {
-    const dolls = ch >= 4 ? SET6 : SET5_UNICORN;
-    const scoreGoal = ch >= 4 ? 1200 : 1050;
-    return { ...shared, goal: { type: 'score', n: scoreGoal }, time: 58, dolls, wilds: 1 };
+    const useVortexSet = hasVortex;
+    const useSixLow = ch < 4 && !useVortexSet && hasIce;
+    const dolls = (ch >= 4 && !useVortexSet) || useSixLow ? SET6 : SET5_UNICORN;
+    const scoreGoal = ch >= 4 && !useVortexSet ? 1300 : useSixLow ? 1200 : 1100;
+    const baseTime = hasTwin && hasLotus ? 52 : ch >= 4 && !useVortexSet ? 53 : useVortexSet ? (hasLotus ? 56 : ch >= 6 ? 51 : 48) : 45;
+    return { ...shared, goal: { type: 'score', n: scoreGoal }, time: baseTime, dolls, wilds: hasTwin && hasLotus ? 2 : 1 };
   }
   if (p === 2) {
+    const beltLotusDistract = n >= 42 && hasBelt && hasLotus;
+    const t = n >= 42 ? (hasLotus || hasVortex ? 67 : 65) : (hasVortex ? 64 : 61);
     return {
-      ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5, wilds: 0,
-      ...(n >= 42 ? { distract: true } : {}),
+      ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: t, dolls: SET5,
+      wilds: beltLotusDistract ? 2 : n >= 42 ? 1 : 0,
+      ...(n >= 42 && !beltLotusDistract ? { distract: true } : {}),
     };
   }
   if (p === 3) {
+    const rescueObs = { ...obs, rocks: Math.min(obs.rocks, 2), bubbles: Math.min(obs.bubbles, 1) };
     // Ch.2 第 14 关 (idx=13) 首次寻宝；偶数索引章轮换限钩，奇数索引章出寻宝
     if (ch % 2 === 1) {
       const nRescue = ch >= 5 ? 3 : 2;
-      return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
+      const t = nRescue === 2 ? (hasBelt ? 53 : hasIce ? 57 : 54) : hasTwin ? 50 : (hasLotus || hasBelt ? 57 : 60);
+      return { ...shared, ...rescueObs, goal: { type: 'rescue', n: nRescue }, time: t, dolls: nRescue === 2 ? SET5 : SET5_RESCUE, wilds: 1 };
     }
     if (ch >= 4 && ch % 4 === 0) {
-      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, hookLimit: 18, dolls: SET5, wilds: 1 };
+      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 62, hookLimit: hasVortex ? 18 : 20, dolls: SET5, wilds: 1 };
     }
     return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: 22, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
   }
   if (p === 4) {
     const useOrder = rng ? rng() < 0.5 : ch % 2 === 1;
     if (useOrder) {
+      const t = hasTwin ? (hasLotus ? 46 : 52)
+        : hasIce && hasLotus ? 62
+        : hasIce && hasNight ? 59
+        : hasIce ? (ch < 5 ? 51 : 55)
+        : hasVortex ? 66
+        : hasLotus ? 59
+        : ch < 8 && !hasBelt ? 56 : 59;
       return {
-        ...shared, goal: { type: 'order', n: 5 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1,
-        ...(n >= 42 ? { distract: true } : {}),
+        ...shared, goal: { type: 'order', n: 5 }, time: t, kind: 'hard', dolls: SET6, wilds: hasTwin ? 0 : 1,
       };
     }
-    return { ...shared, goal: { type: 'groups', n: 6 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1 };
+    const g6Wilds = ch >= 10 && (hasIce || (hasTwin && !hasLotus)) ? 0 : 1;
+    return { ...shared, goal: { type: 'groups', n: 6 }, time: hasVortex ? 60 : hasIce || hasTwin ? 53 : 56, kind: 'hard', dolls: SET6, wilds: g6Wilds };
   }
   if (p === 5) {
     const useScore = rng ? rng() < 0.45 : ch % 2 === 0;
     if (useScore) {
-      return { ...shared, goal: { type: 'score', n: 1000 }, time: 56, kind: 'breather', dolls: SET5_UNICORN, wilds: 2 };
+      return { ...shared, goal: { type: 'score', n: 1000 }, time: 50, kind: 'breather', dolls: SET5_UNICORN, wilds: 2 };
     }
-    return { ...shared, goal: { type: 'groups', n: 5 }, time: 56, kind: 'breather', dolls: SET4, wilds: 2 };
+    return { ...shared, goal: { type: 'groups', n: 5 }, time: 50, kind: 'breather', dolls: SET4, wilds: 2 };
   }
   if (p === 6) {
     const useOrder = rng ? rng() < 0.5 : ch % 2 === 0;
     if (useOrder) {
-      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5_EASY, wilds: 1 };
+      const t = hasTwin ? 50 : hasVortex ? 62 : 61;
+      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: t, dolls: hasTwin ? SET5 : SET5_EASY, wilds: hasTwin ? 0 : 1 };
     }
-    return { ...shared, goal: { type: 'combo', n: COMBO_GOAL }, time: 60, dolls: SET6, wilds: 2 };
+    return { ...shared, goal: { type: 'combo', n: COMBO_GOAL }, time: hasIce ? 56 : 61, dolls: hasIce ? SET6 : SET5_UNICORN, wilds: 2 };
   }
   if (p === 7) {
+    const rescueObs = { ...obs, rocks: Math.min(obs.rocks, 2), bubbles: Math.min(obs.bubbles, 1) };
     // 高阶轮换：限钩、寻宝与「寻宝 + 限钩」正交叠加（钩数按最低理论钩数额外留足 >= 25% 容错）
     if (ch % 2 === 1) {
       if (ch === 1 || ch % 4 === 1) {
-        return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: 21, dolls: SET6, wilds: 1 };
+        const hl = hasLotus && hasVortex ? 24 : 22;
+        return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: hl, dolls: hasLotus && hasVortex ? SET5_EASY : SET6, wilds: 1 };
       }
       const nRescue = ch >= 5 ? 3 : 2;
-      return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, hookLimit: nRescue === 3 ? 18 : 16, dolls: SET6, wilds: 1 };
+      const hl = nRescue === 2 ? 17 : hasVortex && !hasLotus ? 16 : (hasTwin || (hasIce && ch >= 10) ? 24 : hasLotus && hasVortex ? 18 : 19);
+      return { ...shared, ...rescueObs, goal: { type: 'rescue', n: nRescue }, time: 62, hookLimit: hl, dolls: SET5_RESCUE, wilds: 1 };
     }
     const nRescue = ch >= 4 ? 3 : 2;
-    const hookLimit = ch >= 4 ? 18 : undefined;
-    return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, ...(hookLimit ? { hookLimit } : {}), dolls: SET6, wilds: 1 };
+    const hookLimit = ch >= 4 ? (hasVortex && !hasLotus ? 16 : hasTwin || (hasIce && ch >= 10) ? 24 : 18) : undefined;
+    const t = nRescue === 2 ? 58 : hasTwin && !hookLimit ? 52 : 62;
+    return { ...shared, ...rescueObs, goal: { type: 'rescue', n: nRescue }, time: t, ...(hookLimit ? { hookLimit } : {}), dolls: SET5_RESCUE, wilds: 1 };
   }
   if (p === 8) {
     const useOrder = rng ? rng() < 0.45 : ch % 2 === 0;
     if (useOrder) {
+      const t = hasTwin ? (hasLotus ? 46 : 52)
+        : hasIce && hasLotus ? 62
+        : hasIce && hasNight ? 59
+        : hasIce ? (ch < 5 ? 51 : 55)
+        : hasVortex ? 66
+        : hasLotus ? 59
+        : ch < 8 && !hasBelt ? 56 : 59;
       return {
-        ...shared, goal: { type: 'order', n: 5 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1,
-        ...(n >= 42 ? { distract: true } : {}),
+        ...shared, goal: { type: 'order', n: 5 }, time: t, kind: 'hard', dolls: SET6, wilds: hasTwin ? 0 : 1,
       };
     }
-    return { ...shared, goal: { type: 'score', n: 1300 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1 };
+    return { ...shared, goal: { type: 'score', n: ch === 7 ? 1840 : 1800 }, time: ch === 7 || (hasIce && !hasLotus && !hasBelt) ? 45 : hasVortex ? 54 : 46, kind: 'hard', dolls: SET6_SCORE, wilds: 1 };
   }
   // p === 9: Boss 关
-  return { ...shared, goal: { type: 'groups', n: 7 }, time: 62, kind: 'boss', dolls: SET6, wilds: 0 };
+  const bossDolls = (hasVortex || (hasLotus && !hasIce)) && !hasTwin ? SET5_BOSS : SET6;
+  const bossWilds = hasLotus && hasVortex ? 2 : hasVortex || (hasLotus && !hasTwin) || (hasTwin && !hasIce) ? 1 : 0;
+  const bossTime = hasLotus && hasVortex ? 68
+    : hasLotus && hasBelt ? 62
+    : hasLotus && hasIce ? 60
+    : hasLotus ? 62
+    : hasIce ? 59
+    : hasVortex ? 57
+    : hasTwin ? 61
+    : 58;
+  const bossObs = hasLotus && hasVortex
+    ? { ...obs, rocks: Math.min(obs.rocks, 3), puffers: Math.min(obs.puffers, 2), bubbles: Math.min(obs.bubbles, 1) }
+    : obs;
+  return { ...shared, ...bossObs, goal: { type: 'groups', n: 7 }, time: bossTime, kind: 'boss', dolls: bossDolls, wilds: bossWilds };
 }
 
 /** 前 100 关配置兼容视图（101+ 关直接调用 getLevelDef） */
@@ -2990,9 +3041,10 @@ export class ClawGame {
     const r = RULE_CFG.lotus.radius;
     const P = CONFIG.pond;
     if (this.rule('vortex')) {
+      const vn = Math.min(n, 3);
       const base = this.rand(0, Math.PI * 2);
-      for (let i = 0; i < n; i++) {
-        const angle = base + (Math.PI * 2 * i) / n;
+      for (let i = 0; i < vn; i++) {
+        const angle = base + (Math.PI * 2 * i) / vn;
         const pos = this.vortexPos(0, angle);
         this.lotusLeaves.push({ x: pos.x, y: pos.y, r, vx: 0, lane: -1, ring: 0, angle });
       }
@@ -3056,7 +3108,8 @@ export class ClawGame {
 
   /** 荷叶 Boss：每隔周期从边缘补出新荷叶（池中总数不超过 maxLeaves） */
   private spawnBossLotus(): void {
-    const room = Math.max(0, RULE_CFG.lotus.maxLeaves - this.lotusLeaves.length);
+    const cap = this.rule('vortex') ? Math.min(3, RULE_CFG.lotus.maxLeaves) : RULE_CFG.lotus.maxLeaves;
+    const room = Math.max(0, cap - this.lotusLeaves.length);
     const add = Math.min(RULE_CFG.lotus.bossAdd, room);
     if (add <= 0) return;
     const r = RULE_CFG.lotus.radius;
@@ -3085,7 +3138,7 @@ export class ClawGame {
         const x = x0 + (((entryX - x0) % len) + len) % len;
         leaf = { x, y: this.beltLanes[0], r, vx, lane: 0, ring: -1, angle: 0 };
       } else {
-        const fromLeft = (this.lotusLeaves.length + i) % 2 === 0;
+        const fromLeft = this.lotusLeaves.length % 2 === 0;
         const x = fromLeft ? P.x0 + r + 4 : P.x1 - r - 4;
         const y = this.rand(P.y0 + r + 8, P.y1 - r - 8);
         const vx = (fromLeft ? 1 : -1) * RULE_CFG.lotus.driftSpd;
@@ -3746,14 +3799,16 @@ export class ClawGame {
       }
       const isWanted = (it: PondItem) => it.type.kind === 'wild' || targetIds.indexOf(it.typeId as DollId) >= 0;
       const isObs = (it: PondItem) => ClawGame.isObstacle(it);
+      const isTreasure = (it: PondItem) => it.type.kind === 'treasure';
       const wanted = pondItems.filter(isWanted);
       const obstacles = pondItems.filter(isObs);
-      const others = pondItems.filter(it => !isWanted(it) && !isObs(it));
+      const treasures = pondItems.filter(isTreasure);
+      const others = pondItems.filter(it => !isWanted(it) && !isObs(it) && !isTreasure(it));
       if (this.rule('vortex')) {
-        // 漩涡洗牌：槽内已有款的同款切到外圈，其余按轨道容量重排角度
+        // 漩涡洗牌：槽内已有款的同款切到外圈，其余（寻宝礼盒保留内圈）按轨道容量重排角度
         const innerCap = Math.min(12, Math.floor(pondItems.length * 0.4));
-        const innerCandidates = shuffled(others, this.rng);
-        const innerGroup = innerCandidates.slice(0, Math.min(innerCandidates.length, Math.max(1, innerCap)));
+        const innerCandidates = [...treasures, ...shuffled(others, this.rng)];
+        const innerGroup = innerCandidates.slice(0, Math.min(innerCandidates.length, Math.max(treasures.length, innerCap)));
         const innerSet = new Set(innerGroup);
         const outerGroup = shuffled([...wanted, ...others.filter(it => !innerSet.has(it)), ...obstacles], this.rng);
         const assignOrbit = (group: PondItem[], ring: number) => {
@@ -3801,6 +3856,7 @@ export class ClawGame {
         };
         placeBand(wanted, [P.y0 + 22, P.y0 + 100]);
         placeBand(others, [P.y0 + 100, P.y1 - 62]);
+        placeBand(treasures, SPAWN_BANDS.treasure);
         placeBand(obstacles, [P.y1 - 44, P.y1 - 22]);
       }
       this.sfx('shuffle');
