@@ -296,10 +296,12 @@ test('100 关全量校验（富余 >= 2 组）与第 9/20/100 关试跑', () => 
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 100);
     g.startLevel(i);
-    // 订单干扰关在订单外多 1 组，所以团子数按本局实际配比算
+    // 订单干扰关在订单外多 1 组；丝带双胞胎 2 合 1、变脸团子额外追加
     const expected = Object.values(g.level.dolls).reduce((a, b) => a + (b ?? 0), 0)
       + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g)
-      + (lv.goal.type === 'rescue' ? lv.goal.n : 0);
+      + (lv.goal.type === 'rescue' ? lv.goal.n : 0)
+      - g.items.filter(it => it.twinPair).length
+      + g.items.filter(it => it.morphId !== null).length;
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
   });
   const { g } = makeGame(8);
@@ -528,7 +530,9 @@ test('100 关全量校验（富余 >= 2 组、锯齿波节奏）与第 9/20/100 
     const totalGroups = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3), 0);
     const totalScore = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3) * (ITEMS[id].score ?? 0), 0);
     const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g)
-      + (lv.goal.type === 'rescue' ? lv.goal.n : 0);
+      + (lv.goal.type === 'rescue' ? lv.goal.n : 0)
+      - g.items.filter(it => it.twinPair).length
+      + g.items.filter(it => it.morphId !== null).length;
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
     assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
     assert.ok(lv.time >= 45 && lv.time <= 70, `第 ${i + 1} 关限时在 45~70 秒 (${lv.time})`);
@@ -830,7 +834,12 @@ test('配比随机化：每局款式与数量不同，但各稀有度的款数�
       if (!lv.distract) assert.deepEqual(got, want, `第 ${i + 1} 关各稀有度的款数与组数`);
       else assert.deepEqual(got.map(t => t.kinds), want.map(t => t.kinds), `第 ${i + 1} 关各稀有度的款数`);
       assert.ok(DOLL_IDS.every(id => (dolls[id] ?? 0) % 3 === 0 && (dolls[id] ?? 0) <= 9), `第 ${i + 1} 关每款 3 的倍数且不超过 9 只`);
-      DOLL_IDS.forEach(id => assert.equal(g.items.filter(it => it.typeId === id).length, dolls[id] ?? 0));
+      DOLL_IDS.forEach(id => {
+        const count = g.items
+          .filter(it => it.typeId === id && it.morphId === null)
+          .reduce((s, it) => s + (it.twinPair ? 2 : 1), 0);
+        assert.equal(count, dolls[id] ?? 0);
+      });
       seen.add(JSON.stringify(DOLL_IDS.map(id => dolls[id] ?? 0)));
     });
     assert.ok(seen.size >= 2, `第 ${i + 1} 关 12 局里至少出现 2 种配比（实际 ${seen.size}）`);
@@ -1429,11 +1438,20 @@ test('第二期元素按章节登场，每款团子总数始终是 3 的倍数',
     const { g } = makeGame(i + 300);
     g.startLevel(i);
     DOLL_IDS.forEach(id => {
-      assert.equal(g.items.filter(it => it.typeId === id).length % 3, 0, `第 ${i + 1} 关 ${id} 是 3 的倍数`);
+      const count = g.items
+        .filter(it => it.typeId === id && it.morphId === null)
+        .reduce((s, it) => s + (it.twinPair ? 2 : 1), 0);
+      assert.equal(count % 3, 0, `第 ${i + 1} 关 ${id} 是 3 的倍数`);
     });
     assert.equal(g.items.filter(it => it.honey).length, lv.honey ?? 0, `第 ${i + 1} 关蜂蜜团子数`);
     assert.equal(g.items.filter(it => it.magnet).length, lv.magnets ?? 0, `第 ${i + 1} 关磁铁团子数`);
-    assert.equal(g.items.some(it => it.honey && it.magnet), false, '同一只不会两样都有');
+    assert.equal(g.items.filter(it => it.twinPair).length, lv.twinPairs ?? 0, `第 ${i + 1} 关双胞胎数`);
+    assert.equal(g.items.filter(it => it.morphId !== null).length, lv.morphs ?? 0, `第 ${i + 1} 关变脸团子数`);
+    assert.equal(
+      g.items.some(it => [it.honey, it.magnet, it.twinPair, it.morphId !== null].filter(Boolean).length > 1),
+      false,
+      '同一只最多带 1 个特殊标记',
+    );
   });
 });
 

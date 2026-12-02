@@ -695,6 +695,10 @@ export interface LevelDef {
   honey?: number;
   /** 磁铁团子只数：抓起时把池里最近的同款吸到浅水区 */
   magnets?: number;
+  /** 丝带双胞胎个数：池内单实体（半径 +4px、重量 ×1.35），入槽结算为 2 只同款 */
+  twinPairs?: number;
+  /** 变脸/害羞团子个数：基础 3 倍数池外额外红利位，定时切换两套形态 */
+  morphs?: number;
   /** 订单干扰：订单外的团子多 1 组，平时偏爱浅水区（槽位吃紧时仍以上浮辅助为准） */
   distract?: boolean;
   /** 本局生效的章节规则（由 buildLevel 按 LEVEL_RULES 填入；LEVELS 模板里不写） */
@@ -909,6 +913,8 @@ export function getLevelDef(idx: number): LevelDef {
   const stars = ch >= 3 ? 2 : 1;
   const honey = n >= 11 ? (isBoss ? 1 : 2) : 0;
   const magnets = n >= 41 && !isBoss ? 2 : 0;
+  const twinPairs = n >= 26 ? (isBoss ? 1 : 2) : 0;
+  const morphs = n >= 52 ? (isBoss ? 1 : isHard ? 1 : 2) : 0;
 
   const tips: Record<number, string> = {
     11: '蜂蜜团子会粘住旁边一只一起上来',
@@ -916,8 +922,10 @@ export function getLevelDef(idx: number): LevelDef {
     14: '寻宝关：把深水区的大礼盒钩上来，不占槽位',
     17: '连击关：7 秒内连着消除才算连击',
     22: '小心弹弹泡，钩子碰到会被弹回去',
+    26: '丝带双胞胎：一钩拉起两只同款团子',
     41: '磁铁团子：抓起时把同款吸上来',
     43: '订单外的团子爱往上游，别被骗了',
+    52: '变脸团子：会定时变身，钩中瞬间锁定形态',
   };
   const tip = tips[n] ?? (isBoss ? 'Boss 关：抓紧节奏突破强敌' : isBreather ? '喘口气：这关轻松一点' : undefined);
   const shared = {
@@ -926,6 +934,8 @@ export function getLevelDef(idx: number): LevelDef {
     stars,
     honey,
     magnets,
+    twinPairs,
+    morphs,
     ...(tip ? { tip } : {}),
   };
 
@@ -1068,6 +1078,14 @@ export class PondItem {
   honey = false;
   /** 磁铁团子：抓起时把池里最近的同款吸到浅水区 */
   magnet = false;
+  /** 丝带双胞胎：池中作为单实体（半径 +4px、重量 ×1.35），入槽结算为 2 只同款 */
+  twinPair = false;
+  /** 变脸/害羞团子：另一套伪装形态（null = 普通团子或已锁定形态） */
+  morphId: DollId | null = null;
+  /** 变脸计时器（秒） */
+  morphT = 0;
+  /** 变脸抖动预警（3.4s..4.0s 为 true） */
+  morphWarn = false;
   /** 闪光团子：这款在乐园里合到 3 级后才会出现，消除得分翻倍、带回 2 级团子 */
   shiny = false;
   /** 传送带：所在水道（-1 = 不在水道上，按原来的方式漫游） */
@@ -1099,6 +1117,9 @@ export class PondItem {
 
   /** 冰面滑动中 */
   get sliding(): boolean { return this.sx !== 0 || this.sy !== 0; }
+
+  /** 物品实际物理拉升重量（丝带双胞胎 ×1.35） */
+  get liftWeight(): number { return this.type.weight * (this.twinPair ? 1.35 : 1); }
 
   /** 是否为可全图漫游的团子（普通团子或万能团子） */
   isRoamer(): boolean {
@@ -1275,7 +1296,8 @@ export type SfxName = 'drop' | 'clamp' | 'grab' | 'miss' | 'deposit' | 'eliminat
   | 'tap' | 'coin' | 'power' | 'shuffle' | 'wand' | 'hammer' | 'rescue' | 'pairHint' | 'progressHit'
   | 'crisis' | 'feverOn' | 'feverOff' | 'clear' | 'stash' | 'unstash'
   | 'boing' | 'honey' | 'magnet' | 'piggy' | 'sticker' | 'gardenMerge' | 'gardenPlace' | 'gardenNo' | 'shiny'
-  | 'beltWarn' | 'iceKick' | 'iceClink' | 'iceBreak' | 'firefly' | 'twinSwap';
+  | 'beltWarn' | 'iceKick' | 'iceClink' | 'iceBreak' | 'firefly' | 'twinSwap'
+  | 'twinPair' | 'morph';
 
 /** 槽位消除时的单只团子 */
 export interface MergePoint { x: number; y: number; item: PondItem }
@@ -1429,6 +1451,8 @@ export class ClawGame {
   feverT = 0;
   /** 槽满危机时刻剩余秒数（> 0 时钩子与倒计时冻结） */
   crisisT = 0;
+  /** 是否处于槽满危机时刻 */
+  get crisis(): boolean { return this.crisisT > 0; }
   /** 达成目标后的庆祝收尾剩余秒数（> 0 时不再接受放钩） */
   clearT = 0;
   /** 本局是否触发了连败保护（加时、少一款团子） */
@@ -2476,7 +2500,7 @@ export class ClawGame {
 
     // 生成物品：位置随机采样 + 碰撞排斥（传送带关改为按水道排队，见 placeOnBelt）
     const P = CONFIG.pond;
-    const spawnOne = (typeId: ItemId, bandKey: string) => {
+    const spawnOne = (typeId: ItemId, bandKey: string): PondItem => {
       const [y0, y1] = SPAWN_BANDS[bandKey];
       const [r0, r1] = SIZE_RANGE[bandKey];
       const r = this.rand(r0, r1);
@@ -2487,7 +2511,9 @@ export class ClawGame {
         const overlap = this.items.some(it => dist2(x, y, it.ax, it.ay) < (r + it.r + 10) ** 2);
         return overlap ? null : [x, y];
       }, null) ?? [this.rand(P.x0 + r, P.x1 - r), this.rand(y0, y1)];
-      this.items.push(new PondItem(typeId, spot[0], spot[1], r, this.rng));
+      const item = new PondItem(typeId, spot[0], spot[1], r, this.rng);
+      this.items.push(item);
+      return item;
     };
     (Object.keys(lv.dolls) as DollId[]).forEach(typeId => {
       Array.from({ length: lv.dolls[typeId] ?? 0 }).forEach(() => spawnOne(typeId, ITEMS[typeId].rarity as string));
@@ -2499,10 +2525,45 @@ export class ClawGame {
       ['treasure', lv.goal.type === 'rescue' ? lv.goal.n : 0],
     ];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
-    // 蜂蜜 / 磁铁是团子身上的属性：从普通团子里随机挑，同一只不会两样都有
+    // 蜂蜜 / 磁铁 / 丝带双胞胎 / 变脸互相排斥（单只最多带 1 个特殊标记）
     const plain = shuffled(this.items.filter(it => it.type.kind === 'doll'), this.rng);
     plain.slice(0, lv.honey ?? 0).forEach(it => { it.honey = true; });
     plain.slice(lv.honey ?? 0, (lv.honey ?? 0) + (lv.magnets ?? 0)).forEach(it => { it.magnet = true; });
+    // 丝带双胞胎：将同款未带特殊标记的每 2 只合并为 1 只 twinPair（半径 +4px），守恒保持基础池 3 的倍数
+    const twinGoal = lv.twinPairs ?? 0;
+    if (twinGoal > 0) {
+      const order = shuffled(DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) >= 2), this.rng);
+      let made = 0;
+      let guard = 0;
+      while (made < twinGoal && guard++ < 20) {
+        const avail = order.filter(id =>
+          this.items.filter(it => it.typeId === id && !it.honey && !it.magnet && !it.twinPair).length >= 2);
+        if (avail.length === 0) break;
+        const freshKind = avail.find(id => !this.items.some(it => it.typeId === id && it.twinPair));
+        const pickId = freshKind ?? avail[Math.floor(this.rng() * avail.length)];
+        const pair = this.items.filter(it => it.typeId === pickId && !it.honey && !it.magnet && !it.twinPair).slice(0, 2);
+        if (pair.length < 2) break;
+        const [keep, drop] = pair;
+        keep.twinPair = true;
+        keep.r += 4;
+        keep.ax = Math.max(P.x0 + keep.r + 4, Math.min(P.x1 - keep.r - 4, keep.ax));
+        keep.ay = Math.max(P.y0 + keep.r + 4, Math.min(P.y1 - keep.r - 4, keep.ay));
+        keep.x = keep.ax; keep.y = keep.ay;
+        this.items = this.items.filter(it => it !== drop);
+        made++;
+      }
+    }
+    // 变脸团子：作为基础 3 倍数池外的纯额外红利位追加，挑 2 款本局出场款作为主/副形态
+    const morphGoal = lv.morphs ?? 0;
+    const activeKinds = DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) > 0);
+    if (morphGoal > 0 && activeKinds.length >= 2) {
+      for (let k = 0; k < morphGoal; k++) {
+        const [primary, secondary] = shuffled(activeKinds, this.rng).slice(0, 2);
+        const it = spawnOne(primary, ITEMS[primary].rarity as string);
+        it.morphId = secondary;
+        it.morphT = k === 0 ? 0 : this.rand(1.0, 2.0);
+      }
+    }
     this.markShiny();
     if (this.beltLanes.length) this.placeOnBelt();
     this.markFrozen();
@@ -2567,7 +2628,7 @@ export class ClawGame {
     this.shinyIds = [];
     if (this.daily) return;
     DOLL_IDS.filter(id => this.shinyUnlocked(id)).forEach(id => {
-      const mates = this.items.filter(it => it.typeId === id);
+      const mates = this.items.filter(it => it.typeId === id && !it.twinPair && it.morphId === null);
       const groups = Array.from({ length: Math.floor(mates.length / 3) }, (_, k) => mates.slice(k * 3, k * 3 + 3));
       const hit = groups.filter(() => this.baseRng() < GARDEN.shinyChance);
       hit.forEach(g => g.forEach(it => { it.shiny = true; }));
@@ -2698,10 +2759,12 @@ export class ClawGame {
   private markFrozen(): void {
     const ice = this.rule('ice');
     if (!ice?.boss) return;
-    const kinds = DOLL_IDS.filter(id => this.items.filter(it => it.typeId === id).length >= 3);
+    const kinds = DOLL_IDS.filter(id =>
+      this.items.filter(it => it.typeId === id && it.morphId === null && !it.twinPair).length >= 3);
     const id = kinds[Math.floor(this.rng() * kinds.length)];
     if (!id) return;
-    this.items.filter(it => it.typeId === id).slice(0, RULE_CFG.ice.frozen).forEach(it => { it.frozen = true; });
+    this.items.filter(it => it.typeId === id && it.morphId === null && !it.twinPair)
+      .slice(0, RULE_CFG.ice.frozen).forEach(it => { it.frozen = true; });
   }
 
   /** 冰面：碎冰（钩子碰到 / 被滑过来的东西撞到 / 清障锤） */
@@ -2732,7 +2795,7 @@ export class ClawGame {
         if (it.frozen) { this.breakIce(it); return; }
         // 往远离钩子的一侧推，稍微带一点往下
         const dir = Math.sign(it.x - c.x) || (this.rng() < 0.5 ? -1 : 1);
-        const spd = kick / it.type.weight;
+        const spd = kick / it.liftWeight;
         it.sx = dir * spd;
         it.sy = spd * 0.18;
         it.pauseT = 0;
@@ -2767,7 +2830,7 @@ export class ClawGame {
     if (hit.frozen) {
       this.breakIce(hit);
     } else {
-      const k = RULE_CFG.ice.transfer / hit.type.weight;
+      const k = RULE_CFG.ice.transfer / hit.liftWeight;
       hit.sx += it.sx * k; hit.sy += it.sy * k;
       hit.pauseT = 0;
     }
@@ -3110,28 +3173,66 @@ export class ClawGame {
     return true;
   }
 
-  /** 规划魔法棒可凑齐的一组消除（优先补全槽内数量最多的款，否则取池中最多的款；优先挑未冰封的团子） */
-  private wandPlan(): { id: DollId; trayIdxs: number[]; pondItems: PondItem[] } | null {
+  /** 从已排序的候选实体中挑出目标只数的凑三素材（优先不拆分双胞胎；仅缺 1 只或只有双胞胎时返回待拆对象） */
+  private pickPondUnits(candidates: PondItem[], target: number): { items: PondItem[]; split: PondItem | null } {
+    const singles = candidates.filter(it => !it.twinPair);
+    const twins = candidates.filter(it => it.twinPair);
+    if (target === 1) {
+      if (singles.length >= 1) return { items: [singles[0]], split: null };
+      if (twins.length >= 1) return { items: [], split: twins[0] };
+      return { items: [], split: null };
+    }
+    if (target === 2) {
+      if (singles.length >= 2) return { items: singles.slice(0, 2), split: null };
+      if (twins.length >= 1) return { items: [twins[0]], split: null };
+      if (singles.length >= 1) return { items: [singles[0]], split: null };
+      return { items: [], split: null };
+    }
+    if (singles.length >= 3) return { items: singles.slice(0, 3), split: null };
+    if (singles.length >= 1 && twins.length >= 1) return { items: [singles[0], twins[0]], split: null };
+    if (twins.length >= 2) return { items: [twins[0]], split: twins[1] };
+    if (twins.length === 1) return { items: [twins[0]], split: null };
+    return { items: singles.slice(0, 2), split: null };
+  }
+
+  /** 拆分池中的丝带双胞胎：原实体解结变为普通单体留在池塘，返回分离出的 1 只单体用于消除 */
+  private splitTwin(pair: PondItem): PondItem {
+    pair.twinPair = false;
+    pair.r = Math.max(12, pair.r - 4);
+    const single = new PondItem(pair.typeId, pair.x, pair.y, pair.r, this.rng);
+    single.shiny = pair.shiny;
+    return single;
+  }
+
+  /** 规划魔法棒可凑齐的一组消除（忽略未锁定变脸团子；优先补全槽内数量最多的款，支持拆分双胞胎；优先未冰封） */
+  private wandPlan(): { id: DollId; trayIdxs: number[]; pondItems: PondItem[]; splitItem: PondItem | null } | null {
     const trayIdxsOf = (id: DollId) => this.tray.map((it, i) => (it && it.typeId === id ? i : -1)).filter(i => i >= 0);
     const pondSorted = (id: DollId) => this.items
-      .filter(it => it.state === 'pond' && it.typeId === id)
-      .sort((a, b) => Number(a.frozen) - Number(b.frozen) || a.y - b.y);
+      .filter(it => it.state === 'pond' && it.typeId === id && it.morphId === null)
+      .sort((a, b) => Number(a.frozen) - Number(b.frozen) || Number(a.twinPair) - Number(b.twinPair) || a.y - b.y);
+    const pondUnits = (pond: PondItem[]) => pond.reduce((s, it) => s + (it.twinPair ? 2 : 1), 0);
     const trayOrder = [...DOLL_IDS]
       .map(id => ({ id, idxs: trayIdxsOf(id), ord: DOLL_IDS.indexOf(id) }))
       .filter(x => x.idxs.length > 0)
       .sort((a, b) => b.idxs.length - a.idxs.length || a.ord - b.ord);
     const trayMatch = trayOrder
       .map(e => ({ id: e.id, trayIdxs: e.idxs.slice(0, 3), pond: pondSorted(e.id) }))
-      .find(x => x.pond.length >= 3 - x.trayIdxs.length);
+      .find(x => pondUnits(x.pond) >= 3 - x.trayIdxs.length);
     if (trayMatch) {
       const need = 3 - trayMatch.trayIdxs.length;
-      return { id: trayMatch.id, trayIdxs: trayMatch.trayIdxs, pondItems: trayMatch.pond.slice(0, need) };
+      const pick = this.pickPondUnits(trayMatch.pond, need);
+      return { id: trayMatch.id, trayIdxs: trayMatch.trayIdxs, pondItems: pick.items, splitItem: pick.split };
     }
     const pondMatch = [...DOLL_IDS]
-      .map(id => ({ id, pond: pondSorted(id), ord: DOLL_IDS.indexOf(id) }))
-      .sort((a, b) => b.pond.length - a.pond.length || a.ord - b.ord)
-      .find(x => x.pond.length >= 3);
-    return pondMatch ? { id: pondMatch.id, trayIdxs: [], pondItems: pondMatch.pond.slice(0, 3) } : null;
+      .map(id => {
+        const pond = pondSorted(id);
+        return { id, pond, units: pondUnits(pond), ord: DOLL_IDS.indexOf(id) };
+      })
+      .sort((a, b) => b.units - a.units || a.ord - b.ord)
+      .find(x => x.units >= 3);
+    if (!pondMatch) return null;
+    const pick = this.pickPondUnits(pondMatch.pond, 3);
+    return { id: pondMatch.id, trayIdxs: [], pondItems: pick.items, splitItem: pick.split };
   }
 
   /** 使用局内道具（play 场景可用；满槽失败时可用魔法棒直接消一组救场） */
@@ -3148,7 +3249,7 @@ export class ClawGame {
       this.emit({ type: 'toast', text: '道具不够了' });
       return false;
     }
-    let plan: { id: DollId; trayIdxs: number[]; pondItems: PondItem[] } | null = null;
+    let plan: { id: DollId; trayIdxs: number[]; pondItems: PondItem[]; splitItem: PondItem | null } | null = null;
     if (id === 'power') {
       if (this.powerLeft > 0) {
         this.emit({ type: 'toast', text: '强力抓生效中' });
@@ -3234,9 +3335,11 @@ export class ClawGame {
     } else if (id === 'undo') {
       this.stashFront();
     } else if (id === 'wand' && plan) {
-      // 若池中只剩冰封团子，魔法棒先替它碎冰再吸拢消除
+      // 若池中只剩冰封团子，魔法棒先替它碎冰再吸拢消除；若需拆分双胞胎，原实体留池变单体
       plan.pondItems.forEach(it => { if (it.frozen) this.breakIce(it); });
-      this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, plan.pondItems, 'wand');
+      if (plan.splitItem?.frozen) this.breakIce(plan.splitItem);
+      const extra = [...plan.pondItems, ...(plan.splitItem ? [this.splitTwin(plan.splitItem)] : [])];
+      this.eliminate(plan.trayIdxs, ITEMS[plan.id].score ?? 0, extra, 'wand');
       this.sfx('wand');
     } else if (id === 'hammer') {
       const obstacles = this.items.filter(it => it.state === 'pond' && ClawGame.isObstacle(it));
@@ -3418,20 +3521,19 @@ export class ClawGame {
       return score;
     };
     const pullOrphans = (id: DollId, count: number): PondItem[] => {
-      const others = this.items.filter(it => it.typeId === id && it.state !== 'gone' && it.state !== 'tray');
-      if (others.length % 3 !== count) return [];
       const order: Record<string, number> = { pond: 0, moving: 1, falling: 2, stash: 3 };
-      const picked = [...others]
-        .filter(it => it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash')
-        .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9))
-        .slice(0, count);
-      picked.forEach(it => {
+      const others = this.items
+        .filter(it => it.typeId === id && it.morphId === null
+          && (it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash'))
+        .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
+      const pick = this.pickPondUnits(others, count);
+      pick.items.forEach(it => {
         if (it.state === 'stash') {
           const si = this.stash.indexOf(it);
           if (si >= 0) this.stash[si] = null;
         }
       });
-      return picked;
+      return [...pick.items, ...(pick.split ? [this.splitTwin(pick.split)] : [])];
     };
     let groups = 0;
     let again = true;
@@ -3598,6 +3700,10 @@ export class ClawGame {
       this.bounceOff(claw, it);
       return;
     }
+    if (it.morphId !== null) {
+      it.morphId = null;
+      it.morphWarn = false;
+    }
     if (it.magnet) this.magnetPull(it);
     claw.state = 'CLOSE'; claw.closeT = 0;
     claw.grabbed = it; it.state = 'hooked';
@@ -3651,6 +3757,10 @@ export class ClawGame {
       .sort((a, b) => dist2(a.x, a.y, it.x, it.y) - dist2(b.x, b.y, it.x, it.y))[0];
     if (!near) return null;
     near.state = 'hooked';
+    if (near.morphId !== null) {
+      near.morphId = null;
+      near.morphWarn = false;
+    }
     this.emit({ type: 'burst', preset: 'honey', x: (near.x + it.x) / 2, y: (near.y + it.y) / 2 });
     this.sfx('honey');
     return near;
@@ -3744,13 +3854,69 @@ export class ClawGame {
       return;
     }
     // 选空格时排除已有团子正在飞去的格子；优先落到槽里同款团子相邻空位，视觉更整齐
+    const pickSlot = (id: ItemId, exclude: number[] = []): number => {
+      const flying = [...this.items.filter(x => x.state === 'deliver').map(x => x.slotIdx), ...exclude];
+      const free = this.tray
+        .map((s, i) => (s === null && flying.indexOf(i) < 0 ? i : -1))
+        .filter(i => i >= 0);
+      const adjacent = free.find(i =>
+        (i > 0 && (this.tray[i - 1]?.typeId === id || exclude.includes(i - 1)))
+        || (i + 1 < CONFIG.traySlots && (this.tray[i + 1]?.typeId === id || exclude.includes(i + 1))));
+      return adjacent ?? free[0] ?? -1;
+    };
     const flying = this.items.filter(x => x.state === 'deliver').map(x => x.slotIdx);
     const freeSlots = this.tray
       .map((s, i) => (s === null && flying.indexOf(i) < 0 ? i : -1))
       .filter(i => i >= 0);
-    const adjacent = freeSlots.find(i =>
-      (i > 0 && this.tray[i - 1]?.typeId === it.typeId) || (i + 1 < CONFIG.traySlots && this.tray[i + 1]?.typeId === it.typeId));
-    const slotIdx = adjacent ?? freeSlots[0] ?? -1;
+    if (it.twinPair) {
+      if (freeSlots.length === 0) {
+        it.state = 'falling';
+        it.vx = this.rand(-90, 90);
+        it.vy = -50;
+        return;
+      }
+      it.twinPair = false;
+      it.r = Math.max(12, it.r - 4);
+      const twin2 = new PondItem(it.typeId, it.x, it.y, it.r, this.rng);
+      twin2.shiny = it.shiny;
+      this.sfx('twinPair');
+      if (freeSlots.length === 1) {
+        const sameIdx = this.tray.findIndex(s => s?.typeId === it.typeId);
+        const wildIdx = sameIdx >= 0 ? -1 : this.tray.findIndex(s => s?.typeId === 'wild');
+        const matchIdx = sameIdx >= 0 ? sameIdx : wildIdx;
+        if (matchIdx >= 0) {
+          it.x -= 8;
+          twin2.x += 8;
+          this.eliminate([matchIdx], ITEMS[it.typeId].score ?? 0, [it, twin2]);
+          if (this.crisisT > 0 && this.tray.filter(Boolean).length < CONFIG.traySlots) {
+            this.crisisT = 0;
+            this.emit({ type: 'crisis', on: false });
+            this.sfx('rescue');
+          }
+          this.refreshAssist();
+          return;
+        }
+        const slotIdx = freeSlots[0];
+        it.state = 'deliver';
+        it.dt = 0; it.fromX = it.x; it.fromY = it.y; it.slotIdx = slotIdx;
+        twin2.state = 'falling';
+        twin2.vx = this.rand(-90, 90);
+        twin2.vy = -50;
+        this.items.push(twin2);
+        this.sfx('deposit');
+        return;
+      }
+      this.items.push(twin2);
+      const slot1 = pickSlot(it.typeId);
+      const slot2 = pickSlot(it.typeId, [slot1]);
+      it.state = 'deliver';
+      it.dt = 0; it.fromX = it.x - 8; it.fromY = it.y; it.slotIdx = slot1;
+      twin2.state = 'deliver';
+      twin2.dt = 0; twin2.fromX = it.x + 8; twin2.fromY = it.y; twin2.slotIdx = slot2;
+      this.sfx('deposit');
+      return;
+    }
+    const slotIdx = pickSlot(it.typeId);
     if (slotIdx < 0) {   // 没有可用格子：掉回池塘（不销毁，保持每款数量是 3 的倍数）
       it.state = 'falling';
       it.vx = this.rand(-90, 90);
@@ -3963,7 +4129,7 @@ export class ClawGame {
           claw.state = 'RISE';
           claw.vy = 0;   // 抓着东西从静止起步，像被拽住一下
           this.sfx('grab');
-          const liftWeight = (it ? it.type.weight : 1) + (claw.buddy ? claw.buddy.type.weight * CONFIG.honeyWeight : 0);
+          const liftWeight = (it ? it.liftWeight : 1) + (claw.buddy ? claw.buddy.liftWeight * CONFIG.honeyWeight : 0);
           this.buzz(Math.min(35, Math.round(10 + liftWeight * 10)));
           this.shake = Math.max(this.shake, Math.min(6, 3 + liftWeight));
         }
@@ -3972,7 +4138,7 @@ export class ClawGame {
       case 'RISE': {
         // 蜂蜜粘上来的那只按比例算进重量
         const w = claw.powered ? 1
-          : (claw.grabbed ? claw.grabbed.type.weight : 1) + (claw.buddy ? claw.buddy.type.weight * CONFIG.honeyWeight : 0);
+          : (claw.grabbed ? claw.grabbed.liftWeight : 1) + (claw.buddy ? claw.buddy.liftWeight * CONFIG.honeyWeight : 0);
         // 即将滑落：减速到 30% 并颤抖
         claw.tremble = claw.slipAtY !== null && claw.y - claw.slipAtY < 50;
         const speedMult = (claw.powered ? CONFIG.powerRiseMult : 1) * (claw.tremble ? 0.3 : 1) * feverSpeed;
@@ -4058,6 +4224,21 @@ export class ClawGame {
           if (flow !== 0) it.ax = Math.max(P.x0 + it.r + 4, Math.min(P.x1 - it.r - 4, it.ax + flow));
           const bump = it.roam(dt, this.pondT, P, turnMul);
           if (bump) this.emit({ type: 'wallBump', item: it, ...bump });
+        }
+        if (it.morphId !== null) {
+          it.morphT += dt;
+          if (it.morphT + 1e-9 >= 4.0) {
+            it.morphT = Math.max(0, it.morphT - 4.0);
+            const prev = it.typeId as DollId;
+            it.typeId = it.morphId;
+            it.morphId = prev;
+            it.type = ITEMS[it.typeId];
+            it.morphWarn = it.morphT + 1e-9 >= 3.4;
+            this.sfx('morph');
+            this.refreshAssist();
+          } else {
+            it.morphWarn = it.morphT + 1e-9 >= 3.4;
+          }
         }
       }
       else if (it.state === 'deliver') {
