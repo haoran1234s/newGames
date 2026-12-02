@@ -9,3 +9,13 @@ claw-machine-demo/test/shots/
 Thumbs.db
 .DS_Store
 
+
+# 团子 IP 原始大图（186MB，仅本地保留）
+团子IP/
+
+# 本机 AI 工具配置
+.claude/
+.agents/
+
+# cocos-port 临时调试文件
+cocos-port/tools/.*

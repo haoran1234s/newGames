@@ -27,14 +27,57 @@ export const PAL = {
   gold: '#FFD873', goldDeep: '#E5A82B',
 } as const;
 
-/** 连击手账夸奖印章配置（高对比可可字压高光底） */
-export interface PraiseTier { minCombo: number; label: string; bg: string; tilt: number }
+/**
+ * 手账夸奖印章：每次消除都盖一个（高对比可可字压高光底），中文主字 + 英文小字
+ *  - labels / en 一一对应，随机抽一条且不和上一次重复
+ *  - sound：盖章音（audio.ts 的 SoundName）及档位参数；voice：鼓励人声文件名（resources/audio）
+ *  - small：小号印章（单次消除用，停留更短，不抢画面）
+ */
+export interface PraiseStyle {
+  labels: string[];
+  en: string[];
+  bg: string;
+  tilt: number;
+  /** 盖章音名与档位（null 表示不播，例如狂热 / 过关已有专属音效） */
+  sound: { name: 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew'; arg?: number } | null;
+  /** 鼓励人声文件名（与 labels 一一对应；条数少于 labels 时循环取） */
+  voice: string[];
+  small?: boolean;
+  /** 印章停留秒数 */
+  dur: number;
+}
+
+/** 连击档位印章（按连击数从高到低匹配，T1 为单次消除） */
+export interface PraiseTier extends PraiseStyle { minCombo: number }
 export const PRAISE_TIERS: PraiseTier[] = [
-  { minCombo: 5, label: '团子大师！', bg: PAL.lavender, tilt: -0.05 },
-  { minCombo: 4, label: '超神啦！',   bg: PAL.berry,    tilt: 0.05 },
-  { minCombo: 3, label: '绝绝子！',   bg: PAL.gold,     tilt: -0.04 },
-  { minCombo: 2, label: '好棒！',     bg: PAL.butter,   tilt: 0.04 },
+  { minCombo: 5, labels: ['团子大师！', '无敌啦！'], en: ['UNBELIEVABLE!', 'UNSTOPPABLE!'], voice: ['unbelievable', 'unstoppable'],
+    bg: PAL.lavender, tilt: -0.05, sound: { name: 'praise', arg: 5 }, dur: 1.15 },
+  { minCombo: 4, labels: ['超神啦！', '太秀了！'], en: ['AMAZING!', 'AWESOME!'], voice: ['amazing', 'awesome'],
+    bg: PAL.berry, tilt: 0.05, sound: { name: 'praise', arg: 4 }, dur: 1.1 },
+  { minCombo: 3, labels: ['绝绝子！', '太强了！'], en: ['EXCELLENT!', 'FANTASTIC!'], voice: ['excellent', 'fantastic'],
+    bg: PAL.gold, tilt: -0.04, sound: { name: 'praise', arg: 3 }, dur: 1.05 },
+  { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: ['great', 'wonderful'],
+    bg: PAL.butter, tilt: 0.04, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
+  { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: ['good', 'nice', 'cool'],
+    bg: PAL.paper, tilt: 0.03, sound: { name: 'praise', arg: 1 }, small: true, dur: 0.75 },
 ];
+
+/** 特殊时刻印章（优先于连击档位，见 renderer 的 pickPraise） */
+export type PraiseSpecial = 'rescue' | 'shiny' | 'golden' | 'wand' | 'first' | 'fever' | 'clear' | 'clutch';
+export const PRAISE_SPECIAL: Record<PraiseSpecial, PraiseStyle> = {
+  rescue: { labels: ['好险！救回来了'], en: ['PHEW!'], voice: ['phew'], bg: PAL.mintSpark, tilt: -0.04, sound: { name: 'praisePhew' }, dur: 1.2 },
+  shiny:  { labels: ['闪闪发光！'], en: ['SHINY!'], voice: ['shiny'], bg: PAL.gold, tilt: 0.04, sound: { name: 'praiseShiny' }, dur: 1.15 },
+  golden: { labels: ['金色时刻！'], en: ['GOLDEN!'], voice: ['golden'], bg: PAL.gold, tilt: -0.04, sound: { name: 'praise', arg: 3 }, dur: 1.05 },
+  wand:   { labels: ['魔法生效！'], en: ['MAGIC!'], voice: ['magic'], bg: PAL.lavender, tilt: 0.04, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
+  first:  { labels: ['开门红！'], en: ['NICE START!'], voice: ['nicestart'], bg: PAL.coral, tilt: -0.03, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
+  // 狂热 / 过关已有 feverOn / clear 专属音效，印章只配人声
+  fever:  { labels: ['狂热时刻！'], en: ['FEVER TIME!'], voice: ['fever'], bg: PAL.gold, tilt: -0.04, sound: null, dur: 1.25 },
+  clear:  { labels: ['目标达成！'], en: ['WELL DONE!'], voice: ['welldone'], bg: PAL.mintSpark, tilt: 0.04, sound: null, dur: 1.3 },
+  clutch: { labels: ['压哨过关！'], en: ['JUST IN TIME!'], voice: ['justintime'], bg: PAL.coral, tilt: 0.04, sound: { name: 'praiseClutch' }, dur: 1.4 },
+};
+
+/** 过关时剩余秒数不超过该值算「压哨过关」 */
+export const CLUTCH_SEC = 10;
 
 /** 纸屑配色 */
 export const CONFETTI = ['#FF7A8A', '#FFE7A8', '#BFE6DF', '#CDBCF2', '#FFFFFF', '#FFC9A8'];

@@ -6,6 +6,7 @@ import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, G
 import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
+import { CocosClipPlayer } from './clip-audio';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
@@ -81,6 +82,10 @@ export class GameView extends Component {
       let renderer: Renderer | null = null;
       const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
       renderer = new Renderer(ctx, game, storage);
+      // 音效文件后台加载，不挡开局；加载完成前有合成兜底（小游戏上则暂时静默）
+      const clips = new CocosClipPlayer(this.node);
+      const sfx = renderer.sfx;
+      void clips.load().then(() => sfx.useClips(clips));
       this.game = game;
       this.renderer = renderer;
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）

@@ -1,7 +1,10 @@
 {
-  "name": "tuanzi-laolao",
+  "name": "tuanzi-zhuazhua",
   "creator": {
     "version": "3.8.8"
   },
-  "uuid": "67f04024-3ca6-4239-b5fc-780db679e21b"
+  "uuid": "67f04024-3ca6-4239-b5fc-780db679e21b",
+  "devDependencies": {
+    "lamejs": "^1.2.1"
+  }
 }

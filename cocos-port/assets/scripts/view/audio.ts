@@ -1,16 +1,51 @@
 /**
- * 音效引擎：开心消消乐级多汁 WebAudio 合成（零外部音频依赖，无 BGM）
+ * 音效引擎：音频文件优先，WebAudio 合成兜底（无 BGM）
+ *  - 音频文件：tools/export-sfx.js 把下面的合成音离线渲染成 mp3（resources/audio/），由 ClipPlayer 播放，
+ *    微信 / 抖音小游戏没有浏览器 AudioContext，只能走这条路；已导出的音效（消除、夸奖、人声）优先播文件
+ *  - 合成兜底：没有对应文件（或文件还没加载完）时用 WebAudio 现场合成，小游戏上没有 WebAudio 则静默
  *  - 母带管线：masterGain → DynamicsCompressorNode（防爆音/破音）→ destination
  *  - 乐器原语：马林巴（弯音木槌+木质泛音）、水晶风铃（高八度泛音+柔长尾音）、滤波噪声（水花/礼花/碎石）
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
- *  - 静音管理：支持持久化至 storage（键 tt_muted），小游戏无 WebAudio 时安全静默
+ *  - 静音管理：支持持久化至 storage（键 tt_muted）
  */
 import type { KVStorage, SfxName } from '../core/game-core';
 
 type AudioCtor = new () => AudioContext;
 
-/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
-export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke';
+/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数）+ 夸奖印章音 */
+export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke'
+  | 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew';
+
+/** 音频文件播放器（由 Cocos 层实现，audio.ts 不依赖 cc，方便离线导出工具直接复用合成代码） */
+export interface ClipPlayer {
+  /** 是否已加载该音频文件 */
+  has(key: string): boolean;
+  /** 播放一次（可与其他音效叠加），volume ∈ [0, 1] */
+  play(key: string, volume: number): void;
+}
+
+/** 消除音按连击导出的档数（与 PENTA 阶数一致；狂热会 +2，超过的按最高档播） */
+export const ELIM_CLIP_TIERS = 10;
+/** 夸奖印章音档数（T1 单消 ~ T5 五连以上） */
+export const PRAISE_CLIP_TIERS = 5;
+/** 人声播放音量（人声文件已归一化，比音效响，压一档） */
+const VOICE_VOL = 0.6;
+
+/**
+ * 音效名 + 参数 → 音频文件名（与 tools/export-sfx.js 的导出清单一致）
+ * 没有档位的音效直接用音效名，后续迁移其余音效时只需导出同名文件
+ */
+export function clipKeyOf(name: SoundName, arg = 0): string {
+  const tier = (n: number) => Math.max(1, Math.min(n, Math.round(arg) || 1));
+  switch (name) {
+    case 'eliminate': return `elim_${tier(ELIM_CLIP_TIERS)}`;
+    case 'praise': return `praise_${tier(PRAISE_CLIP_TIERS)}`;
+    case 'praiseShiny': return 'praise_shiny';
+    case 'praiseClutch': return 'praise_clutch';
+    case 'praisePhew': return 'praise_phew';
+    default: return name;
+  }
+}
 
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
@@ -45,19 +80,28 @@ export interface Note { f: number; dur: number; type: OscillatorType; vol: numbe
 
 /** WebAudio 合成播放器（环境不支持时静默） */
 export class Sfx {
-  private ac: AudioContext | null = null;
+  private ac: BaseAudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private storage?: KVStorage;
+  /** 音频文件播放器（Cocos 层加载完 resources/audio 后注入） */
+  private clips: ClipPlayer | null = null;
+  /** 是否离线导出模式（不需要 resume，也不走音频文件） */
+  private readonly offline: boolean;
   muted = false;
 
-  constructor(storage?: KVStorage) {
+  /**
+   * @param storage 静音状态持久化存储
+   * @param offlineCtx 离线渲染上下文（仅 tools/export-sfx.js 导出音频文件时传入，游戏内不传）
+   */
+  constructor(storage?: KVStorage, offlineCtx?: BaseAudioContext) {
     this.storage = storage;
     this.muted = this.readMuted();
+    this.offline = !!offlineCtx;
     const g = globalThis as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
     const Ctor = g.AudioContext ?? g.webkitAudioContext;
     try {
-      this.ac = Ctor ? new Ctor() : null;
+      this.ac = offlineCtx ?? (Ctor ? new Ctor() : null);
       if (this.ac) {
         const master = this.ac.createGain();
         master.gain.value = 0.85;
@@ -104,7 +148,13 @@ export class Sfx {
 
   /** 浏览器要求用户交互后才能出声：在首次点击时调用 */
   resume(): void {
-    if (this.ac?.state === 'suspended') void this.ac.resume?.();
+    const ac = this.ac as AudioContext | null;
+    if (!this.offline && ac?.state === 'suspended') void ac.resume?.();
+  }
+
+  /** 注入音频文件播放器：之后有对应文件的音效优先播文件 */
+  useClips(player: ClipPlayer): void {
+    this.clips = player;
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -203,7 +253,26 @@ export class Sfx {
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
-    if (this.muted || !this.ac || !this.master) return;
+    if (this.muted) return;
+    // 有导出的音频文件就播文件（小游戏只能走这条），文件不带声像
+    const key = clipKeyOf(name, arg);
+    if (!this.offline && this.clips?.has(key)) {
+      this.clips.play(key, 1);
+      return;
+    }
+    this.synth(name, arg, pan);
+  }
+
+  /** 播放鼓励人声（只有音频文件 v_<key>.mp3，没有合成兜底；加前缀避免和同名音效如 shiny 撞名） */
+  voice(key: string): void {
+    const file = `v_${key}`;
+    if (this.muted || !this.clips?.has(file)) return;
+    this.clips.play(file, VOICE_VOL);
+  }
+
+  /** WebAudio 现场合成（离线导出工具也调用这里渲染音频文件） */
+  synth(name: SoundName, arg = 0, pan = 0): void {
+    if (!this.ac || !this.master) return;
     this.resume();
     switch (name) {
       case 'tap':
@@ -274,6 +343,57 @@ export class Sfx {
         }
         break;
       }
+      case 'praise': {
+        // 夸奖印章落下：arg = 档位 1~5，档位越高音越多、越亮、声像越开
+        const t = Math.max(1, Math.min(PRAISE_CLIP_TIERS, arg || 1));
+        // 每档一段上行旋律（PENTA 下标），最后一个音带风铃泛音
+        const lines = [[5, 7], [4, 6, 8], [3, 5, 7, 9], [2, 4, 6, 8, 9], [0, 4, 2, 6, 4, 9]];
+        const line = lines[t - 1];
+        const gap = t >= 5 ? 0.075 : 0.065;
+        line.forEach((k, i) => {
+          const last = i === line.length - 1;
+          const p = t >= 4 ? (i % 2 ? 0.3 : -0.3) : (i - (line.length - 1) / 2) * 0.15;
+          this.marimba(PENTA[k], i * gap, last ? 0.2 : 0.16, p, last || t >= 3);
+        });
+        const end = line.length * gap;
+        // T2 起：尾音铃声
+        if (t >= 2) this.tone({ f0: PENTA[Math.min(9, line[line.length - 1])] * 2, dur: 0.45, type: 'sine', vol: 0.09, when: end, attack: 0.006 });
+        // T3 起：同时敲一个大三和弦 + 彩带脆响
+        if (t >= 3) {
+          [523.25, 659.25, 783.99].forEach((f, i) => this.marimba(f * 2, end, 0.1, (i - 1) * 0.25, true));
+          this.noise({ dur: 0.18, vol: 0.07, when: end, filterType: 'highpass', f0: 2800, q: 0.9 });
+        }
+        // T4 起：高音风铃瀑布左右散开
+        if (t >= 4) {
+          [9, 8, 7, 6].forEach((k, i) =>
+            this.tone({ f0: PENTA[k] * 2, dur: 0.3, type: 'sine', vol: 0.06, when: end + 0.05 + i * 0.05, pan: i % 2 ? 0.4 : -0.4 }));
+        }
+        // T5：欢呼气浪 + 一记底鼓
+        if (t >= 5) {
+          this.noise({ dur: 0.4, vol: 0.07, when: 0.02, filterType: 'bandpass', f0: 600, f1: 5000, q: 1.1 });
+          this.tone({ f0: 120, f1: 55, dur: 0.2, type: 'sine', vol: 0.18, when: end, attack: 0.004 });
+        }
+        break;
+      }
+      case 'praiseShiny':
+        // 闪光：高音风铃串（两层错开，左右交替）
+        [1046.5, 1318.51, 1567.98, 2093, 2637].forEach((f, i) => {
+          this.tone({ f0: f, dur: 0.5, type: 'sine', vol: 0.08, when: i * 0.05, attack: 0.004, pan: i % 2 ? 0.35 : -0.35 });
+          this.tone({ f0: f * 1.5, dur: 0.3, type: 'sine', vol: 0.035, when: i * 0.05 + 0.02, attack: 0.004 });
+        });
+        break;
+      case 'praiseClutch':
+        // 压哨绝杀：两记鼓点 + 饱满和弦
+        [0, 0.11].forEach(w => this.tone({ f0: 140, f1: 60, dur: 0.16, type: 'sine', vol: 0.2, when: w, attack: 0.003 }));
+        this.noise({ dur: 0.06, vol: 0.06, when: 0.11, filterType: 'highpass', f0: 3000 });
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.marimba(f, 0.22 + i * 0.02, 0.16, (i - 1.5) * 0.2, true));
+        break;
+      case 'praisePhew':
+        // 好险：先往下滑（吓一跳）再往上扬（松口气）
+        this.tone({ f0: 880, f1: 440, dur: 0.22, type: 'triangle', vol: 0.09, attack: 0.006, filterType: 'lowpass', filterFreq: 2400 });
+        this.tone({ f0: 440, f1: 1046.5, dur: 0.3, type: 'sine', vol: 0.12, when: 0.2, attack: 0.01 });
+        this.marimba(1318.51, 0.48, 0.15, 0, true);
+        break;
       case 'progressHit': {
         const f = PENTA[Math.min(5 + (arg || 0), PENTA.length - 1)];
         this.tone({ f0: f, dur: 0.16, type: 'sine', vol: 0.10, attack: 0.004, pan: -0.1 });

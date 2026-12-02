@@ -1,5 +1,5 @@
 /**
- * 团子捞捞乐 · 玩法核心（与渲染无关）
+ * 团子抓抓乐 · 玩法核心（与渲染无关）
  *
  * 从 claw-machine-demo/index.html 原样移植的游戏逻辑：钩子状态机、7 格槽位凑三消除、
  * 障碍物/道具、闯关目标与进度存储。不依赖 Cocos（不 import 'cc'），因此：
@@ -1024,7 +1024,8 @@ export type GameEvent =
   | { type: 'text'; style: 'score' | 'scoreBig' | 'combo' | 'rock' | 'time' | 'boom'; x: number; y: number; text: string }
   | { type: 'hookHit'; item: PondItem }
   | { type: 'slotKick'; idx: number }
-  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean; golden?: boolean; shiny?: boolean }
+  /** merge 的 rescue：槽满危机里靠这次消除化解；first：本局第一次消除（表现层据此选夸奖印章） */
+  | { type: 'merge'; pts: MergePoint[]; cx: number; cy: number; mult: number; gained?: number; source?: 'match' | 'wand'; fever?: boolean; golden?: boolean; shiny?: boolean; rescue?: boolean; first?: boolean }
   | { type: 'fever'; on: boolean }
   | { type: 'tide'; on: boolean }
   | { type: 'crisis'; on: boolean }
@@ -2925,6 +2926,8 @@ export class ClawGame {
       this.kindDone[kind] = (this.kindDone[kind] ?? 0) + 1;
       this.runCatch = [...this.runCatch, { id: kind, tier: shiny ? 2 : 1 }];
     }
+    const first = this.groupsDone === 0;
+    const rescue = this.crisisT > 0;   // 危机时刻里用魔法棒消掉一组（随后 useProp 会解除危机）
     this.groupsDone++;
     this.maxCombo = Math.max(this.maxCombo, mult);
     const trayPts: MergePoint[] = idxs
@@ -2936,7 +2939,7 @@ export class ClawGame {
     pts.forEach(p => { p.item.state = 'gone'; });
     idxs.forEach(i => { this.tray[i] = null; });
     this.items = this.items.filter(x => x.state !== 'gone');
-    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden, shiny });
+    this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden, shiny, rescue, first });
     if (golden) {   // 金色时刻：金光团子额外加时
       this.timeLeft += CONFIG.goldenTime;
       this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenTime} 秒` });

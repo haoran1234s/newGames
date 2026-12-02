@@ -1,0 +1,62 @@
+{
+ "head-normal": {
+  "w": 79,
+  "h": 73,
+  "anchorX": 0.5104,
+  "anchorY": 0.4317
+ },
+ "head-focus": {
+  "w": 79,
+  "h": 74,
+  "anchorX": 0.4972,
+  "anchorY": 0.4268
+ },
+ "head-happy": {
+  "w": 79,
+  "h": 74,
+  "anchorX": 0.4957,
+  "anchorY": 0.4252
+ },
+ "head-sweat": {
+  "w": 82,
+  "h": 74,
+  "anchorX": 0.4988,
+  "anchorY": 0.4221
+ },
+ "head-stun": {
+  "w": 80,
+  "h": 74,
+  "anchorX": 0.4982,
+  "anchorY": 0.4205
+ },
+ "arm-right": {
+  "w": 76,
+  "h": 133,
+  "anchorX": 0.7278,
+  "anchorY": 0.808
+ },
+ "arm-left": {
+  "w": 76,
+  "h": 133,
+  "anchorX": 0.2722,
+  "anchorY": 0.808
+ },
+ "carriage": {
+  "w": 93,
+  "h": 97,
+  "anchorX": 0.5214,
+  "anchorY": 0.1313
+ },
+ "lantern": {
+  "w": 54,
+  "h": 90,
+  "anchorX": 0.5167,
+  "anchorY": 0.9667
+ },
+ "rope": {
+  "w": 23,
+  "h": 93,
+  "anchorX": 0.5087,
+  "anchorY": 1.0
+ }
+}

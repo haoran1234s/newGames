@@ -11,7 +11,8 @@ import {
   STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward } from '../core/game-core';
-import { PAL, CONFETTI, PRAISE_TIERS, REF_R, SLOT_R, MERGE_T } from './theme';
+import { PAL, CONFETTI, PRAISE_TIERS, PRAISE_SPECIAL, CLUTCH_SEC, REF_R, SLOT_R, MERGE_T } from './theme';
+import type { PraiseStyle, PraiseSpecial } from './theme';
 import { Sfx, buzz } from './audio';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
 import { GardenView } from './garden-view';
@@ -145,6 +146,12 @@ interface Merge {
   golden?: boolean;
   /** 消除的是哪一款（订单关用来决定飞珠飞向哪张小票） */
   kind?: ItemId;
+  /** 消除的是闪光组 */
+  shiny?: boolean;
+  /** 这次消除化解了槽满危机 */
+  rescue?: boolean;
+  /** 本局第一次消除 */
+  first?: boolean;
   /** 吸拢动画放完后要盖的大字印章（优先于连击夸奖） */
   banner?: 'fever' | 'clear';
 }
@@ -158,7 +165,16 @@ interface FlyOrb {
 /** 爆裂瞬间 4 芒星闪白 */
 interface FlashStar { x: number; y: number; maxR: number; color: string; life: number; maxLife: number }
 /** 连击手账夸奖印章 */
-interface PraiseBanner { text: string; bg: string; tilt: number; t: number; dur: number; stamped: boolean }
+interface PraiseBanner {
+  text: string; bg: string; tilt: number; t: number; dur: number; stamped: boolean;
+  /** 英文小字（为空则不画） */
+  en?: string;
+  /** 小号印章（单次消除） */
+  small?: boolean;
+  /** 盖章那一刻要播的音效与人声 */
+  sound?: PraiseStyle['sound'];
+  voice?: string;
+}
 /** 魔法棒发射的星轨弧线 */
 interface WandArc { sx: number; sy: number; tx: number; ty: number; life: number; maxLife: number; dustAcc: number }
 /** 魔法棒锁定目标光环 */
@@ -379,6 +395,8 @@ export class Renderer implements GardenKit {
   private screenFlash: ScreenFlash | null = null;
   private fuseSparkAcc = 0;
   private praise: PraiseBanner | null = null;
+  /** 上一个夸奖印章的文案（同档多条文案时避免连着两次一样） */
+  private lastPraiseText = '';
   private slotKick: number[] = Array(CONFIG.traySlots).fill(9);
   private slotRipple: number[] = Array(CONFIG.traySlots).fill(9);
   private btnKick = new Map<string, number>();
@@ -663,11 +681,12 @@ export class Renderer implements GardenKit {
       case 'merge':
         this.merges.push({
           pts: e.pts, cx: e.cx, cy: e.cy, mult: e.mult, t: 0, done: false, source: e.source, fever: e.fever, golden: e.golden,
+          shiny: e.shiny, rescue: e.rescue, first: e.first,
           kind: e.pts.map(p => p.item).find(it => it.type.kind === 'doll')?.typeId,
         });
         if (e.shiny) {
+          // 闪光音随「闪闪发光」印章一起播，这里只飘说明字
           this.texts.push({ x: e.cx, y: CONFIG.trayY - 70, text: '闪光！带回 2 级团子', color: PAL.goldDeep, size: 15, life: 1.4, maxLife: 1.4 });
-          this.sfx.play('shiny');
         }
         if (e.source === 'wand') {
           const b = PROP_BTN(PROP_IDS.indexOf('wand'));
@@ -749,7 +768,7 @@ export class Renderer implements GardenKit {
   private startFeverFx(): void {
     const P = CONFIG.pond;
     const colors = [PAL.gold, PAL.butter, '#FFFFFF'];
-    this.praise = { text: '狂热时刻！', bg: PAL.gold, tilt: -0.04, t: 0, dur: 1.25, stamped: false };
+    this.stampPraise(PRAISE_SPECIAL.fever);
     this.screenFlash = { color: PAL.gold, life: 0.32, maxLife: 0.32, alpha: REDUCED ? 0.12 : 0.3 };
     this.spray(P.x0 + 12, P.y1 - 8, -1.4, -0.9, 240, 430, colors, 12, 'star', 380);
     this.spray(P.x1 - 12, P.y1 - 8, -2.24, -1.74, 240, 430, colors, 12, 'star', 380);
@@ -758,9 +777,30 @@ export class Renderer implements GardenKit {
     buzz(30);
   }
 
+  /** 按这次消除的情况选夸奖印章：特殊时刻优先，其次按连击数取档位 */
+  private pickPraise(m: Merge): PraiseStyle {
+    const special: PraiseSpecial | null = m.rescue ? 'rescue' : m.shiny ? 'shiny' : m.golden ? 'golden'
+      : m.source === 'wand' ? 'wand' : m.first && m.mult <= 1 ? 'first' : null;
+    return special ? PRAISE_SPECIAL[special] : PRAISE_TIERS.find(p => m.mult >= p.minCombo) ?? PRAISE_TIERS[PRAISE_TIERS.length - 1];
+  }
+
+  /** 盖一个夸奖印章：随机抽一条文案（不和上一次重复），音效与人声在印章砸落那一刻播放 */
+  private stampPraise(style: PraiseStyle): void {
+    const { labels, en, voice } = style;
+    const options = labels.map((_, i) => i).filter(i => labels.length === 1 || labels[i] !== this.lastPraiseText);
+    const i = options[Math.floor(Math.random() * options.length)] ?? 0;
+    this.lastPraiseText = labels[i];
+    this.praise = {
+      text: labels[i], en: en[i % en.length], bg: style.bg, tilt: style.tilt, t: 0, dur: style.dur, stamped: false,
+      small: style.small, sound: style.sound, voice: voice.length ? voice[i % voice.length] : undefined,
+    };
+  }
+
   /** 达成目标：大字印章 + 两侧彩带 */
   private startClearFx(): void {
-    this.praise = { text: '目标达成！', bg: PAL.mintSpark, tilt: 0.04, t: 0, dur: 1.3, stamped: false };
+    // 最后几秒才达成目标：换成「压哨过关」
+    const clutch = this.game.timeLeft > 0 && this.game.timeLeft <= CLUTCH_SEC;
+    this.stampPraise(PRAISE_SPECIAL[clutch ? 'clutch' : 'clear']);
     this.spray(24, 500, -1.35, -0.7, 240, 440, CONFETTI, 16, 'rect', 360);
     this.spray(CONFIG.W - 24, 500, -2.44, -1.79, 240, 440, CONFETTI, 16, 'rect', 360);
   }
@@ -1022,13 +1062,10 @@ export class Renderer implements GardenKit {
             tx, ty, delay: k * 0.055, t: 0, dur: 0.38, color: orbColors[k], idx: k, trail: [], quiet,
           });
         }
-        // 连击 ≥ 2 弹出手账夸奖印章
-        const tier = PRAISE_TIERS.find(p => m.mult >= p.minCombo);
+        // 每次消除都盖手账夸奖印章：过关 > 狂热 > 特殊时刻 > 连击档位
         if (m.banner === 'clear') this.startClearFx();
         else if (m.banner === 'fever') this.startFeverFx();
-        else if (tier) {
-          this.praise = { text: tier.label, bg: tier.bg, tilt: tier.tilt, t: 0, dur: 1.05, stamped: false };
-        }
+        else this.stampPraise(this.pickPraise(m));
         if (m.mult >= 3 && !REDUCED) this.comboFlashT = 0.14;
         g.hitStop = Math.max(g.hitStop, 0.07);
         g.shake = Math.max(g.shake, 3 + m.mult);
@@ -1129,7 +1166,10 @@ export class Renderer implements GardenKit {
       this.praise.t += raw;
       if (!this.praise.stamped && this.praise.t >= 0.13) {
         this.praise.stamped = true;
-        if (!REDUCED) {
+        const { sound, voice, small } = this.praise;
+        if (sound) this.sfx.play(sound.name, sound.arg ?? 0);
+        if (voice) this.sfx.voice(voice);
+        if (!REDUCED && !small) {
           this.spray(CONFIG.W / 2 - 62, 168, Math.PI * 0.65, Math.PI * 1.35, 50, 120, [PAL.gold, PAL.coral, '#FFFFFF'], 3, 'star', 220);
           this.spray(CONFIG.W / 2 + 62, 168, -Math.PI * 0.35, Math.PI * 0.35, 50, 120, [PAL.gold, PAL.coral, '#FFFFFF'], 3, 'star', 220);
         }
@@ -2835,14 +2875,19 @@ export class Renderer implements GardenKit {
     ctx.translate(CONFIG.W / 2, 168 + liftY);
     ctx.rotate(p.tilt);
     ctx.scale(inK, inK);
-    this.card(-74, -20, 148, 40, 20, p.bg, 3);
-    this.starPath(-52, 0, 7, 0.48);
+    // 小号印章（单次消除）整体缩到 0.78；有英文小字时卡片加高，中文上移、英文贴在下沿
+    if (p.small) ctx.scale(0.78, 0.78);
+    const h = p.en ? 50 : 40;
+    this.card(-78, -h / 2, 156, h, 20, p.bg, 3);
+    const starY = p.en ? -5 : 0;
+    this.starPath(-56, starY, 7, 0.48);
     ctx.fillStyle = '#FFFFFF'; ctx.fill();
     ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
-    this.starPath(52, 0, 7, 0.48);
+    this.starPath(56, starY, 7, 0.48);
     ctx.fillStyle = '#FFFFFF'; ctx.fill();
     ctx.stroke();
-    this.label(p.text, 0, 1, { size: 17, weight: 800, color: PAL.btnInk });
+    this.label(p.text, 0, p.en ? -5 : 1, { size: 17, weight: 800, color: PAL.btnInk });
+    if (p.en) this.label(p.en, 0, 14, { size: 10, weight: 800, color: PAL.ink2 });
     ctx.restore();
   }
 
@@ -3381,11 +3426,10 @@ export class Renderer implements GardenKit {
     });
     ctx.roundRect(CONFIG.W / 2 - 98, 292, 196, 14, 7);
     ctx.fillStyle = PAL.butter; ctx.fill();
-    this.label('团子捞捞乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
-    this.label('钩子捞团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
-    this.label('30 个池塘关卡 · 4 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
+    this.label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
+    this.label('放钩抓团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
+    this.label('6 大章节 30 关 · 5 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
     this.drawButton(BTN.start, true, 'start');
-    this.label('Cocos 版 · 数值与原型一致', CONFIG.W / 2, CONFIG.H - 22, { size: 11, weight: 600, color: PAL.ink2 });
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 上一页 / 下一页 / 暂停 */

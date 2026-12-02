@@ -1,4 +1,4 @@
-# cocos-port · 团子捞捞乐 Cocos Creator 版
+# cocos-port · 团子抓抓乐 Cocos Creator 版
 
 用 Cocos Creator 3.8.8 重做的版本，在保留 `claw-machine-demo/index.html` 基础手感与奶油手账风美术的基础上，新增 P0 道具、金币、关后小卖部与 30 关进度体系。
 Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
@@ -15,7 +15,9 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | `assets/scripts/view/garden-view.ts` | 团子乐园界面：草地 4×4、篮子、拖拽 / 一键合成、团子散步与戳一戳、选关页小木屋徽章 |
 | `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
-| `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符） |
+| `assets/scripts/view/audio.ts` | 音效表：有音频文件先播文件，没有就用 WebAudio 合成兜底（与原型同一套音符） |
+| `assets/scripts/view/clip-audio.ts` | 音频文件播放器：加载 `resources/audio/`，AudioSource.playOneShot 播放，同时最多 8 声（小游戏只能走这条） |
+| `assets/resources/audio/` | `tools/export-sfx.js` 导出的 mp3：消除音 10 档、夸奖盖章音、英文鼓励人声（`v_*.mp3`），共约 265KB |
 | `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
 | `test/core.test.ts` | 玩法核心单元测试（68 项） |
 | `test/garden.test.ts` | 团子乐园单元测试（16 项） |
@@ -31,6 +33,7 @@ node tools/balance-sim.ts             # 关卡平衡模拟：两种机器人跑�
 node tools/balance-sim.ts --mod fog   # 每局固定某条词条再跑（tide / current / school / golden / fog / none），看单条词条对胜率的影响
 node tools/balance-sim.ts --rule belt --lv 2 --boss  # 每局固定某条章节规则（belt / ice / night / twin / none）及强度 1~3，--boss 开 Boss 变化；叠加写 --rule belt:3+night:2
 node tools/balance-sim.ts --rule ice:3 --rset ice.kick=200/240/280      # 临时覆盖 RULE_CFG 调参（分级参数按 1/2/3 级用 / 分隔）
+node tools/export-sfx.js              # 合成音离线渲染成 mp3 + edge-tts 生成鼓励人声 → assets/resources/audio/（--no-voice 只导出音效）
 node tools/build.js                   # 构建调试包 → build/web-mobile/
 node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
