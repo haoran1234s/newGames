@@ -209,38 +209,49 @@ test('石头 +10 分并中断连击，时钟星 +5 秒，均不残留', () => {
   assert.equal(g.items.length, 0);
 });
 
-test('过关星级：过关 1 星，时间 / 稳槽 / 连击每项 +1，封顶 3 星，解锁下一关并持久化', () => {
+test('过关星级：保存最高星级，解锁下一关并持久化', () => {
   const { g, storage } = makeGame();
   g.startLevel(0);
   g.timeLeft = 40;
   g['endWin']();
   assert.equal(g.scene, 'win');
-  assert.deepEqual(g.winCrit, [true, true, false], '时间够、槽没满过、没打出连击');
-  assert.equal(g.winStars, 3, '任意两项即三星');
+  assert.equal(g.winStars, 3);
   assert.equal(g.winScore, 400);
   assert.equal(g.unlock, 2);
   assert.equal(g.stars[0], 3);
   assert.equal(storage.getItem('tt_unlock'), '2', '写入存储');
 
-  const a = makeGame();
-  a.g.startLevel(0);
-  a.g.timeLeft = 40; a.g.maxCombo = CONFIG.starCombo;
-  a.g['endWin']();
-  assert.equal(a.g.winStars, 3, '三项全达成也封顶 3 星');
+  g.startLevel(0);
+  g.timeLeft = 1;
+  g.maxCombo = 5;
+  g['endWin']();
+  assert.equal(g.winStars, 1, '连击不再额外加星');
+  assert.equal(g.stars[0], 3, '重玩不会降低已记录的最高星级');
+});
 
-  const c = makeGame();
-  c.g.startLevel(0);
-  c.g.timeLeft = 1; c.g.peakTray = CONFIG.starTrayPeak + 1; c.g.maxCombo = CONFIG.starCombo;
-  c.g['endWin']();
-  assert.deepEqual(c.g.winCrit, [false, false, true]);
-  assert.equal(c.g.winStars, 2, '只达成一项得 2 星');
-
-  const b = makeGame();
-  b.g.startLevel(0);
-  b.g.timeLeft = 1; b.g.peakTray = CONFIG.starTrayPeak + 1;
-  b.g['endWin']();
-  assert.deepEqual(b.g.winCrit, [false, false, false]);
-  assert.equal(b.g.winStars, 1, '一项都没达成也保底 1 星');
+test('过关星级：只看本局开局限时的剩余占比，门槛含等号', () => {
+  const examples = [
+    [3, CONFIG.starTimeRatio3Early],
+    [4, CONFIG.starTimeRatio3],
+    [10, CONFIG.starTimeRatio3Boss],
+    [21, CONFIG.starTimeRatio3Twin],
+    [25, CONFIG.starTimeRatio3TwinBoss],
+  ];
+  for (const [level, threeStarRatio] of examples) {
+    for (const [ratio, expected] of [
+      [0, 1],
+      [CONFIG.starTimeRatio2 - 0.001, 1],
+      [CONFIG.starTimeRatio2, 2],
+      [threeStarRatio - 0.001, 2],
+      [threeStarRatio, 3],
+    ]) {
+      const { g } = makeGame();
+      g.startLevel(level - 1, { time: true });
+      g.timeLeft = g.level.time * ratio;
+      g['endWin']();
+      assert.equal(g.winStars, expected, `第 ${level} 关剩余 ${ratio * 100}%`);
+    }
+  }
 });
 
 test('滑落标记残留（确定性复现）：回到原位后必须清除', () => {

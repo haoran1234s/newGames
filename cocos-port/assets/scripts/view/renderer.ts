@@ -4304,16 +4304,11 @@ export class Renderer implements GardenKit {
     });
     const shown = Math.round(game.winScore * easeOutCubic(clamp01((t - 0.35) / 0.8)));
     const coinsShown = Math.round(game.winCoins * easeOutCubic(clamp01((t - 0.55) / 0.6)));
-    // 三项星级条件：达成的点亮金点
-    const critNames = ['时间充裕', '槽位从容', `连击 x${CONFIG.starCombo}`];
-    critNames.forEach((_, k) => {
-      ctx.beginPath(); ctx.arc(CONFIG.W / 2 + (k - 1) * 76 - 24, 266, 4, 0, 7);
-      ctx.fillStyle = game.winCrit[k] ? PAL.gold : PAL.track; ctx.fill();
-      ctx.lineWidth = 1.2; ctx.strokeStyle = game.winCrit[k] ? PAL.line : 'rgba(107,74,58,0.35)'; ctx.stroke();
-    });
-    critNames.forEach((name, k) => {
-      this.label(name, CONFIG.W / 2 + (k - 1) * 76 + 5, 266.5, { size: 10, weight: 700, color: game.winCrit[k] ? PAL.ink : PAL.ink2 });
-    });
+    const timeLeftPct = Math.floor(game.timeLeft / game.level.time * 100);
+    const twoStarPct = Math.round(CONFIG.starTimeRatio2 * 100);
+    const threeStarPct = Math.round(game.threeStarTimeRatio * 100);
+    this.label(`剩余时间 ${timeLeftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 266,
+      { size: 11, weight: 700, color: PAL.ink2 });
     this.label('本关得分', CONFIG.W / 2, 282, { size: 11, weight: 600, color: PAL.ink2 });
     this.label(String(shown), CONFIG.W / 2, 304, { size: 30, weight: 800, color: PAL.scoreInk });
     this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}`, CONFIG.W / 2, 330, { size: 13, weight: 700, color: PAL.ink });
