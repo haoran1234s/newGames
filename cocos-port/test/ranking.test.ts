@@ -205,6 +205,55 @@ test('周赛：isoWeekId、30 人分组、温和线性 NPC 封顶、防刷、跨
   assert.equal(settledMax.crowns, 1, '满段位前 3 名跨周结算应累加荣耀连冠 crowns');
 });
 
+test('周赛跨多周未结算按最早周顺序返回，且逆序领奖绝不掉段', async () => {
+  // 1) 跨两周未结算：getWeeklyLeague(w3) 应优先返回最早未结算周 w1
+  const s1 = new MemoryStorage();
+  let today = '2026-12-02';
+  let now = Date.UTC(2026, 11, 2, 10);
+  const p1 = new LocalSimRankingProvider(s1, () => today, () => now);
+  const w1 = isoWeekId('2026-12-02');
+  await p1.addWeeklyPoints(w1, 350, 'level');
+
+  today = '2026-12-08';
+  now = Date.UTC(2026, 11, 8, 10);
+  const w2 = isoWeekId('2026-12-08');
+  await p1.addWeeklyPoints(w2, 350, 'level');
+
+  today = '2026-12-15';
+  now = Date.UTC(2026, 11, 15, 10);
+  const w3 = isoWeekId('2026-12-15');
+  const s3First = await p1.getWeeklyLeague(w3);
+  assert.equal(s3First.pendingSettle?.prevWeekId, w1, '跨多周未领奖必须优先结算最早周 w1');
+  await p1.claimWeeklyReward(w1);
+  assert.equal((await p1.getWeeklyLeague(w3)).tier, 1);
+
+  const s3Second = await p1.getWeeklyLeague(w3);
+  assert.equal(s3Second.pendingSettle?.prevWeekId, w2, '领完 w1 后应继续结算 w2');
+  await p1.claimWeeklyReward(w2);
+  assert.equal((await p1.getWeeklyLeague(w3)).tier, 2, '依次结算两周应顺利升至 tier 2');
+
+  // 2) 逆序领奖单调性：先领较新更高段位周，再补领更早低段位周，绝不回退 tier
+  const s2 = new MemoryStorage();
+  s2.setItem('tt_rank_v1', JSON.stringify({
+    tier: 1,
+    crowns: 0,
+    daily: {},
+    weekly: {
+      '2026-W47': { score: 350, tier: 0, dailyDays: [], claimed: false },
+      '2026-W48': { score: 350, tier: 1, dailyDays: [], claimed: false },
+      '2026-W49': { score: 100, tier: 1, dailyDays: [], claimed: false },
+    },
+  }));
+  const p2 = new LocalSimRankingProvider(s2, () => '2026-12-08', () => Date.UTC(2026, 11, 8, 10));
+  await p2.claimWeeklyReward('2026-W48'); // tier 1 晋级 → tier 2
+  assert.equal((await p2.getWeeklyLeague('2026-W50')).tier, 2);
+  await p2.claimWeeklyReward('2026-W47'); // 再补领 tier 0 旧周 → 不可把 tier 2 覆盖回 tier 1
+  const afterReverse = await p2.getWeeklyLeague('2026-W50');
+  assert.equal(afterReverse.tier, 2, '逆序补领早期低段位周奖励绝不可导致掉段');
+  const saved = JSON.parse(s2.getItem('tt_rank_v1') ?? '{}') as { weekly?: Record<string, { tier?: number }> };
+  assert.equal(saved.weekly?.['2026-W49']?.tier, 2, '后续未结算周的段位标记不可被旧周低段位覆写回退');
+});
+
 /* ================= 4. 每日挑战选关池、dailyPreview、lastWinDelta & grantRankReward ================= */
 
 test('每日挑战选关池排除夜晚/双钩/变脸并保留限钩与寻宝，dailyPreview 与 startDaily 一致', () => {
@@ -342,6 +391,27 @@ test('SceneName rank/goRank、lastWinDelta 计分与防刷、noPropBest 独立�
   });
   assert.equal(g.cosmetics.badges.filter(b => b === 'tier_1').length, 1);
   assert.equal(g.cosmetics.titles.filter(t => t === '贴纸收藏家').length, 1);
+  assert.equal(g.cosmetics.stampCount, stampsBefore + 1);
+
+  // 周赛满段位连冠奖励（weekly_crown）也必须持久化头衔至 cosmetics.titles（且不重复、不增邮戳）
+  g.grantRankReward({
+    coins: 180,
+    prop: 'wand' as PropId,
+    propCount: 2,
+    badgeId: 'weekly_crown',
+    title: `${WEEKLY_TIER_NAMES[4]}·荣耀连冠`,
+  });
+  g.grantRankReward({
+    coins: 0,
+    badgeId: 'weekly_crown',
+    title: `${WEEKLY_TIER_NAMES[4]}·荣耀连冠`,
+  });
+  assert.ok(g.cosmetics.badges.includes('weekly_crown'));
+  assert.equal(
+    g.cosmetics.titles.filter(t => t === `${WEEKLY_TIER_NAMES[4]}·荣耀连冠`).length,
+    1,
+    'weekly_crown 荣耀连冠头衔必须写入 cosmetics.titles 且去重',
+  );
   assert.equal(g.cosmetics.stampCount, stampsBefore + 1);
 
   // dailyPreview 不污染当前游戏场景与状态

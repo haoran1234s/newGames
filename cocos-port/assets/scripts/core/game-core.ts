@@ -2377,7 +2377,9 @@ export class ClawGame {
       const badges = reward.badgeId && !cos.badges.includes(reward.badgeId)
         ? [...cos.badges, reward.badgeId]
         : cos.badges;
-      const isTierTitle = !!reward.badgeId && reward.badgeId.startsWith('tier_') && !!reward.title;
+      const isTierTitle = !!reward.badgeId
+        && (reward.badgeId.startsWith('tier_') || reward.badgeId === 'weekly_crown')
+        && !!reward.title;
       const titles = isTierTitle && reward.title && !cos.titles.includes(reward.title)
         ? [...cos.titles, reward.title]
         : cos.titles;

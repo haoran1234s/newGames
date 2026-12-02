@@ -605,7 +605,7 @@ export class LocalSimRankingProvider implements RankingProvider {
       .sort();
     let pendingSettle: WeeklyLeagueState['pendingSettle'];
     if (prevCandidates.length > 0) {
-      const prevWeekId = prevCandidates[prevCandidates.length - 1];
+      const prevWeekId = prevCandidates[0];
       const prevRec = store.weekly[prevWeekId];
       const prevEndMs = weekIdToStartMs(prevWeekId) + WEEK_MS;
       const prevEntries = this.buildWeeklyEntries(prevWeekId, prevRec.tier, prevRec.score, prevEndMs);
@@ -658,14 +658,14 @@ export class LocalSimRankingProvider implements RankingProvider {
 
     rec.claimed = true;
     if (rec.tier < 4 && prevRank <= 8) {
-      store.tier = (rec.tier + 1) as WeeklyTier;
+      store.tier = Math.max(store.tier, Math.min(4, rec.tier + 1)) as WeeklyTier;
     } else if (rec.tier === 4 && prevRank <= 3) {
       store.crowns += 1;
     }
-    // 同步后续未结算周的段位标记，确保前端查询保持最新段位
+    // 同步后续未结算周的段位标记，确保前端查询保持最新段位（单调不减）
     for (const wk of Object.keys(store.weekly)) {
       if (wk > prevWeekId && !store.weekly[wk].claimed) {
-        store.weekly[wk].tier = store.tier;
+        store.weekly[wk].tier = Math.max(store.weekly[wk].tier, store.tier) as WeeklyTier;
       }
     }
     this.saveStore(store);
