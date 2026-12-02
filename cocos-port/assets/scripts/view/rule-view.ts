@@ -14,7 +14,7 @@ import { clamp01, rand, REDUCED } from './ease';
 
 /** 规则在标签、胶囊、规则卡上的代表色 */
 export const RULE_COLOR: Record<RuleId, string> = {
-  belt: '#9FD6CC', ice: '#BFE3F5', night: '#7C78B8', twin: '#FFB3C1',
+  belt: '#9FD6CC', lotus: '#A9DCA8', ice: '#BFE3F5', vortex: '#F7B7C4', night: '#7C78B8', twin: '#FFB3C1',
 };
 
 /** 夜色遮罩颜色 */
@@ -408,7 +408,9 @@ export class RuleView {
     const r = g.rule(id);
     if (!r) return '';
     if (id === 'belt') return r.boss ? `${Math.ceil(g.beltFlipT)} 秒后反向` : '等上层空出来再放钩';
+    if (id === 'lotus') return '避开或推开漂浮荷叶';
     if (id === 'ice') return g.items.some(it => it.frozen) ? '还有团子被冻住' : '擦边能把东西推开';
+    if (id === 'vortex') return '预判漩涡旋转再放钩';
     if (id === 'night') return g.lightT > 0 ? `照亮中 ${Math.ceil(g.lightT)} 秒` : '团子会时不时闪光';
     return r.boss && RULE_CFG.twin.swap ? `${Math.ceil(g.twinSwapT)} 秒后交换` : '左右半屏各放一钩';
   }

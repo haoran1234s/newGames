@@ -343,15 +343,21 @@ interface GardenRec {
 }
 
 /* ============================ 手账贴纸册 ============================ */
-/** 每页贴纸数（一页对应一章 5 关） */
+/** 每章关卡数（从第 11 关起每 10 关一章，支持无限关） */
+export const CHAPTER_LEVELS = 10;
+/** 初始精排关卡总数（1~100 关；101+ 由 getLevelDef 确定性无限生成） */
+export const INITIAL_LEVEL_COUNT = 100;
+/** 每页贴纸数（一页对应一章 10 关） */
 export const STICKERS_PER_PAGE = 5;
-/** 贴纸册页数 */
-export const STICKER_PAGES = 6;
-/** 一页里第 k 张贴纸需要本章累计多少颗星星 */
-export const STICKER_STARS = [3, 6, 9, 12, 15];
+/** 贴纸册初始页数（第 11 章起随进度动态展开） */
+export const STICKER_PAGES = 10;
+/** 一页里第 k 张贴纸需要本章累计多少颗星星（每章 10 关满分 30 星） */
+export const STICKER_STARS = [6, 12, 18, 24, 30];
 
 /** 贴纸册存档：用金币换来的贴纸、已领奖的页 */
 interface StickerRec { bought: number[]; claimed: number[] }
+/** 荣誉与外观记录（徽章 / 头衔 / 邮戳数） */
+export interface CosmeticsRec { badges: string[]; titles: string[]; stampCount: number }
 /** 每日挑战存档：最近一次挑战的日期、当天最高分、当天过关次数 */
 export interface DailyRec { day: string; best: number; wins: number }
 
@@ -422,11 +428,11 @@ export const MODS: Record<ModId, ModDef> = {
 };
 
 /* ============================ 章节规则 ============================ */
-/** 章节规则 ID：传送带 / 冰面 / 夜晚 / 双钩 */
-export type RuleId = 'belt' | 'ice' | 'night' | 'twin';
+/** 章节规则 ID：传送带 / 荷叶遮掩 / 冰面 / 漩涡池塘 / 夜晚 / 双钩 */
+export type RuleId = 'belt' | 'lotus' | 'ice' | 'vortex' | 'night' | 'twin';
 
-/** 规则遍历顺序（也是第 2~5 章的登场顺序） */
-export const RULE_IDS: RuleId[] = ['belt', 'ice', 'night', 'twin'];
+/** 规则遍历顺序（也是第 2~7 章的登场顺序） */
+export const RULE_IDS: RuleId[] = ['belt', 'lotus', 'ice', 'vortex', 'night', 'twin'];
 
 /** 一关生效的一条规则：id 规则，lv 强度 1~3，boss 是否开启 Boss 变化 */
 export interface LevelRule { id: RuleId; lv: number; boss: boolean }
@@ -436,10 +442,12 @@ export interface RuleDef { name: string; desc: string; teach: string; bossDesc: 
 
 /** 规则注册表 */
 export const RULES: Record<RuleId, RuleDef> = {
-  belt:  { name: '传送带', desc: '团子沿水道流动，上层有空隙才抓得到下层', teach: '看准上层的空隙再放钩', bossDesc: '每隔几秒水道一起反向' },
-  ice:   { name: '冰面',   desc: '钩子擦边碰到的东西会被推开滑走',     teach: '擦着石头边放钩，能把它推开', bossDesc: '有一组团子被冻住，碰一下才碎冰' },
-  night: { name: '夜晚',   desc: '只看得见钩子下的光柱，团子会定时闪光', teach: '抓到萤火虫能照亮整个池塘', bossDesc: '炸弹团子不再闪光' },
-  twin:  { name: '双钩',   desc: '点左半屏放左钩，点右半屏放右钩',     teach: '两钩能同时下水，槽里记得留空位', bossDesc: '每 20 秒两个钩子交换位置' },
+  belt:   { name: '传送带', desc: '团子沿水道流动，上层有空隙才抓得到下层', teach: '看准上层的空隙再放钩', bossDesc: '每隔几秒水道一起反向' },
+  lotus:  { name: '荷叶',   desc: '漂浮荷叶会遮住下方团子，先下钩掀开荷叶再抓', teach: '先用钩子掀开荷叶，不会扣钩哦', bossDesc: '每隔几秒水面会飘入新荷叶' },
+  ice:    { name: '冰面',   desc: '钩子擦边碰到的东西会被推开滑走',     teach: '擦着石头边放钩，能把它推开', bossDesc: '有一组团子被冻住，碰一下才碎冰' },
+  vortex: { name: '漩涡',   desc: '团子沿内外椭圆轨道绕圈公转，方向相反', teach: '预判团子转到的位置再放钩', bossDesc: '每隔几秒漩涡反向旋转' },
+  night:  { name: '夜晚',   desc: '只看得见钩子下的光柱，团子会定时闪光', teach: '抓到萤火虫能照亮整个池塘', bossDesc: '炸弹团子不再闪光' },
+  twin:   { name: '双钩',   desc: '点左半屏放左钩，点右半屏放右钩',     teach: '两钩能同时下水，槽里记得留空位', bossDesc: '每 20 秒两个钩子交换位置' },
 };
 
 /**
@@ -457,6 +465,15 @@ export const RULE_CFG = {
     flipEvery: 8,            // Boss 变化：每隔多少秒水道一起反向
     flipWarn: 1,             // Boss 变化：反向前多少秒预警
   },
+  lotus: {
+    leaves: [3, 4, 5],       // 荷叶数量占位（Task 4 实现运行时逻辑）
+    radius: 36,              // 荷叶遮盖半径 px
+    driftSpd: 14,            // 水平漂浮速度 px/s
+    bounceTime: 0.22,        // 掀叶后短距回弹秒数
+    bossEvery: 14,           // Boss 变化：补叶周期秒数
+    bossAdd: 2,              // Boss 变化：每次补叶数量
+    maxLeaves: 5,            // 池中荷叶数量上限
+  },
   ice: {
     brush: [16, 14, 12],     // 擦边带宽 px：钩尖水平距离在抓取半径外这么宽的一圈里，算擦边推开
     kick: [160, 200, 240],   // 擦边推出速度 px/s（再除以物品重量）
@@ -464,6 +481,16 @@ export const RULE_CFG = {
     turnMul: 0.4,            // 冰面上团子转向变慢的倍率（游起来会滑过头）
     transfer: 0.7,           // 滑动物品撞到别的物品时传过去的速度比例
     frozen: 3,               // Boss 变化：冻住几只团子（整组）
+  },
+  vortex: {
+    cx: 187.5,               // 漩涡中心 x（Task 4 实现运行时逻辑）
+    cy: 380,                 // 漩涡中心 y
+    outerRx: 132, outerRy: 98,
+    innerRx: 66, innerRy: 50,
+    outerSpd: [0.35, 0.48, 0.62],
+    innerSpd: [-0.52, -0.70, -0.88],
+    flipEvery: 12,           // Boss 变化：反转周期秒数
+    flipWarn: 1,             // Boss 变化：反转预警秒数
   },
   night: {
     beam: [56, 40, 30],      // 光柱半宽 px
@@ -489,32 +516,135 @@ export const RULE_CFG = {
 /** 按规则强度取一个分级参数 */
 export const ruleLv = (rule: LevelRule, arr: number[]): number => arr[Math.max(1, Math.min(arr.length, rule.lv)) - 1];
 
-/**
- * 第 6 章回顾关第 26~29 关各用哪条规则（3 级）。
- * 传送带放在喘息关：第 27 关是订单关、障碍又多，传送带下模拟胜率只有 10%，订单关换成冰面
- */
-export const REVIEW_RULES: RuleId[] = ['belt', 'ice', 'night', 'twin'];
+/** 允许的双规则安全白名单 */
+export const RULE_PAIR_WHITELIST: readonly [RuleId, RuleId][] = [
+  ['ice', 'night'],
+  ['lotus', 'vortex'],
+  ['lotus', 'ice'],
+  ['twin', 'ice'],
+  ['twin', 'lotus'],
+  ['belt', 'lotus'],
+];
 
-/**
- * 第 30 关（最终 Boss）叠加的两条规则。
- * 冰面 + 夜晚：模拟胜率约 53%。传送带 + 夜晚只有 3%（障碍多时水道被堵，夜里又看不清空隙），不用
- */
-export const FINAL_RULES: LevelRule[] = [{ id: 'ice', lv: 3, boss: false }, { id: 'night', lv: 3, boss: false }];
+/** 硬编码禁止的双规则黑名单（运动模型冲突或视野/操作双重过载） */
+export const RULE_PAIR_BLACKLIST: readonly [RuleId, RuleId][] = [
+  ['belt', 'night'],
+  ['twin', 'night'],
+  ['vortex', 'twin'],
+  ['belt', 'vortex'],
+];
 
-/**
- * 每关的章节规则（第 1~5 关没有规则）：
- *  - 第 2~5 章各一条规则，章内强度 1 / 1 / 2 / 3，第 5 关（Boss 关）在 3 级上再开 Boss 变化
- *  - 第 6 章回顾：前 4 关按 REVIEW_RULES 各用一条 3 级规则，第 30 关按 FINAL_RULES 两条叠加
- */
-export const LEVEL_RULES: LevelRule[][] = Array.from({ length: 30 }, (_, i): LevelRule[] => {
-  const ch = Math.floor(i / 5), p = i % 5;
+/** 第 8 章（潮汐游园）单规则 + 轻词条允许搭配表 */
+const CH8_RULE_MODS: Partial<Record<RuleId, ModId>> = {
+  ice: 'tide',
+  lotus: 'golden',
+  vortex: 'school',
+  belt: 'golden',
+  twin: 'school',
+};
+
+/** 章节蓝图定义 */
+export interface ChapterBlueprint {
+  id: number;
+  name: string;
+  rules: RuleId[];
+  pairRules?: [RuleId, RuleId][];
+  themeKey: string;
+  mascot: DollId;
+}
+
+/** 10 章全景蓝图（1~100 关） */
+export const CHAPTER_BLUEPRINTS: ChapterBlueprint[] = [
+  { id: 1,  name: '新手浅滩',   rules: [],                                             themeKey: 'beach',    mascot: 'cat' },
+  { id: 2,  name: '流水小湾',   rules: ['belt'],                                       themeKey: 'creek',    mascot: 'sheep' },
+  { id: 3,  name: '荷叶莲池',   rules: ['lotus'],                                      themeKey: 'lotus',    mascot: 'lotus' },
+  { id: 4,  name: '冰糖湖',     rules: ['ice'],                                        themeKey: 'ice',      mascot: 'tangyuan' },
+  { id: 5,  name: '甜心漩涡',   rules: ['vortex'],                                     themeKey: 'vortex',   mascot: 'cookie' },
+  { id: 6,  name: '萤火夜潭',   rules: ['night'],                                      themeKey: 'night',    mascot: 'pumpkin' },
+  { id: 7,  name: '双子码头',   rules: ['twin'],                                       themeKey: 'pier',     mascot: 'mouse' },
+  { id: 8,  name: '潮汐游园',   rules: ['ice', 'lotus', 'vortex', 'belt', 'twin'],     themeKey: 'tide',     mascot: 'matcha' },
+  {
+    id: 9, name: '星河秘境',
+    rules: ['ice', 'night', 'lotus', 'vortex', 'twin', 'belt'],
+    pairRules: [['ice', 'night'], ['lotus', 'vortex'], ['lotus', 'ice'], ['twin', 'ice'], ['twin', 'lotus'], ['belt', 'lotus']],
+    themeKey: 'star', mascot: 'persimmon',
+  },
+  {
+    id: 10, name: '团子嘉年华',
+    rules: ['belt', 'lotus', 'ice', 'vortex', 'night', 'twin'],
+    pairRules: [['ice', 'night'], ['lotus', 'vortex'], ['lotus', 'ice'], ['twin', 'ice'], ['twin', 'lotus'], ['belt', 'lotus']],
+    themeKey: 'carnival', mascot: 'cheese',
+  },
+];
+
+/** 判断两条规则是否命中黑名单（无视顺序） */
+function isBlacklistedPair(a: RuleId, b: RuleId): boolean {
+  return RULE_PAIR_BLACKLIST.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+}
+
+/** 根据关卡下标生成本关章节规则（支持 0..∞ 无限关，Ch.1 无规则） */
+export function rulesForLevel(idx: number): LevelRule[] {
+  const ch = Math.floor(idx / CHAPTER_LEVELS);
+  const p = idx % CHAPTER_LEVELS;
   if (ch === 0) return [];
-  if (ch <= RULE_IDS.length) {
-    return [{ id: RULE_IDS[ch - 1], lv: p < 2 ? 1 : p === 2 ? 2 : 3, boss: p === 4 }];
+
+  // 章内锯齿波规则强度：p=0/1/2/5 → lv1；p=3 → lv1~2；p=4/6 → lv2；p=7 → lv2~3；p=8/9 → lv3
+  const lv = p <= 2 || p === 5 ? 1
+    : p === 3 ? (ch >= 4 ? 2 : 1)
+    : p === 4 || p === 6 ? 2
+    : p === 7 ? (ch >= 5 ? 3 : 2)
+    : 3;
+  const boss = p === 9;
+
+  // Ch.2~Ch.7：每章固定主打 1 条规则
+  if (ch >= 1 && ch <= 6) {
+    return [{ id: CHAPTER_BLUEPRINTS[ch].rules[0], lv, boss }];
   }
-  if (p < REVIEW_RULES.length) return [{ id: REVIEW_RULES[p], lv: 3, boss: false }];
-  return FINAL_RULES.map(r => ({ ...r }));
-});
+
+  // Ch.8（潮汐游园）：单规则 + 轻词条轮换
+  if (ch === 7) {
+    const pool = CHAPTER_BLUEPRINTS[7].rules;
+    const id = pool[p % pool.length];
+    return [{ id, lv, boss }];
+  }
+
+  // Ch.9（星河秘境）：全章按安全白名单双规则轮换
+  if (ch === 8) {
+    const pairs = CHAPTER_BLUEPRINTS[8].pairRules ?? RULE_PAIR_WHITELIST;
+    const [a, b] = pairs[p % pairs.length];
+    if (isBlacklistedPair(a, b)) return [{ id: a, lv, boss }];
+    const secLv = p === 9 ? 2 : lv;
+    return [{ id: a, lv, boss }, { id: b, lv: secLv, boss: false }];
+  }
+
+  // Ch.10（团子嘉年华）：百关巡礼，前段单规则，后段及百关 Boss 使用安全白名单双规则
+  if (ch === 9) {
+    if (p === 0 || p === 1 || p === 2 || p === 5) {
+      const pool = CHAPTER_BLUEPRINTS[9].rules;
+      return [{ id: pool[(p * 2) % pool.length], lv, boss: false }];
+    }
+    const pairs = CHAPTER_BLUEPRINTS[9].pairRules ?? RULE_PAIR_WHITELIST;
+    const pairIdx = p === 9 ? 0 : p % pairs.length;
+    const [a, b] = pairs[pairIdx];
+    if (isBlacklistedPair(a, b)) return [{ id: a, lv, boss }];
+    return [{ id: a, lv, boss }, { id: b, lv: p === 9 ? 2 : lv, boss: false }];
+  }
+
+  // 第 101 关起（ch >= 10）：基于索引的确定性无限巡回
+  const rng = seededRandom(hashStr(`rules-v2-${idx}`));
+  if (p === 0 || p === 5) {
+    const id = RULE_IDS[Math.floor(rng() * RULE_IDS.length)];
+    return [{ id, lv: 1, boss: false }];
+  }
+  const usePair = p === 9 || rng() < 0.55;
+  if (!usePair) {
+    const id = RULE_IDS[Math.floor(rng() * RULE_IDS.length)];
+    return [{ id, lv, boss }];
+  }
+  const [a, b] = RULE_PAIR_WHITELIST[Math.floor(rng() * RULE_PAIR_WHITELIST.length)];
+  if (isBlacklistedPair(a, b)) return [{ id: a, lv, boss }];
+  return [{ id: a, lv, boss }, { id: b, lv: p === 9 ? 2 : Math.max(1, lv - (p >= 6 ? 1 : 0)), boss: false }];
+}
 
 /** 订单行：指定款要消除几组 */
 export interface OrderLine { id: DollId; n: number }
@@ -527,14 +657,17 @@ export interface OrderLine { id: DollId; n: number }
  */
 export interface LevelGoal { type: 'groups' | 'score' | 'order' | 'combo'; n: number; order?: OrderLine[] }
 
+/** 关卡类型（缺省表示普通关） */
+export type LevelKind = 'normal' | 'breather' | 'hard' | 'boss';
+
 /** 关卡配置 */
 export interface LevelDef {
   goal: LevelGoal;
   time: number;
   swing: number;
   tip?: string;
-  /** 关卡类型：Boss 关 / 喘息关（缺省为普通关） */
-  kind?: 'boss' | 'breather';
+  /** 关卡类型：Boss 关 / 困难关 / 喘息关（缺省为普通关） */
+  kind?: LevelKind;
   dolls: Partial<Record<DollId, number>>;
   rocks: number;
   puffers: number;
@@ -585,26 +718,30 @@ function shuffled<T>(arr: T[], rng: Rng): T[] {
 }
 
 /**
- * 每章的团子名单（每 5 关一章）：每章只从这 9~10 款里抽，每局仍按模板只出 3~6 款。
- * 每章新登场 4~8 款，并留 1~3 款老面孔；外观相近的（同为白色 / 橙红 / 黄色 / 灰色）不放进同一章。
- * 每章至少要有 3 款普通、2 款稀有、1 款传说（SET6 模板的需求）
+ * 10 章团子名单（每 10 关一章）：均匀铺排全部 39 款团子。
+ * 第 1 章 6 款基础团子；第 2~10 章每章 8~10 款（含 3~4 款本章首发 + 4~6 款老面孔），
+ * 保证每章至少 3 款普通、2 款稀有、1 款传说，且每章抽满 6 款均满足 CIE Lab ΔE >= 20 防撞色。
  */
 export const CHAPTER_ROSTERS: DollId[][] = [
   ['cat', 'rabbit', 'bear', 'strawberry', 'shiba', 'unicorn'],
-  ['cat', 'rabbit', 'bear', 'sheep', 'mouse', 'strawberry', 'shiba', 'blueberry', 'cheese', 'unicorn'],
-  ['cat', 'pig', 'potato', 'avocado', 'octopus', 'blueberry', 'corn', 'chocolate', 'tomato', 'watermelon'],
-  ['bear', 'onion', 'carrot', 'cucumber', 'eggplant', 'donut', 'cookie', 'pineapple', 'pomegranate'],
-  ['pig', 'tangyuan', 'matcha', 'persimmon', 'mushroom', 'durian', 'chocolate', 'blueberry', 'melon'],
-  ['mouse', 'lotus', 'pumpkin', 'broccoli', 'kiwi', 'chestnut', 'octopus2', 'corn', 'coconut'],
+  ['cat', 'rabbit', 'strawberry', 'unicorn', 'sheep', 'blueberry', 'avocado', 'tomato'],
+  ['cat', 'rabbit', 'blueberry', 'tomato', 'lotus', 'pig', 'octopus', 'watermelon'],
+  ['cat', 'shiba', 'blueberry', 'tomato', 'tangyuan', 'cucumber', 'donut', 'pomegranate'],
+  ['cat', 'pig', 'cucumber', 'tomato', 'donut', 'watermelon', 'carrot', 'cookie', 'chocolate', 'melon'],
+  ['bear', 'sheep', 'blueberry', 'tomato', 'unicorn', 'pumpkin', 'eggplant', 'corn', 'chestnut'],
+  ['cat', 'rabbit', 'octopus', 'chestnut', 'unicorn', 'melon', 'mouse', 'potato', 'pineapple', 'coconut'],
+  ['bear', 'lotus', 'pumpkin', 'shiba', 'blueberry', 'tomato', 'unicorn', 'matcha', 'kiwi', 'durian'],
+  ['rabbit', 'cucumber', 'blueberry', 'corn', 'unicorn', 'onion', 'persimmon', 'octopus2'],
+  ['cat', 'sheep', 'lotus', 'persimmon', 'blueberry', 'octopus2', 'unicorn', 'broccoli', 'mushroom', 'cheese'],
 ];
-/** 关卡所在章节（每 5 关一章） */
-const CHAPTER_LEVELS = 5;
-const chapterOfLevel = (idx: number): number => Math.min(CHAPTER_ROSTERS.length - 1, Math.floor(idx / CHAPTER_LEVELS));
+/** 关卡所在章节（0 起，第 101 关起按 10 章巡回） */
+const chapterOfLevel = (idx: number): number => Math.floor(idx / CHAPTER_LEVELS) % CHAPTER_ROSTERS.length;
 /** 第 idx 关可以出现的团子 */
 export const rosterOf = (idx: number): DollId[] => CHAPTER_ROSTERS[chapterOfLevel(idx)];
-/** 第 idx 关所在章节新登场的团子（前面章节都没出现过） */
+/** 第 idx 关所在章节新登场的团子（101 关起不再有新登场款） */
 export const newDollsOf = (idx: number): DollId[] => {
-  const ch = chapterOfLevel(idx);
+  const ch = Math.floor(idx / CHAPTER_LEVELS);
+  if (ch >= CHAPTER_ROSTERS.length) return [];
   const seen = CHAPTER_ROSTERS.slice(0, ch).flat();
   return CHAPTER_ROSTERS[ch].filter(id => !seen.includes(id));
 };
@@ -674,7 +811,8 @@ export function makeOrder(dolls: DollSet, total: number, rng: Rng): OrderLine[] 
   return lines.filter(l => l.n > 0);
 }
 
-const BASE_LEVELS: LevelDef[] = [
+/** Ch.1 手调教学关卡（第 1~10 关，新手心流保护期；第 7 关先用 groups 占位，Task 2 启限钩） */
+export const HANDCRAFTED_LEVELS: LevelDef[] = [
   { goal: { type: 'groups', n: 3 },  time: 45, swing: 1.5,
     dolls: SET3, rocks: 0, puffers: 0, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 3 },  time: 50, swing: 1.55, tip: '新朋友：石头很重，拉上来很慢',
@@ -689,70 +827,156 @@ const BASE_LEVELS: LevelDef[] = [
     dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
   { goal: { type: 'groups', n: 5 },  time: 58, swing: 1.8, tip: '彩虹团子可以替代任意一只',
     dolls: SET5_EASY, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
-  { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.9, tip: '流水小湾渐入佳境，瞄准高分团子',
+  { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.85, tip: '流水小湾在前方，瞄准高分团子',
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
+  { goal: { type: 'groups', n: 6 },  time: 60, swing: 1.88, tip: '卡住了别硬撑，善用底部道具翻盘',
+    dolls: SET5, rocks: 3, puffers: 2, stars: 1, wilds: 1 },
+  { goal: { type: 'groups', n: 6 },  time: 62, swing: 1.92, kind: 'boss', tip: '新手 Boss 关：要消 6 组，稳住节奏',
+    dolls: SET6, rocks: 3, puffers: 2, stars: 2, wilds: 1 },
 ];
 
 /** 订单关的订单总组数 / 连击关要打出的连击数 */
 const ORDER_GOAL = 4;
 const COMBO_GOAL = 3;
 
-/**
- * 确定性生成第 9~30 关：每 5 关一个循环 —— 喘息关（逢 1）→ 3 个普通关 → Boss 关（逢 0）。
- * 普通关三种配方轮换（逢 2 订单关 / 逢 3 分数关 / 逢 4 连击关与组数关交替），章节越靠后障碍越多、摆得越快。
- */
-function genLevel(n: number): LevelDef {
-  const ch = Math.ceil((n - 10) / 5);   // 章节 0~4
-  const swing = Math.min(2.2, +(1.8 + ch * 0.08 + ((n - 1) % 5) * 0.015).toFixed(2));
-  const rocks = Math.min(5, 2 + ch);
-  const puffers = Math.min(3, 1 + Math.floor(ch / 2));
-  const stars = ch >= 2 ? 2 : 1;
-  // 第二期元素按章节登场：蜂蜜团子第 11 关起，弹弹泡第 17 关起，磁铁团子第 21 关起，订单干扰第 22 关起
-  const honey = n >= 11 ? 2 : 0;
-  const magnets = n >= 21 ? 2 : 0;
-  const bubbles = n >= 17 ? (n >= 26 ? 2 : 1) : 0;
-  const tips: Record<number, string> = {
-    9: '卡住了别硬撑，善用底部道具翻盘',
-    11: '蜂蜜团子会粘住旁边一只一起上来',
-    12: '订单关：只有订单上的团子才算数',
-    14: '连击关：7 秒内连着消除才算连击',
-    17: '小心弹弹泡，钩子碰到会被弹回去',
-    21: '磁铁团子：抓起时把同款吸上来',
-    22: '订单外的团子爱往上游，别被骗了',
-  };
-  if (n % 5 === 0) {
-    // Boss 关只加阻碍不加帮手：弹弹泡多 1 个，磁铁团子不出现
-    return { goal: { type: 'groups', n: 7 }, time: 60, swing, kind: 'boss', tip: 'Boss 关：要消 7 组，抓紧时间',
-      dolls: SET6, rocks, puffers, stars, wilds: 0, honey: n >= 11 ? 1 : 0, bubbles: bubbles > 0 ? bubbles + 1 : 0 };
+/** 夹紧障碍物总数上限（普通关 <= 7，Boss 关 <= 9） */
+function capObstacles(rocks: number, puffers: number, bubbles: number, boss: boolean): { rocks: number; puffers: number; bubbles: number } {
+  const limit = boss ? 9 : 7;
+  let r = rocks, p = puffers, b = bubbles;
+  while (r + p + b > limit) {
+    if (b > 1) b--;
+    else if (p > 1) p--;
+    else if (r > 0) r--;
+    else if (b > 0) b--;
+    else break;
   }
-  if (n % 5 === 1 && n >= 11) {
-    return { goal: { type: 'groups', n: 5 }, time: 56, swing, kind: 'breather', tip: tips[n] ?? '喘口气：这关轻松一点',
-      dolls: SET4, rocks: Math.max(1, rocks - 1), puffers: Math.max(0, puffers - 1), stars, wilds: 2, honey, magnets };
-  }
-  const base = {
-    swing, ...(tips[n] ? { tip: tips[n] } : {}), rocks, puffers, stars, honey, magnets, bubbles,
-    ...(n >= 22 && n % 5 === 2 ? { distract: true } : {}),
-  };
-  if (n === 9) {
-    return { ...base, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET5, wilds: 0 };
-  }
-  if (n % 5 === 2) {
-    return { ...base, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5, wilds: 0 };
-  }
-  if (n % 5 === 3) {
-    return { ...base, goal: { type: 'score', n: 1300 }, time: 58, dolls: SET6, wilds: 1 };
-  }
-  if (ch % 2 === 1) {   // 第 14、24 关：连击关
-    return { ...base, goal: { type: 'combo', n: COMBO_GOAL }, time: 60, dolls: SET6, wilds: 2 };
-  }
-  return { ...base, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET6, wilds: 2 };
+  return { rocks: r, puffers: p, bubbles: b };
 }
 
-/** 全 30 关配置（前 8 关教学，后 22 关确定性生成） */
-export const LEVELS: LevelDef[] = [
-  ...BASE_LEVELS,
-  ...Array.from({ length: 22 }, (_, i) => genLevel(i + 9)),
-];
+/**
+ * 确定性获取第 idx 关配置（0 起，支持 1~100 关精排与 101+ 无限生成）：
+ *  - Ch.1 (0..9): HANDCRAFTED_LEVELS
+ *  - Ch.2~Ch.10 (10..99) 与 Ch.11+ (100..∞): 统一遵循章内 10 关锯齿波节拍
+ */
+export function getLevelDef(idx: number): LevelDef {
+  if (idx < HANDCRAFTED_LEVELS.length) {
+    const h = HANDCRAFTED_LEVELS[idx];
+    return { ...h, goal: { ...h.goal }, dolls: { ...h.dolls } };
+  }
+  const n = idx + 1;
+  const ch = Math.floor(idx / CHAPTER_LEVELS);
+  const p = idx % CHAPTER_LEVELS;
+  const isEndless = idx >= INITIAL_LEVEL_COUNT;
+  const rng = isEndless ? seededRandom(hashStr(`level-v2-${idx}`)) : null;
+
+  const chProg = Math.min(4, Math.floor((ch - 1) / 2));
+  const isBoss = p === 9;
+  const isBreather = p === 0 || p === 5;
+  const isHard = p === 4 || p === 8;
+
+  const rawSwing = 1.78 + Math.min(0.26, (ch - 1) * 0.028) + p * 0.008
+    + (isBreather ? -0.05 : isHard ? 0.02 : isBoss ? 0.04 : 0)
+    + (rng ? (rng() - 0.5) * 0.04 : 0);
+  const swing = Math.min(2.15, +rawSwing.toFixed(2));
+
+  const baseRocks = isBreather ? Math.min(2, 1 + Math.floor(chProg / 2))
+    : isBoss ? Math.min(5, 3 + Math.floor(chProg / 2))
+    : isHard ? Math.min(4, 2 + Math.ceil(chProg / 2))
+    : Math.min(4, 2 + Math.floor(chProg / 2));
+  const basePuffers = isBreather ? (chProg >= 2 ? 1 : 0)
+    : isBoss ? Math.min(3, 1 + Math.ceil(chProg / 2))
+    : isHard ? Math.min(2, 1 + Math.floor(chProg / 2))
+    : Math.min(2, 1 + Math.floor(chProg / 3));
+  const baseBubbles = n >= 22 && !isBreather ? (isBoss && chProg >= 3 ? 2 : 1) : 0;
+  const obs = capObstacles(baseRocks, basePuffers, baseBubbles, isBoss);
+
+  const stars = ch >= 3 ? 2 : 1;
+  const honey = n >= 11 ? (isBoss ? 1 : 2) : 0;
+  const magnets = n >= 41 && !isBoss ? 2 : 0;
+
+  const tips: Record<number, string> = {
+    11: '蜂蜜团子会粘住旁边一只一起上来',
+    13: '订单关：只有订单上的团子才算数',
+    17: '连击关：7 秒内连着消除才算连击',
+    22: '小心弹弹泡，钩子碰到会被弹回去',
+    41: '磁铁团子：抓起时把同款吸上来',
+    43: '订单外的团子爱往上游，别被骗了',
+  };
+  const tip = tips[n] ?? (isBoss ? 'Boss 关：抓紧节奏突破强敌' : isBreather ? '喘口气：这关轻松一点' : undefined);
+  const shared = {
+    swing,
+    ...obs,
+    stars,
+    honey,
+    magnets,
+    ...(tip ? { tip } : {}),
+  };
+
+  if (p === 0) {
+    return { ...shared, goal: { type: 'groups', n: 5 }, time: 56, kind: 'breather', dolls: SET4, wilds: 2 };
+  }
+  if (p === 1) {
+    const dolls = ch >= 4 ? SET6 : SET5_UNICORN;
+    const scoreGoal = ch >= 4 ? 1200 : 1050;
+    return { ...shared, goal: { type: 'score', n: scoreGoal }, time: 58, dolls, wilds: 1 };
+  }
+  if (p === 2) {
+    return {
+      ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5, wilds: 0,
+      ...(n >= 42 ? { distract: true } : {}),
+    };
+  }
+  if (p === 3) {
+    // 限钩模式占位（Task 2 接入 hookLimit）
+    return { ...shared, goal: { type: 'groups', n: 6 }, time: 60, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
+  }
+  if (p === 4) {
+    const useOrder = rng ? rng() < 0.5 : ch % 2 === 1;
+    if (useOrder) {
+      return {
+        ...shared, goal: { type: 'order', n: 5 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1,
+        ...(n >= 42 ? { distract: true } : {}),
+      };
+    }
+    return { ...shared, goal: { type: 'groups', n: 6 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1 };
+  }
+  if (p === 5) {
+    const useScore = rng ? rng() < 0.45 : ch % 2 === 0;
+    if (useScore) {
+      return { ...shared, goal: { type: 'score', n: 1000 }, time: 56, kind: 'breather', dolls: SET5_UNICORN, wilds: 2 };
+    }
+    return { ...shared, goal: { type: 'groups', n: 5 }, time: 56, kind: 'breather', dolls: SET4, wilds: 2 };
+  }
+  if (p === 6) {
+    const useOrder = rng ? rng() < 0.5 : ch % 2 === 0;
+    if (useOrder) {
+      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, dolls: SET5_EASY, wilds: 1 };
+    }
+    return { ...shared, goal: { type: 'combo', n: COMBO_GOAL }, time: 60, dolls: SET6, wilds: 2 };
+  }
+  if (p === 7) {
+    // 寻宝 / 高阶限钩占位（Task 2 接入 rescue / hookLimit）
+    return { ...shared, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET6, wilds: 1 };
+  }
+  if (p === 8) {
+    const useOrder = rng ? rng() < 0.45 : ch % 2 === 0;
+    if (useOrder) {
+      return {
+        ...shared, goal: { type: 'order', n: 5 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1,
+        ...(n >= 42 ? { distract: true } : {}),
+      };
+    }
+    return { ...shared, goal: { type: 'score', n: 1300 }, time: 58, kind: 'hard', dolls: SET6, wilds: 1 };
+  }
+  // p === 9: Boss 关
+  return { ...shared, goal: { type: 'groups', n: 7 }, time: 62, kind: 'boss', dolls: SET6, wilds: 0 };
+}
+
+/** 前 100 关配置兼容视图（101+ 关直接调用 getLevelDef） */
+export const LEVELS: LevelDef[] = Array.from({ length: INITIAL_LEVEL_COUNT }, (_, i) => getLevelDef(i));
+
+/** 前 100 关章节规则兼容视图（101+ 关直接调用 rulesForLevel） */
+export const LEVEL_RULES: LevelRule[][] = Array.from({ length: INITIAL_LEVEL_COUNT }, (_, i) => rulesForLevel(i));
 
 /** 按稀有度分层的生成高度区间（适配缩高后的池塘 y1=512） */
 const SPAWN_BANDS: Record<string, [number, number]> = {
@@ -1135,6 +1359,8 @@ export class ClawGame {
   winCoins = 0;
   /** 本关过关额外存进存钱罐的金币 */
   winPiggy = 0;
+  /** 本关章节 Boss 首通额外大奖（非首通或非 Boss 关为 null） */
+  winBossBonus: { coins: number; prop: PropId; propCount: number; badgeId?: string } | null = null;
   /** 当前这局是不是每日挑战 */
   daily = false;
   items: PondItem[] = [];
@@ -1255,6 +1481,36 @@ export class ClawGame {
       this.props = { ...ECONOMY.startProps };
       this.storage.setItem('tt_init2', '1');
     }
+    // 升级至 v2 存档结构（10 关/章、无限关与荣誉记录），保证幂等迁移
+    if (this.storage.getItem('tt_schema_v') !== '2') {
+      this.migrateStorage();
+    }
+  }
+
+  /** 存档迁移至 v2：将旧版 5 关一页的贴纸 claimed 页码按 floor(p / 2) 去重收敛，保留全部资产与已购贴纸 */
+  private migrateStorage(): void {
+    const rawStickers = this.storage.getItem('tt_stickers');
+    if (rawStickers) {
+      try {
+        const parsed = JSON.parse(rawStickers) as Partial<StickerRec> | null;
+        if (parsed && typeof parsed === 'object') {
+          const bought = Array.isArray(parsed.bought)
+            ? parsed.bought.filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+            : [];
+          const claimed = Array.isArray(parsed.claimed)
+            ? Array.from(new Set(
+              parsed.claimed
+                .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p >= 0)
+                .map(p => Math.floor(p / 2)),
+            ))
+            : [];
+          this.storage.setItem('tt_stickers', JSON.stringify({ bought, claimed }));
+        }
+      } catch {
+        // 损坏数据不破坏，交由 stickerRec 读取时兜底
+      }
+    }
+    this.storage.setItem('tt_schema_v', '2');
   }
 
   /* ------------------------------ 工具 ------------------------------ */
@@ -1383,6 +1639,30 @@ export class ClawGame {
   private set piggy(v: number) { this.storage.setItem('tt_piggy', String(Math.max(0, Math.min(CONFIG.piggyCap, Math.floor(v))))); }
   /** 存钱罐能不能打开了 */
   get piggyReady(): boolean { return this.piggy >= CONFIG.piggyOpenMin; }
+  /** 荣誉与外观存档（徽章 / 头衔 / 邮戳数） */
+  get cosmetics(): CosmeticsRec {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_cosmetics') ?? 'null') as Partial<CosmeticsRec> | null;
+      return {
+        badges: Array.isArray(raw?.badges) ? raw.badges.filter((s): s is string => typeof s === 'string') : [],
+        titles: Array.isArray(raw?.titles) ? raw.titles.filter((s): s is string => typeof s === 'string') : [],
+        stampCount: typeof raw?.stampCount === 'number' && Number.isFinite(raw.stampCount) ? Math.max(0, raw.stampCount) : 0,
+      };
+    } catch {
+      return { badges: [], titles: [], stampCount: 0 };
+    }
+  }
+  set cosmetics(v: CosmeticsRec) { this.storage.setItem('tt_cosmetics', JSON.stringify(v)); }
+  /** 已领取首通大奖的章节 Boss 下标 */
+  private get bossClaimed(): number[] {
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_boss_claimed') ?? '[]') as unknown;
+      return Array.isArray(raw) ? raw.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
+    } catch {
+      return [];
+    }
+  }
+  private set bossClaimed(v: number[]) { this.storage.setItem('tt_boss_claimed', JSON.stringify(v)); }
   /** 贴纸册存档 */
   private get stickerRec(): StickerRec {
     try {
@@ -1393,10 +1673,14 @@ export class ClawGame {
     }
   }
   private set stickerRec(v: StickerRec) { this.storage.setItem('tt_stickers', JSON.stringify(v)); }
-  /** 第 page 章累计星星 */
+  /** 贴纸册当前可见总页数（10 页起随进度动态展开活页） */
+  get visibleStickerPages(): number {
+    return Math.max(STICKER_PAGES, Math.ceil(this.unlock / CHAPTER_LEVELS));
+  }
+  /** 第 page 章累计星星（每章 10 关） */
   chapterStars(page: number): number {
     const stars = this.stars;
-    return Array.from({ length: STICKERS_PER_PAGE }, (_, k) => stars[page * STICKERS_PER_PAGE + k] ?? 0).reduce((a, b) => a + b, 0);
+    return Array.from({ length: CHAPTER_LEVELS }, (_, k) => stars[page * CHAPTER_LEVELS + k] ?? 0).reduce((a, b) => a + b, 0);
   }
   /** 贴纸 id（page * 5 + k）是否已拥有：本章星星够了，或用金币换过 */
   stickerOwned(id: number): boolean {
@@ -1412,11 +1696,11 @@ export class ClawGame {
   pageClaimed(page: number): boolean { return this.stickerRec.claimed.indexOf(page) >= 0; }
   /** 有没有贴满但还没领奖的页（选关页底栏红点） */
   get stickerClaimable(): boolean {
-    return Array.from({ length: STICKER_PAGES }, (_, p) => p).some(p => this.pageDone(p) && !this.pageClaimed(p));
+    return Array.from({ length: this.visibleStickerPages }, (_, p) => p).some(p => this.pageDone(p) && !this.pageClaimed(p));
   }
   /** 已拥有的贴纸总数 */
   get stickerCount(): number {
-    return Array.from({ length: STICKER_PAGES * STICKERS_PER_PAGE }, (_, id) => id).filter(id => this.stickerOwned(id)).length;
+    return Array.from({ length: this.visibleStickerPages * STICKERS_PER_PAGE }, (_, id) => id).filter(id => this.stickerOwned(id)).length;
   }
   /** 每日挑战存档（日期不是今天时视为今天还没打） */
   get dailyRec(): DailyRec {
@@ -1677,9 +1961,9 @@ export class ClawGame {
     return n;
   }
 
-  /** 今天的每日挑战用哪一关做模板（同一天所有人一样：第 9~29 关里的普通关） */
+  /** 今天的每日挑战用哪一关做模板（同一天所有人一样：第 9~100 关里的普通关） */
   dailyLevelIdx(): number {
-    const pool = LEVELS.map((lv, i) => ({ lv, i })).filter(({ lv, i }) => i >= 8 && !lv.kind).map(({ i }) => i);
+    const pool = LEVELS.map((lv, i) => ({ lv, i })).filter(({ lv, i }) => i >= 8 && (!lv.kind || lv.kind === 'normal')).map(({ i }) => i);
     return pool[hashStr(this.todayFn()) % pool.length];
   }
   /** 当前这局的名字（HUD / 暂停卡 / 结算面板用） */
@@ -1747,8 +2031,8 @@ export class ClawGame {
   }
   /** 时间已到、正在等最后一钩结算 */
   get overtime(): boolean { return this.scene === 'play' && this.timeLeft <= 0 && this.clearT <= 0; }
-  /** 商店下一关索引（已是最后一关时停在当前关） */
-  get nextLevelIdx(): number { return this.levelIdx + 1 >= LEVELS.length ? this.levelIdx : this.levelIdx + 1; }
+  /** 商店下一关索引（支持无限递增） */
+  get nextLevelIdx(): number { return this.levelIdx + 1; }
   /** 池塘中是否存在可洗牌团子或万能团子 */
   hasPondDolls(): boolean {
     return this.items.some(it => it.state === 'pond' && (it.type.kind === 'doll' || it.type.kind === 'wild'));
@@ -1883,7 +2167,7 @@ export class ClawGame {
 
   /** 贴纸册：没攒够星星的贴纸用金币换 */
   buySticker(id: number): boolean {
-    if (this.scene !== 'stickers' || id < 0 || id >= STICKER_PAGES * STICKERS_PER_PAGE || this.stickerOwned(id)) return false;
+    if (this.scene !== 'stickers' || id < 0 || id >= this.visibleStickerPages * STICKERS_PER_PAGE || this.stickerOwned(id)) return false;
     if (this.coins < ECONOMY.stickerPrice) {
       this.emit({ type: 'toast', text: '金币不够啦，去攒点星星吧' });
       return false;
@@ -1897,7 +2181,7 @@ export class ClawGame {
 
   /** 贴纸册：领取贴满一整页的奖励（每页一次） */
   claimPage(page: number): boolean {
-    if (this.scene !== 'stickers' || !this.pageDone(page) || this.pageClaimed(page)) return false;
+    if (this.scene !== 'stickers' || page < 0 || page >= this.visibleStickerPages || !this.pageDone(page) || this.pageClaimed(page)) return false;
     const { prop, n } = ECONOMY.pageReward;
     const inv = this.props;
     this.props = { ...inv, [prop]: inv[prop] + n };
@@ -1957,7 +2241,7 @@ export class ClawGame {
 
   /** 本局的章节规则：每日挑战不带规则；连败保护时强度降 1 级、关掉 Boss 变化 */
   private rulesFor(idx: number): LevelRule[] {
-    const raw = this.forceRule ?? (this.daily ? [] : LEVEL_RULES[idx] ?? []);
+    const raw = this.forceRule ?? (this.daily ? [] : rulesForLevel(idx));
     return this.eased ? raw.map(r => ({ ...r, lv: Math.max(1, r.lv - 1), boss: false })) : raw.map(r => ({ ...r }));
   }
 
@@ -1977,8 +2261,9 @@ export class ClawGame {
     const { lv, n } = this.streak;
     this.eased = !this.daily && lv === idx && n >= CONFIG.streakEaseFrom;
     const rules = this.rulesFor(idx);
+    const tpl = getLevelDef(idx);
     const base: LevelDef = this.withTwin({
-      ...LEVELS[idx], dolls: rollDolls(LEVELS[idx].dolls, this.rng, rosterOf(idx), fresh),
+      ...tpl, dolls: rollDolls(tpl.dolls, this.rng, rosterOf(idx), fresh),
       ...(rules.length ? { rules } : {}),
     });
     if (!this.eased) return base;
@@ -2022,12 +2307,29 @@ export class ClawGame {
     return !!distract && it.type.kind === 'doll' && !(goal.order ?? []).some(l => l.id === it.typeId);
   }
 
-  /** 抽本局词条：连败保护与喘息关只出温和的，且不与上一局相同 */
+  /** 抽本局词条：Ch.8 轻搭配与章内 p=5 回血关允许携带友好词条，其余有章节规则的关不出随机词条 */
   private pickMod(idx: number, lv: LevelDef): ModId | null {
     if (this.forceMod !== undefined) return this.forceMod;
-    if (lv.rules?.length) return null;   // 有章节规则的关不再抽随机词条，免得两种规则叠在一起
     if (this.daily) return MOD_IDS[Math.floor(this.rng() * MOD_IDS.length)];   // 每日挑战不看上一局，保证同一天词条一致
     if (idx + 1 < CONFIG.modFromLevel) return null;
+    const ch = Math.floor(idx / CHAPTER_LEVELS);
+    const p = idx % CHAPTER_LEVELS;
+    if (lv.rules?.length) {
+      if (ch === 7) {
+        const paired = CH8_RULE_MODS[lv.rules[0].id] ?? 'golden';
+        if (!this.eased && lv.kind !== 'breather') return paired;
+        if (MODS[paired].gentle) return paired;
+        const gentle = MOD_IDS.filter(id => MODS[id].gentle);
+        return gentle[Math.floor(this.rng() * gentle.length)];
+      }
+      if (p === 5) {
+        const gentle = MOD_IDS.filter(id => MODS[id].gentle);
+        const cand = gentle.filter(id => id !== this.lastMod);
+        const pool = cand.length ? cand : gentle;
+        return pool[Math.floor(this.rng() * pool.length)];
+      }
+      return null;   // 其余有章节规则的关不再抽随机词条，免得规则过载
+    }
     const gentleOnly = this.eased || lv.kind === 'breather';
     const pool = MOD_IDS.filter(id => id !== this.lastMod && (!gentleOnly || MODS[id].gentle));
     return pool[Math.floor(this.rng() * pool.length)];
@@ -2079,6 +2381,7 @@ export class ClawGame {
     this.score = 0; this.combo = 0; this.groupsDone = 0; this.kindDone = {}; this.maxCombo = 0;
     this.timeLeft = lv.time; this.lastTickSec = Math.ceil(lv.time);
     this.reviveUsed = false; this.failReason = '';
+    this.winBossBonus = null;
     this.items = []; this.tray = Array(CONFIG.traySlots).fill(null);
     this.stash = Array(CONFIG.stashSlots).fill(null);
     this.runCatch = []; this.lastCatch = [];
@@ -2146,16 +2449,20 @@ export class ClawGame {
 
     this.setScene('play');
     this.intro = this.introOn;
-    // 开局额外提示：连败保护第二档送 1 个魔法棒（每轮连败只送一次）> 连胜奖励 > 闪光组；每日挑战都没有
+    // 开局额外提示：连败保护第二档对症送 1 个道具（多障碍/荷叶/冰封送清障锤，其余送魔法棒）> 连胜奖励 > 闪光组；每日挑战都没有
     const s = this.streak;
     const gift = !this.daily && s.lv === idx && s.n >= CONFIG.streakGiftFrom && !s.gift;
+    let giftProp: PropId | null = null;
     if (gift) {
+      const obsCount = lv.rocks + lv.puffers + (lv.bubbles ?? 0);
+      const hasLotusOrFrozen = !!this.rule('lotus') || this.items.some(it => it.frozen);
+      giftProp = obsCount >= 4 || hasLotusOrFrozen ? 'hammer' : 'wand';
       const inv = this.props;
-      this.props = { ...inv, wand: inv.wand + 1 };
+      this.props = { ...inv, [giftProp]: inv[giftProp] + 1 };
       this.streak = { ...s, gift: true };
     }
     this.introNote = this.daily ? ''
-      : gift ? '送你 1 个魔法棒，加油'
+      : giftProp ? `送你 1 个${PROPS[giftProp].name}，加油`
       : bonus.tier > 0 ? `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak)}`
       : this.shinyIds.length > 0 ? `闪光${this.shinyIds.map(id => ITEMS[id].name).join('、')}出现了！`
       : '';
@@ -2914,6 +3221,7 @@ export class ClawGame {
     this.winStars = timeRatio >= this.threeStarTimeRatio ? 3 : timeRatio >= CONFIG.starTimeRatio2 ? 2 : 1;
     this.winScore = this.score + Math.floor(this.timeLeft) * 10;   // 剩余时间奖励
     this.score = this.winScore;
+    this.winBossBonus = null;
     if (this.daily) {
       // 每日挑战：不动关卡进度与连胜；当天第一次过关奖励多，之后只给一点
       const rec = this.dailyRec;
@@ -2923,11 +3231,31 @@ export class ClawGame {
       this.streak = { lv: -1, n: 0, gift: false };
       this.winStreak = this.winStreak + 1;
       this.runOpen = false;
-      this.unlock = Math.max(this.unlock, Math.min(this.levelIdx + 2, LEVELS.length));
+      this.unlock = Math.max(this.unlock, this.levelIdx + 2);
       const stars = this.stars;
       stars[this.levelIdx] = Math.max(stars[this.levelIdx] ?? 0, this.winStars);
       this.stars = stars;
       this.winCoins = 20 + this.winStars * 15 + Math.floor(this.winScore / 100);
+      // 章节 Boss 首通大奖（每章第 10 关仅首通 1 次；第 100 关额外发百关纪念邮戳与大奖）
+      const claimed = this.bossClaimed;
+      if (this.level.kind === 'boss' && !claimed.includes(this.levelIdx)) {
+        const ch = Math.floor(this.levelIdx / CHAPTER_LEVELS);
+        const is100 = this.levelIdx === 99;
+        const prop: PropId = is100 ? 'wand' : PROP_IDS[ch % PROP_IDS.length];
+        const propCount = is100 ? 3 : 1;
+        const bonusCoins = is100 ? 280 : 80;
+        const badgeId = is100 ? 'stamp_100' : undefined;
+        this.coins += bonusCoins;
+        const inv = this.props;
+        this.props = { ...inv, [prop]: inv[prop] + propCount };
+        if (badgeId) {
+          const cos = this.cosmetics;
+          const badges = cos.badges.includes(badgeId) ? cos.badges : [...cos.badges, badgeId];
+          this.cosmetics = { ...cos, badges, stampCount: cos.stampCount + 1 };
+        }
+        this.bossClaimed = [...claimed, this.levelIdx];
+        this.winBossBonus = { coins: bonusCoins, prop, propCount, ...(badgeId ? { badgeId } : {}) };
+      }
     }
     this.coins += this.winCoins;
     this.flushCatch(1);

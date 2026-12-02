@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, LEVEL_RULES, RULE_CFG, RULE_IDS, DOLL_IDS,
+  CHAPTER_LEVELS, CHAPTER_BLUEPRINTS, RULE_PAIR_BLACKLIST,
   ruleLv, type GameEvent, type LevelRule, type ItemId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -44,24 +45,36 @@ const tripled = (g: ClawGame) => DOLL_IDS.every(id => g.items.filter(it => it.ty
 
 /* ================================ 规则表 ================================ */
 
-test('规则表：第 1~5 关没有规则，第 2~5 章各一条、章内强度 1/1/2/3、Boss 关开变化，第 6 章回顾', () => {
+test('规则表：第 1 章没有规则，第 2~7 章各一条锯齿波强度、Boss 开变化，第 8~10 章组合无黑名单', () => {
   assert.equal(LEVEL_RULES.length, LEVELS.length);
-  LEVEL_RULES.slice(0, 5).forEach((rs, i) => assert.equal(rs.length, 0, `第 ${i + 1} 关没有规则`));
+  LEVEL_RULES.slice(0, CHAPTER_LEVELS).forEach((rs, i) => assert.equal(rs.length, 0, `第 ${i + 1} 关没有规则`));
   RULE_IDS.forEach((id, k) => {
-    const ch = LEVEL_RULES.slice(5 + k * 5, 10 + k * 5);
-    assert.deepEqual(ch.map(rs => rs.map(r => r.id)), [[id], [id], [id], [id], [id]], `第 ${k + 2} 章全是${id}`);
-    assert.deepEqual(ch.map(rs => rs[0].lv), [1, 1, 2, 3, 3]);
-    assert.deepEqual(ch.map(rs => rs[0].boss), [false, false, false, false, true]);
+    const start = (k + 1) * CHAPTER_LEVELS;
+    const ch = LEVEL_RULES.slice(start, start + CHAPTER_LEVELS);
+    assert.ok(ch.every(rs => rs.length === 1 && rs[0].id === id), `第 ${k + 2} 章全是 ${id}`);
+    assert.equal(ch[0][0].lv, 1);
+    assert.equal(ch[4][0].lv, 2);
+    assert.equal(ch[5][0].lv, 1);
+    assert.equal(ch[8][0].lv, 3);
+    assert.equal(ch[9][0].lv, 3);
+    assert.deepEqual(ch.map(rs => rs[0].boss), [false, false, false, false, false, false, false, false, false, true]);
   });
-  const review = LEVEL_RULES.slice(25, 29);
-  assert.deepEqual(new Set(review.map(rs => rs[0].id)), new Set(RULE_IDS), '回顾章四条规则各一次');
-  assert.ok(review.every(rs => rs.length === 1 && rs[0].lv === 3 && !rs[0].boss));
-  assert.equal(LEVEL_RULES[29].length, 2, '第 30 关两条规则叠加');
+  // 第 8 章：单规则；第 9~10 章：不含黑名单
+  const ch8 = LEVEL_RULES.slice(7 * CHAPTER_LEVELS, 8 * CHAPTER_LEVELS);
+  assert.ok(ch8.every(rs => rs.length === 1 && CHAPTER_BLUEPRINTS[7].rules.includes(rs[0].id)));
+  const ch9to10 = LEVEL_RULES.slice(8 * CHAPTER_LEVELS, 10 * CHAPTER_LEVELS);
+  assert.ok(ch9to10.every(rs => rs.length >= 1 && rs.length <= 2));
+  assert.ok(ch9to10.every(rs => {
+    if (rs.length < 2) return true;
+    const ids = rs.map(r => r.id);
+    return !RULE_PAIR_BLACKLIST.some(([a, b]) => ids.includes(a) && ids.includes(b));
+  }), '第 9~10 章绝不出现黑名单组合');
+  assert.equal(LEVEL_RULES[99].some(r => r.boss), true, '第 100 关 Boss 开启规则变化');
 });
 
-test('有章节规则的关不出随机词条；每日挑战没有规则、照常出词条', () => {
+test('常规章节规则关不出随机词条；每日挑战没有规则、照常出词条', () => {
   const { g } = makeGame(3);
-  [5, 9, 12, 18, 23, 29].forEach(i => {
+  [10, 12, 24, 38, 52, 69].forEach(i => {
     g.startLevel(i);
     assert.ok(g.rules.length > 0, `第 ${i + 1} 关有规则`);
     assert.equal(g.mod, null, `第 ${i + 1} 关没有词条`);
@@ -73,7 +86,7 @@ test('有章节规则的关不出随机词条；每日挑战没有规则、照�
 
 test('连败保护：规则强度降 1 级、Boss 变化关闭', () => {
   const { g } = makeGame(4);
-  const boss = 9;   // 第 10 关：传送带 3 级 + Boss
+  const boss = 19;   // 第 20 关：传送带 3 级 + Boss
   g.startLevel(boss);
   assert.deepEqual(g.rules, [{ id: 'belt', lv: 3, boss: true }]);
   g['endFail']('time');
@@ -86,10 +99,10 @@ test('连败保护：规则强度降 1 级、Boss 变化关闭', () => {
 
 test('规则卡：本章第一次见到规则时 ruleFirst 为真，记进存档后不再提示', () => {
   const { g, storage } = makeGame(5);
-  g.startLevel(5);
+  g.startLevel(10);
   assert.equal(g.ruleFirst, true);
   assert.deepEqual(g.rulesSeen, ['belt']);
-  g.startLevel(6);
+  g.startLevel(11);
   assert.equal(g.ruleFirst, false, '同一条规则第二次不再提示');
   // 旧存档 / 坏存档：没有记录时正常初始化
   storage.setItem('tt_rules_seen', '{坏数据');

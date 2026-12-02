@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
   PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, ECONOMY, STICKERS_PER_PAGE, STICKER_STARS, stashX,
-  CHAPTER_ROSTERS, rosterOf, newDollsOf, minColorDiff, COLOR_DIFF_MIN,
+  CHAPTER_LEVELS, CHAPTER_ROSTERS, INITIAL_LEVEL_COUNT, rosterOf, newDollsOf, minColorDiff, COLOR_DIFF_MIN,
   type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -234,8 +234,8 @@ test('过关星级：只看本局开局限时的剩余占比，门槛含等号',
     [3, CONFIG.starTimeRatio3Early],
     [4, CONFIG.starTimeRatio3],
     [10, CONFIG.starTimeRatio3Boss],
-    [21, CONFIG.starTimeRatio3Twin],
-    [25, CONFIG.starTimeRatio3TwinBoss],
+    [61, CONFIG.starTimeRatio3Twin],
+    [70, CONFIG.starTimeRatio3TwinBoss],
   ];
   for (const [level, threeStarRatio] of examples) {
     for (const [ratio, expected] of [
@@ -291,9 +291,10 @@ test('滑落机制已关闭：无强力抓且 rng=0 时全部团子（含火龙�
   }
 });
 
-test('每一关都能生成且物品不越界，第 8 关压测无异常', () => {
+test('100 关全量校验（富余 >= 2 组）与第 9/20/100 关试跑', () => {
+  assert.equal(LEVELS.length, INITIAL_LEVEL_COUNT);
   LEVELS.forEach((lv, i) => {
-    const { g } = makeGame(i + 10);
+    const { g } = makeGame(i + 100);
     g.startLevel(i);
     // 订单干扰关在订单外多 1 组，所以团子数按本局实际配比算
     const expected = Object.values(g.level.dolls).reduce((a, b) => a + (b ?? 0), 0)
@@ -517,8 +518,8 @@ test('过关经济与小卖部：奖励金币、3 条不重复报价、购买与
   assert.equal(g.buyOffer(1), false, '金币不足时购买失败');
 });
 
-test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
-  assert.equal(LEVELS.length, 30);
+test('100 关全量校验（富余 >= 2 组、锯齿波节奏）与第 9/20/100 关试跑', () => {
+  assert.equal(LEVELS.length, INITIAL_LEVEL_COUNT);
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 100);
     g.startLevel(i);
@@ -546,13 +547,17 @@ test('30 关全量校验（富余 >= 2 组）与第 9/15/30 关试跑', () => {
       );
     }
   });
-  // 关卡节奏：逢 0 是 Boss 关，Boss 之后一关是喘息关（第 11 关起）
+  // 关卡节奏：逢 10 是 Boss 关，Ch.2 起每章 p=0/5 是喘息关、p=4/8 是困难关
   LEVELS.forEach((lv, i) => {
     const n = i + 1;
-    const expected = n >= 9 && n % 5 === 0 ? 'boss' : n >= 11 && n % 5 === 1 ? 'breather' : undefined;
+    const p = i % CHAPTER_LEVELS;
+    const expected = n >= 10 && p === 9 ? 'boss'
+      : n >= 11 && (p === 0 || p === 5) ? 'breather'
+      : n >= 11 && (p === 4 || p === 8) ? 'hard'
+      : undefined;
     assert.equal(lv.kind, expected, `第 ${n} 关类型`);
   });
-  [8, 14, 29].forEach(idx => {
+  [8, 19, 99].forEach(idx => {
     const { g } = makeGame(idx + 50);
     g.startLevel(idx);
     autoplay(g, seededRandom(idx + 7), 120);
@@ -1412,12 +1417,12 @@ test('第二期元素按章节登场，每款团子总数始终是 3 的倍数',
   const at = (n: number) => LEVELS[n - 1];
   assert.equal(at(10).honey ?? 0, 0, '第 10 关还没有蜂蜜');
   assert.ok((at(11).honey ?? 0) > 0, '第 11 关起有蜂蜜团子');
-  assert.equal(at(16).bubbles ?? 0, 0);
-  assert.ok((at(17).bubbles ?? 0) > 0, '第 17 关起有弹弹泡');
-  assert.ok((at(21).magnets ?? 0) > 0, '第 21 关起有磁铁团子');
-  assert.equal(at(25).magnets ?? 0, 0, 'Boss 关不出磁铁');
-  assert.equal(!!at(17).distract, false);
-  assert.equal(!!at(22).distract, true, '第 22 关起订单干扰');
+  assert.equal(at(21).bubbles ?? 0, 0);
+  assert.ok((at(22).bubbles ?? 0) > 0, '第 22 关起有弹弹泡');
+  assert.ok((at(41).magnets ?? 0) > 0, '第 41 关起有磁铁团子');
+  assert.equal(at(50).magnets ?? 0, 0, 'Boss 关不出磁铁');
+  assert.equal(!!at(23).distract, false);
+  assert.equal(!!at(43).distract, true, 'Ch.5 订单关起订单干扰');
   LEVELS.forEach((lv, i) => {
     const { g } = makeGame(i + 300);
     g.startLevel(i);
@@ -1433,7 +1438,7 @@ test('第二期元素按章节登场，每款团子总数始终是 3 的倍数',
 test('订单干扰：订单外多 1 组，且平时偏爱浅水区；槽位吃紧时让位给上浮辅助', () => {
   const { g } = makeGame(205);
   g.forceMod = null;
-  g.startLevel(21);
+  g.startLevel(42);
   const order = g.level.goal.order ?? [];
   const onOrder = (id: ItemId) => order.some(l => l.id === id);
   const dolls = g.items.filter(it => it.type.kind === 'doll');
@@ -1453,8 +1458,8 @@ function makeDated(day: string, seed = 1, share?: (t: string) => boolean) {
 
 test('贴纸册：本章星星够了自动拥有，不够可以花金币换；贴满一页领一次奖励', () => {
   const { g, storage } = makeGame(301);
-  storage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 3, 2: 1 }));   // 第 1 章 7 星
-  assert.equal(g.chapterStars(0), 7);
+  storage.setItem('tt_stars', JSON.stringify({ 0: 3, 1: 3, 2: 3, 3: 3 }));   // 第 1 章 12 星
+  assert.equal(g.chapterStars(0), 12);
   assert.deepEqual(Array.from({ length: STICKERS_PER_PAGE }, (_, k) => g.stickerOwned(k)), [true, true, false, false, false]);
   g.goStickers();
   assert.equal(g.claimPage(0), false, '没贴满不能领');
@@ -1471,7 +1476,7 @@ test('贴纸册：本章星星够了自动拥有，不够可以花金币换；�
   assert.equal(g.claimPage(0), false, '每页只领一次');
   assert.equal(g.stickerClaimable, false);
   assert.equal(g.stickerCount, 5);
-  assert.equal(STICKER_STARS[STICKERS_PER_PAGE - 1], 15, '最后一张要满星');
+  assert.equal(STICKER_STARS[STICKERS_PER_PAGE - 1], 30, '最后一张要满星');
 });
 
 test('存钱罐：过关时额外存一部分金币，攒够才能打开，到账后清零，有上限', () => {
@@ -1576,14 +1581,14 @@ test('按章节登场：每关只出本章名单里的团子，章节首关新�
       const kinds = DOLL_IDS.filter(id => (g.level.dolls[id] ?? 0) > 0);
       assert.ok(kinds.every(id => rosterOf(i).includes(id)), `第 ${i + 1} 关只出本章团子`);
       assert.ok(kinds.length >= 3 && kinds.length <= 6, `第 ${i + 1} 关同屏 3~6 款`);
-      if (i > 0 && i % 5 === 0) assert.ok(kinds.some(id => newDollsOf(i).includes(id)), `第 ${i + 1} 关有新团子`);
+      if (i > 0 && i % CHAPTER_LEVELS === 0) assert.ok(kinds.some(id => newDollsOf(i).includes(id)), `第 ${i + 1} 关有新团子`);
     });
   });
 });
 
 test('同屏不撞色：抽出的团子两两色差达到下限，名单凑不到时取能做到的最大值', () => {
-  // 第 1 章只有 6 款没有挑选余地；按真实 IP 贴图主色采样后，第 2 章（含橘猫与柴犬 ΔE≈16.0）、第 5 章凑满 SET6 时分别可达到 16.0 / 19.0
-  const floorOf = (i: number) => (i < 5 ? 0 : [0, 16.0, COLOR_DIFF_MIN, COLOR_DIFF_MIN, 19, COLOR_DIFF_MIN][Math.min(5, Math.floor(i / 5))]);
+  // 第 1 章只有 6 款没有挑选余地；第 2~10 章均可达到 COLOR_DIFF_MIN
+  const floorOf = (i: number) => (i < CHAPTER_LEVELS ? 0 : COLOR_DIFF_MIN);
   LEVELS.forEach((_, i) => {
     Array.from({ length: 8 }, (_, k) => k).forEach(k => {
       const { g } = makeGame(i * 53 + k);
