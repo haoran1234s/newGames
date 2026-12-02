@@ -15,10 +15,10 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | `assets/scripts/view/garden-view.ts` | 团子乐园界面：草地 4×4、篮子、拖拽 / 一键合成、团子散步与戳一戳、选关页小木屋徽章 |
 | `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
-| `assets/scripts/view/audio.ts` | 音效表：有音频文件先播文件，没有就用 WebAudio 合成兜底（与原型同一套音符） |
-| `assets/scripts/view/clip-audio.ts` | 音频文件播放器：加载 `resources/audio/`，AudioSource.playOneShot 播放，同时最多 8 声（小游戏只能走这条） |
-| `assets/resources/audio/` | `tools/export-sfx.js` 导出的 mp3：消除音 10 档、夸奖盖章音、英文鼓励人声（`v_*.mp3`），共约 265KB |
-| `assets/resources/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图） |
+| `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符）；小游戏上没有 WebAudio 时改播录音 |
+| `assets/scripts/view/audio-playback.ts` | 录音播放：微信上预加载 `game-art/audio/sfx` + `audio/voice`；Web 端音效走合成，只加载鼓励人声 |
+| `assets/game-art/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图）；微信小游戏中为分包 |
+| `assets/game-art/audio/` | `sfx/`：`tools/render-audio.mjs` 渲染的全部合成音效；`voice/`：`tools/export-sfx.js` 生成的英文鼓励人声（Good ~ Unbelievable） |
 | `test/core.test.ts` | 玩法核心单元测试（68 项） |
 | `test/garden.test.ts` | 团子乐园单元测试（16 项） |
 | `test/rules.test.ts` | 章节规则单元测试（21 项） |
@@ -33,7 +33,7 @@ node tools/balance-sim.ts             # 关卡平衡模拟：两种机器人跑�
 node tools/balance-sim.ts --mod fog   # 每局固定某条词条再跑（tide / current / school / golden / fog / none），看单条词条对胜率的影响
 node tools/balance-sim.ts --rule belt --lv 2 --boss  # 每局固定某条章节规则（belt / ice / night / twin / none）及强度 1~3，--boss 开 Boss 变化；叠加写 --rule belt:3+night:2
 node tools/balance-sim.ts --rule ice:3 --rset ice.kick=200/240/280      # 临时覆盖 RULE_CFG 调参（分级参数按 1/2/3 级用 / 分隔）
-node tools/export-sfx.js              # 合成音离线渲染成 mp3 + edge-tts 生成鼓励人声 → assets/resources/audio/（--no-voice 只导出音效）
+node tools/export-sfx.js              # 夸奖盖章音离线渲染成 mp3 + edge-tts 生成鼓励人声 → assets/game-art/audio/（--no-voice 只导出音效；本机无 ffmpeg 时代替 render-audio.mjs）
 node tools/build.js                   # 构建调试包 → build/web-mobile/
 node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
@@ -42,6 +42,21 @@ node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/
 node tools/shots.js                   # 45 个场景截图 → tools/shots/，并打印每个场景的 draw call
 node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
+
+### Web 自动试玩（第 1–8 关）
+
+需要 Node 24 和 Chrome / Edge（Linux 默认用 `google-chrome`，Windows 默认用 Edge；可用 `EDGE_PATH` 指定浏览器）。在 `cocos-port/` 下运行：
+
+```bash
+# 测本次改动：先用 Cocos Creator 3.8.8 构建，再启动上面的静态服务
+node tools/playtest.js
+# 测线上已部署版本，每关 3 局（可用 --attempts 1 快测）
+node tools/playtest.js --url https://portfolio.horizondream.me/newGames/cocos/ --attempts 3
+```
+
+每局用独立的干净存档，仅预设目标关已解锁；机器人读取浏览器中当前钩位、池塘和槽位，通过真实触摸点击完成开局与放钩，不加成、不用道具、不复活，也不修改对局状态。关卡实时运行，全量试玩需要数分钟；随机池塘的少量样本只能用于回归观察，不代表真人胜率。
+
+默认输出到 `tools/playtest-results/<时间>/`（可用 `--out` 指定目录）：每关首局的开局说明、每局的结算截图和 `report.json`，其中记录逐局分数、剩余时间、失败原因和逐关过关率（过关局数 ÷ 已结算局数）。启动/操作异常会使进程非零退出，不计为游戏失败；也可加 `--min-pass-rate 0.25` 要求每关至少达到 25%。
 
 编辑器默认路径 `D:\Cocos\Creator\3.8.8\CocosCreator.exe`，可用环境变量 `COCOS_CREATOR` 覆盖。
 构建脚本会自动清除 `ELECTRON_RUN_AS_NODE`（在 IDE 终端里运行时会继承这个变量，导致编辑器报 `bad option: --project`）。
@@ -53,7 +68,7 @@ node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 �
 ```bash
 cd claw-machine-demo
 python -m http.server 8321            # 另开终端
-node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources/art/
+node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/art/
 ```
 
 `manifest.json` 字段：`w`/`h` 像素尺寸（3 倍图）；`anchorX`/`anchorY` Cocos 锚点；`left`/`top` 大图在 375×667 中的左上角；`refR` 基准半径（节点缩放 = 实际半径 / refR）。
@@ -70,7 +85,7 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources
   - 槽满不再直接判负：先给 3 秒危机时刻，可用魔法棒自救；时间到时进行中的最后一钩照常结算
   - 每款团子总数恒为 3 的倍数：万能补对顺带吸走池中一只同款，复活时槽内团子跳回池塘
   - 槽内达到 4 只后，池中同款与万能团子偏向浅水区；同一关连败 2 次加 8 秒并少一款，连败 3 次开局送 1 个魔法棒
-  - 达成目标后有 1.6 秒庆祝收尾（剩余时间折算成分数），再弹结算面板；星级改为时间 / 稳槽 / 连击三项各一颗
+  - 达成目标后有 1.6 秒庆祝收尾（剩余时间折算成分数），再弹结算面板；过关保底 1 星，剩余时间达到本局开局限时的 10% 得 2 星、50% 得 3 星。前 3 关的 3 星门槛是 40%，单钩 Boss 为 25%，双钩关为 80%、双钩 Boss 为 60%
   - 新增持续音效层：收线棘轮音、槽位心跳、狂热节奏、最后 10 秒滴答逐秒升调
 - **道具防误触**：道具栏正好在放钩时拇指常点的位置，所以局内道具改为点两下才生效 —— 第一下只选中（按钮抬起变黄，上方冒出「再点一次使用」），2.5 秒内再点同一个才真正使用或看广告领取；点别处取消选中并照常放钩。槽满危机时刻的魔法棒、失败面板的救场按钮仍是点一下就用
 - **新鲜感：每局不一样**（同样在 `game-core.ts`，`game.forceMod` 可在调试时固定词条）：
@@ -101,10 +116,14 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/resources
 
 ## 性能
 
+每次改动合并前都要做性能回归：在相同设备、分辨率和场景下对比改动前后，记录 FPS、帧耗时、draw call 和内存，并确认没有超出项目预算。用 `node tools/shots.js` 检查 Web 的 draw call；微信小游戏还需在目标手机上实测，不能用 Web 结果替代。
+
 - 发布包 2.76 MB（引擎 1.64 MB，已裁掉 Spine、龙骨、物理、瓦片地图、视频等 9 个用不到的模块）
 - 最复杂的第 8 关画面 33 次 draw call（未用图集时 122 次）
 
 ## 后续：上架小游戏
 
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包
-- 待接入：激励视频（复活、滑落挽回）、`wx.vibrateShort` 震动、分享、抖音侧边栏复访；小游戏平台没有 WebAudio 时需把 `audio.ts` 的音效表离线渲染为 WAV
+- 微信小游戏在素材分包加载后预解码 `game-art/audio/sfx/` 的音效，失败时使用预加载的 Cocos AudioClip；Web 保留原有实时合成音效。
+- 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。音效直接离线渲染 `audio.ts` 的合成图。
+- 待接入：激励视频（复活、滑落挽回）、`wx.vibrateShort` 震动、分享、抖音侧边栏复访

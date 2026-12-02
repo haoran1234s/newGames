@@ -14,10 +14,12 @@ import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, S
 import { PAL, CONFETTI, PRAISE_TIERS, PRAISE_SPECIAL, CLUTCH_SEC, REF_R, SLOT_R, MERGE_T } from './theme';
 import type { PraiseStyle, PraiseSpecial } from './theme';
 import { Sfx, buzz } from './audio';
+import type { ClipPlayback } from './audio';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
 import { GardenView } from './garden-view';
 import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
+import { createMapLayout } from './map-layout';
 
 /* ------------------------------ 缓动与工具 ------------------------------ */
 const easeInCubic = (t: number) => t * t * t;
@@ -83,20 +85,50 @@ class Spring1D {
 /** 先往下沉再回弹的衰减曲线（t 为事件发生后的秒数，0 时刻为 0，返回偏移量） */
 const dip = (t: number, amp: number): number => amp * Math.exp(-8 * t) * Math.sin(20 * t);
 
-/** 每个钩子的表现状态（爪臂弹簧、抓取挤压、到顶回弹、钩头摆锤偏移） */
+/** 钩子整体缩放（略微缩小，更贴合团子尺寸）与滑车缩放 */
+const CLAW_SCALE = 0.82;
+const CARRIAGE_SCALE = 0.85;
+
+/** 每个钩子的表现状态（独立摆锤、二次摇摆、绳索弹性、爪臂弹簧、状态切换计时） */
 interface ClawFx {
-  /** 爪臂张开度弹簧：闭合时冲过头「咔」地夹紧，张开时带一点抖 */
+  /** 爪臂张开度弹簧：命中时先轻弹蓄力，再「咔」地紧扣住物品 */
   open: Spring1D;
-  /** 上一帧的状态（检测状态切换） */
+  /** 钩子摆锤倾角弹簧（单钩/双钩各自独立物理摆动） */
+  tilt: Spring1D;
+  /** 被抓物品相对钩头的二级摆锤倾角弹簧 */
+  grabTilt: Spring1D;
+  /** 绳索竖直弹性形变弹簧 px（正值向下拉伸：放钩后坐、命中下压、拉升承重、破水回弹、到顶顿挫） */
+  ropeY: Spring1D;
+  /** 上一帧的状态与位置 */
   prevState: ClawStateName;
-  /** 抓到东西开始拉升后的秒数（钩头挤压） */
+  prevX: number;
+  prevTipY: number;
+  prevGrabY: number;
+  /** 放钩蓄力 / 空钩触底回弹 / 抓起挤压 / 到顶顿挫 经过的秒数 */
+  dropT: number;
+  missT: number;
   grabT: number;
-  /** 拉到顶后的秒数（滑车与钩头下沉回弹） */
   topT: number;
-  /** 钩头相对滑车正下方的水平偏移 px（摆锤滞后，抓着的物品跟着走） */
+  /** 重物汗珠与水中拉升气泡累计计时 */
+  sweatAcc: number;
+  bubbleAcc: number;
+  /** 钩头相对滑车正下方的水平/竖直物理偏移 px */
   dx: number;
+  dy: number;
 }
-const newClawFx = (): ClawFx => ({ open: new Spring1D(5.5, 0.3, 0, 1), prevState: 'SWING', grabT: 9, topT: 9, dx: 0 });
+const newClawFx = (c?: ClawState): ClawFx => ({
+  open: new Spring1D(6.2, 0.34, 0.25, c?.openAngle ?? 1),
+  tilt: new Spring1D(3.2, 0.40, 0.8, 0),
+  grabTilt: new Spring1D(2.6, 0.36, 0.2, 0),
+  ropeY: new Spring1D(6.5, 0.42, 0, 0),
+  prevState: c?.state ?? 'SWING',
+  prevX: c?.x ?? CONFIG.W / 2,
+  prevTipY: (c?.y ?? CONFIG.clawHomeY) + CONFIG.hookLen,
+  prevGrabY: (c?.y ?? CONFIG.clawHomeY) + CONFIG.hookLen,
+  dropT: 9, missT: 9, grabT: 9, topT: 9,
+  sweatAcc: 0, bubbleAcc: 0,
+  dx: 0, dy: 0,
+});
 
 const LW = 2;
 /** 粒子上限，防止高连击下节点池与 draw call 暴涨 */
@@ -266,11 +298,6 @@ const MAP_BOTTOM_PAD = 200;
 /** 每章在地图上的高度与整张地图的高度（第 1 关在最底，往上溯流） */
 const CHAPTER_H = CHAPTER_SIZE * MAP_GAP + MAP_HEADER;
 export const MAP_H = MAP_TOP_PAD + CHAPTER_COUNT * CHAPTER_H + MAP_BOTTOM_PAD;
-/** 地图最大滚动距离（滚动值 = 屏幕顶边对应的地图 y） */
-export const MAP_MAX_SCROLL = Math.max(0, MAP_H - CONFIG.H);
-/** 地图上可以点关卡的竖向范围（顶栏以下、底部「继续闯关」以上） */
-export const MAP_VIEW_TOP = 70;
-export const MAP_VIEW_BOTTOM = 515;
 /**
  * 第 i 关圆钮在地图上的中心与半径（地图坐标，未减滚动值）：
  * x 沿正弦走 S 形，每章最后一关（Boss）居中；Boss 关大一圈
@@ -282,7 +309,7 @@ const mapNode = (i: number): { x: number; y: number; r: number } => {
   return { x, y, r: LEVELS[i]?.kind === 'boss' ? 32 : 27 };
 };
 /** 第 i 关圆钮在屏幕上的中心与半径（scroll 为地图当前滚动值） */
-export const levelNode = (i: number, scroll: number): { x: number; y: number; r: number } => {
+const levelNode = (i: number, scroll: number): { x: number; y: number; r: number } => {
   const n = mapNode(i);
   return { ...n, y: n.y - scroll };
 };
@@ -291,12 +318,10 @@ const chapterBannerY = (ch: number): number => MAP_H - MAP_BOTTOM_PAD - ch * CHA
 /** 地图坐标 y 属于第几章 */
 const chapterAt = (y: number): number =>
   clamp(Math.floor((MAP_H - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, CHAPTER_COUNT - 1);
-/** 让第 i 关落在屏幕偏下（55%）位置时的滚动值 */
-export const scrollForLevel = (i: number): number => clamp(mapNode(i).y - CONFIG.H * 0.55, 0, MAP_MAX_SCROLL);
 /** 贴纸册标题两侧的翻页圆章（dir = -1 上一页，1 下一页） */
 export const PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 14 : 325, y: 80, w: 36, h: 36 });
 /** 「回到当前关」浮钮（当前关滚出视野时出现在右下角） */
-export const MAP_CUR_BTN: Rect = { x: CONFIG.W - 98, y: 478, w: 84, h: 30 };
+const MAP_CUR_BTN: Rect = { x: CONFIG.W - 98, y: 478, w: 84, h: 30 };
 /** 选关页底栏入口（加新入口：这里加一项，并在 game-view 的点击分发里接上） */
 export type HubTabKey = 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy';
 export const HUB_TABS: { key: HubTabKey; label: string }[] = [
@@ -304,11 +329,25 @@ export const HUB_TABS: { key: HubTabKey; label: string }[] = [
   { key: 'codex', label: '图鉴' }, { key: 'sign', label: '签到' },
 ];
 /** 底栏第 i 个入口的矩形（一行等分；图标在上、文字在下） */
-export const HUB_TAB = (i: number): Rect => {
+const HUB_TAB = (i: number): Rect => {
   const gap = 6;
   const w = (CONFIG.W - 32 - gap * (HUB_TABS.length - 1)) / HUB_TABS.length;
   return { x: 16 + i * (w + gap), y: 588, w, h: 52 };
 };
+const DEFAULT_MAP_LAYOUT = createMapLayout(CONFIG.H, MAP_H);
+type MapLayout = typeof DEFAULT_MAP_LAYOUT;
+
+function mapControlsFor({ topOffset, bottomOffset }: MapLayout) {
+  const shift = <T extends Rect>(r: T, y: number): T => ({ ...r, y: r.y + y });
+  return {
+    back: shift(BACK_BTN, topOffset),
+    mute: shift(MUTE_BTN('levels')!, topOffset),
+    current: shift(MAP_CUR_BTN, bottomOffset),
+    play: shift(BTN.hubPlay, bottomOffset),
+    daily: shift(BTN.hubDaily, bottomOffset),
+    tabs: HUB_TABS.map((_, i) => shift(HUB_TAB(i), bottomOffset)),
+  };
+}
 /** 贴纸册：第 k 张贴纸格子（上 3 下 2） */
 export const STICKER_CELL = (k: number): Rect => (
   k < 3 ? { x: 42 + k * 100, y: 170, w: 92, h: 116 } : { x: 92 + (k - 3) * 100, y: 298, w: 92, h: 116 }
@@ -405,22 +444,17 @@ export class Renderer implements GardenKit {
   private sceneT = 0;
   private sceneFadeT = 0;
   private prevScene: SceneName = 'menu';
+  private renderDirty = true;
+  private renderedMute = false;
+  private readonly renderErrors = new Set<string>();
   private displayScore = 0;
   private displayCoins = 0;
   private prevCoins = -1;
   private coinBumpT = 9;
   private shopSoldPrev: boolean[] = [];
   private shopStampT: number[] = [9, 9, 9];
-  private prevTipY = 0;
-  private prevGrabY = 0;
-  private prevClawX = CONFIG.W / 2;
-  private prevClawState: ClawStateName = 'SWING';
-  private clawTiltSpring = new Spring1D(3.2, 0.42, 0.8, 0);
-  private dropKickT = 9;
-  private missBumpT = 9;
   /** 各钩子的表现状态（下标与 game.claws 一致） */
   private clawFx: ClawFx[] = [];
-  private sweatDropAcc = 0;
   private prevCombo = 0;
   private comboPopT = 9;
   private comboFlashT = 0;
@@ -434,20 +468,22 @@ export class Renderer implements GardenKit {
   private panelKickT = 9;
   private toast: { text: string; life: number } | null = null;
   /** 持续性情绪层的节拍累计：收线棘轮音 / 心跳 / 狂热节奏与金星 / 过关结算计数音与欢呼 */
-  private reelAcc = 9;
+  private reelTimer?: ReturnType<typeof setTimeout>;
   private heartAcc = 9;
   private feverBeatAcc = 0;
   private feverBeatN = 0;
   private feverStarAcc = 0;
-  private bonusTickAcc = 0;
+  private bonusTickTimer?: ReturnType<typeof setTimeout>;
   private bonusTickN = 0;
   private cheerAcc = 0;
   /** 暗流水纹的累计位移 */
   private flowX = 0;
   /** 待二次确认的道具与剩余确认时间（防误触：第一下只选中，再点一下才使用） */
   private propArm: { id: PropId; t: number } | null = null;
-  /** 选关地图滚动值（屏幕顶边对应的地图 y）、惯性速度（地图 px/秒）、平滑滚动目标、是否正被手指拖着 */
-  private mapScroll = MAP_MAX_SCROLL;
+  private mapLayout = DEFAULT_MAP_LAYOUT;
+  mapControls = mapControlsFor(DEFAULT_MAP_LAYOUT);
+  /** 选关地图滚动值（设计坐标 y=0 对应的地图 y）、惯性速度（地图 px/秒）、平滑滚动目标、是否正被手指拖着 */
+  private mapScroll = DEFAULT_MAP_LAYOUT.maxScroll;
   private mapVel = 0;
   private mapTarget: number | null = null;
   private mapDragging = false;
@@ -465,13 +501,34 @@ export class Renderer implements GardenKit {
   private introT = 9;
   private prevIntro = false;
 
-  constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage) {
-    this.sfx = new Sfx(storage);
+  constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
+    this.sfx = new Sfx(storage, clips, preferClips);
     this.garden = new GardenView(ctx, game, this);
     this.ruleView = new RuleView(ctx, game);
   }
   /** 章节规则的表现层 */
   readonly ruleView: RuleView;
+
+  private get canRetainFrame(): boolean {
+    const scene = this.game.scene;
+    if (scene !== 'menu' && scene !== 'levels') return false;
+    if (scene !== this.prevScene || this.sceneT < 0.5 || this.sceneFadeT > 0 ||
+        this.game.shake > 0 || this.btnKick.size || this.toast) return false;
+    return scene === 'menu' || (!this.mapDragging && this.mapTarget === null && !this.mapVel &&
+      this.displayCoins === this.prevCoins && !this.garden.animatingHouse);
+  }
+
+  get isIdle(): boolean {
+    return this.canRetainFrame && !this.renderDirty && this.renderedMute === this.sfx.muted;
+  }
+
+  invalidate(): void { this.renderDirty = true; }
+
+  renderIfNeeded(): void {
+    if (this.isIdle) return;
+    this.render();
+    if (this.isIdle) this.ctx.releaseUnusedGraphics();
+  }
 
   /** 飘一行字（乐园摘花 +1 等） */
   floatText(x: number, y: number, text: string, color: string, size: number): void {
@@ -481,6 +538,7 @@ export class Renderer implements GardenKit {
   /* ============================ 交互反馈 ============================ */
   /** 按钮按下弹性回弹 + 迷你奶油星屑（silent=true 时不发 tap 音） */
   pressBtn(key: string, cx: number, cy: number, silent = false): void {
+    this.invalidate();
     this.btnKick.set(key, 0);
     if (!silent) this.sfx.play('tap');
     this.burst(cx, cy, [PAL.butter, PAL.coral, '#FFFFFF'], REDUCED ? 3 : 6, 'star');
@@ -494,7 +552,29 @@ export class Renderer implements GardenKit {
   disarmProp(): void { this.propArm = null; }
 
   /** 选关地图上正看着的章节（0 起，按屏幕中线所在位置算） */
-  get page(): number { return chapterAt(this.mapScroll + CONFIG.H * 0.5); }
+  get page(): number { return chapterAt(this.mapScroll + this.mapLayout.centerY); }
+  private get hasMapBackdrop(): boolean {
+    const s = this.game.scene;
+    return s === 'levels' || s === 'sign' || s === 'prep' || s === 'piggy';
+  }
+  get muteRect(): Rect | null {
+    return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
+  }
+  setMapLayout(layout: MapLayout): void {
+    this.invalidate();
+    const shift = this.mapLayout.focusY - layout.focusY;
+    this.mapLayout = layout;
+    this.mapControls = mapControlsFor(layout);
+    this.garden.setHouseOffset(layout.topOffset);
+    this.mapScroll = this.clampMapScroll(this.mapScroll + shift);
+    if (this.mapTarget !== null) this.mapTarget = this.clampMapScroll(this.mapTarget + shift);
+  }
+  private clampMapScroll(scroll: number): number {
+    return clamp(scroll, this.mapLayout.minScroll, this.mapLayout.maxScroll);
+  }
+  isMapPoint(x: number, y: number): boolean {
+    return x >= 0 && x <= CONFIG.W && y > this.mapLayout.viewTop && y < this.mapLayout.footerTop;
+  }
   /** 选关地图当前滚动值 */
   get scroll(): number { return this.mapScroll; }
   /** 第 i 关圆钮此刻在屏幕上的位置（点击判定与测试脚本共用） */
@@ -502,7 +582,7 @@ export class Renderer implements GardenKit {
   /** 「继续闯关」对应的关卡（最新解锁的一关） */
   private get mapCurIdx(): number { return Math.min(this.game.unlock, LEVELS.length) - 1; }
   /** 当前关相对屏幕阅读位置（55% 处）的偏移：正数表示在下方 */
-  get mapCurOff(): number { return mapNode(this.mapCurIdx).y - (this.mapScroll + CONFIG.H * 0.55); }
+  get mapCurOff(): number { return mapNode(this.mapCurIdx).y - (this.mapScroll + this.mapLayout.focusY); }
   /** 「回到当前关」浮钮是否显示：当前关离阅读位置太远 */
   get showMapCurBtn(): boolean { return Math.abs(this.mapCurOff) > 240; }
 
@@ -519,7 +599,9 @@ export class Renderer implements GardenKit {
   }
   /** 手指拖动：dy 为手指本次下移的距离（手指往下拖 → 看到上方的关卡，滚动值减小） */
   dragMap(dy: number): void {
-    this.mapScroll = clamp(this.mapScroll - dy, 0, MAP_MAX_SCROLL);
+    const next = this.clampMapScroll(this.mapScroll - dy);
+    if (next !== this.mapScroll) this.invalidate();
+    this.mapScroll = next;
   }
   /** 手指抬起：fingerVy 为抬手前手指的竖向速度（px/秒，向下为正），转成地图惯性 */
   endMapDrag(fingerVy = 0): void {
@@ -528,7 +610,8 @@ export class Renderer implements GardenKit {
   }
   /** 把第 i 关滚到屏幕偏下的位置（smooth=false 时立即跳过去） */
   focusLevel(i: number, smooth = false): void {
-    const s = scrollForLevel(i);
+    this.invalidate();
+    const s = this.clampMapScroll(mapNode(i).y - this.mapLayout.focusY);
     this.mapVel = 0;
     if (smooth && !REDUCED) this.mapTarget = s;
     else { this.mapScroll = s; this.mapTarget = null; }
@@ -538,7 +621,7 @@ export class Renderer implements GardenKit {
   /** 第 i 关不在可点区域时才滚过去（准备卡背后保证能看到要开的那一关） */
   private ensureLevelVisible(i: number): void {
     const { y } = levelNode(i, this.mapScroll);
-    if (y < MAP_VIEW_TOP + 40 || y > MAP_VIEW_BOTTOM - 40) this.focusLevel(i);
+    if (y < this.mapLayout.viewTop + 40 || y > this.mapLayout.footerTop - 40) this.focusLevel(i);
   }
   /** 惯性滚动与平滑定位：每帧推进 */
   private updateMapScroll(raw: number): void {
@@ -551,7 +634,7 @@ export class Renderer implements GardenKit {
     }
     if (Math.abs(this.mapVel) < 8) { this.mapVel = 0; return; }
     const next = this.mapScroll + this.mapVel * raw;
-    this.mapScroll = clamp(next, 0, MAP_MAX_SCROLL);
+    this.mapScroll = this.clampMapScroll(next);
     // 撞到地图两端立即停下；否则按指数衰减（约 0.6 秒降到 1/10）
     this.mapVel = next !== this.mapScroll ? 0 : this.mapVel * Math.exp(-raw * 3.8);
   }
@@ -585,6 +668,7 @@ export class Renderer implements GardenKit {
 
   /* ============================ 事件 → 特效 ============================ */
   onEvent(e: GameEvent): void {
+    this.invalidate();
     switch (e.type) {
       case 'rule':
         this.ruleView.onRuleFx(e.fx, e.x, e.y);
@@ -597,6 +681,7 @@ export class Renderer implements GardenKit {
         } else {
           this.sfx.play(e.name, e.arg);
         }
+        if (e.name === 'grab' && this.reelTimer === undefined) this.playReelTick();
         break;
       case 'buzz': buzz(e.ms); break;
       case 'burst': {
@@ -755,12 +840,13 @@ export class Renderer implements GardenKit {
         const last = this.merges[this.merges.length - 1];
         if (last) last.banner = 'clear';
         else this.startClearFx();
-        this.bonusTickAcc = 0;
+        if (this.bonusTickTimer !== undefined) clearTimeout(this.bonusTickTimer);
         this.bonusTickN = 0;
+        this.bonusTickTimer = setTimeout(() => this.playBonusTick(), CONFIG.clearTime * 120);
         this.cheerAcc = 0;
         break;
       }
-      case 'scene': break;
+      case 'scene': this.stopRecurringSfx(); break;
     }
   }
 
@@ -807,6 +893,7 @@ export class Renderer implements GardenKit {
 
   /** 新开一关时调用：清空残留特效（复活不调用） */
   resetLevelFx(): void {
+    this.stopRecurringSfx();
     this.particles = []; this.texts = []; this.rings = []; this.ripples = [];
     this.trail = []; this.bubbles = []; this.merges = []; this.orbs = [];
     this.flashStars = []; this.wandArcs = []; this.wandTargetRings = [];
@@ -816,26 +903,16 @@ export class Renderer implements GardenKit {
     this.slotRipple = Array(CONFIG.traySlots).fill(9);
     this.displayScore = 0;
     this.trayCheerT = 0; this.barPulseT = 9; this.barShine = 0; this.scoreBumpT = 9; this.panelKickT = 9;
-    this.clawTiltSpring.reset(0);
     this.clawFx = [];
-    this.extraTilt = [];
-    this.extraPrevX = [];
     this.ruleView.reset();
-    this.prevClawX = CONFIG.W / 2;
-    this.prevClawState = 'SWING';
-    this.prevTipY = 0;
-    this.prevGrabY = 0;
-    this.dropKickT = 9;
-    this.missBumpT = 9;
-    this.sweatDropAcc = 0;
     this.prevCombo = 0;
     this.comboPopT = 9;
     this.comboFlashT = 0;
     this.barSweepT = 9;
     this.toast = null;
-    this.reelAcc = 9; this.heartAcc = 9;
+    this.heartAcc = 9;
     this.feverBeatAcc = 0; this.feverBeatN = 0; this.feverStarAcc = 0;
-    this.bonusTickAcc = 0; this.bonusTickN = 0; this.cheerAcc = 0;
+    this.cheerAcc = 0;
     this.flowX = 0;
     this.propArm = null;
   }
@@ -902,6 +979,8 @@ export class Renderer implements GardenKit {
 
   /* ============================== 更新 ============================== */
   update(raw: number, logicDt: number): void {
+    if (this.isIdle) return;
+    this.invalidate();
     const g = this.game;
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
@@ -1007,8 +1086,6 @@ export class Renderer implements GardenKit {
     this.scoreBumpT += raw;
     this.panelKickT += raw;
     this.comboPopT += raw;
-    this.dropKickT += raw;
-    this.missBumpT += raw;
     this.comboFlashT = Math.max(0, this.comboFlashT - raw);
     this.barShine = Math.max(0, this.barShine - raw * 2.2);
     if (g.combo > this.prevCombo && g.combo >= 2) this.comboPopT = 0;
@@ -1207,70 +1284,21 @@ export class Renderer implements GardenKit {
     this.ripples.forEach(r => { r.life -= raw; });
     this.ripples = this.ripples.filter(r => r.life > 0);
 
-    // 钩子物理惯性 + 放钩/触底/破水/重物流汗 + 拖尾
-    const claw = g.claw;
-    const tipY = claw.y + CONFIG.hookLen;
+    // 钩子物理惯性、绳索弹性、入水/破水溅花、重物流汗与拖尾（单钩与双钩统一走 updateClawFx）
+    if (g.scene === 'play') this.updateClawFx(raw);
+
     if (g.scene === 'play') {
-      const vx = clamp((claw.x - this.prevClawX) / Math.max(0.004, raw), -500, 500);
-      // 摆动与下落途中横移（反应补偿）都会让钩头滞后；放钩后惯性回摆到正下方
-      const swayable = claw.state === 'SWING' || claw.state === 'DROP';
-      const targetTilt = swayable ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
-      this.clawTiltSpring.update(raw, targetTilt);
-
-      if (this.prevClawState === 'SWING' && claw.state === 'DROP') this.dropKickT = 0;
-      if (this.prevClawState === 'DROP' && claw.state === 'RISE' && !claw.grabbed) {
-        this.missBumpT = 0;
-        this.spray(claw.x, tipY, -2.35, -0.79, 35, 80, ['#FFFFFF', PAL.mint], 3, 'dot', -90);
-      }
-
-      const grabY = claw.grabbed ? claw.grabbed.y : tipY;
-      if (claw.state === 'RISE' && this.prevGrabY >= CONFIG.pond.y0 && grabY < CONFIG.pond.y0) {
-        this.addRipple(claw.x, CONFIG.pond.y0 + 3);
-        this.spray(claw.x, CONFIG.pond.y0 + 2, -2.4, -0.74, 65, 140, ['#FFFFFF', PAL.mint, PAL.mintSpark], 4, 'dot', 420);
-      }
-      this.prevGrabY = grabY;
-
-      if (claw.state === 'RISE' && claw.grabbed && !claw.powered && claw.grabbed.type.weight >= 1.5 && !REDUCED) {
-        this.sweatDropAcc += raw;
-        if (this.sweatDropAcc >= 0.24) {
-          this.sweatDropAcc = 0;
-          this.pushParticle({
-            x: claw.x + rand(-14, 14), y: claw.y - 2,
-            vx: rand(-22, 22), vy: rand(-15, 25), gravity: 320,
-            life: 0.36, maxLife: 0.36, color: PAL.mintDeep, shape: 'dot', size: 3.2, spin: 0,
-          });
-        }
-      }
-
-      if (claw.state === 'DROP') {
-        if (this.trail.length < 24) {
-          this.trail.push({
-            x: claw.x, y: tipY, life: 0.22, maxLife: 0.22,
-            color: (g.powerLeft > 0 || claw.powered || g.feverT > 0) ? 'rgba(255,216,115,0.9)' : 'rgba(255,255,255,0.85)',
-          });
-        }
-        if (this.prevTipY < CONFIG.pond.y0 && tipY >= CONFIG.pond.y0) {
-          this.addRipple(claw.x, CONFIG.pond.y0 + 2);
-          this.addRipple(claw.x, CONFIG.pond.y0 + 6);
-          this.spray(claw.x, CONFIG.pond.y0 + 2, -2.35, -0.79, 80, 175, ['#FFFFFF', PAL.mint, PAL.mintSpark], 6, 'dot', 420);
-          this.sfx.play('splash', 0, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
-        }
-      }
-      this.prevClawX = claw.x;
-      this.prevClawState = claw.state;
-    }
-    this.prevTipY = tipY;
-
-    if (g.scene === 'play' && claw.state === 'RISE' && claw.grabbed?.type.rarity === 'legend') {
-      this.legendDustAcc += raw;
-      if (this.legendDustAcc >= 0.08) {
+      g.claws.forEach(c => {
+        if (c.state !== 'RISE' || c.grabbed?.type.rarity !== 'legend') return;
+        this.legendDustAcc += raw;
+        if (this.legendDustAcc < 0.08) return;
         this.legendDustAcc = 0;
         this.pushParticle({
-          x: claw.grabbed.x + rand(-10, 10), y: claw.grabbed.y + rand(-6, 6),
+          x: c.grabbed.x + rand(-10, 10), y: c.grabbed.y + rand(-6, 6),
           vx: rand(-18, 18), vy: rand(15, 45), gravity: 40, life: 0.45, maxLife: 0.45,
           color: PAL.gold, shape: 'star', size: rand(3, 5), spin: rand(0, 3),
         });
-      }
+      });
     }
 
     this.deliverTrailAcc += raw;
@@ -1290,17 +1318,7 @@ export class Renderer implements GardenKit {
     this.trail = this.trail.filter(p => p.life > 0);
 
     this.updateMoodFx(raw);
-    if (g.scene === 'play') {
-      this.updateExtraTilt(raw);
-      this.updateClawFx(raw);
-      this.ruleView.update(raw);
-      // 双钩：第二个钩子起下落时也留拖尾
-      g.claws.slice(1).forEach(c => {
-        if (c.state === 'DROP' && this.trail.length < 32) {
-          this.trail.push({ x: c.x, y: c.y + CONFIG.hookLen, life: 0.22, maxLife: 0.22, color: 'rgba(255,255,255,0.85)' });
-        }
-      });
-    }
+    if (g.scene === 'play') this.ruleView.update(raw);
 
     // 池底气泡（涨潮时成串往上冒）；暗流水纹跟着流速走
     const P = CONFIG.pond;
@@ -1326,28 +1344,47 @@ export class Renderer implements GardenKit {
     }
   }
 
-  /** 持续性的情绪层：收线棘轮音、槽位心跳、狂热节奏与金星、过关结算计数音与欢呼 */
+  stopRecurringSfx(): void {
+    if (this.reelTimer !== undefined) clearTimeout(this.reelTimer);
+    if (this.bonusTickTimer !== undefined) clearTimeout(this.bonusTickTimer);
+    this.reelTimer = this.bonusTickTimer = undefined;
+  }
+
+  private playReelTick(): void {
+    this.reelTimer = undefined;
+    const g = this.game, claw = g.claw;
+    if (g.scene !== 'play' || claw.state !== 'RISE' || !claw.grabbed || g.clearT > 0) return;
+    const w = claw.powered ? 0.6 : claw.grabbed.type.weight;
+    if (!g.paused && !g.intro && g.crisisT <= 0) {
+      this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
+    }
+    this.reelTimer = setTimeout(() => this.playReelTick(), g.paused ? 250 : 50 + 35 * w);
+  }
+
+  private playBonusTick(): void {
+    this.bonusTickTimer = undefined;
+    const g = this.game, k = 1 - g.clearT / CONFIG.clearTime;
+    if (g.scene !== 'play' || g.clearT <= 0 || k >= 0.88 || g.timeLeft < 1) return;
+    if (!g.paused && !g.intro && k > 0.12) {
+      this.sfx.play('bonusTick', this.bonusTickN++);
+      this.orbs.push({
+        sx: 296, sy: 56, cx: 210, cy: 98, tx: 112, ty: 74,
+        delay: 0, t: 0, dur: 0.28, color: PAL.gold, idx: 0, trail: [], quiet: true,
+      });
+    }
+    this.bonusTickTimer = setTimeout(() => this.playBonusTick(), g.paused ? 250 : 70);
+  }
+
+  /** 持续性的情绪层：槽位心跳、狂热节奏与金星、过关欢呼 */
   private updateMoodFx(raw: number): void {
     const g = this.game;
-    const claw = g.claw;
     const playing = g.scene === 'play' && !g.paused && !g.intro;   // 暂停、开局说明弹框时所有持续音效层都停
     const P = CONFIG.pond;
 
-    // 收线棘轮音：越重越慢、越低沉
-    if (playing && claw.state === 'RISE' && claw.grabbed && g.crisisT <= 0) {
-      const w = claw.powered ? 0.6 : claw.grabbed.type.weight;
-      this.reelAcc += raw;
-      if (this.reelAcc >= 0.05 + 0.035 * w) {
-        this.reelAcc = 0;
-        this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
-      }
-    } else {
-      this.reelAcc = 9;
-    }
-
     // 槽位心跳：5 格慢跳、6 格快跳、危机时刻最快（狂热与过关收尾时不响）
-    const filled = g.tray.filter(Boolean).length;
     const calm = !playing || g.clearT > 0 || (g.feverT > 0 && g.crisisT <= 0);
+    let filled = 0;
+    if (!calm && g.crisisT <= 0) for (const item of g.tray) if (item) filled++;
     const heartGap = calm ? 0 : g.crisisT > 0 ? 0.36 : filled >= 6 ? 0.55 : filled >= 5 ? 0.9 : 0;
     if (heartGap > 0) {
       this.heartAcc += raw;
@@ -1378,18 +1415,8 @@ export class Renderer implements GardenKit {
       }
     }
 
-    // 过关收尾：剩余时间逐格结算成分数（音高递增，金珠从倒计时飞向分数），池里团子头顶冒爱心
+    // 过关收尾：池里团子头顶冒爱心
     if (playing && g.clearT > 0) {
-      const k = 1 - g.clearT / CONFIG.clearTime;
-      this.bonusTickAcc += raw;
-      if (k > 0.12 && k < 0.88 && g.timeLeft >= 1 && this.bonusTickAcc >= 0.07) {
-        this.bonusTickAcc = 0;
-        this.sfx.play('bonusTick', this.bonusTickN++);
-        this.orbs.push({
-          sx: 296, sy: 56, cx: 210, cy: 98, tx: 112, ty: 74,
-          delay: 0, t: 0, dur: 0.28, color: PAL.gold, idx: 0, trail: [], quiet: true,
-        });
-      }
       this.cheerAcc += raw;
       if (!REDUCED && this.cheerAcc >= 0.16) {
         this.cheerAcc = 0;
@@ -1402,14 +1429,37 @@ export class Renderer implements GardenKit {
 
   /* ============================== 绘制 ============================== */
   render(): void {
+    this.renderDirty = false;
+    this.renderedMute = this.sfx.muted;
+    try {
+      this.ctx.begin();
+      this.drawFrame();
+    } catch (error) {
+      this.reportRenderError(error);
+    } finally {
+      try {
+        this.ctx.end();
+      } catch (error) {
+        this.reportRenderError(error);
+      }
+    }
+  }
+
+  private reportRenderError(error: unknown): void {
+    const { message, stack } = error instanceof Error ? error : new Error(String(error));
+    if (this.renderErrors.has(message)) return;
+    this.renderErrors.add(message);
+    console.error(`绘制失败 (${this.game.scene}): ${message}`, stack);
+  }
+
+  private drawFrame(): void {
     const { ctx, game } = this;
-    ctx.begin();
     ctx.save();
     const shake = game.shake * (REDUCED ? 0.3 : 1);
     if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
     ctx.spriteAt('bg/paper');
     if (game.scene === 'menu') this.drawMenu();
-    else if (game.scene === 'levels' || game.scene === 'sign' || game.scene === 'prep' || game.scene === 'piggy') this.drawLevelSelect();
+    else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
     else if (game.scene === 'shop') this.drawShop();
     else if (game.scene === 'codex') this.drawCodex();
@@ -1497,11 +1547,10 @@ export class Renderer implements GardenKit {
       ctx.save();
       ctx.globalAlpha = clamp01(this.sceneFadeT / 0.2) * 0.42;
       ctx.fillStyle = PAL.cream;
-      ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
+      this.fillSceneBounds();
       ctx.restore();
     }
     ctx.restore();
-    ctx.end();
   }
 
   /* ---------------------------- 绘制基础工具 ---------------------------- */
@@ -1647,8 +1696,8 @@ export class Renderer implements GardenKit {
 
   /** 右上角手账静音小圆章 */
   private drawMuteButton(): void {
-    const { ctx, game, sfx } = this;
-    const r = MUTE_BTN(game.scene, game.paused);
+    const { ctx, sfx } = this;
+    const r = this.muteRect;
     if (!r) return;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const s = this.btnScale('mute');
@@ -1883,101 +1932,110 @@ export class Renderer implements GardenKit {
   }
 
   /* ------------------------------ 钩子 ------------------------------ */
-  /** 画一个钩子：idx = 第几个钩子（双钩时右钩的绳子换个颜色区分；倾斜弹簧只跟第一个钩子） */
+  /** 按被抓物品半径算爪臂贴合张开度（贴住团子两侧，不穿模） */
+  private targetOpen(c: ClawState): number {
+    if (!c.grabbed) return c.state === 'DROP' ? 1.06 : c.openAngle;
+    const gripOpen = clamp((c.grabbed.r - 9) / 24, 0.24, 0.6);
+    const flutter = c.tremble && !REDUCED ? Math.abs(Math.sin(this.game.pondT * 24)) * 0.06 : 0;
+    return gripOpen + c.openAngle * (1 - gripOpen) + flutter;
+  }
+
+  /** 画一个钩子：idx = 第几个钩子（双钩时右钩的绳子换个颜色区分） */
   private drawClaw(claw: ClawState = this.game.claw, idx = 0): void {
     const { ctx, game } = this;
     const heavyRise = claw.state === 'RISE' && !!claw.grabbed && !claw.powered && claw.grabbed.type.weight >= 1.5;
     const fx = this.clawFx[idx];
     const x = claw.x + (claw.tremble ? rand(-1.6, 1.6) : heavyRise && !REDUCED ? Math.sin(game.pondT * 38) * 0.8 : 0);
-    // 拉到顶：滑车与钩头一起往下沉一下再弹回（急停的惯性）
-    const topDip = REDUCED || !fx ? 0 : dip(fx.topT, 5);
-    const y = claw.y + topDip;
+    // 拉到顶的急停回弹 + 绳索弹性拉伸（承重下沉、命中压实、破水回弹）
+    const topDip = REDUCED || !fx ? 0 : dip(fx.topT, 4.5);
+    const y = claw.y + topDip + (fx?.dy ?? 0);
+    const pivotY = y + 8;
     const tilt = this.tiltOf(idx);
     const hx = x + (fx?.dx ?? 0);
-    const ropeTop = CONFIG.railY + 7 + topDip * 0.4;
+    const carriageDip = topDip * 0.4;
+    const ropeTop = CONFIG.railY + 4 + carriageDip;
 
-    ctx.save(); ctx.translate(x, CONFIG.railY + topDip * 0.4); ctx.sprite('claw/carriage'); ctx.restore();
-    // 绳子按张力画：抓着东西拉升时绷直加粗；空钩回收时松一点、带弧度
-    const taut = claw.state === 'RISE' && !!claw.grabbed;
+    // 绳子一直连到爪臂转轴，由金色轴环压住绳端
+    const taut = (claw.state === 'RISE' || claw.state === 'CLOSE') && !!claw.grabbed;
     const slack = !REDUCED && claw.state === 'RISE' && !claw.grabbed ? 3.5 : 0;
-    const midY = (ropeTop + y) * 0.5;
+    const midY = (ropeTop + pivotY) * 0.5;
     ctx.beginPath();
     ctx.moveTo(x, ropeTop);
     if (heavyRise && !REDUCED) {
-      ctx.quadraticCurveTo(x + Math.sin(game.pondT * 46) * 2.2, midY, hx, y);
+      ctx.quadraticCurveTo(x + Math.sin(game.pondT * 46) * 2.2, midY, hx, pivotY);
     } else if (Math.abs(hx - x) > 0.4 || slack > 0) {
-      ctx.quadraticCurveTo(x + slack * Math.sin(game.pondT * 7), midY, hx, y);
+      ctx.quadraticCurveTo(x + (hx - x) * 0.3 + slack * Math.sin(game.pondT * 7), midY, hx, pivotY);
     } else {
-      ctx.lineTo(hx, y);
+      ctx.lineTo(hx, pivotY);
     }
-    ctx.lineWidth = taut ? 2.6 : 2; ctx.strokeStyle = idx === 0 ? PAL.line : PAL.coral; ctx.lineCap = 'butt'; ctx.stroke();
+    ctx.lineWidth = taut ? 2.5 : 2; ctx.strokeStyle = idx === 0 ? PAL.line : PAL.coral; ctx.lineCap = 'butt'; ctx.stroke();
+
+    ctx.save(); ctx.translate(x, CONFIG.railY + carriageDip); ctx.scale(CARRIAGE_SCALE, CARRIAGE_SCALE); ctx.sprite('claw/carriage'); ctx.restore();
 
     const powerOn = game.powerLeft > 0 || claw.powered;
-    // 放钩蓄力与速度拉伸、空钩触底轻弹
+    // 放钩蓄力与速度拉伸、空钩触底轻弹、抓起承重挤压
     let sx = 1, sy = 1;
-    if (!REDUCED && idx > 0) {
-      if (claw.state === 'DROP') { sx = 0.94; sy = 1.07; }
-    } else if (!REDUCED) {
-      if (this.dropKickT < 0.045) {
-        const k = Math.sin((this.dropKickT / 0.045) * Math.PI);
-        sx = 1 + 0.07 * k;
-        sy = 1 - 0.08 * k;
+    if (!REDUCED && fx) {
+      if (fx.dropT < 0.05) {
+        const k = Math.sin((fx.dropT / 0.05) * Math.PI);
+        sx = 1 + 0.08 * k;
+        sy = 1 - 0.09 * k;
       } else if (claw.state === 'DROP') {
-        sx = 0.94;
-        sy = 1.07;
-      } else if (this.missBumpT < 0.25) {
-        const b = spring(this.missBumpT, 0.14);
+        const spdK = clamp(claw.vy / CONFIG.clawDropSpeed, 0.5, 1.25);
+        sx = 1 - 0.05 * spdK;
+        sy = 1 + 0.06 * spdK;
+      } else if (fx.missT < 0.26) {
+        const b = spring(fx.missT, 0.14);
         sx = 1 + b;
         sy = 1 - b;
       }
-    }
-    // 抓到东西被往下拽：钩头先压扁再回弹（双钩每个钩子都有）
-    if (!REDUCED && fx && fx.grabT < 0.4) {
-      const g = spring(fx.grabT, 0.12);
-      sx *= 1 + g;
-      sy *= 1 - g;
+      if (fx.grabT < 0.42) {
+        const g = spring(fx.grabT, 0.12);
+        sx *= 1 + g;
+        sy *= 1 - g;
+      }
     }
 
     ctx.save();
-    ctx.translate(hx, y + 8);
+    ctx.translate(hx, pivotY);
     ctx.rotate(tilt);
-    ctx.scale(sx, sy);
     if (powerOn) {
-      const glowR = 16 + Math.sin(game.pondT * 8) * 2;
-      ctx.beginPath(); ctx.arc(0, 0, glowR, 0, 7);
+      const glowR = 13 + Math.sin(game.pondT * 8) * 1.8;
+      ctx.beginPath(); ctx.arc(0, 4, glowR, 0, 7);
       ctx.fillStyle = 'rgba(255,216,115,0.45)'; ctx.fill();
-      // 强力抓扩大判定范围直觉虚线圆
+      // 强力抓扩大判定范围直觉虚线圆（按真实判定尺寸画，不随爪子缩放）
       ctx.beginPath(); ctx.arc(0, CONFIG.hookLen - 8, 18 + CONFIG.powerReach, 0, 7);
       ctx.setLineDash([4, 4]); ctx.lineWidth = 1.6;
       ctx.strokeStyle = 'rgba(229,168,43,0.65)'; ctx.stroke();
       ctx.setLineDash([]);
     }
-    // 爪臂开合走弹簧：夹紧时略微冲过头（往里扣一下），张开时轻轻抖开
-    const open = REDUCED || !fx ? claw.openAngle : clamp(fx.open.y, -0.12, 1.12);
+    ctx.save();
+    ctx.scale(sx * CLAW_SCALE, sy * CLAW_SCALE);
+    // 爪臂开合走弹簧：按物品尺寸贴合夹紧，保留机械回弹感
+    const open = REDUCED || !fx ? this.targetOpen(claw) : clamp(fx.open.y, -0.08, 1.14);
     const spread = 0.25 + open * 0.75;
     [-1, 1].forEach(s => {
       ctx.save(); ctx.rotate(s * spread); ctx.sprite(s < 0 ? 'claw/arm-left' : 'claw/arm-right'); ctx.restore();
     });
-    const stun = claw.state === 'STUN';
-    ctx.sprite(`claw/head-${stun ? 'stun' : (claw.tremble || heavyRise) ? 'sweat' : 'normal'}`);
+    ctx.restore();
     if (powerOn && !REDUCED) {
       [0, 1, 2, 3].forEach(k => {
         const a = game.pondT * 3.6 + k * (Math.PI / 2);
         ctx.save();
-        ctx.translate(Math.cos(a) * 19, Math.sin(a) * 15);
+        ctx.translate(Math.cos(a) * 16, 4 + Math.sin(a) * 12);
         ctx.sprite('fx/sparkle-gold', { scale: 3.2 / 8 });
         ctx.restore();
       });
     }
-    if (stun) {
+    if (claw.state === 'STUN') {
       [0, 1, 2].forEach(k => {
         const a = game.pondT * 6 + k * 2.1;
-        ctx.save(); ctx.translate(Math.cos(a) * 15, -15 + Math.sin(a) * 4); ctx.sprite('fx/sparkle-gold', { scale: 3.5 / 8 }); ctx.restore();
+        ctx.save(); ctx.translate(Math.cos(a) * 13, -8 + Math.sin(a) * 4); ctx.sprite('fx/sparkle-gold', { scale: 3.5 / 8 }); ctx.restore();
       });
     }
     ctx.restore();
     if (powerOn && idx === game.claws.length - 1) {
-      const tagX = Math.min(CONFIG.W - 52, hx + 22);
+      const tagX = Math.min(CONFIG.W - 52, hx + 20);
       this.card(tagX, y - 4, 46, 18, 9, PAL.butter, 2);
       this.label(`强力×${game.powerLeft}`, tagX + 23, y + 5, { size: 10, weight: 800 });
     }
@@ -1986,53 +2044,149 @@ export class Renderer implements GardenKit {
   /** 第 idx 个钩子当前的倾斜角 */
   private tiltOf(idx: number): number {
     if (REDUCED) return 0;
-    return idx === 0 ? this.clawTiltSpring.y : this.extraTilt[idx - 1] ?? 0;
+    return this.clawFx[idx]?.tilt.y ?? 0;
   }
 
   /**
-   * 推进每个钩子的表现状态：
-   * 爪臂开合走弹簧（夹紧时冲过头）、抓到东西拉升时挤压并被拽得晃一下、拉到顶下沉回弹、钩头摆锤偏移
+   * 推进每个钩子的表现状态（双钩各自独立）：
+   * 摆锤倾角、物品二级摇摆、绳索弹性、爪臂弹簧，以及入水 / 破水溅花、水中气泡、重物汗珠与下落拖尾
    */
   private updateClawFx(raw: number): void {
-    const { claws } = this.game;
-    if (this.clawFx.length !== claws.length) this.clawFx = claws.map(() => newClawFx());
+    const g = this.game;
+    const { claws } = g;
+    if (this.clawFx.length !== claws.length) this.clawFx = claws.map(c => newClawFx(c));
     claws.forEach((c, i) => {
       const fx = this.clawFx[i];
-      fx.open.update(raw, c.openAngle);
-      fx.grabT += raw;
-      fx.topT += raw;
-      if (fx.prevState === 'CLOSE' && c.state === 'RISE' && c.grabbed) {
-        fx.grabT = 0;
-        // 被物品拽住：主钩的摆锤弹簧吃一记冲量，越重晃得越明显
-        if (i === 0 && !REDUCED) this.clawTiltSpring.kick((Math.random() < 0.5 ? -1 : 1) * Math.min(1.4, 0.5 * c.grabbed.type.weight));
+      const tipY = c.y + CONFIG.hookLen;
+      const grabY = c.grabbed ? c.grabbed.y : tipY;
+      // 双钩交换位置等瞬移不算速度
+      const jump = Math.abs(c.x - fx.prevX) > 60;
+      const vx = jump ? 0 : clamp((c.x - fx.prevX) / Math.max(0.004, raw), -500, 500);
+      const swayable = c.state === 'SWING' || c.state === 'DROP';
+      const targetTilt = swayable ? clamp(-vx * 0.00058, -0.24, 0.24) : 0;
+      const offDir = Math.abs(c.grabOffset) > 1.5 ? Math.sign(c.grabOffset) : (i % 2 ? 1 : -1);
+      const offMag = clamp(Math.abs(c.grabOffset) / 18, 0.3, 1.2);
+
+      if (!REDUCED) {
+        if (fx.prevState === 'SWING' && c.state === 'DROP') {
+          fx.dropT = 0;
+          fx.ropeY.kick(-40);
+        }
+        if (fx.prevState === 'DROP' && c.state === 'CLOSE' && c.grabbed) {
+          // 命中：爪臂先微弹蓄力再夹紧、绳索被顶一下、按偏心方向扭一下
+          fx.open.kick(2.2);
+          fx.ropeY.kick(-70);
+          fx.tilt.kick(-offDir * 0.7 * offMag);
+          fx.grabTilt.kick(offDir * 1.4 * offMag);
+        }
+        if (fx.prevState === 'DROP' && c.state === 'RISE' && !c.grabbed) {
+          fx.missT = 0;
+          fx.ropeY.kick(-110);
+          fx.open.kick(-1.8);
+        }
+        if (fx.prevState === 'CLOSE' && c.state === 'RISE' && c.grabbed) {
+          fx.grabT = 0;
+          const w = c.grabbed.type.weight + (c.buddy ? c.buddy.type.weight * CONFIG.honeyWeight : 0);
+          // 提起：绳索按重量被拉长再绷回，爪臂受力再扣紧一分，钩与团子双摆
+          fx.ropeY.kick(95 * Math.min(2.2, w));
+          fx.open.kick(-1.2 * Math.min(1.6, w));
+          fx.tilt.kick(offDir * Math.min(1.4, 0.5 * w));
+          fx.grabTilt.kick(-offDir * Math.min(1.8, 0.85 * w));
+        }
+        if (fx.prevState === 'RISE' && c.state === 'SWING') {
+          fx.topT = 0;
+          fx.ropeY.kick(-60);
+        }
       }
-      if (fx.prevState === 'RISE' && c.state === 'SWING') fx.topT = 0;
+      if (fx.prevState === 'DROP' && c.state === 'RISE' && !c.grabbed) {
+        this.spray(c.x, tipY, -2.35, -0.79, 35, 80, ['#FFFFFF', PAL.mint], 3, 'dot', -90);
+      }
+
+      if (c.state === 'DROP') {
+        if (this.trail.length < 32) {
+          this.trail.push({
+            x: c.x, y: tipY, life: 0.22, maxLife: 0.22,
+            color: (g.powerLeft > 0 || c.powered || g.feverT > 0) ? 'rgba(255,216,115,0.9)' : 'rgba(255,255,255,0.85)',
+          });
+        }
+        if (fx.prevTipY < CONFIG.pond.y0 && tipY >= CONFIG.pond.y0) {
+          this.addRipple(c.x, CONFIG.pond.y0 + 2);
+          this.addRipple(c.x, CONFIG.pond.y0 + 6);
+          this.spray(c.x, CONFIG.pond.y0 + 2, -2.35, -0.79, 80, 175, ['#FFFFFF', PAL.mint, PAL.mintSpark], 6, 'dot', 420);
+          this.sfx.play('splash', 0, ((c.x / CONFIG.W) * 2 - 1) * 0.45);
+          if (!REDUCED) fx.ropeY.kick(-35);   // 入水被水托一下
+        }
+      }
+      if (c.state === 'RISE' && fx.prevGrabY >= CONFIG.pond.y0 && grabY < CONFIG.pond.y0) {
+        this.addRipple(c.x, CONFIG.pond.y0 + 3);
+        this.spray(c.x, CONFIG.pond.y0 + 2, -2.4, -0.74, 65, 140, ['#FFFFFF', PAL.mint, PAL.mintSpark], 4, 'dot', 420);
+        // 出水瞬间浮力消失：绳索轻沉一下
+        if (!REDUCED && c.grabbed) fx.ropeY.kick(50 * Math.min(1.8, c.grabbed.type.weight));
+      }
+
+      if (c.state === 'RISE' && c.grabbed && !REDUCED) {
+        // 水中拉升：团子身边冒阻力气泡
+        if (c.grabbed.y > CONFIG.pond.y0 + 8) {
+          fx.bubbleAcc += raw;
+          if (fx.bubbleAcc >= 0.14) {
+            fx.bubbleAcc = 0;
+            this.pushParticle({
+              x: c.grabbed.x + rand(-c.grabbed.r * 0.7, c.grabbed.r * 0.7),
+              y: c.grabbed.y + rand(-4, c.grabbed.r * 0.5),
+              vx: rand(-14, 14), vy: rand(-38, -18), gravity: -30,
+              life: 0.42, maxLife: 0.42, color: 'rgba(255,255,255,0.85)', shape: 'dot', size: rand(2, 3.6), spin: 0,
+            });
+          }
+        }
+        if (!c.powered && c.grabbed.type.weight >= 1.5) {
+          fx.sweatAcc += raw;
+          if (fx.sweatAcc >= 0.24) {
+            fx.sweatAcc = 0;
+            this.pushParticle({
+              x: c.x + rand(-12, 12), y: c.y,
+              vx: rand(-22, 22), vy: rand(-15, 25), gravity: 320,
+              life: 0.36, maxLife: 0.36, color: PAL.mintDeep, shape: 'dot', size: 3.0, spin: 0,
+            });
+          }
+        }
+      }
+
+      fx.open.update(raw, this.targetOpen(c));
+      fx.tilt.update(raw, targetTilt);
+      fx.grabTilt.update(raw, c.grabbed ? clamp(-fx.tilt.y * 0.45, -0.25, 0.25) : 0);
+      // 挂着重物拉升时绳索有一点静态下沉
+      const sag = c.state === 'RISE' && c.grabbed ? clamp((c.grabbed.type.weight - 0.8) * 1.8, 0, 3.5) : 0;
+      fx.ropeY.update(raw, sag);
+
+      fx.dropT += raw; fx.missT += raw; fx.grabT += raw; fx.topT += raw;
       fx.prevState = c.state;
-      fx.dx = Math.sin(this.tiltOf(i)) * 14;
+      fx.prevX = c.x;
+      fx.prevTipY = tipY;
+      fx.prevGrabY = grabY;
+      // 绳越长摆动弧线越大（封顶，避免与判定位置差太多）
+      const ropeLen = Math.max(18, c.y - CONFIG.railY);
+      fx.dx = REDUCED ? 0 : Math.sin(fx.tilt.y) * Math.min(16, 10 + ropeLen * 0.03);
+      fx.dy = REDUCED ? 0 : clamp(fx.ropeY.y, -8, 10);
     });
   }
 
-  /** 物品被哪个钩子抓着（含蜂蜜粘上来的那只），返回该钩子的钩头偏移 px */
-  private hookedDx(it: PondItem): number {
+  /** 被抓物品（含蜂蜜粘上来的那只）的物理位移、二级摆角与爪垫挤压量 */
+  private hookedPose(it: PondItem): { dx: number; dy: number; rot: number; pinch: number } {
+    const none = { dx: 0, dy: 0, rot: 0, pinch: 0 };
     const i = this.game.claws.findIndex(c => c.grabbed === it || c.buddy === it);
-    return i >= 0 ? this.clawFx[i]?.dx ?? 0 : 0;
-  }
-
-  /** 第二个钩子起的倾斜量（双钩用；按各自的横向速度简单跟随，不带弹簧） */
-  private extraTilt: number[] = [];
-  /** 双钩：上一帧第二个钩子起各自的 x */
-  private extraPrevX: number[] = [];
-  /** 推进第二个钩子起的倾斜量 */
-  private updateExtraTilt(raw: number): void {
-    const extra = this.game.claws.slice(1);
-    this.extraTilt = extra.map((c, i) => {
-      const prev = this.extraPrevX[i] ?? c.x;
-      const vx = clamp((c.x - prev) / Math.max(0.004, raw), -500, 500);
-      const target = c.state === 'SWING' || c.state === 'DROP' ? clamp(-vx * 0.00055, -0.22, 0.22) : 0;
-      const cur = this.extraTilt[i] ?? 0;
-      return cur + (target - cur) * Math.min(1, raw * 8);
-    });
-    this.extraPrevX = extra.map(c => c.x);
+    const fx = i >= 0 ? this.clawFx[i] : undefined;
+    if (!fx || REDUCED) return none;
+    const c = this.game.claws[i];
+    const tilt = fx.tilt.y;
+    const pocket = CONFIG.hookLen - 8 + it.r * 0.4;
+    // 团子挂在爪心下方，随钩头倾角沿弧线摆（rotate 正角让下方往左摆）
+    const dx = fx.dx - Math.sin(tilt) * pocket;
+    const dy = fx.dy + dip(fx.topT, 4.5);
+    const rot = tilt + fx.grabTilt.y;
+    const isMain = c.grabbed === it;
+    const closePinch = isMain && c.state === 'CLOSE' ? clamp01(1 - c.openAngle) * 0.06 : 0;
+    const liftPinch = isMain && fx.grabT < 0.35 ? Math.max(0, spring(fx.grabT, 0.05)) : 0;
+    return { dx, dy, rot, pinch: it.type.kind === 'rock' ? 0 : closePinch + liftPinch };
   }
 
   /**
@@ -2207,17 +2361,21 @@ export class Renderer implements GardenKit {
     const cheer = game.clearT > 0 && it.state === 'pond' && it.isRoamer();
     const joyful = cheer || (game.feverT > 0 && it.state === 'pond');
     ctx.save();
-    // 被钩着的物品跟着钩头的摆锤偏移一起晃
-    const hookDx = it.state === 'hooked' ? this.hookedDx(it) : 0;
-    ctx.translate(it.x + hookDx, it.y - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0));
+    // 被钩着的物品跟着钩头的摆锤弧线、绳索弹性与二级摇摆一起晃，并受爪臂夹紧微挤压
+    const hookPose = it.state === 'hooked' ? this.hookedPose(it) : null;
+    ctx.translate(
+      it.x + (hookPose?.dx ?? 0),
+      it.y + (hookPose?.dy ?? 0) - (cheer && !REDUCED ? Math.abs(Math.sin(game.pondT * 9 + it.phase)) * 7 : 0),
+    );
     const s = it.state === 'deliver'
       ? 1 + (SLOT_R / it.r - 1) * easeOutCubic(clamp01(it.dt))
       : 1;
     const moveScale = it.state === 'moving' ? 1 + Math.sin(clamp01(it.dt) * Math.PI) * 0.14 : 1;
     const q = spring(fx.sqT, 0.26);
     const moveTilt = it.state === 'pond' && it.isRoamer() ? Math.max(-0.18, Math.min(0.18, it.mvx * 0.004)) : 0;
-    const sway = it.state === 'hooked' ? Math.sin(game.pondT * 5) * 0.09
+    const sway = hookPose ? hookPose.rot + Math.sin(game.pondT * 5.2 + it.phase) * 0.04
       : it.rot * 0.4 + Math.sin(game.pondT * it.driftSpd + it.phase) * 0.06 + moveTilt;
+    const pinch = hookPose?.pinch ?? 0;
 
     // 投递/洗牌飞行切向体积守恒拉伸
     const pv = this.itemVel.get(it);
@@ -2242,7 +2400,7 @@ export class Renderer implements GardenKit {
         ctx.rotate(-fx.wallAng);
       }
       ctx.rotate(sway);
-      ctx.scale(s * moveScale * (1 + q), s * moveScale * (1 - q));
+      ctx.scale(s * moveScale * (1 + q) * (1 - pinch), s * moveScale * (1 - q) * (1 + pinch));
     }
     const k = it.type.kind;
     if (k === 'doll' || k === 'wild') {
@@ -3531,13 +3689,15 @@ export class Renderer implements GardenKit {
     const { ctx, game } = this;
     const t = game.pondT;
     const S = this.mapScroll;
-    const W = CONFIG.W, H = CONFIG.H;
+    const W = CONFIG.W;
+    const { screenTop, screenBottom, topOffset, viewTop, footerTop } = this.mapLayout;
+    const { back, current, play, daily: dailyBtn, tabs } = this.mapControls;
     const { stars, unlock } = game;
     const curIdx = this.mapCurIdx;
     const curCh = Math.floor(curIdx / CHAPTER_SIZE);
     const totalStars = LEVELS.reduce((sum, _, i) => sum + (stars[i] ?? 0), 0);
     /** 地图 y 是否落在屏幕附近（上下多留 margin，避免贴纸、横幅在边缘突然出现） */
-    const near = (y: number, margin = 90) => y > S - margin && y < S + H + margin;
+    const near = (y: number, margin = 90) => y > S + viewTop - margin && y < S + footerTop + margin;
     /** 圆钮下方的目标短语 */
     const goalText = (i: number): string => {
       const { goal, kind } = LEVELS[i];
@@ -3565,14 +3725,13 @@ export class Renderer implements GardenKit {
       ctx.restore();
     };
     const chapters = CHAPTERS.slice(0, CHAPTER_COUNT).map((c, ch) => ({ c, ch, y: chapterBannerY(ch) - S }))
-      .filter(({ y }) => y > -80 && y < H + 80);
+      .filter(({ y }) => y > viewTop - 80 && y < footerTop + 80);
     const cur = mapNode(curIdx);
     /** 吉祥物轻轻上下浮动 */
     const curY = cur.y - S + (REDUCED ? 0 : Math.sin(t * 2.4) * 3);
     const showMascot = near(cur.y, 160);
 
-    // 地图层（1~4）裁剪在设计画面内：长屏手机上下的留白区域不再露出画面外的小路和圆钮
-    ctx.pushClip(0, 0, W, H);
+    ctx.pushClip(0, viewTop, W, footerTop - viewTop);
     // 1) 地图矢量层
     this.drawMapBackground(S);
     nodes.filter(n => n.lv.kind !== 'boss').forEach(n => {
@@ -3694,11 +3853,11 @@ export class Renderer implements GardenKit {
 
     // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
     const fogBottom = chapterBannerY(curCh) - 50 - S;
-    if (fogBottom > 0) {
+    if (fogBottom > viewTop) {
       ctx.save();
       ctx.fillStyle = PAL.paper;
       ctx.globalAlpha = 0.5;
-      ctx.fillRect(0, 0, W, Math.max(0, fogBottom - 60));
+      ctx.fillRect(0, viewTop, W, Math.max(0, fogBottom - 60 - viewTop));
       Array.from({ length: 6 }, (_, k) => k).forEach(k => {
         ctx.globalAlpha = 0.5 * (1 - (k + 0.5) / 6);
         ctx.fillRect(0, fogBottom - 60 + k * 10, W, 10);
@@ -3707,7 +3866,7 @@ export class Renderer implements GardenKit {
     }
     // 地图顶端终点：星光秘境之上的拱门
     const gateY = MAP_TOP_PAD - 28 - S;
-    if (gateY > -90) {
+    if (gateY > viewTop - 90) {
       ctx.beginPath();
       ctx.moveTo(W / 2 - 46, gateY + 40); ctx.lineTo(W / 2 - 46, gateY);
       ctx.arc(W / 2, gateY, 46, Math.PI, Math.PI * 2);
@@ -3719,21 +3878,21 @@ export class Renderer implements GardenKit {
 
     // 5) 固定顶栏：奶油底 + 渐隐下沿 → 回首页 / 总星数 / 金币 → 正看着的章节小标签（静音章由 render 统一画）
     // 奶油底一直盖到章节小标签下沿，地图上的文字滚到这里会被盖住，不会和小标签叠在一起
-    this.drawFadeBand(0, 96, 20, 1);
-    this.drawRoundBtn(BACK_BTN, 'home', 'hubBack');
-    this.card(58, 29, 78, 26, 13, PAL.paper, 2);
-    this.starPath(73, 42, 7.5);
+    this.drawFadeBand(screenTop, viewTop - screenTop, 12, 1);
+    this.drawRoundBtn(back, 'home', 'hubBack');
+    this.card(58, 29 + topOffset, 78, 26, 13, PAL.paper, 2);
+    this.starPath(73, 42 + topOffset, 7.5);
     this.fillStroke(PAL.gold, 1.5);
-    this.drawCoinPill(CONFIG.W - 58, 42, game.coins);
+    this.drawCoinPill(CONFIG.W - 58, 42 + topOffset, game.coins);
     const viewCh = this.page;
-    ctx.roundRect(W / 2 - 74, 68, 148, 22, 11);
+    ctx.roundRect(W / 2 - 74, 68 + topOffset, 148, 22, 11);
     this.fillStroke(PAL.paper, 1.5);
-    this.label(`${totalStars}/${LEVELS.length * 3}`, 128, 43, { size: 12, weight: 800, align: 'right' });
-    this.label(`第 ${viewCh + 1} 章 · ${CHAPTERS[viewCh % CHAPTERS.length].name}`, W / 2, 79.5, { size: 11.5, weight: 800, color: PAL.ink2 });
+    this.label(`${totalStars}/${LEVELS.length * 3}`, 128, 43 + topOffset, { size: 12, weight: 800, align: 'right' });
+    this.label(`第 ${viewCh + 1} 章 · ${CHAPTERS[viewCh % CHAPTERS.length].name}`, W / 2, 79.5 + topOffset, { size: 11.5, weight: 800, color: PAL.ink2 });
 
     // 6) 回到当前关浮钮：当前关离开阅读位置时出现，箭头指向它所在的方向
     if (this.showMapCurBtn) {
-      const b = MAP_CUR_BTN;
+      const b = current;
       const sc = this.btnScale('mapCur');
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       const d = this.mapCurOff > 0 ? 1 : -1;
@@ -3751,23 +3910,23 @@ export class Renderer implements GardenKit {
     this.garden.drawHouse();
 
     // 7) 固定底部：奶油底 + 渐隐上沿 → 继续闯关 + 每日挑战 + 底栏入口
-    this.drawFadeBand(518, H - 518, 24, -1);
+    this.drawFadeBand(footerTop, screenBottom - footerTop, 24, -1);
     const allClear = (stars[LEVELS.length - 1] ?? 0) > 0;
-    this.drawButton({ ...BTN.hubPlay, label: `${allClear ? '全部通关 · 再玩' : '继续闯关 · '}第 ${curIdx + 1} 关` }, true, 'hubPlay');
+    this.drawButton({ ...play, label: `${allClear ? '全部通关 · 再玩' : '继续闯关 · '}第 ${curIdx + 1} 关` }, true, 'hubPlay');
     // 每日挑战：第 9 关解锁后开放；今天没过关时带红点
     const dailyOpen = unlock >= 9;
     const daily = game.dailyRec;
     ctx.save();
     if (!dailyOpen) ctx.globalAlpha = 0.5;
-    this.drawButton({ ...BTN.hubDaily, label: daily.wins > 0 ? '今日已过' : '每日挑战' }, false, 'hubDaily');
+    this.drawButton({ ...dailyBtn, label: daily.wins > 0 ? '今日已过' : '每日挑战' }, false, 'hubDaily');
     ctx.restore();
-    if (dailyOpen && daily.wins === 0) this.redDot(BTN.hubDaily.x + BTN.hubDaily.w - 10, BTN.hubDaily.y + 6);
+    if (dailyOpen && daily.wins === 0) this.redDot(dailyBtn.x + dailyBtn.w - 10, dailyBtn.y + 6);
     /** 各入口的红点：今天没签到 / 有整页奖励可领 / 存钱罐能打开 */
     const dot: Partial<Record<HubTabKey, boolean>> = {
       sign: game.canSign, stickers: game.stickerClaimable, piggy: game.piggyReady,
     };
     HUB_TABS.forEach(({ key, label }, i) => {
-      const b = HUB_TAB(i);
+      const b = tabs[i];
       const sc = this.btnScale(`tab_${key}`);
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       ctx.save();
@@ -3786,7 +3945,8 @@ export class Renderer implements GardenKit {
    */
   private drawMapBackground(S: number): void {
     const { ctx } = this;
-    const W = CONFIG.W, H = CONFIG.H;
+    const W = CONFIG.W;
+    const viewStart = S + this.mapLayout.viewTop, viewEnd = S + this.mapLayout.footerTop;
     const STEPS = 8, BLEND = 120;
     ctx.save();
     ctx.globalAlpha = 0.85;
@@ -3794,14 +3954,14 @@ export class Renderer implements GardenKit {
       // 本章在地图上的范围：下沿 y0，上沿 y1（地图最上 / 最下两章延伸到地图边缘）
       const y0 = ch === 0 ? MAP_H : MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H + BLEND / 2;
       const y1 = ch === CHAPTER_COUNT - 1 ? 0 : MAP_H - MAP_BOTTOM_PAD - (ch + 1) * CHAPTER_H + BLEND / 2;
-      const top = Math.max(y1 + (ch === CHAPTER_COUNT - 1 ? 0 : BLEND), S), bottom = Math.min(y0, S + H);
+      const top = Math.max(y1 + (ch === CHAPTER_COUNT - 1 ? 0 : BLEND), viewStart), bottom = Math.min(y0, viewEnd);
       if (bottom > top) { ctx.fillStyle = c.bg; ctx.fillRect(0, top - S, W, bottom - top); }
       if (ch === CHAPTER_COUNT - 1) return;
       // 与上一章之间的过渡带
       const next = CHAPTERS[(ch + 1) % CHAPTERS.length].bg;
       Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
         const yb = y1 + BLEND - (k + 1) * (BLEND / STEPS);
-        if (yb + BLEND / STEPS < S || yb > S + H) return;
+        if (yb + BLEND / STEPS < viewStart || yb > viewEnd) return;
         ctx.fillStyle = mixHex(c.bg, next, (k + 0.5) / STEPS);
         ctx.fillRect(0, yb - S, W, BLEND / STEPS + 0.5);
       });
@@ -3862,7 +4022,8 @@ export class Renderer implements GardenKit {
   private drawMapRiver(S: number, curIdx: number): void {
     const { ctx } = this;
     const pts = LEVELS.map((_, i) => ({ i, ...mapNode(i) }));
-    const vis = pts.filter(p => p.y > S - MAP_GAP * 1.5 && p.y < S + CONFIG.H + MAP_GAP * 1.5);
+    const { viewTop, footerTop } = this.mapLayout;
+    const vis = pts.filter(p => p.y > S + viewTop - MAP_GAP * 1.5 && p.y < S + footerTop + MAP_GAP * 1.5);
     if (vis.length < 2) return;
     /** 从 a 号关到 b 号关的路径（相邻两关之间用竖向对称的三次贝塞尔连接） */
     const trace = (list: typeof pts) => {
@@ -4112,11 +4273,20 @@ export class Renderer implements GardenKit {
       ctx.restore();
     }));
   }
+  private fillSceneBounds(): void {
+    if (this.hasMapBackdrop) {
+      const { screenTop, screenBottom } = this.mapLayout;
+      this.ctx.fillRect(0, screenTop, CONFIG.W, screenBottom - screenTop);
+    } else {
+      this.ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
+    }
+  }
+
   /** 面板弹出：遮罩淡入 + 卡片 ease-out-back 缩放 */
   private panelIn(cy: number, t = this.sceneT): void {
     const { ctx } = this;
     ctx.fillStyle = `rgba(90,61,49,${(0.38 * clamp01(t / 0.2)).toFixed(3)})`;
-    ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
+    this.fillSceneBounds();
     const pop = REDUCED ? 1 : easeOutBack(clamp01(t / 0.32));
     ctx.translate(CONFIG.W / 2, cy); ctx.scale(pop, pop); ctx.translate(-CONFIG.W / 2, -cy);
   }
@@ -4178,16 +4348,11 @@ export class Renderer implements GardenKit {
     });
     const shown = Math.round(game.winScore * easeOutCubic(clamp01((t - 0.35) / 0.8)));
     const coinsShown = Math.round(game.winCoins * easeOutCubic(clamp01((t - 0.55) / 0.6)));
-    // 三项星级条件：达成的点亮金点
-    const critNames = ['时间充裕', '槽位从容', `连击 x${CONFIG.starCombo}`];
-    critNames.forEach((_, k) => {
-      ctx.beginPath(); ctx.arc(CONFIG.W / 2 + (k - 1) * 76 - 24, 266, 4, 0, 7);
-      ctx.fillStyle = game.winCrit[k] ? PAL.gold : PAL.track; ctx.fill();
-      ctx.lineWidth = 1.2; ctx.strokeStyle = game.winCrit[k] ? PAL.line : 'rgba(107,74,58,0.35)'; ctx.stroke();
-    });
-    critNames.forEach((name, k) => {
-      this.label(name, CONFIG.W / 2 + (k - 1) * 76 + 5, 266.5, { size: 10, weight: 700, color: game.winCrit[k] ? PAL.ink : PAL.ink2 });
-    });
+    const timeLeftPct = Math.floor(game.timeLeft / game.level.time * 100);
+    const twoStarPct = Math.round(CONFIG.starTimeRatio2 * 100);
+    const threeStarPct = Math.round(game.threeStarTimeRatio * 100);
+    this.label(`剩余时间 ${timeLeftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 266,
+      { size: 11, weight: 700, color: PAL.ink2 });
     this.label('本关得分', CONFIG.W / 2, 282, { size: 11, weight: 600, color: PAL.ink2 });
     this.label(String(shown), CONFIG.W / 2, 304, { size: 30, weight: 800, color: PAL.scoreInk });
     this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}`, CONFIG.W / 2, 330, { size: 13, weight: 700, color: PAL.ink });

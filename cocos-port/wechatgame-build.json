@@ -1,0 +1,11 @@
+{
+  "platform": "wechatgame",
+  "debug": false,
+  "startScene": "4894c4f1-6388-498f-8823-08bc7cbb1bc9",
+  "packages": {
+    "wechatgame": {
+      "appid": "wxf13e2c075af69d2e",
+      "orientation": "portrait"
+    }
+  }
+}

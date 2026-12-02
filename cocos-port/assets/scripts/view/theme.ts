@@ -30,7 +30,7 @@ export const PAL = {
 /**
  * 手账夸奖印章：每次消除都盖一个（高对比可可字压高光底），中文主字 + 英文小字
  *  - labels / en 一一对应，随机抽一条且不和上一次重复
- *  - sound：盖章音（audio.ts 的 SoundName）及档位参数；voice：鼓励人声文件名（resources/audio）
+ *  - sound：盖章音（audio.ts 的 SoundName）及档位参数；voice：鼓励人声文件名（game-art/audio/voice）
  *  - small：小号印章（单次消除用，停留更短，不抢画面）
  */
 export interface PraiseStyle {

@@ -209,38 +209,49 @@ test('石头 +10 分并中断连击，时钟星 +5 秒，均不残留', () => {
   assert.equal(g.items.length, 0);
 });
 
-test('过关星级：过关 1 星，时间 / 稳槽 / 连击每项 +1，封顶 3 星，解锁下一关并持久化', () => {
+test('过关星级：保存最高星级，解锁下一关并持久化', () => {
   const { g, storage } = makeGame();
   g.startLevel(0);
   g.timeLeft = 40;
   g['endWin']();
   assert.equal(g.scene, 'win');
-  assert.deepEqual(g.winCrit, [true, true, false], '时间够、槽没满过、没打出连击');
-  assert.equal(g.winStars, 3, '任意两项即三星');
+  assert.equal(g.winStars, 3);
   assert.equal(g.winScore, 400);
   assert.equal(g.unlock, 2);
   assert.equal(g.stars[0], 3);
   assert.equal(storage.getItem('tt_unlock'), '2', '写入存储');
 
-  const a = makeGame();
-  a.g.startLevel(0);
-  a.g.timeLeft = 40; a.g.maxCombo = CONFIG.starCombo;
-  a.g['endWin']();
-  assert.equal(a.g.winStars, 3, '三项全达成也封顶 3 星');
+  g.startLevel(0);
+  g.timeLeft = 1;
+  g.maxCombo = 5;
+  g['endWin']();
+  assert.equal(g.winStars, 1, '连击不再额外加星');
+  assert.equal(g.stars[0], 3, '重玩不会降低已记录的最高星级');
+});
 
-  const c = makeGame();
-  c.g.startLevel(0);
-  c.g.timeLeft = 1; c.g.peakTray = CONFIG.starTrayPeak + 1; c.g.maxCombo = CONFIG.starCombo;
-  c.g['endWin']();
-  assert.deepEqual(c.g.winCrit, [false, false, true]);
-  assert.equal(c.g.winStars, 2, '只达成一项得 2 星');
-
-  const b = makeGame();
-  b.g.startLevel(0);
-  b.g.timeLeft = 1; b.g.peakTray = CONFIG.starTrayPeak + 1;
-  b.g['endWin']();
-  assert.deepEqual(b.g.winCrit, [false, false, false]);
-  assert.equal(b.g.winStars, 1, '一项都没达成也保底 1 星');
+test('过关星级：只看本局开局限时的剩余占比，门槛含等号', () => {
+  const examples = [
+    [3, CONFIG.starTimeRatio3Early],
+    [4, CONFIG.starTimeRatio3],
+    [10, CONFIG.starTimeRatio3Boss],
+    [21, CONFIG.starTimeRatio3Twin],
+    [25, CONFIG.starTimeRatio3TwinBoss],
+  ];
+  for (const [level, threeStarRatio] of examples) {
+    for (const [ratio, expected] of [
+      [0, 1],
+      [CONFIG.starTimeRatio2 - 0.001, 1],
+      [CONFIG.starTimeRatio2, 2],
+      [threeStarRatio - 0.001, 2],
+      [threeStarRatio, 3],
+    ]) {
+      const { g } = makeGame();
+      g.startLevel(level - 1, { time: true });
+      g.timeLeft = g.level.time * ratio;
+      g['endWin']();
+      assert.equal(g.winStars, expected, `第 ${level} 关剩余 ${ratio * 100}%`);
+    }
+  }
 });
 
 test('滑落标记残留（确定性复现）：回到原位后必须清除', () => {
@@ -1698,4 +1709,45 @@ test('反应补偿：迷雾里的团子不吸（不泄露看不清的信息）�
   assert.ok(fog.inFog(fog.items[0]), '前提：团子在迷雾里');
   fog.tap();
   assert.equal(fog.claw.aimX, null, '迷雾里的团子不吸');
+});
+
+test('抓取物理触感：偏心命中记录偏移、闭合期平滑收进爪心、拉升按重量分级震动', () => {
+  const make = (typeId: string) => {
+    const { g, events } = makeGame(91);
+    const it = still(typeId, 198, 320, 18);
+    g.startLevel(1);
+    g.items = [it];
+    g.claw.x = 187;
+    g.claw.aimX = null;
+    g.claw.state = 'DROP';
+    g.claw.y = 320 - CONFIG.hookLen - 10;
+    return { g, it, events };
+  };
+
+  // 轻物品（cat weight=0.9）偏右 11px 命中
+  const light = make('cat');
+  while (light.g.claw.state === 'DROP') light.g.update(0.016);
+  assert.equal(light.g.claw.state, 'CLOSE');
+  assert.ok(light.g.claw.grabOffset > 5, '偏右命中记录正向 grabOffset');
+  const startDx = Math.abs(light.it.x - light.g.claw.x);
+  light.g.update(0.06);
+  assert.equal(light.g.claw.state, 'CLOSE');
+  const midDx = Math.abs(light.it.x - light.g.claw.x);
+  assert.ok(midDx < startDx, '闭合过程中团子应平滑收向爪心');
+
+  // 闭合结束进入拉升并记录轻物震动，回到摆动后重置 grabOffset
+  light.events.length = 0;
+  for (let i = 0; i < 120 && light.g.claw.state !== 'SWING'; i++) light.g.update(0.016);
+  assert.equal(light.g.claw.state, 'SWING');
+  assert.equal(light.g.claw.grabOffset, 0, '回到摆动后重置 grabOffset');
+  const lightBuzz = light.events.find(e => e.type === 'buzz')?.ms;
+
+  // 重物品（rock weight=1.9）拉升震动应更强
+  const heavy = make('rock');
+  while (heavy.g.claw.state === 'DROP') heavy.g.update(0.016);
+  heavy.events.length = 0;
+  while (heavy.g.claw.state === 'CLOSE') heavy.g.update(0.016);
+  const heavyBuzz = heavy.events.find(e => e.type === 'buzz')?.ms;
+  assert.ok(lightBuzz !== undefined && heavyBuzz !== undefined && heavyBuzz > lightBuzz,
+    `重物拉升震动(${heavyBuzz})应强于轻物(${lightBuzz})`);
 });

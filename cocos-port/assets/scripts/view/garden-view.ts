@@ -68,7 +68,7 @@ const BASKET: Rect = { x: 18, y: 488, w: 152, h: 72 };
 const MERGE_BTN: Button = { x: 182, y: 496, w: 175, h: 52, label: '一键合成' };
 const PLAY_BTN: Button = { x: W / 2 - 120, y: 584, w: 240, h: 52, label: '去捞团子' };
 /** 选关页右上角的乐园小屋圆章（金币胶囊正下方） */
-export const GARDEN_HOUSE: Rect = { x: W - 70, y: 62, w: 56, h: 56 };
+const GARDEN_HOUSE: Rect = { x: W - 70, y: 62, w: 56, h: 56 };
 
 const hit = (x: number, y: number, r: Rect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -117,6 +117,11 @@ export class GardenView {
   private enterT = 9;
   /** 选关页：飞进小屋的团子、小屋挤压计时 */
   private flights: Flight[] = [];
+  house = GARDEN_HOUSE;
+
+  setHouseOffset(y: number): void {
+    this.house = { ...GARDEN_HOUSE, y: GARDEN_HOUSE.y + y };
+  }
   private houseKick = 9;
   private t = 0;
 
@@ -140,6 +145,10 @@ export class GardenView {
     }))];
   }
 
+  get animatingHouse(): boolean {
+    return this.flights.length > 0 || this.houseKick < 0.4;
+  }
+
   update(raw: number): void {
     this.t += raw;
     this.enterT += raw;
@@ -151,7 +160,8 @@ export class GardenView {
       if (before < 0.6 && f.t >= 0.6) {
         this.houseKick = 0;
         this.kit.sfx.play('deposit');
-        this.kit.burst(GARDEN_HOUSE.x + GARDEN_HOUSE.w / 2, GARDEN_HOUSE.y + GARDEN_HOUSE.h / 2, [PAL.gold, PAL.coral, '#FFFFFF'], 4, 'star', 260);
+        const r = this.house;
+        this.kit.burst(r.x + r.w / 2, r.y + r.h / 2, [PAL.gold, PAL.coral, '#FFFFFF'], 4, 'star', 260);
       }
     });
     this.flights = this.flights.filter(f => f.t < 0.6);
@@ -626,7 +636,7 @@ export class GardenView {
   drawHouse(): void {
     const { ctx, game, kit } = this;
     if (!game.gardenOpen) return;
-    const r = GARDEN_HOUSE;
+    const r = this.house;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const fresh = game.gardenNew;
     const kick = REDUCED ? 0 : spring(this.houseKick, 0.18);
@@ -697,6 +707,7 @@ export class GardenView {
 
   /** 选关页小屋的点击判定（没开放时不响应） */
   hitHouse(x: number, y: number): boolean {
-    return this.game.gardenOpen && hit(x, y, { x: GARDEN_HOUSE.x - 4, y: GARDEN_HOUSE.y - 4, w: GARDEN_HOUSE.w + 8, h: GARDEN_HOUSE.h + 22 });
+    const r = this.house;
+    return this.game.gardenOpen && hit(x, y, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 22 });
   }
 }

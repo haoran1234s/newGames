@@ -1,8 +1,5 @@
 /**
- * 音效引擎：音频文件优先，WebAudio 合成兜底（无 BGM）
- *  - 音频文件：tools/export-sfx.js 把下面的合成音离线渲染成 mp3（resources/audio/），由 ClipPlayer 播放，
- *    微信 / 抖音小游戏没有浏览器 AudioContext，只能走这条路；已导出的音效（消除、夸奖、人声）优先播文件
- *  - 合成兜底：没有对应文件（或文件还没加载完）时用 WebAudio 现场合成，小游戏上没有 WebAudio 则静默
+ * 音效引擎：WebAudio 合成与小游戏录音回放
  *  - 母带管线：masterGain → DynamicsCompressorNode（防爆音/破音）→ destination
  *  - 乐器原语：马林巴（弯音木槌+木质泛音）、水晶风铃（高八度泛音+柔长尾音）、滤波噪声（水花/礼花/碎石）
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
@@ -12,39 +9,19 @@ import type { KVStorage, SfxName } from '../core/game-core';
 
 type AudioCtor = new () => AudioContext;
 
-/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数）+ 夸奖印章音 */
+/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
 export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke'
   | 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew';
 
-/** 音频文件播放器（由 Cocos 层实现，audio.ts 不依赖 cc，方便离线导出工具直接复用合成代码） */
-export interface ClipPlayer {
-  /** 是否已加载该音频文件 */
-  has(key: string): boolean;
-  /** 播放一次（可与其他音效叠加），volume ∈ [0, 1] */
-  play(key: string, volume: number): void;
-}
-
-/** 消除音按连击导出的档数（与 PENTA 阶数一致；狂热会 +2，超过的按最高档播） */
-export const ELIM_CLIP_TIERS = 10;
 /** 夸奖印章音档数（T1 单消 ~ T5 五连以上） */
 export const PRAISE_CLIP_TIERS = 5;
-/** 人声播放音量（人声文件已归一化，比音效响，压一档） */
-const VOICE_VOL = 0.6;
 
-/**
- * 音效名 + 参数 → 音频文件名（与 tools/export-sfx.js 的导出清单一致）
- * 没有档位的音效直接用音效名，后续迁移其余音效时只需导出同名文件
- */
-export function clipKeyOf(name: SoundName, arg = 0): string {
-  const tier = (n: number) => Math.max(1, Math.min(n, Math.round(arg) || 1));
-  switch (name) {
-    case 'eliminate': return `elim_${tier(ELIM_CLIP_TIERS)}`;
-    case 'praise': return `praise_${tier(PRAISE_CLIP_TIERS)}`;
-    case 'praiseShiny': return 'praise_shiny';
-    case 'praiseClutch': return 'praise_clutch';
-    case 'praisePhew': return 'praise_phew';
-    default: return name;
-  }
+export interface ClipPlayback {
+  playEffect(name: SoundName, arg: number): void;
+  /** 播放鼓励人声（audio/voice/<key>.mp3） */
+  playVoice(key: string): void;
+  resume(): void;
+  setMuted(muted: boolean): void;
 }
 
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
@@ -78,30 +55,25 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
-/** WebAudio 合成播放器（环境不支持时静默） */
+/** WebAudio 合成播放器（环境不支持时播放录制的音效） */
 export class Sfx {
-  private ac: BaseAudioContext | null = null;
+  private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private storage?: KVStorage;
-  /** 音频文件播放器（Cocos 层加载完 resources/audio 后注入） */
-  private clips: ClipPlayer | null = null;
-  /** 是否离线导出模式（不需要 resume，也不走音频文件） */
-  private readonly offline: boolean;
+  private clips?: ClipPlayback;
   muted = false;
 
-  /**
-   * @param storage 静音状态持久化存储
-   * @param offlineCtx 离线渲染上下文（仅 tools/export-sfx.js 导出音频文件时传入，游戏内不传）
-   */
-  constructor(storage?: KVStorage, offlineCtx?: BaseAudioContext) {
+  constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
     this.storage = storage;
+    this.clips = clips;
     this.muted = this.readMuted();
-    this.offline = !!offlineCtx;
+    clips?.setMuted(this.muted);
+    if (preferClips) return;
     const g = globalThis as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
     const Ctor = g.AudioContext ?? g.webkitAudioContext;
     try {
-      this.ac = offlineCtx ?? (Ctor ? new Ctor() : null);
+      this.ac = Ctor ? new Ctor() : null;
       if (this.ac) {
         const master = this.ac.createGain();
         master.gain.value = 0.85;
@@ -133,6 +105,7 @@ export class Sfx {
   /** 设置并持久化静音状态 */
   setMuted(v: boolean): void {
     this.muted = v;
+    this.clips?.setMuted(v);
     try {
       const store = this.storage ?? (globalThis as unknown as { localStorage?: KVStorage }).localStorage;
       store?.setItem(MUTE_KEY, v ? '1' : '0');
@@ -148,13 +121,12 @@ export class Sfx {
 
   /** 浏览器要求用户交互后才能出声：在首次点击时调用 */
   resume(): void {
-    const ac = this.ac as AudioContext | null;
-    if (!this.offline && ac?.state === 'suspended') void ac.resume?.();
+    this.resumeSynth();
+    this.clips?.resume();
   }
 
-  /** 注入音频文件播放器：之后有对应文件的音效优先播文件 */
-  useClips(player: ClipPlayer): void {
-    this.clips = player;
+  private resumeSynth(): void {
+    if (this.ac?.state === 'suspended') void this.ac.resume().catch(() => {});
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -251,29 +223,19 @@ export class Sfx {
     }
   }
 
+  /** 播放鼓励人声（只有录音文件，没有合成兜底） */
+  voice(key: string): void {
+    if (!this.muted) this.clips?.playVoice(key);
+  }
+
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted) return;
-    // 有导出的音频文件就播文件（小游戏只能走这条），文件不带声像
-    const key = clipKeyOf(name, arg);
-    if (!this.offline && this.clips?.has(key)) {
-      this.clips.play(key, 1);
+    if (!this.ac || !this.master) {
+      this.clips?.playEffect(name, arg);
       return;
     }
-    this.synth(name, arg, pan);
-  }
-
-  /** 播放鼓励人声（只有音频文件 v_<key>.mp3，没有合成兜底；加前缀避免和同名音效如 shiny 撞名） */
-  voice(key: string): void {
-    const file = `v_${key}`;
-    if (this.muted || !this.clips?.has(file)) return;
-    this.clips.play(file, VOICE_VOL);
-  }
-
-  /** WebAudio 现场合成（离线导出工具也调用这里渲染音频文件） */
-  synth(name: SoundName, arg = 0, pan = 0): void {
-    if (!this.ac || !this.master) return;
-    this.resume();
+    this.resumeSynth();
     switch (name) {
       case 'tap':
         this.tone({ f0: 640, f1: 390, dur: 0.055, type: 'triangle', vol: 0.12, attack: 0.003, pan });
@@ -625,9 +587,17 @@ export class Sfx {
   }
 }
 
-/** 震动（Web：navigator.vibrate；小游戏平台后续接 wx/tt.vibrateShort） */
+/** 震动（微信/抖音小游戏走 vibrateShort，Web 走 navigator.vibrate） */
 export function buzz(ms: number): void {
   try {
-    (globalThis as unknown as { navigator?: { vibrate?: (ms: number) => boolean } }).navigator?.vibrate?.(ms);
-  } catch { /* 部分浏览器禁止调用，忽略 */ }
+    const g = globalThis as unknown as {
+      wx?: { vibrateShort?: (opts: { type: 'light' | 'medium' | 'heavy' }) => void };
+      tt?: { vibrateShort?: (opts?: { type?: 'light' | 'medium' | 'heavy' }) => void };
+      navigator?: { vibrate?: (ms: number) => boolean };
+    };
+    const type: 'light' | 'medium' | 'heavy' = ms <= 18 ? 'light' : ms <= 35 ? 'medium' : 'heavy';
+    if (g.wx?.vibrateShort) { g.wx.vibrateShort({ type }); return; }
+    if (g.tt?.vibrateShort) { g.tt.vibrateShort({ type }); return; }
+    g.navigator?.vibrate?.(ms);
+  } catch { /* 部分浏览器或平台禁止调用，忽略 */ }
 }

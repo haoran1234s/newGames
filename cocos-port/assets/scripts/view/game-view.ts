@@ -2,20 +2,20 @@
  * 游戏主组件：加载素材 → 驱动玩法核心与表现层 → 处理点击
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
-import { _decorator, Component, input, Input, EventTouch, sys, game as ccGame, Game } from 'cc';
+import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node, view } from 'cc';
 import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
 import type { KVStorage } from '../core/game-core';
 import { Art } from './art';
-import { CocosClipPlayer } from './clip-audio';
+import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, MUTE_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, HUB_TAB, SHOP_CARD,
-  STASH_SLOT, PREP_BOOST, STICKER_CELL, MAP_CUR_BTN, MAP_VIEW_TOP, MAP_VIEW_BOTTOM,
+  Renderer, BTN, PROP_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
+  STASH_SLOT, PREP_BOOST, STICKER_CELL, MAP_H,
 } from './renderer';
 import { STICKERS_PER_PAGE } from '../core/game-core';
 import type { Rect } from './renderer';
-import { GARDEN_HOUSE } from './garden-view';
-import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
+import { createMapLayout } from './map-layout';
+import { DESIGN_W, DESIGN_H, FONT_FAMILY, hex, PAL } from './theme';
 
 const { ccclass } = _decorator;
 
@@ -65,29 +65,42 @@ interface BootUI {
 export class GameView extends Component {
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
+  private audio?: WeChatPlayback;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
 
   async start(): Promise<void> {
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
+    const loading = !bootUI && sys.platform === sys.Platform.WECHAT_GAME ? this.showLoading() : null;
     try {
       bootUI?.progress?.(70, '正在加载游戏素材…');
       const art = new Art();
       await art.load(p => {
         bootUI?.progress?.(70 + p * 28, `正在加载游戏素材 ${Math.round(p * 100)}%`);
       });
+      const isWeChat = sys.platform === sys.Platform.WECHAT_GAME;
+      const bundle = assetManager.getBundle('game-art');
+      if (bundle && isWeChat) {
+        bootUI?.progress?.(98, '正在加载音效…');
+        if (loading) loading.string = '正在加载音效…';
+        this.audio = new WeChatPlayback(this.node, bundle);
+        await this.audio.prepare();
+      } else if (bundle) {
+        // Web 端音效仍用 WebAudio 合成，只后台加载鼓励人声录音（不挡开局）
+        this.audio = new WeChatPlayback(this.node, bundle);
+        void this.audio.prepare([VOICE_DIR]);
+      }
+      if (!this.isValid) return;
       const ctx = new Ctx2D(this.node, art, DESIGN_W, DESIGN_H, FONT_FAMILY);
       // sys.localStorage 在 Web 与各小游戏平台均已适配
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
       const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
-      renderer = new Renderer(ctx, game, storage);
-      // 音效文件后台加载，不挡开局；加载完成前有合成兜底（小游戏上则暂时静默）
-      const clips = new CocosClipPlayer(this.node);
-      const sfx = renderer.sfx;
-      void clips.load().then(() => sfx.useClips(clips));
+      renderer = new Renderer(ctx, game, storage, this.audio, isWeChat);
       this.game = game;
       this.renderer = renderer;
+      this.resizeMap();
+      view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
       input.on(Input.EventType.TOUCH_START, this.onTouch, this);
@@ -95,28 +108,75 @@ export class GameView extends Component {
       input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
       input.on(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
       ccGame.on(Game.EVENT_HIDE, this.onHide, this);
+      ccGame.on(Game.EVENT_SHOW, this.onShow, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
+      if (loading) {
+        loading.node.active = false;
+        loading.node.destroy();
+      }
       bootUI?.done?.();
     } catch (err) {
       console.error('游戏启动失败:', err);
       const detail = err instanceof Error ? err.message : String(err);
       bootUI?.fail?.(detail, '游戏素材加载失败，请点击重试');
+      if (loading) loading.string = '游戏素材加载失败，请重新打开游戏';
     }
   }
 
+  private showLoading(): Label {
+    const node = new Node('Loading');
+    node.layer = this.node.layer;
+    this.node.addChild(node);
+    const label = node.addComponent(Label);
+    label.string = '正在加载游戏素材…';
+    label.fontSize = 18;
+    label.lineHeight = 24;
+    label.color = hex(PAL.ink);
+    return label;
+  }
+
   onDestroy(): void {
+    this.renderer?.stopRecurringSfx();
+    this.audio?.destroy();
+    view.off('canvas-resize', this.resizeMap, this);
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
     input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
     input.off(Input.EventType.TOUCH_END, this.onTouchEnd, this);
     input.off(Input.EventType.TOUCH_CANCEL, this.onTouchEnd, this);
     ccGame.off(Game.EVENT_HIDE, this.onHide, this);
+    ccGame.off(Game.EVENT_SHOW, this.onShow, this);
+    if (ccGame.frameRate === 30) ccGame.frameRate = 60;
+  }
+
+  private resizeMap(): void {
+    if (!this.renderer) return;
+    const scale = view.getScaleY() / view.getDevicePixelRatio();
+    const frameHeight = view.getFrameSize().height;
+    if (!(scale > 0 && frameHeight > 0)) return;
+    // SHOW_ALL 居中 375×667 的设计区域，Canvas 相机仍覆盖整个屏幕。
+    const screenTop = (DESIGN_H - frameHeight / scale) / 2;
+    const screenBottom = DESIGN_H - screenTop;
+    const safe = sys.getSafeAreaRect(false);
+    const wx = (globalThis as { wx?: { getMenuButtonBoundingClientRect?: () => { bottom: number } } }).wx;
+    const menuBottom = wx?.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
+    const capsuleBottom = menuBottom > 0 && menuBottom < frameHeight ? screenTop + menuBottom / scale : screenTop;
+    if (this.mapDrag) {
+      this.mapDrag = null;
+      this.renderer.endMapDrag();
+    }
+    this.renderer.setMapLayout(createMapLayout(
+      DESIGN_H, MAP_H, screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom,
+    ));
   }
 
   /** 切到后台（来电、切应用、小游戏被挂起）时自动暂停，回来先看到暂停卡片再继续 */
   private onHide(): void {
     this.game?.pause();
+    this.audio?.stop();
   }
+
+  private onShow(): void { this.renderer?.invalidate(); }
 
   update(dt: number): void {
     const { game, renderer } = this;
@@ -126,7 +186,9 @@ export class GameView extends Component {
     game.hitStop = Math.max(0, game.hitStop - raw);
     game.update(logicDt);
     renderer.update(raw, logicDt);
-    renderer.render();
+    renderer.renderIfNeeded();
+    const frameRate = renderer.isIdle ? 30 : 60;
+    if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
   }
 
   /** 开新关（同时清空上一关残留特效） */
@@ -196,7 +258,7 @@ export class GameView extends Component {
   /** 点地图上的关卡圆钮：已解锁的进关，未解锁的轻轻提示 */
   private tapMapLevel(x: number, y: number): void {
     const { game, renderer } = this;
-    if (!game || !renderer) return;
+    if (!game || !renderer || !renderer.isMapPoint(x, y)) return;
     const idx = LEVELS.findIndex((_, i) => {
       const n = renderer.nodeOnScreen(i);
       return (x - n.x) ** 2 + (y - n.y) ** 2 < (n.r + 6) ** 2;
@@ -215,10 +277,11 @@ export class GameView extends Component {
   private onTouch(e: EventTouch): void {
     const { game, renderer } = this;
     if (!game || !renderer) return;
+    renderer.invalidate();
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
     renderer.sfx.resume();
-    const muteRect = MUTE_BTN(game.scene, game.paused);
+    const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {
       renderer.sfx.toggleMute();
       renderer.pressBtn('mute', muteRect.x + muteRect.w / 2, muteRect.y + muteRect.h / 2, true);
@@ -234,44 +297,47 @@ export class GameView extends Component {
         if (hitBtn('start', BTN.start)) game.goLevels();
         break;
       case 'levels': {
+        const { mapControls } = renderer;
         // 右上角乐园小屋（盖在地图上方，优先于拖动地图）
         if (renderer.garden.hitHouse(x, y)) {
-          renderer.pressBtn('gardenHouse', GARDEN_HOUSE.x + GARDEN_HOUSE.w / 2, GARDEN_HOUSE.y + GARDEN_HOUSE.h / 2);
+          const b = renderer.garden.house;
+          renderer.pressBtn('gardenHouse', b.x + b.w / 2, b.y + b.h / 2);
           game.goGarden();
           break;
         }
         // 浮在地图上的「回到当前关」按钮优先
-        if (renderer.showMapCurBtn && hitBtn('mapCur', MAP_CUR_BTN)) {
+        if (renderer.showMapCurBtn && hitBtn('mapCur', mapControls.current)) {
           renderer.focusCurrent();
           break;
         }
         // 地图区域（顶栏以下、底部按钮以上）：先记下按下位置，抬手时再判断是拖动还是点关卡
-        if (y > MAP_VIEW_TOP && y < MAP_VIEW_BOTTOM) {
+        if (renderer.isMapPoint(x, y)) {
           const caught = renderer.beginMapDrag();
           this.mapDrag = { y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
           break;
         }
-        const tabIdx = HUB_TABS.findIndex((_, i) => hitRect(x, y, HUB_TAB(i)));
+        const tabIdx = mapControls.tabs.findIndex(b => hitRect(x, y, b));
         if (tabIdx >= 0) {
           const { key } = HUB_TABS[tabIdx];
-          hitBtn(`tab_${key}`, HUB_TAB(tabIdx));
+          hitBtn(`tab_${key}`, mapControls.tabs[tabIdx]);
           if (key === 'shop') game.openShop();
           else if (key === 'codex') game.goCodex();
           else if (key === 'stickers') game.goStickers();
           else if (key === 'piggy') game.goPiggy();
           else game.goSign();
-        } else if (hitBtn('hubPlay', BTN.hubPlay)) {
+        } else if (hitBtn('hubPlay', mapControls.play)) {
           this.enterLevel(Math.min(game.unlock, LEVELS.length) - 1);
-        } else if (hitRect(x, y, BTN.hubDaily)) {
+        } else if (hitRect(x, y, mapControls.daily)) {
           // 每日挑战第 9 关解锁后才开放
           if (game.unlock >= 9) {
-            hitBtn('hubDaily', BTN.hubDaily);
+            hitBtn('hubDaily', mapControls.daily);
             this.startDaily();
           } else {
-            renderer.pressBtn('hubDaily', BTN.hubDaily.x + BTN.hubDaily.w / 2, BTN.hubDaily.y + BTN.hubDaily.h / 2);
+            const b = mapControls.daily;
+            renderer.pressBtn('hubDaily', b.x + b.w / 2, b.y + b.h / 2);
             renderer.onEvent({ type: 'toast', text: '打到第 9 关就能参加每日挑战' });
           }
-        } else if (hitBtn('hubBack', BACK_BTN)) {
+        } else if (hitBtn('hubBack', mapControls.back)) {
           game.goMenu();
         }
         break;
