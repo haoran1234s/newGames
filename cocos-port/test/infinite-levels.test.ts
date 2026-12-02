@@ -100,13 +100,22 @@ test('getLevelDef 与 rulesForLevel 确定性覆盖 1~500 关，严守四条红�
 test('Ch.2~Ch.10 锯齿波节拍、Ch.8 轻词条与 p=5 回血友好词条校验', () => {
   for (let ch = 1; ch < 10; ch++) {
     const base = ch * CHAPTER_LEVELS;
+    const lv3 = getLevelDef(base + 3);
+    const lv7 = getLevelDef(base + 7);
+    assert.equal(lv3.kind, undefined, `ch=${ch + 1} p=3`);
     assert.equal(getLevelDef(base + 0).kind, 'breather', `ch=${ch + 1} p=0`);
     assert.equal(getLevelDef(base + 1).goal.type, 'score', `ch=${ch + 1} p=1`);
     assert.equal(getLevelDef(base + 2).goal.type, 'order', `ch=${ch + 1} p=2`);
-    assert.equal(getLevelDef(base + 3).goal.type, 'groups', `ch=${ch + 1} p=3 占位`);
+    if (ch % 2 === 1) {
+      assert.equal(lv3.goal.type, 'rescue', `ch=${ch + 1} p=3 寻宝`);
+      assert.ok((lv7.hookLimit ?? 0) > 0, `ch=${ch + 1} p=7 限钩`);
+    } else {
+      assert.ok((lv3.hookLimit ?? 0) > 0, `ch=${ch + 1} p=3 限钩`);
+      assert.equal(lv7.goal.type, 'rescue', `ch=${ch + 1} p=7 寻宝`);
+    }
     assert.equal(getLevelDef(base + 4).kind, 'hard', `ch=${ch + 1} p=4`);
     assert.equal(getLevelDef(base + 5).kind, 'breather', `ch=${ch + 1} p=5`);
-    assert.equal(getLevelDef(base + 7).goal.type, 'groups', `ch=${ch + 1} p=7 占位`);
+    assert.equal(lv7.kind, undefined, `ch=${ch + 1} p=7`);
     assert.equal(getLevelDef(base + 8).kind, 'hard', `ch=${ch + 1} p=8`);
     assert.equal(getLevelDef(base + 9).kind, 'boss', `ch=${ch + 1} p=9`);
     assert.equal(rulesForLevel(base + 9).some(r => r.boss), true, `ch=${ch + 1} Boss 开启规则 Boss 变化`);

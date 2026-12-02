@@ -383,7 +383,7 @@ const CHAPTERS: Chapter[] = [
   { name: '星光秘境', mascot: 'pumpkin', tape: PAL.gold, bg: '#E2DCF8', deco: 'star' },
 ];
 /** 关卡圆钮右上角的目标类型角标（组数关不带角标） */
-const GOAL_BADGE: Partial<Record<LevelGoal['type'], string>> = { score: '分', order: '单', combo: '连' };
+const GOAL_BADGE: Partial<Record<LevelGoal['type'], string>> = { score: '分', order: '单', combo: '连', rescue: '宝' };
 
 /** 图鉴条目：标签（稀有度 / 类别）+ 两行说明，分值与重量取自物品注册表 */
 interface CodexEntry { id: ItemId; name: string; tag: string; tagColor: string; lines: [string, string]; trait?: 'honey' | 'magnet' }
@@ -3441,6 +3441,7 @@ export class Renderer implements GardenKit {
     const goalNames: Record<LevelGoal['type'], string> = {
       groups: '目标  凑齐三只消除', score: '目标  拿到分数',
       order: '订单  消除指定的团子', combo: `目标  连着消除 ${goal.n} 次`,
+      rescue: '目标  打捞大礼盒',
     };
     this.label(game.daily ? '每日' : '第', 46, 39, { size: 9, weight: 700, color: PAL.btnInk });
     this.label(game.daily ? '挑战' : String(game.levelIdx + 1), 46, 55, { size: game.daily ? 13 : 20, weight: 800, color: PAL.btnInk });
@@ -3682,6 +3683,7 @@ export class Renderer implements GardenKit {
       score: `目标：拿到 ${lv.goal.n} 分`,
       order: `目标：消除订单上的团子，共 ${lv.goal.n} 组`,
       combo: `目标：${CONFIG.comboWindow} 秒内连着消除 ${lv.goal.n} 次`,
+      rescue: `目标：钩上 ${lv.goal.n} 个大礼盒`,
     };
     const rowY = (i: number) => top + 112 + i * INTRO_ROW_H + INTRO_ROW_H / 2;
     ctx.save();
@@ -3925,7 +3927,7 @@ export class Renderer implements GardenKit {
     const goalText = (i: number): string => {
       const { goal, kind } = LEVELS[i];
       const text = goal.type === 'groups' ? `消 ${goal.n} 组` : goal.type === 'score' ? `${goal.n} 分`
-        : goal.type === 'order' ? '订单关' : '连击关';
+        : goal.type === 'order' ? '订单关' : goal.type === 'rescue' ? `寻宝 ${goal.n} 个` : '连击关';
       return kind === 'boss' ? `Boss · ${text}` : kind === 'breather' ? `轻松 · ${text}` : text;
     };
     const nodes = LEVELS.map((lv, i) => ({ i, lv, m: mapNode(i) }))
@@ -4325,6 +4327,7 @@ export class Renderer implements GardenKit {
     const goalText: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`, score: `目标：拿到 ${lv.goal.n} 分`,
       order: `目标：完成订单，共 ${lv.goal.n} 组`, combo: `目标：打出 x${lv.goal.n} 连击`,
+      rescue: `目标：钩上 ${lv.goal.n} 个大礼盒`,
     };
     const streak = game.prepFrom === 'fail' ? 0 : game.winStreak;
     const bonus = ClawGame.streakRewardText(streak);

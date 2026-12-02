@@ -67,7 +67,7 @@ export const CONFIG = {
   crisisTime: 3,             // 槽满危机时刻秒数（期间可用魔法棒自救）
   clearTime: 1.6,            // 达成目标后的庆祝收尾秒数
   assistFrom: 4,             // 槽内达到该只数后，池中同款与万能团子偏向浅水区
-  // 星级：过关保底 1 星，更高星级看结算时的剩余时间占比
+  // 星级：过关保底 1 星，更高星级看结算时的剩余时间占比（限钩关看剩余钩数占比）
   starTimeRatio2: 0.10,
   starTimeRatio3: 0.50,
   starEarlyLevels: 3,
@@ -75,14 +75,24 @@ export const CONFIG = {
   starTimeRatio3Boss: 0.25,
   starTimeRatio3Twin: 0.80,
   starTimeRatio3TwinBoss: 0.60,
+  starHookRatio2: 0.10,
+  starHookRatio3: 0.25,
+  starHookRatio3Boss: 0.18,
   streakEaseFrom: 2,         // 同一关连败达到该次数后放宽难度
   streakGiftFrom: 3,         // 同一关连败达到该次数后开局送 1 个魔法棒
   streakTimeBonus: 8,        // 连败保护加时秒数
+  streakHookBonus: 4,        // 连败保护限钩关加钩数
   stashSlots: 3,             // 「挪一挪」暂存区格数
   stashY: 488,               // 暂存区格子中心 y（池塘底部，槽位上方）
   winStreakMax: 3,           // 开局连胜奖励最多按几连胜算
   winStreakTime: 5,          // 连胜 2 起开局加的秒数
+  winStreakHooks: 2,         // 连胜 2 起限钩关开局加的钩数
   boostTime: 10,             // 局前准备卡「加时」秒数
+  boostHooks: 3,             // 局前准备卡「加时」在限钩关加的钩数
+  boostAimHooks: 5,          // 局前准备卡「精准虚线」生效钩数
+  starHooks: 2,              // 限钩关抓到时钟星（金钩牌）加的钩数
+  reviveHooks: 5,            // 限钩关钩数耗尽复活续的钩数
+  hookBonusScore: 40,        // 限钩关过关剩余每钩奖励分
   // —— 局内词条（每局随机一条） ——
   modFromLevel: 9,           // 第几关起出现词条
   teachTime: 8,              // 道具引导：道具栏按钮闪圈持续秒数
@@ -94,6 +104,7 @@ export const CONFIG = {
   schoolRetarget: 6,         // 结伴：每隔多少秒换一次集合点
   goldenScoreMult: 2,        // 金色时刻：金光团子消除得分倍率
   goldenTime: 2,             // 金色时刻：金光团子每消除一组加的秒数
+  goldenHooks: 1,            // 金色时刻：限钩关金光团子每消除一组加的钩数
   fogDepth: 0.56,            // 迷雾：从池塘高度的这个比例往下看不清
   // —— 第二期：物理连锁团子与订单干扰 ——
   honeyRadius: 62,           // 蜂蜜团子：钩上来时粘住这个距离内最近的一只团子（中心距 px）
@@ -111,7 +122,7 @@ export const CONFIG = {
 
 /* ============================== 物品与关卡 ============================== */
 
-export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly';
+export type ItemKind = 'doll' | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly' | 'treasure';
 export type Rarity = 'common' | 'rare' | 'legend';
 export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unicorn'
   // 第 2 章起按章节登场的团子（见 CHAPTER_ROSTERS）
@@ -120,7 +131,7 @@ export type DollId = 'cat' | 'rabbit' | 'bear' | 'strawberry' | 'shiba' | 'unico
   | 'onion' | 'carrot' | 'cucumber' | 'eggplant' | 'donut' | 'cookie' | 'pineapple' | 'pomegranate'
   | 'tangyuan' | 'matcha' | 'persimmon' | 'mushroom' | 'octopus2' | 'durian' | 'melon'
   | 'lotus' | 'pumpkin' | 'broccoli' | 'kiwi' | 'chestnut' | 'coconut';
-export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly';
+export type ItemId = DollId | 'rock' | 'puffer' | 'star' | 'wild' | 'bubble' | 'firefly' | 'treasure';
 
 /** 物品类型定义 */
 export interface ItemType {
@@ -184,6 +195,7 @@ export const ITEMS: Record<ItemId, ItemType> = {
   wild:       { kind: 'wild',   name: '万能团子', weight: 1.0, score: 150 },
   bubble:     { kind: 'bubble', name: '弹弹泡',   weight: 1.0 },
   firefly:    { kind: 'firefly', name: '萤火虫',  weight: 0.8 },
+  treasure:   { kind: 'treasure', name: '大礼盒', weight: 1.85, score: 300 },
 };
 
 /** 可凑三的团子 id（不含万能） */
@@ -367,15 +379,16 @@ export function hashStr(str: string): number {
 }
 
 /** 局前准备卡可选的金币加成 */
-export type BoostId = 'time' | 'wild';
+export type BoostId = 'time' | 'wild' | 'aim';
 
 /** 局前加成遍历顺序 */
-export const BOOST_IDS: BoostId[] = ['time', 'wild'];
+export const BOOST_IDS: BoostId[] = ['time', 'wild', 'aim'];
 
 /** 局前加成注册表 */
 export const BOOSTS: Record<BoostId, PropDef> = {
   time: { name: `加时 +${CONFIG.boostTime} 秒`, price: 40, desc: '这局限时更宽裕' },
   wild: { name: '万能团子 +1', price: 60, desc: '池里多放 1 只万能团子' },
+  aim:  { name: '精准虚线', price: 50, desc: '前 5 钩显示落点虚线' },
 };
 
 /** 关后商店单条商品报价 */
@@ -654,8 +667,9 @@ export interface OrderLine { id: DollId; n: number }
  *  - groups 消除 n 组；score 拿到 n 分
  *  - order  订单：指定的几款各消除若干组，共 n 组（order 明细在每局开始时按本局配比生成）
  *  - combo  打出 n 连击（连击时间窗内连着消除 n 次）
+ *  - rescue 寻宝：把深水区 n 只大礼盒钩上来
  */
-export interface LevelGoal { type: 'groups' | 'score' | 'order' | 'combo'; n: number; order?: OrderLine[] }
+export interface LevelGoal { type: 'groups' | 'score' | 'order' | 'combo' | 'rescue'; n: number; order?: OrderLine[] }
 
 /** 关卡类型（缺省表示普通关） */
 export type LevelKind = 'normal' | 'breather' | 'hard' | 'boss';
@@ -664,6 +678,8 @@ export type LevelKind = 'normal' | 'breather' | 'hard' | 'boss';
 export interface LevelDef {
   goal: LevelGoal;
   time: number;
+  /** 限钩模式总钩数（与关卡目标正交；未设置表示普通限时关） */
+  hookLimit?: number;
   swing: number;
   tip?: string;
   /** 关卡类型：Boss 关 / 困难关 / 喘息关（缺省为普通关） */
@@ -811,7 +827,7 @@ export function makeOrder(dolls: DollSet, total: number, rng: Rng): OrderLine[] 
   return lines.filter(l => l.n > 0);
 }
 
-/** Ch.1 手调教学关卡（第 1~10 关，新手心流保护期；第 7 关先用 groups 占位，Task 2 启限钩） */
+/** Ch.1 手调教学关卡（第 1~10 关，新手心流保护期；第 7 关为限钩教学关） */
 export const HANDCRAFTED_LEVELS: LevelDef[] = [
   { goal: { type: 'groups', n: 3 },  time: 45, swing: 1.5,
     dolls: SET3, rocks: 0, puffers: 0, stars: 1, wilds: 0 },
@@ -825,7 +841,7 @@ export const HANDCRAFTED_LEVELS: LevelDef[] = [
     dolls: SET5_EASY, rocks: 2, puffers: 1, stars: 1, wilds: 0 },
   { goal: { type: 'score', n: 800 }, time: 56, swing: 1.75, tip: '火龙果超值 500 分，但很重哦',
     dolls: SET5_UNICORN, rocks: 3, puffers: 1, stars: 1, wilds: 0 },
-  { goal: { type: 'groups', n: 5 },  time: 58, swing: 1.8, tip: '彩虹团子可以替代任意一只',
+  { goal: { type: 'groups', n: 4 },  time: 58, hookLimit: 18, swing: 1.8, tip: '限钩关：共 18 钩，彩虹团子可以替代任意一只',
     dolls: SET5_EASY, rocks: 3, puffers: 1, stars: 1, wilds: 1 },
   { goal: { type: 'score', n: 1000 }, time: 60, swing: 1.85, tip: '流水小湾在前方，瞄准高分团子',
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
@@ -897,6 +913,7 @@ export function getLevelDef(idx: number): LevelDef {
   const tips: Record<number, string> = {
     11: '蜂蜜团子会粘住旁边一只一起上来',
     13: '订单关：只有订单上的团子才算数',
+    14: '寻宝关：把深水区的大礼盒钩上来，不占槽位',
     17: '连击关：7 秒内连着消除才算连击',
     22: '小心弹弹泡，钩子碰到会被弹回去',
     41: '磁铁团子：抓起时把同款吸上来',
@@ -927,8 +944,15 @@ export function getLevelDef(idx: number): LevelDef {
     };
   }
   if (p === 3) {
-    // 限钩模式占位（Task 2 接入 hookLimit）
-    return { ...shared, goal: { type: 'groups', n: 6 }, time: 60, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
+    // Ch.2 第 14 关 (idx=13) 首次寻宝；偶数索引章轮换限钩，奇数索引章出寻宝
+    if (ch % 2 === 1) {
+      const nRescue = ch >= 5 ? 3 : 2;
+      return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
+    }
+    if (ch >= 4 && ch % 4 === 0) {
+      return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 60, hookLimit: 18, dolls: SET5, wilds: 1 };
+    }
+    return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: 22, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
   }
   if (p === 4) {
     const useOrder = rng ? rng() < 0.5 : ch % 2 === 1;
@@ -955,8 +979,17 @@ export function getLevelDef(idx: number): LevelDef {
     return { ...shared, goal: { type: 'combo', n: COMBO_GOAL }, time: 60, dolls: SET6, wilds: 2 };
   }
   if (p === 7) {
-    // 寻宝 / 高阶限钩占位（Task 2 接入 rescue / hookLimit）
-    return { ...shared, goal: { type: 'groups', n: 6 }, time: 60, dolls: SET6, wilds: 1 };
+    // 高阶轮换：限钩、寻宝与「寻宝 + 限钩」正交叠加（钩数按最低理论钩数额外留足 >= 25% 容错）
+    if (ch % 2 === 1) {
+      if (ch === 1 || ch % 4 === 1) {
+        return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: 21, dolls: SET6, wilds: 1 };
+      }
+      const nRescue = ch >= 5 ? 3 : 2;
+      return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, hookLimit: nRescue === 3 ? 18 : 16, dolls: SET6, wilds: 1 };
+    }
+    const nRescue = ch >= 4 ? 3 : 2;
+    const hookLimit = ch >= 4 ? 18 : undefined;
+    return { ...shared, goal: { type: 'rescue', n: nRescue }, time: 60, ...(hookLimit ? { hookLimit } : {}), dolls: SET6, wilds: 1 };
   }
   if (p === 8) {
     const useOrder = rng ? rng() < 0.45 : ch % 2 === 0;
@@ -982,16 +1015,19 @@ export const LEVEL_RULES: LevelRule[][] = Array.from({ length: INITIAL_LEVEL_COU
 const SPAWN_BANDS: Record<string, [number, number]> = {
   common: [257, 371], rare: [367, 474], legend: [434, 488],
   rock: [340, 488], puffer: [295, 443], star: [259, 398], wild: [367, 470], bubble: [280, 460], firefly: [300, 470],
+  treasure: [430, 492],
 };
 /** 各类物品半径区间 */
 const SIZE_RANGE: Record<string, [number, number]> = {
   common: [16, 20], rare: [17, 22], legend: [22, 25],
   rock: [18, 22], puffer: [16, 20], star: [12, 13], wild: [17, 20], bubble: [17, 21], firefly: [12, 13],
+  treasure: [24, 26],
 };
 /** 传送带：各类物品进各条水道的权重（下标 = 上 / 中 / 下；越稀有越偏深处） */
 const BELT_LANE_PREF: Record<string, number[]> = {
   common: [5, 3, 2], rare: [2, 4, 4], legend: [0, 3, 7],
   rock: [0, 1, 9], puffer: [1, 4, 5], star: [5, 3, 2], wild: [3, 4, 3], bubble: [2, 4, 4], firefly: [3, 4, 3],
+  treasure: [0, 2, 8],
 };
 
 /* ================================ 实体 ================================ */
@@ -1270,7 +1306,7 @@ export type GameEvent =
   | { type: 'scene'; scene: SceneName };
 
 export type SceneName = 'menu' | 'levels' | 'prep' | 'play' | 'win' | 'fail' | 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy' | 'garden';
-export type FailReason = '' | 'full' | 'time';
+export type FailReason = '' | 'full' | 'time' | 'hooks';
 
 /** 同一关的连败记录（连败保护用） */
 interface StreakRec { lv: number; n: number; gift: boolean }
@@ -1351,6 +1387,18 @@ export class ClawGame {
   maxCombo = 1;
   timeLeft = 0;
   lastTickSec = -1;
+  /** 本局是否为限钩模式（与关卡目标正交） */
+  isHookLimited = false;
+  /** 限钩模式剩余钩数 */
+  hooksLeft = 0;
+  /** 限钩模式本局开局总钩数（三星判定分母） */
+  hooksMax = 0;
+  /** 寻宝目标已打捞的大礼盒数 */
+  rescueDone = 0;
+  /** 局前「精准虚线」剩余生效钩数 */
+  aimGuideLeft = 0;
+  /** 本局是否使用过局前加成、局内道具或复活（供日榜 noProp 判定） */
+  usedAnyAid = false;
   reviveUsed = false;
   failReason: FailReason = '';
   winStars = 0;
@@ -1370,7 +1418,7 @@ export class ClawGame {
   /** 局前准备卡：要开的关卡、来源场景与已勾选的加成 */
   prepIdx = 0;
   prepFrom: 'levels' | 'fail' = 'levels';
-  prepPicks: Record<BoostId, boolean> = { time: false, wild: false };
+  prepPicks: Record<BoostId, boolean> = { time: false, wild: false, aim: false };
   /** 本局开局生效的连胜档位（0 = 没有连胜奖励） */
   streakBonus = 0;
   /** 强力抓剩余生效次数 */
@@ -1605,15 +1653,24 @@ export class ClawGame {
   }
   private set winStreak(v: number) { this.storage.setItem('tt_winstreak', String(Math.max(0, Math.floor(v)))); }
   /** 某个连胜局数对应的开局奖励（档位封顶 winStreakMax） */
-  static streakReward(streak: number): { tier: number; power: number; time: number; wild: number } {
+  static streakReward(streak: number): { tier: number; power: number; time: number; wild: number; hooks: number } {
     const tier = Math.min(Math.max(0, streak), CONFIG.winStreakMax);
-    return { tier, power: tier, time: tier >= 2 ? CONFIG.winStreakTime : 0, wild: tier >= 3 ? 1 : 0 };
+    return {
+      tier,
+      power: tier,
+      time: tier >= 2 ? CONFIG.winStreakTime : 0,
+      wild: tier >= 3 ? 1 : 0,
+      hooks: tier >= 2 ? CONFIG.winStreakHooks : 0,
+    };
   }
   /** 开局连胜奖励的文字说明（如「强力抓 2 钩、+5 秒」；没有连胜时为空串） */
-  static streakRewardText(streak: number): string {
-    const { power, time, wild } = ClawGame.streakReward(streak);
-    return [power > 0 ? `强力抓 ${power} 钩` : '', time > 0 ? `+${time} 秒` : '', wild > 0 ? `万能团子 +${wild}` : '']
-      .filter(Boolean).join('、');
+  static streakRewardText(streak: number, hookLimited = false): string {
+    const { power, time, wild, hooks } = ClawGame.streakReward(streak);
+    return [
+      power > 0 ? `强力抓 ${power} 钩` : '',
+      hookLimited ? (hooks > 0 ? `+${hooks} 钩` : '') : (time > 0 ? `+${time} 秒` : ''),
+      wild > 0 ? `万能团子 +${wild}` : '',
+    ].filter(Boolean).join('、');
   }
   /** 放弃没打完的一局：连胜清零；这局凑三的团子带回一半进乐园 */
   private abandonRun(): void {
@@ -2029,8 +2086,14 @@ export class ClawGame {
     const y = this.fogY;
     return y !== null && it.state === 'pond' && it.y > y;
   }
-  /** 时间已到、正在等最后一钩结算 */
-  get overtime(): boolean { return this.scene === 'play' && this.timeLeft <= 0 && this.clearT <= 0; }
+  /** 限钩模式（或时间到）下正在等最后一钩结算 */
+  get overtime(): boolean {
+    return this.scene === 'play' && (this.isHookLimited ? this.hooksLeft <= 0 : this.timeLeft <= 0) && this.clearT <= 0;
+  }
+  /** 返还 1 钩（供掀荷叶等不扣钩的规则调用；仅限钩关生效） */
+  refundHook(): void {
+    if (this.isHookLimited) this.hooksLeft += 1;
+  }
   /** 商店下一关索引（支持无限递增） */
   get nextLevelIdx(): number { return this.levelIdx + 1; }
   /** 池塘中是否存在可洗牌团子或万能团子 */
@@ -2064,7 +2127,7 @@ export class ClawGame {
     if (inv.undo > 0 && this.canStash()) return 'undo';
     return null;
   }
-  /** 失败时离目标还差多少：gap = 还差几组 / 几分，near = 是否「差一点」（≤2 组，分数关 ≥80%，连击关差 1 连） */
+  /** 失败时离目标还差多少：gap = 还差几组 / 几分 / 几个，near = 是否「差一点」（≤2 组，分数关 ≥80%，连击关差 1 连，寻宝关差 1 个） */
   failGap(): { cur: number; n: number; gap: number; near: boolean; text: string } {
     const { goal } = this.level;
     const prog = this.goalProgress();
@@ -2072,9 +2135,12 @@ export class ClawGame {
     // 连击关的进度用本局最高连击（失败时当前连击多半已断）
     const cur = goal.type === 'combo' ? Math.min(this.maxCombo, n) : prog.cur;
     const gap = n - cur;
-    const near = goal.type === 'score' ? cur >= n * 0.8 : goal.type === 'combo' ? gap <= 1 : gap <= 2;
+    const near = goal.type === 'score' ? cur >= n * 0.8
+      : goal.type === 'combo' || goal.type === 'rescue' ? gap <= 1
+      : gap <= 2;
     const text = goal.type === 'score' ? `${cur} / ${n} 分 · 只差 ${gap} 分`
       : goal.type === 'combo' ? `最高连击 x${cur} / x${n} · 只差 ${gap} 连`
+      : goal.type === 'rescue' ? `已寻宝 ${cur} / ${n} 个 · 只差 ${gap} 个`
       : `进度 ${cur} / ${n} · 只差 ${gap} 组`;
     return { cur, n, gap, near, text };
   }
@@ -2098,7 +2164,7 @@ export class ClawGame {
     this.prepFrom = this.scene === 'fail' ? 'fail' : 'levels';
     if (this.prepFrom !== 'fail') this.abandonRun();
     this.prepIdx = idx;
-    this.prepPicks = { time: false, wild: false };
+    this.prepPicks = { time: false, wild: false, aim: false };
     this.setScene('prep');
   }
   /** 关闭局前准备卡：从失败面板来的回到失败面板保留复活机会，其余回选关页 */
@@ -2129,7 +2195,7 @@ export class ClawGame {
     const cost = this.prepCost();
     const ok = cost <= this.coins;
     if (ok) this.coins -= cost;
-    this.startLevel(this.prepIdx, ok ? this.prepPicks : { time: false, wild: false });
+    this.startLevel(this.prepIdx, ok ? this.prepPicks : { time: false, wild: false, aim: false });
     const hasNewInfo = this.ruleFirst || !!this.teachProp || !!this.mod || !!this.introNote
       || this.levelIdx % CHAPTER_LEVELS === 0 || !!this.level.tip || this.level.goal.type === 'order';
     if (this.intro && !hasNewInfo) this.intro = false;
@@ -2282,10 +2348,15 @@ export class ClawGame {
     const goal: LevelGoal = base.goal.type === 'score'
       ? { type: 'score', n: Math.max(100, Math.floor(base.goal.n * scoreOf(dolls) / Math.max(1, scoreOf(base.dolls)) / 50) * 50) }
       : base.goal;
-    const tip = canDrop
-      ? `别灰心，这局多 ${CONFIG.streakTimeBonus} 秒、少一款团子`
-      : `别灰心，这局多给 ${CONFIG.streakTimeBonus} 秒`;
-    return { ...base, dolls, goal, tip, time: base.time + CONFIG.streakTimeBonus };
+    const hookLimited = (base.hookLimit ?? 0) > 0;
+    const tip = hookLimited
+      ? (canDrop ? `别灰心，这局多 ${CONFIG.streakHookBonus} 钩、少一款团子` : `别灰心，这局多给 ${CONFIG.streakHookBonus} 钩`)
+      : (canDrop ? `别灰心，这局多 ${CONFIG.streakTimeBonus} 秒、少一款团子` : `别灰心，这局多给 ${CONFIG.streakTimeBonus} 秒`);
+    return {
+      ...base, dolls, goal, tip,
+      time: base.time + CONFIG.streakTimeBonus,
+      ...(hookLimited ? { hookLimit: (base.hookLimit ?? 0) + CONFIG.streakHookBonus } : {}),
+    };
   }
 
   /** 订单关：按本局配比生成订单明细 */
@@ -2353,6 +2424,7 @@ export class ClawGame {
     const cur = goal.type === 'groups' ? this.groupsDone
       : goal.type === 'score' ? this.score
       : goal.type === 'combo' ? this.combo
+      : goal.type === 'rescue' ? this.rescueDone
       : (goal.order ?? []).reduce((sum, l) => sum + Math.min(l.n, this.kindDone[l.id] ?? 0), 0);
     return { cur: Math.min(cur, goal.n), n: goal.n };
   }
@@ -2366,15 +2438,24 @@ export class ClawGame {
     this.daily = !!dailyRng;
     this.rng = dailyRng ?? this.baseRng;
     const base = this.withOrder(this.buildLevel(idx));
-    // 开局连胜奖励 + 局前准备卡加成：加时、多放万能团子（万能团子不影响每款 3 的倍数）；每日挑战人人一样，不吃连胜
+    // 开局连胜奖励 + 局前准备卡加成：加时（限钩关折算加钩）、多放万能团子、精准虚线；每日挑战人人一样，不吃连胜
     const bonus = ClawGame.streakReward(this.daily ? 0 : this.winStreak);
     this.streakBonus = bonus.tier;
+    const hookLimited = (base.hookLimit ?? 0) > 0;
+    const hookLimit = hookLimited ? (base.hookLimit ?? 0) + bonus.hooks + (boosts.time ? CONFIG.boostHooks : 0) : undefined;
     const lv: LevelDef = {
       ...base,
       time: base.time + bonus.time + (boosts.time ? CONFIG.boostTime : 0),
       wilds: base.wilds + bonus.wild + (boosts.wild ? 1 : 0),
+      ...(hookLimit !== undefined ? { hookLimit } : {}),
     };
     this.active = lv;
+    this.isHookLimited = hookLimited;
+    this.hooksMax = hookLimit ?? 0;
+    this.hooksLeft = this.hooksMax;
+    this.rescueDone = 0;
+    this.aimGuideLeft = boosts.aim ? CONFIG.boostAimHooks : 0;
+    this.usedAnyAid = BOOST_IDS.some(id => !!boosts[id]);
     this.runOpen = !this.daily;   // 每日挑战不影响连胜
     this.comboT = 0; this.feverT = 0; this.crisisT = 0; this.clearT = 0;
     this.failCounted = false;
@@ -2415,6 +2496,7 @@ export class ClawGame {
     const extras: [ItemId, number][] = [
       ['rock', lv.rocks], ['puffer', lv.puffers], ['star', lv.stars], ['wild', lv.wilds], ['bubble', lv.bubbles ?? 0],
       ['firefly', night ? ruleLv(night, RULE_CFG.night.fireflies) : 0],
+      ['treasure', lv.goal.type === 'rescue' ? lv.goal.n : 0],
     ];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
     // 蜂蜜 / 磁铁是团子身上的属性：从普通团子里随机挑，同一只不会两样都有
@@ -2463,7 +2545,7 @@ export class ClawGame {
     }
     this.introNote = this.daily ? ''
       : giftProp ? `送你 1 个${PROPS[giftProp].name}，加油`
-      : bonus.tier > 0 ? `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak)}`
+      : bonus.tier > 0 ? `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak, this.isHookLimited)}`
       : this.shinyIds.length > 0 ? `闪光${this.shinyIds.map(id => ITEMS[id].name).join('、')}出现了！`
       : '';
     // 有说明弹框时提示写在弹框里；没有弹框（测试 / 模拟）时照旧弹 toast
@@ -2547,8 +2629,12 @@ export class ClawGame {
     const lanes = this.beltLanes.length;
     const pond = this.items.filter(it => it.state === 'pond');
     const buckets: PondItem[][] = this.beltLanes.map(() => []);
-    // 加权分配：按权重算每条水道当前的「欠账」，谁欠得多先进谁
+    // 加权分配：按权重算每条水道当前的「欠账」，谁欠得多先进谁；寻宝礼盒固定留在深水区最底水道
     pond.forEach(it => {
+      if (it.type.kind === 'treasure') {
+        buckets[lanes - 1].push(it);
+        return;
+      }
       const key = it.type.kind === 'doll' ? it.type.rarity ?? 'common' : it.typeId;
       const pref = (BELT_LANE_PREF[key] ?? [1, 1, 1]).slice(0, 3);
       const w = lanes === 2 ? [pref[0] + pref[1] * 0.5, pref[2] + pref[1] * 0.5] : pref;
@@ -2558,7 +2644,7 @@ export class ClawGame {
         .sort((a, b) => b.score - a.score)[0].i;
       buckets[pick].push(it);
     });
-    // 每条水道最多放得下的只数（留出空隙后）：上层放不下的往下挪，最下层放不下的往上挪
+    // 每条水道最多放得下的只数（留出空隙后）：上层放不下的往下挪，最下层放不下的往上挪（不挪走深水区大礼盒）
     const { x0, len } = this.beltLoop;
     const gap = RULE_CFG.belt.gapW;
     const cap = (i: number) => Math.floor((len - (i === 0 ? ruleLv(belt, RULE_CFG.belt.gaps) * gap : 0)) / 34);
@@ -2567,7 +2653,13 @@ export class ClawGame {
     if (buckets[0].length > avg) buckets[lanes - 1].push(...buckets[0].splice(avg));
     // 每条放不下的挪到下一条（最下层的挪回最上层，上层的容量已经扣掉空隙）
     buckets.forEach((b, i) => {
-      const over = b.splice(cap(i));
+      const limit = cap(i);
+      if (b.length <= limit) return;
+      const keepTreasures = b.filter(it => it.type.kind === 'treasure');
+      const movable = b.filter(it => it.type.kind !== 'treasure');
+      const keepMovable = Math.max(0, limit - keepTreasures.length);
+      const over = movable.splice(keepMovable);
+      buckets[i] = [...keepTreasures, ...movable];
       buckets[(i + 1) % lanes].push(...over);
     });
     buckets.forEach((b, i) => {
@@ -2789,6 +2881,11 @@ export class ClawGame {
 
   /** 立即释放指定钩子 */
   private launchClaw(c: ClawState): void {
+    if (this.isHookLimited) {
+      this.hooksLeft = Math.max(0, this.hooksLeft - 1);
+      if (this.hooksLeft === 0) this.emit({ type: 'toast', text: '最后一钩！' });
+    }
+    if (this.aimGuideLeft > 0) this.aimGuideLeft -= 1;
     c.swingDir = Math.cos(c.swingT) >= 0 ? 1 : -1;
     c.tapBuffer = 0;
     c.state = 'DROP';
@@ -2798,13 +2895,14 @@ export class ClawGame {
   }
 
   /**
-   * 玩家点击（游戏中 = 放钩；暂停、开局说明弹框、时间已到、危机时刻、过关收尾期间不响应）。
+   * 玩家点击（游戏中 = 放钩；暂停、开局说明弹框、时间/钩数耗尽、危机时刻、过关收尾期间不响应）。
    * 若钩子临近收完（距待机高度 <= 42px）或眩晕尾声（<= 120ms），自动记入 120ms 输入缓冲，回到摆动立即顺滑放钩。
    * 返回 true 表示本次点击立即放出了钩子。
    */
   tap(x?: number): boolean {
     if (this.paused || this.intro) return false;
-    if (this.scene !== 'play' || this.timeLeft <= 0 || this.crisisT > 0 || this.clearT > 0) return false;
+    const depleted = this.isHookLimited ? this.hooksLeft <= 0 : this.timeLeft <= 0;
+    if (this.scene !== 'play' || depleted || this.crisisT > 0 || this.clearT > 0) return false;
     // 双钩：点左半屏放左钩、点右半屏放右钩；对应的钩子在忙就不响应（临近收尾记入缓冲）
     const c = this.clawAt(x);
     if (!c) return false;
@@ -2850,7 +2948,7 @@ export class ClawGame {
     if (look <= 0) return null;
     // 迷雾里 / 夜里看不见的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
-      !!it && !this.inFog(it) && this.isLit(it) && !it.frozen && ['doll', 'star', 'wild', 'firefly'].includes(it.type.kind);
+      !!it && !this.inFog(it) && this.isLit(it) && !it.frozen && ['doll', 'star', 'wild', 'firefly', 'treasure'].includes(it.type.kind);
     const now = this.firstHitAt(claw.x);
     // 冰面关：玩家刻意瞄准障碍擦边带（正下方没有目标物品）时，不拉偏它的擦边轨迹
     const ice = this.rule('ice');
@@ -2870,6 +2968,7 @@ export class ClawGame {
     );
     const scoreOf = (it: PondItem) => (it.type.kind === 'doll'
       ? (held.get(it.typeId) ?? 0) + (orderNeed.has(it.typeId) ? 0.5 : 0)
+      : it.type.kind === 'treasure' && this.level.goal.type === 'rescue' ? 1.5
       : 1);
     // 按时间从近到远采样（约每 10ms 一个点），第 0 个是此刻位置
     const steps = Math.ceil(look / 0.01);
@@ -2886,10 +2985,13 @@ export class ClawGame {
     return this.firstHitAt(best.it.x) === best.it ? best.it.x : best.x;
   }
 
-  /** 看广告复活：清空槽位 + 续 10 秒 + 重置所有钩子与飞行/被抓物品（每关限 1 次） */
+  /** 看广告复活：清空槽位 + 续 10 秒（限钩耗尽续 5 钩，满槽只清槽不加钩）+ 重置所有钩子与飞行/被抓物品（每关限 1 次） */
   revive(): boolean {
     if (this.scene !== 'fail' || this.reviveUsed) return false;
     this.reviveUsed = true;
+    this.usedAnyAid = true;
+    const reason = this.failReason;
+    this.failReason = '';
     const P = CONFIG.pond;
     const sendToPond = (it: PondItem, fx: number, fy: number) => {
       it.state = 'moving';
@@ -2899,7 +3001,8 @@ export class ClawGame {
       it.x = fx;
       it.y = fy;
       it.tx = this.rand(P.x0 + it.r + 4, P.x1 - it.r - 4);
-      it.ty = this.rand(P.y0 + it.r + 20, P.y1 - it.r - 20);
+      const [y0, y1] = it.type.kind === 'treasure' ? SPAWN_BANDS.treasure : [P.y0 + it.r + 20, P.y1 - it.r - 20];
+      it.ty = this.rand(y0, y1);
       if (this.items.indexOf(it) < 0) this.items.push(it);
     };
     this.tray.forEach((it, i) => {
@@ -2932,7 +3035,11 @@ export class ClawGame {
         sendToPond(it, it.x, it.y);
       }
     });
-    this.timeLeft += 10;
+    if (this.isHookLimited) {
+      if (reason === 'hooks') this.hooksLeft += CONFIG.reviveHooks;
+    } else {
+      this.timeLeft += 10;
+    }
     this.combo = 0; this.comboT = 0; this.feverT = 0; this.crisisT = 0;
     this.setScene('play');
     this.sfx('rescue');
@@ -3150,6 +3257,7 @@ export class ClawGame {
 
     inv[id] = inv[id] - 1;
     this.props = inv;
+    this.usedAnyAid = true;
     this.markPropSeen(id);
     if (this.teachProp === id) this.teachT = 0;
     this.emit({ type: 'prop', id });
@@ -3217,9 +3325,15 @@ export class ClawGame {
   }
 
   private endWin(): void {
-    const timeRatio = this.timeLeft / this.level.time;
-    this.winStars = timeRatio >= this.threeStarTimeRatio ? 3 : timeRatio >= CONFIG.starTimeRatio2 ? 2 : 1;
-    this.winScore = this.score + Math.floor(this.timeLeft) * 10;   // 剩余时间奖励
+    const ratio = this.isHookLimited
+      ? this.hooksLeft / Math.max(1, this.hooksMax)
+      : this.timeLeft / this.level.time;
+    const threeStarRatio = this.isHookLimited
+      ? (this.level.kind === 'boss' ? CONFIG.starHookRatio3Boss : CONFIG.starHookRatio3)
+      : this.threeStarTimeRatio;
+    const twoStarRatio = this.isHookLimited ? CONFIG.starHookRatio2 : CONFIG.starTimeRatio2;
+    this.winStars = ratio >= threeStarRatio ? 3 : ratio >= twoStarRatio ? 2 : 1;
+    this.winScore = this.score + (this.isHookLimited ? Math.max(0, this.hooksLeft) * CONFIG.hookBonusScore : Math.floor(this.timeLeft) * 10);
     this.score = this.winScore;
     this.winBossBonus = null;
     if (this.daily) {
@@ -3401,9 +3515,14 @@ export class ClawGame {
     idxs.forEach(i => { this.tray[i] = null; });
     this.items = this.items.filter(x => x.state !== 'gone');
     this.emit({ type: 'merge', pts, cx, cy: CONFIG.trayY - 4, mult, gained, source, fever, golden, shiny, rescue, first });
-    if (golden) {   // 金色时刻：金光团子额外加时
-      this.timeLeft += CONFIG.goldenTime;
-      this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenTime} 秒` });
+    if (golden) {   // 金色时刻：金光团子额外加时（限钩关加 1 钩）
+      if (this.isHookLimited) {
+        this.hooksLeft += CONFIG.goldenHooks;
+        this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenHooks} 钩` });
+      } else {
+        this.timeLeft += CONFIG.goldenTime;
+        this.emit({ type: 'text', style: 'time', x: cx, y: CONFIG.trayY - 66, text: `+${CONFIG.goldenTime} 秒` });
+      }
     }
     // 连击数并进得分飘字同一行（单独一行会压住道具栏）
     const comboTag = mult > 1 ? ` ${fever ? '狂热' : '连击'}x${mult}` : '';
@@ -3597,13 +3716,31 @@ export class ClawGame {
       return;
     }
     if (kind === 'star') {
-      this.timeLeft += 5;
-      this.emit({ type: 'text', style: 'time', x: claw.x, y: claw.y + 40, text: '+5 秒' });
+      if (this.isHookLimited) {
+        this.hooksLeft += CONFIG.starHooks;
+        this.emit({ type: 'text', style: 'time', x: claw.x, y: claw.y + 40, text: `+${CONFIG.starHooks} 钩` });
+      } else {
+        this.timeLeft += 5;
+        this.emit({ type: 'text', style: 'time', x: claw.x, y: claw.y + 40, text: '+5 秒' });
+      }
       this.emit({ type: 'burst', preset: 'clock', x: claw.x, y: claw.y + 30 });
       this.emit({ type: 'ring', preset: 'clock', x: claw.x, y: claw.y + 30 });
       it.state = 'gone';
       this.items = this.items.filter(x => x !== it);
       this.sfx('star');
+      return;
+    }
+    if (kind === 'treasure') {
+      const gained = it.type.score ?? 300;
+      this.score += gained;
+      this.rescueDone += 1;
+      this.emit({ type: 'text', style: 'scoreBig', x: claw.x, y: claw.y + 40, text: `+${gained} 寻宝` });
+      this.emit({ type: 'burst', preset: 'clock', x: claw.x, y: claw.y + 30 });
+      this.emit({ type: 'ring', preset: 'clock', x: claw.x, y: claw.y + 30 });
+      it.state = 'gone';
+      this.items = this.items.filter(x => x !== it);
+      this.sfx('rescue');
+      this.checkGoal();
       return;
     }
     // 选空格时排除已有团子正在飞去的格子；优先落到槽里同款团子相邻空位，视觉更整齐
@@ -3718,19 +3855,24 @@ export class ClawGame {
       this.comboT -= dt;
       if (this.comboT <= 0) { this.comboT = 0; this.combo = 0; }
     }
-    if (this.timeLeft > 0) {
-      this.timeLeft = Math.max(0, this.timeLeft - dt);
-      const sec = Math.ceil(this.timeLeft);
-      if (sec !== this.lastTickSec) {
-        const dropped = sec < this.lastTickSec;
-        this.lastTickSec = sec;
-        // 只有倒计时向下跳秒时才播嘀嗒，避免时钟星/金光加时误触发紧迫音
-        if (dropped && sec <= 10 && sec > 0) this.sfx('tick', sec);
+    if (this.isHookLimited) {
+      // 限钩模式：不按时间失败；钩数耗尽且无忙碌钩/投递/危机/庆祝时才判 hooks 失败
+      if (this.hooksLeft <= 0 && !this.hookBusy()) { this.endFail('hooks'); return; }
+    } else {
+      if (this.timeLeft > 0) {
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        const sec = Math.ceil(this.timeLeft);
+        if (sec !== this.lastTickSec) {
+          const dropped = sec < this.lastTickSec;
+          this.lastTickSec = sec;
+          // 只有倒计时向下跳秒时才播嘀嗒，避免时钟星/金光加时误触发紧迫音
+          if (dropped && sec <= 10 && sec > 0) this.sfx('tick', sec);
+        }
+        if (this.timeLeft <= 0 && this.hookBusy()) this.emit({ type: 'toast', text: '最后一钩！' });
       }
-      if (this.timeLeft <= 0 && this.hookBusy()) this.emit({ type: 'toast', text: '最后一钩！' });
+      // 时间到：进行中的这一钩（下落 / 闭合 / 拉升 / 飞向槽位）结算完再判负
+      if (this.timeLeft <= 0 && !this.hookBusy()) { this.endFail('time'); return; }
     }
-    // 时间到：进行中的这一钩（下落 / 闭合 / 拉升 / 飞向槽位）结算完再判负
-    if (this.timeLeft <= 0 && !this.hookBusy()) { this.endFail('time'); return; }
 
     this.updateClaw(dt);
     this.updateItems(dt);
@@ -3760,7 +3902,8 @@ export class ClawGame {
           claw.swingAge += dt;
           claw.x = this.swingX(claw, claw.swingT);
           // 消费 120ms 放钩输入缓冲：回到摆动立即顺滑放钩
-          if (claw.tapBuffer > 0 && this.timeLeft > 0 && this.crisisT <= 0 && this.clearT <= 0) {
+          const hasBudget = this.isHookLimited ? this.hooksLeft > 0 : this.timeLeft > 0;
+          if (claw.tapBuffer > 0 && hasBudget && this.crisisT <= 0 && this.clearT <= 0) {
             claw.y = CONFIG.clawHomeY;
             this.launchClaw(claw);
             break;

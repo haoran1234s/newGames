@@ -298,7 +298,8 @@ test('100 关全量校验（富余 >= 2 组）与第 9/20/100 关试跑', () => 
     g.startLevel(i);
     // 订单干扰关在订单外多 1 组，所以团子数按本局实际配比算
     const expected = Object.values(g.level.dolls).reduce((a, b) => a + (b ?? 0), 0)
-      + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g);
+      + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g)
+      + (lv.goal.type === 'rescue' ? lv.goal.n : 0);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
   });
   const { g } = makeGame(8);
@@ -526,7 +527,8 @@ test('100 关全量校验（富余 >= 2 组、锯齿波节奏）与第 9/20/100 
     const dollTotal = DOLL_IDS.reduce((sum, id) => sum + (g.level.dolls[id] ?? 0), 0);
     const totalGroups = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3), 0);
     const totalScore = DOLL_IDS.reduce((sum, id) => sum + Math.floor((lv.dolls[id] ?? 0) / 3) * (ITEMS[id].score ?? 0), 0);
-    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g);
+    const expected = dollTotal + lv.rocks + lv.puffers + lv.stars + lv.wilds + (lv.bubbles ?? 0) + fireflies(g)
+      + (lv.goal.type === 'rescue' ? lv.goal.n : 0);
     assert.equal(g.items.length, expected, `第 ${i + 1} 关物品数`);
     assert.ok(g.items.length <= 50, `第 ${i + 1} 关物品总数 <= 50`);
     assert.ok(lv.time >= 45 && lv.time <= 70, `第 ${i + 1} 关限时在 45~70 秒 (${lv.time})`);
