@@ -3539,7 +3539,7 @@ export class Renderer implements GardenKit {
     });
     ctx.roundRect(CONFIG.W / 2 - 98, 292, 196, 14, 7);
     ctx.fillStyle = PAL.butter; ctx.fill();
-    this.label('团子捞捞乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
+    this.label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
     this.label('钩子捞团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
     this.label('30 个池塘关卡 · 4 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
     this.drawButton(BTN.start, true, 'start');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>团子捞捞乐 · 玩法原型 v3</title>
+<title>团子抓抓乐 · 玩法原型 v3</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; background: #FFF6E9; overflow: hidden;
@@ -20,7 +20,7 @@
 <script>
 'use strict';
 /* ============================================================================
- * 团子捞捞乐 v3 —— 黄金矿工钩子 × 槽位三消 × 闯关制（奶油手账风视觉）
+ * 团子抓抓乐 v3 —— 黄金矿工钩子 × 槽位三消 × 闯关制（奶油手账风视觉）
  * 核心：摆动钩子时机点击 → 钩中团子拉起 → 7格槽位凑三消除 → 倒计时内达标
  * 手感数值集中在 CONFIG，关卡数值集中在 LEVELS
  * ==========================================================================*/
@@ -1474,7 +1474,7 @@ function drawMenu() {
   // 标题 + 荧光笔下划线
   roundRect(CONFIG.W / 2 - 98, 292, 196, 14, 7);
   ctx.fillStyle = PAL.butter; ctx.fill();
-  label('团子捞捞乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
+  label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
   label('钩子捞团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
   label('8 个池塘关卡 · 小心石头和河豚', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
   drawButton(BTN.start);

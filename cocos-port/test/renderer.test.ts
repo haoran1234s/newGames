@@ -53,6 +53,12 @@ class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
 
+test('main menu shows the current game name', () => {
+  const { renderer, labels } = makeRenderer();
+  renderer.render();
+  assert.ok(labels.includes('团子抓抓乐'));
+});
+
 for (const [name, storage] of [['standard', new MemoryStorage()], ['WeChat', new WeChatStorage()]] as const) {
   test(`level select draws the first chapter and continue button on fresh ${name} storage`, () => {
     const { game, renderer, labels, frames } = makeRenderer(storage);
