@@ -56,6 +56,7 @@ export const FRIEND_TAB_RECT: RankRect = { x: 28, y: 198, w: 319, h: 416 };
 export const DAILY_PLAY_BTN: RankButton = { x: 232, y: 186, w: 104, h: 42, label: '立即挑战' };
 export const DAILY_CLAIM_BTN: RankRect = { x: 28, y: 274, w: 319, h: 42 };
 export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
+export const RANK_RETRY_BTN: RankRect = { x: 88, y: 384, w: 199, h: 46 };
 
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -101,6 +102,8 @@ export class RankView {
   private openT = 0;
   private refreshSeq = 0;
   private autoLoadTriggered = false;
+  private loading = false;
+  private loadError = false;
   private claiming = false;
 
   constructor(
@@ -150,17 +153,71 @@ export class RankView {
     const seq = ++this.refreshSeq;
     const day = this.game.dailyRec.day;
     const weekId = isoWeekId(day);
-    const [dailyEntries, unclaimedDaily, weeklyState] = await Promise.all([
-      this.ranking.getDailyBoard(day),
-      this.ranking.getUnclaimedDailyReward(day),
-      this.ranking.getWeeklyLeague(weekId),
-    ]);
-    if (seq !== this.refreshSeq) return;
-    this.dailyEntries = dailyEntries;
-    this.unclaimedDaily = unclaimedDaily;
-    this.weeklyState = weeklyState;
+    this.loading = true;
     this.autoLoadTriggered = true;
+    this.loadError = false;
     this.kit.invalidate();
+    try {
+      const [dailyEntries, unclaimedDaily, weeklyState] = await Promise.all([
+        this.ranking.getDailyBoard(day),
+        this.ranking.getUnclaimedDailyReward(day),
+        this.ranking.getWeeklyLeague(weekId),
+      ]);
+      if (seq !== this.refreshSeq) return;
+      this.dailyEntries = dailyEntries;
+      this.unclaimedDaily = unclaimedDaily;
+      this.weeklyState = weeklyState;
+      this.loadError = false;
+    } catch {
+      if (seq !== this.refreshSeq) return;
+      this.loadError = true;
+      this.autoLoadTriggered = false;
+      if (this.game.scene === 'rank') {
+        this.kit.showToast('排行榜加载失败，请点击重试');
+      }
+    } finally {
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.kit.invalidate();
+      }
+    }
+  }
+
+  private retryBannerRect(): RankRect | null {
+    if (!this.loadError) return null;
+    const tab = this.game.rankTab;
+    if (tab === 'daily') {
+      if (this.dailyEntries.length === 0) return RANK_RETRY_BTN;
+      const top = this.unclaimedDaily ? 322 : 276;
+      return { x: 28, y: top, w: 319, h: 32 };
+    }
+    if (tab === 'weekly' && this.game.unlock >= 11) {
+      if (!this.weeklyState) return RANK_RETRY_BTN;
+      const top = this.weeklyState.pendingSettle ? 300 : 250;
+      return { x: 28, y: top, w: 319, h: 32 };
+    }
+    return null;
+  }
+
+  private drawRetryControl(r: RankRect, compact: boolean): void {
+    const { ctx, kit } = this;
+    const sc = kit.btnScale('rankRetry');
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    if (!compact) {
+      kit.label('暂时无法获取榜单数据', W / 2, r.y - 20, { size: 11.5, weight: 700, color: PAL.ink2 });
+    }
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
+    ctx.translate(-cx, -cy);
+    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, PAL.butter, compact ? 1.5 : 2);
+    kit.label('加载失败，点击重试', cx, cy + 0.5, {
+      size: compact ? 11.5 : 13,
+      weight: 800,
+      color: PAL.btnInk,
+    });
+    ctx.restore();
   }
 
   private getDailyPreview() {
@@ -176,17 +233,23 @@ export class RankView {
     const tab = this.game.rankTab;
     if (tab === 'friends') return FRIEND_TAB_RECT;
     if (tab === 'daily') {
-      const top = this.unclaimedDaily ? 322 : 276;
+      const baseTop = this.unclaimedDaily ? 322 : 276;
+      const top = this.loadError && this.dailyEntries.length > 0 ? baseTop + 38 : baseTop;
       return { x: 28, y: top, w: 319, h: 634 - top };
     }
     if (tab === 'weekly' && this.game.unlock >= 11) {
-      const top = this.weeklyState?.pendingSettle ? 300 : 250;
+      const baseTop = this.weeklyState?.pendingSettle ? 300 : 250;
+      const top = this.loadError && this.weeklyState ? baseTop + 38 : baseTop;
       return { x: 28, y: top, w: 319, h: 634 - top };
     }
     return null;
   }
 
   isListPoint(x: number, y: number): boolean {
+    const retry = this.retryBannerRect();
+    if (retry && hit(x, y, retry)) return false;
+    if (this.game.rankTab === 'daily' && this.dailyEntries.length === 0) return false;
+    if (this.game.rankTab === 'weekly' && !this.weeklyState) return false;
     const r = this.listRect();
     return r !== null && hit(x, y, r);
   }
@@ -217,9 +280,18 @@ export class RankView {
           this.scroll = 0;
           this.maxScroll = 0;
           void this.refresh();
+        } else if (this.loadError) {
+          void this.refresh();
         }
         return true;
       }
+    }
+
+    const retryRect = this.retryBannerRect();
+    if (retryRect && hit(x, y, retryRect)) {
+      kit.pressBtn('rankRetry', retryRect.x + retryRect.w / 2, retryRect.y + retryRect.h / 2);
+      void this.refresh();
+      return true;
     }
 
     if (game.rankTab === 'daily') {
@@ -269,8 +341,11 @@ export class RankView {
       );
       this.kit.showToast(`${reward.title}：金币 +${reward.coins}`);
       await this.refresh();
+    } catch {
+      this.kit.showToast('领取失败，请稍后重试');
     } finally {
       this.claiming = false;
+      this.kit.invalidate();
     }
   }
 
@@ -289,8 +364,11 @@ export class RankView {
       this.kit.addRing(cx, cy, 62, PAL.gold, 4);
       this.kit.showToast(`${settle.promoted ? '晋级 ' : ''}${reward.title}：+${reward.coins} 币`);
       await this.refresh();
+    } catch {
+      this.kit.showToast('领取失败，请稍后重试');
     } finally {
       this.claiming = false;
+      this.kit.invalidate();
     }
   }
 
@@ -498,13 +576,24 @@ export class RankView {
     const entries = this.dailyEntries;
     if (entries.length === 0) {
       this.maxScroll = 0;
-      if (!this.autoLoadTriggered) {
+      if (this.loadError) {
+        this.drawRetryControl(RANK_RETRY_BTN, false);
+        return;
+      }
+      if (!this.autoLoadTriggered && !this.loading) {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
-      kit.label('今日全服榜加载中…', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+      if (this.loading || !this.autoLoadTriggered) {
+        kit.label('今日全服榜加载中…', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+      } else {
+        kit.label('今日暂无上榜记录，快来抢占首榜！', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+      }
       return;
     }
+
+    const retryRect = this.retryBannerRect();
+    if (retryRect) this.drawRetryControl(retryRect, true);
 
     const rowH = 42;
     const step = 47;
@@ -592,7 +681,11 @@ export class RankView {
     const state = this.weeklyState;
     if (!state) {
       this.maxScroll = 0;
-      if (!this.autoLoadTriggered) {
+      if (this.loadError) {
+        this.drawRetryControl(RANK_RETRY_BTN, false);
+        return;
+      }
+      if (!this.autoLoadTriggered && !this.loading) {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
@@ -648,6 +741,9 @@ export class RankView {
       kit.label('领奖', 310, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
+
+    const retryRect = this.retryBannerRect();
+    if (retryRect) this.drawRetryControl(retryRect, true);
 
     // 30 人小组列表（第 8 名下方画晋级虚线，默认首屏即可完整看到前 8 名与晋级线）
     const listRect = this.listRect()!;

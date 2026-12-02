@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_IDS, seededRandom } from '../assets/scripts/core/game-core.ts';
-import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost } from '../assets/scripts/core/ranking.ts';
+import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
 
@@ -61,7 +61,7 @@ const hook = registerHooks({
 const [
   { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN },
   { RULE_COLOR },
-  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_TABS, WEEKLY_CLAIM_BTN },
+  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
@@ -75,7 +75,7 @@ function makeRenderer(
   opts?: {
     today?: () => string;
     now?: () => number;
-    ranking?: LocalSimRankingProvider;
+    ranking?: RankingProvider;
     friendHost?: FriendBoardHost;
   },
 ) {
@@ -638,4 +638,277 @@ test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 
   assert.equal(friendHost.activeSlot?.slot, 'win-surpass', '结算页必须挂载 win-surpass 好友超越槽位');
   assert.ok(labels.some(l => l.includes('超越 @') || l.includes('已超过 @')), '一期结算页应渲染好友超越便签条');
   assert.equal(report.mock.callCount(), 0);
+});
+
+test('打开排行榜（RANK_BTN / 每日挑战入口）仅触发一次 RankingProvider 查询', async () => {
+  const defer = async <T>(p: Promise<T>): Promise<T> => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return p;
+  };
+  const setupCase = () => {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_unlock', '20');
+    const game = new ClawGame({ storage, random: seededRandom(3) });
+    const base = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
+    const counts = { daily: 0, unclaimed: 0, weekly: 0 };
+    const ranking: RankingProvider = {
+      getDailyBoard(day) {
+        counts.daily += 1;
+        return defer(base.getDailyBoard(day));
+      },
+      submitDailyScore(day, score, subScore, subScoreType, noProp) {
+        return base.submitDailyScore(day, score, subScore, subScoreType, noProp);
+      },
+      getUnclaimedDailyReward(day) {
+        counts.unclaimed += 1;
+        return defer(base.getUnclaimedDailyReward(day));
+      },
+      claimDailyReward(day) {
+        return base.claimDailyReward(day);
+      },
+      getWeeklyLeague(weekId) {
+        counts.weekly += 1;
+        return defer(base.getWeeklyLeague(weekId));
+      },
+      addWeeklyPoints(weekId, delta, source) {
+        return base.addWeeklyPoints(weekId, delta, source);
+      },
+      claimWeeklyReward(weekId) {
+        return base.claimWeeklyReward(weekId);
+      },
+    };
+    const friendHost = new LocalFriendBoardHost(storage);
+    const ctx = new Proxy({ begin() {}, end() {}, text() {}, setLineDash() {} }, {
+      get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+    }) as unknown as Ctx2D;
+    const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
+    const gv = new GameView() as unknown as {
+      game: ClawGame;
+      renderer: Renderer;
+      ranking: RankingProvider;
+      friendHost: LocalFriendBoardHost;
+      onTouch(e: { getID(): number; getUILocation(): { x: number; y: number } }): void;
+      update(dt: number): void;
+    };
+    gv.game = game;
+    gv.renderer = renderer;
+    gv.ranking = ranking;
+    gv.friendHost = friendHost;
+    const tapAt = (x: number, y: number) => gv.onTouch({
+      getID: () => 1,
+      getUILocation: () => ({ x, y: CONFIG.H - y }),
+    });
+    return { game, renderer, gv, counts, tapAt };
+  };
+
+  // 1) 从选关页点 RANK_BTN 进入 Tab 1
+  const c1 = setupCase();
+  c1.game.goLevels();
+  c1.gv.update(1 / 60);
+  c1.counts.daily = 0;
+  c1.counts.unclaimed = 0;
+  c1.counts.weekly = 0;
+  c1.tapAt(RANK_BTN.x + RANK_BTN.w / 2, RANK_BTN.y + RANK_BTN.h / 2);
+  assert.equal(c1.counts.daily, 0, 'onTouch 内不应提前重复调用 refresh');
+  c1.gv.update(1 / 60);
+  c1.gv.update(1 / 60);
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(c1.counts.daily, 1, '点 RANK_BTN 进榜后 getDailyBoard 只能调用 1 次');
+  assert.equal(c1.counts.unclaimed, 1, '点 RANK_BTN 进榜后 getUnclaimedDailyReward 只能调用 1 次');
+  assert.equal(c1.counts.weekly, 1, '点 RANK_BTN 进榜后 getWeeklyLeague 只能调用 1 次');
+
+  // 2) 从选关页点「每日挑战」直达 Tab 2（首帧 list 为空且异步在途时仍只触发 1 次查询）
+  const c2 = setupCase();
+  c2.game.goLevels();
+  c2.gv.update(1 / 60);
+  c2.counts.daily = 0;
+  c2.counts.unclaimed = 0;
+  c2.counts.weekly = 0;
+  const dailyBtn = c2.renderer.mapControls.daily;
+  c2.tapAt(dailyBtn.x + dailyBtn.w / 2, dailyBtn.y + dailyBtn.h / 2);
+  assert.equal(c2.counts.daily, 0, 'onTouch 内不应提前重复调用 refresh');
+  c2.gv.update(1 / 60);
+  c2.gv.update(1 / 60);
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(c2.counts.daily, 1, '点每日挑战进榜后 getDailyBoard 只能调用 1 次');
+  assert.equal(c2.counts.unclaimed, 1, '点每日挑战进榜后 getUnclaimedDailyReward 只能调用 1 次');
+  assert.equal(c2.counts.weekly, 1, '点每日挑战进榜后 getWeeklyLeague 只能调用 1 次');
+});
+
+test('RankingProvider 查询失败时不产生未捕获异常并渲染重试提示，点击重试恢复正常', async () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '15');
+  const today = () => '2026-12-02';
+  const base = new LocalSimRankingProvider(storage, today);
+  let shouldFail = true;
+  let queryCount = 0;
+  const ranking: RankingProvider = {
+    async getDailyBoard(day) {
+      queryCount += 1;
+      if (shouldFail) throw new Error('mock daily board error');
+      return base.getDailyBoard(day);
+    },
+    submitDailyScore: (d, s, sub, t, np) => base.submitDailyScore(d, s, sub, t, np),
+    async getUnclaimedDailyReward(day) {
+      if (shouldFail) throw new Error('mock unclaimed daily error');
+      return base.getUnclaimedDailyReward(day);
+    },
+    claimDailyReward: d => base.claimDailyReward(d),
+    async getWeeklyLeague(weekId) {
+      if (shouldFail) throw new Error('mock weekly league error');
+      return base.getWeeklyLeague(weekId);
+    },
+    addWeeklyPoints: (w, d, s) => base.addWeeklyPoints(w, d, s),
+    claimWeeklyReward: w => base.claimWeeklyReward(w),
+  };
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (err: unknown) => { unhandled.push(err); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const { game, renderer, labels } = makeRenderer(storage, { today, ranking });
+
+    // 1) 切入 Tab 2 时 getDailyBoard 拒绝：不产生 unhandledRejection，渲染重试状态且不死循环刷请求
+    game.goRank('daily');
+    renderer.update(0.1, 0.1);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(unhandled.length, 0, 'refresh 失败不应触发 unhandledRejection');
+    const callsAfterFirstFail = queryCount;
+
+    labels.length = 0;
+    renderer.render();
+    renderer.render();
+    assert.equal(queryCount, callsAfterFirstFail, '失败状态下重复 render 不应死循环触发 refresh');
+    assert.ok(labels.includes('加载失败，点击重试'), 'Tab 2 失败时应渲染轻量重试提示');
+    assert.ok(!labels.includes('今日全服榜加载中…'), 'Tab 2 失败后不应卡死在加载中');
+
+    // 2) 切换到 Tab 3 仍失败：渲染重试提示
+    const weeklyTab = RANK_TABS.find(x => x.tab === 'weekly')!.rect;
+    assert.equal(renderer.rank.onTap(weeklyTab.x + weeklyTab.w / 2, weeklyTab.y + weeklyTab.h / 2), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(unhandled.length, 0);
+    labels.length = 0;
+    renderer.render();
+    assert.ok(labels.includes('加载失败，点击重试'), 'Tab 3 失败时应渲染轻量重试提示');
+    assert.ok(!labels.includes('周赛小组数据加载中…'), 'Tab 3 失败后不应卡死在加载中');
+
+    // 3) 恢复后点击重试卡片 -> 加载成功并恢复周赛与日榜显示
+    shouldFail = false;
+    const retryX = RANK_RETRY_BTN.x + RANK_RETRY_BTN.w / 2;
+    const retryY = RANK_RETRY_BTN.y + RANK_RETRY_BTN.h / 2;
+    assert.equal(renderer.rank.isListPoint(retryX, retryY), false, '失败重试按钮区域应允许直接点击而不被列表拖拽吞掉');
+    assert.equal(renderer.rank.onTap(retryX, retryY), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(unhandled.length, 0);
+
+    labels.length = 0;
+    renderer.update(0.05, 0.05);
+    renderer.render();
+    assert.ok(!labels.includes('加载失败，点击重试'), '重试成功后应清空加载失败提示');
+    assert.ok(labels.includes(WEEKLY_TIER_NAMES[0]), '重试成功后应渲染周赛段位与列表');
+
+    const dailyTab = RANK_TABS.find(x => x.tab === 'daily')!.rect;
+    assert.equal(renderer.rank.onTap(dailyTab.x + dailyTab.w / 2, dailyTab.y + dailyTab.h / 2), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    labels.length = 0;
+    renderer.render();
+    assert.ok(!labels.includes('加载失败，点击重试') && labels.some(l => l.endsWith('分')), '切回 Tab 2 应展示恢复后的日榜条目');
+    assert.equal(renderer.rank.onTap(weeklyTab.x + weeklyTab.w / 2, weeklyTab.y + weeklyTab.h / 2), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+
+    // 4) 已有缓存数据时再次 refresh 失败，仍应展示顶部重试提示条并支持点击重试恢复
+    shouldFail = true;
+    await renderer.rank.refresh();
+    labels.length = 0;
+    renderer.update(0.05, 0.05);
+    renderer.render();
+    assert.ok(labels.includes('加载失败，点击重试'), '已有数据时 refresh 失败也应展示重试提示');
+    shouldFail = false;
+    const retryTopY = 264;
+    assert.equal(renderer.rank.isListPoint(188, retryTopY), false, '顶部重试条不应被误判为列表拖拽区');
+    assert.equal(renderer.rank.onTap(188, retryTopY), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    labels.length = 0;
+    renderer.update(0.05, 0.05);
+    renderer.render();
+    assert.ok(!labels.includes('加载失败，点击重试'), '点击重试条恢复后应清除失败提示');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('claimDaily 与 claimWeekly 失败时不抛未捕获异常并释放 claiming 锁', async () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '15');
+  const today = () => '2026-12-02';
+  const base = new LocalSimRankingProvider(storage, today);
+  await base.submitDailyScore('2026-12-01', 9800, 22, 'time', true);
+  await base.addWeeklyPoints(isoWeekId('2026-11-25'), 320, 'level');
+
+  let failDailyClaim = true;
+  let failWeeklyClaim = true;
+  const ranking: RankingProvider = {
+    getDailyBoard: d => base.getDailyBoard(d),
+    submitDailyScore: (d, s, sub, t, np) => base.submitDailyScore(d, s, sub, t, np),
+    getUnclaimedDailyReward: d => base.getUnclaimedDailyReward(d),
+    async claimDailyReward(day) {
+      if (failDailyClaim) throw new Error('claim daily failed');
+      return base.claimDailyReward(day);
+    },
+    getWeeklyLeague: w => base.getWeeklyLeague(w),
+    addWeeklyPoints: (w, d, s) => base.addWeeklyPoints(w, d, s),
+    async claimWeeklyReward(weekId) {
+      if (failWeeklyClaim) throw new Error('claim weekly failed');
+      return base.claimWeeklyReward(weekId);
+    },
+  };
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (err: unknown) => { unhandled.push(err); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const { game, renderer, labels } = makeRenderer(storage, { today, ranking });
+    await renderer.rank.refresh();
+    game.goRank('daily');
+    renderer.update(0.05, 0.05);
+
+    // 1) claimDaily 失败
+    const coins0 = game.coins;
+    assert.equal(renderer.rank.onTap(DAILY_CLAIM_BTN.x + 20, DAILY_CLAIM_BTN.y + 10), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(unhandled.length, 0, 'claimDaily 失败不应触发 unhandledRejection');
+    assert.equal(game.coins, coins0);
+    labels.length = 0;
+    renderer.update(0.02, 0.02);
+    renderer.render();
+    assert.ok(labels.some(l => l.includes('领取失败')), 'claimDaily 失败应给出轻提示');
+
+    // 恢复后再次点击可成功领取（说明 claiming 锁已释放）
+    failDailyClaim = false;
+    assert.equal(renderer.rank.onTap(DAILY_CLAIM_BTN.x + 20, DAILY_CLAIM_BTN.y + 10), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.ok(game.coins >= coins0 + 80, 'claiming 锁释放后重试 claimDaily 应成功到账');
+
+    // 2) claimWeekly 失败
+    const weeklyTab = RANK_TABS.find(x => x.tab === 'weekly')!.rect;
+    assert.equal(renderer.rank.onTap(weeklyTab.x + weeklyTab.w / 2, weeklyTab.y + weeklyTab.h / 2), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    const coins1 = game.coins;
+    assert.equal(renderer.rank.onTap(WEEKLY_CLAIM_BTN.x + 20, WEEKLY_CLAIM_BTN.y + 10), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(unhandled.length, 0, 'claimWeekly 失败不应触发 unhandledRejection');
+    assert.equal(game.coins, coins1);
+    labels.length = 0;
+    renderer.update(0.02, 0.02);
+    renderer.render();
+    assert.ok(labels.some(l => l.includes('领取失败')), 'claimWeekly 失败应给出轻提示');
+
+    // 恢复后再次点击可成功领取（说明 claiming 锁已释放）
+    failWeeklyClaim = false;
+    assert.equal(renderer.rank.onTap(WEEKLY_CLAIM_BTN.x + 20, WEEKLY_CLAIM_BTN.y + 10), true);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.ok(game.coins > coins1, 'claiming 锁释放后重试 claimWeekly 应成功到账');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });

@@ -117,7 +117,7 @@ export class GameView extends Component {
       this.lastSceneForLayout = game.scene;
       this.resizeMap();
       const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
-      void friendHost.submitFriendProgress(game.unlock, totalStars).then(() => renderer?.rank.refresh());
+      void friendHost.submitFriendProgress(game.unlock, totalStars).then(() => renderer?.rank.refresh()).catch(() => {});
       view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
@@ -225,7 +225,7 @@ export class GameView extends Component {
         tasks.push(ranking.addWeeklyPoints(isoWeekId(delta.day), delta.weeklyDelta, delta.daily ? 'daily' : 'level'));
       }
     }
-    void Promise.all(tasks).then(() => renderer.rank.refresh());
+    void Promise.all(tasks).then(() => renderer.rank.refresh()).catch(() => {});
   }
 
   update(dt: number): void {
@@ -397,10 +397,9 @@ export class GameView extends Component {
           game.goGarden();
           break;
         }
-        // 右上角常驻奖杯排行圆章（优先于拖动地图）
+        // 右上角常驻奖杯排行圆章（优先于拖动地图；进榜刷新由 Renderer.update 统一触发）
         if (hitBtn('rankBtn', mapControls.rank)) {
           game.goRank('friends');
-          void renderer.rank.refresh();
           break;
         }
         // 浮在地图上的「回到当前关」按钮优先
@@ -426,11 +425,10 @@ export class GameView extends Component {
         } else if (hitBtn('hubPlay', mapControls.play)) {
           this.enterLevel(Math.max(0, game.unlock - 1));
         } else if (hitRect(x, y, mapControls.daily)) {
-          // 每日挑战第 9 关解锁后才开放，点进排行榜 Tab 2 预览今日挑战与领奖
+          // 每日挑战第 9 关解锁后才开放，点进排行榜 Tab 2 预览今日挑战与领奖（进榜刷新由 Renderer.update 统一触发）
           if (game.unlock >= 9) {
             hitBtn('hubDaily', mapControls.daily);
             game.goRank('daily');
-            void renderer.rank.refresh();
           } else {
             const b = mapControls.daily;
             renderer.pressBtn('hubDaily', b.x + b.w / 2, b.y + b.h / 2, true);
