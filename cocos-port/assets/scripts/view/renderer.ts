@@ -7,10 +7,12 @@
 import type { Ctx2D, TextOpts } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
-  CHAPTER_ROSTERS, newDollsOf, DOLL_COLOR, RULES, LEVEL_RULES,
-  STICKERS_PER_PAGE, STICKER_PAGES, STICKER_STARS, slotX, stashX,
+  CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
+  STICKERS_PER_PAGE, STICKER_STARS, MemoryStorage, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
+import { LocalFriendBoardHost, LocalSimRankingProvider } from '../core/ranking';
+import type { FriendBoardHost, RankingProvider } from '../core/ranking';
 import { PAL, CONFETTI, PRAISE_TIERS, PRAISE_SPECIAL, CLUTCH_SEC, REF_R, SLOT_R, MERGE_T } from './theme';
 import type { PraiseStyle, PraiseSpecial } from './theme';
 import { Sfx, buzz } from './audio';
@@ -19,7 +21,13 @@ import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from
 import { GardenView } from './garden-view';
 import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
-import { createMapLayout } from './map-layout';
+import { RankView } from './rank-view';
+import type { RankKit } from './rank-view';
+import {
+  CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
+  visibleChaptersForUnlock, mapHeightForChapters, createMapLayout,
+} from './map-layout';
+export { CHAPTER_SIZE, MAP_H };
 
 /* ------------------------------ 缓动与工具 ------------------------------ */
 const easeInCubic = (t: number) => t * t * t;
@@ -282,9 +290,9 @@ export const BTN: Record<string, Button> = {
   pauseLevels: { x: CONFIG.W / 2 - 90, y: 434, w: 180, h: 44, label: '返回选关' },
   signClaim: { x: CONFIG.W / 2 - 90, y: 392, w: 180, h: 50, label: '签到领取' },
   signClose: { x: CONFIG.W / 2 - 70, y: 454, w: 140, h: 40, label: '关闭' },
-  next: { x: CONFIG.W / 2 - 90, y: 400, w: 180, h: 50, label: '下一关' },
-  retry: { x: CONFIG.W / 2 - 90, y: 462, w: 180, h: 44, label: '重玩本关' },
-  winMenu: { x: CONFIG.W / 2 - 90, y: 516, w: 180, h: 40, label: '选关' },
+  next: { x: CONFIG.W / 2 - 90, y: 422, w: 180, h: 46, label: '下一关' },
+  retry: { x: CONFIG.W / 2 - 90, y: 476, w: 180, h: 40, label: '重玩本关' },
+  winMenu: { x: CONFIG.W / 2 - 90, y: 522, w: 180, h: 38, label: '选关' },
   revive: { x: CONFIG.W / 2 - 90, y: 386, w: 180, h: 50, label: '看广告复活', icon: 'tv' },
   failRetry: { x: CONFIG.W / 2 - 90, y: 448, w: 180, h: 44, label: '重新开始' },
   failMenu: { x: CONFIG.W / 2 - 90, y: 502, w: 180, h: 40, label: '选关' },
@@ -295,37 +303,26 @@ export const BTN: Record<string, Button> = {
   prepClose: { x: CONFIG.W / 2 - 70, y: 502, w: 140, h: 38, label: '返回' },
 };
 /* ---------------------- 选关页（纵向溯流地图）几何 ---------------------- */
-/** 每章的关卡数与章节总数 */
-export const CHAPTER_SIZE = 5;
+/** 默认前 10 章总章数 */
 export const CHAPTER_COUNT = Math.ceil(LEVELS.length / CHAPTER_SIZE);
-/** 地图排版：相邻两关的竖向间距 / 每章额外留给章节横幅的高度 / 地图顶部与底部留白 */
-const MAP_GAP = 96;
-const MAP_HEADER = 170;
-const MAP_TOP_PAD = 190;
-const MAP_BOTTOM_PAD = 200;
-/** 每章在地图上的高度与整张地图的高度（第 1 关在最底，往上溯流） */
-const CHAPTER_H = CHAPTER_SIZE * MAP_GAP + MAP_HEADER;
-export const MAP_H = MAP_TOP_PAD + CHAPTER_COUNT * CHAPTER_H + MAP_BOTTOM_PAD;
+/** 选关页右上角常驻奖杯圆章（紧贴乐园小屋下方，不遮挡顶栏与小屋） */
+export const RANK_BTN: Rect = { x: CONFIG.W - 68, y: 148, w: 52, h: 52 };
 /**
  * 第 i 关圆钮在地图上的中心与半径（地图坐标，未减滚动值）：
  * x 沿正弦走 S 形，每章最后一关（Boss）居中；Boss 关大一圈
  */
-const mapNode = (i: number): { x: number; y: number; r: number } => {
+const mapNodeAt = (i: number, mapH: number): { x: number; y: number; r: number } => {
   const ch = Math.floor(i / CHAPTER_SIZE), k = i % CHAPTER_SIZE;
-  const y = MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H - k * MAP_GAP - 40;
+  const y = mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H - k * MAP_GAP - 40;
   const x = k === CHAPTER_SIZE - 1 ? CONFIG.W / 2 : CONFIG.W / 2 + Math.sin(i * 1.15 + 0.4) * 100;
-  return { x, y, r: LEVELS[i]?.kind === 'boss' ? 32 : 27 };
-};
-/** 第 i 关圆钮在屏幕上的中心与半径（scroll 为地图当前滚动值） */
-const levelNode = (i: number, scroll: number): { x: number; y: number; r: number } => {
-  const n = mapNode(i);
-  return { ...n, y: n.y - scroll };
+  return { x, y, r: getLevelDef(i).kind === 'boss' ? 32 : 27 };
 };
 /** 第 ch 章横幅的中心 y（地图坐标，位于本章 Boss 关上方，留出皇冠与吉祥物气泡的位置） */
-const chapterBannerY = (ch: number): number => MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H - CHAPTER_SIZE * MAP_GAP - 90;
+const chapterBannerYAt = (ch: number, mapH: number): number =>
+  mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H - CHAPTER_SIZE * MAP_GAP - 90;
 /** 地图坐标 y 属于第几章 */
-const chapterAt = (y: number): number =>
-  clamp(Math.floor((MAP_H - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, CHAPTER_COUNT - 1);
+const chapterAtY = (y: number, mapH: number, maxChapters: number): number =>
+  clamp(Math.floor((mapH - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, Math.max(0, maxChapters - 1));
 /** 贴纸册标题两侧的翻页圆章（dir = -1 上一页，1 下一页） */
 export const PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 14 : 325, y: 80, w: 36, h: 36 });
 /** 「回到当前关」浮钮（当前关滚出视野时出现在右下角） */
@@ -350,6 +347,7 @@ function mapControlsFor({ topOffset, bottomOffset }: MapLayout) {
   return {
     back: shift(BACK_BTN, topOffset),
     mute: shift(MUTE_BTN('levels')!, topOffset),
+    rank: shift(RANK_BTN, topOffset),
     current: shift(MAP_CUR_BTN, bottomOffset),
     play: shift(BTN.hubPlay, bottomOffset),
     daily: shift(BTN.hubDaily, bottomOffset),
@@ -370,18 +368,44 @@ export const CODEX_PER_PAGE = 12;
 const CODEX_CELL = (i: number): Rect => ({ x: 20 + (i % 2) * 172, y: 132 + Math.floor(i / 2) * 74, w: 163, h: 68 });
 
 /** 地图上的章节装饰贴纸种类 */
-type ChapterDeco = 'shell' | 'rainbow' | 'pier' | 'wave' | 'reed' | 'star';
+type ChapterDeco = 'shell' | 'rainbow' | 'lotus' | 'ice' | 'vortex' | 'wave' | 'pier' | 'reed' | 'star' | 'carnival';
 /** 章节主题：章节名、吉祥物团子、横幅胶带颜色、地图底色、装饰贴纸 */
 interface Chapter { name: string; mascot: DollId; tape: string; bg: string; deco: ChapterDeco }
-const CHAPTERS: Chapter[] = [
-  { name: '新手浅滩', mascot: 'cat', tape: PAL.coral, bg: '#FFF3DC', deco: 'shell' },
-  // 第 2 章起吉祥物换成本章新登场的团子
-  { name: '流水小湾', mascot: 'sheep', tape: PAL.butter, bg: '#FFE9EE', deco: 'rainbow' },
-  { name: '冰糖湖', mascot: 'pig', tape: PAL.mintDeep, bg: '#E4F4EF', deco: 'pier' },
-  { name: '萤火夜潭', mascot: 'carrot', tape: PAL.blush, bg: '#FFE4DA', deco: 'wave' },
-  { name: '双子码头', mascot: 'tangyuan', tape: PAL.lavender, bg: '#ECE5FA', deco: 'reed' },
-  { name: '星光秘境', mascot: 'pumpkin', tape: PAL.gold, bg: '#E2DCF8', deco: 'star' },
+const CHAPTER_PALETTE: ReadonlyArray<{ tape: string; bg: string; deco: ChapterDeco }> = [
+  { tape: PAL.coral,     bg: '#FFF3DC', deco: 'shell' },
+  { tape: PAL.butter,    bg: '#FFE9EE', deco: 'rainbow' },
+  { tape: '#A9DCA8',     bg: '#E6F5E8', deco: 'lotus' },
+  { tape: PAL.mintDeep,  bg: '#E4F4EF', deco: 'ice' },
+  { tape: PAL.blush,     bg: '#FFE4EC', deco: 'vortex' },
+  { tape: PAL.lavender,  bg: '#ECE5FA', deco: 'wave' },
+  { tape: PAL.coral,     bg: '#FFF0E4', deco: 'pier' },
+  { tape: PAL.mintSpark, bg: '#E2F3F0', deco: 'reed' },
+  { tape: PAL.gold,      bg: '#E6E2FA', deco: 'star' },
+  { tape: PAL.goldDeep,  bg: '#FFF1D6', deco: 'carnival' },
 ];
+const CHAPTERS: Chapter[] = CHAPTER_BLUEPRINTS.map((bp, i) => ({
+  name: bp.name,
+  mascot: bp.mascot,
+  ...CHAPTER_PALETTE[i % CHAPTER_PALETTE.length],
+}));
+const ROMAN_NUMERALS: readonly [number, string][] = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
+  [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
+  [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+];
+function toRoman(n: number): string {
+  let v = Math.max(1, Math.floor(n));
+  let out = '';
+  for (const [val, sym] of ROMAN_NUMERALS) {
+    while (v >= val) { out += sym; v -= val; }
+  }
+  return out;
+}
+function chapterTitleName(ch: number): string {
+  const base = CHAPTERS[ch % CHAPTERS.length].name;
+  const season = Math.floor(ch / CHAPTERS.length);
+  return season <= 0 ? base : `${base} · ${toRoman(season + 1)}`;
+}
 /** 关卡圆钮右上角的目标类型角标（组数关不带角标） */
 const GOAL_BADGE: Partial<Record<LevelGoal['type'], string>> = { score: '分', order: '单', combo: '连', rescue: '宝' };
 
@@ -438,10 +462,14 @@ export const CODEX_PAGES = Math.ceil(CODEX.length / CODEX_PER_PAGE);
 
 type LabelOpts = TextOpts;
 
-export class Renderer implements GardenKit {
+export class Renderer implements GardenKit, RankKit {
   readonly sfx: Sfx;
   /** 团子乐园与选关页小屋 */
   readonly garden: GardenView;
+  /** 三层排行榜视图（好友 / 每日 / 周赛 + 结算页超越槽位） */
+  readonly rank: RankView;
+  private readonly friendHost: FriendBoardHost;
+  private trackedMapH = MAP_H;
   private particles: Particle[] = [];
   private texts: FloatText[] = [];
   private rings: Ring[] = [];
@@ -529,13 +557,47 @@ export class Renderer implements GardenKit {
   private introT = 9;
   private prevIntro = false;
 
-  constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
+  constructor(
+    private readonly ctx: Ctx2D,
+    private readonly game: ClawGame,
+    storage?: KVStorage,
+    clips?: ClipPlayback,
+    preferClips = false,
+    ranking?: RankingProvider,
+    friendHost?: FriendBoardHost,
+  ) {
     this.sfx = new Sfx(storage, clips, preferClips);
     this.garden = new GardenView(ctx, game, this);
     this.ruleView = new RuleView(ctx, game);
+    const store = storage ?? new MemoryStorage();
+    const rankSvc = ranking ?? new LocalSimRankingProvider(store, () => game.dailyRec.day);
+    const friendSvc = friendHost ?? new LocalFriendBoardHost(store);
+    this.friendHost = friendSvc;
+    this.rank = new RankView(ctx, game, this, rankSvc, friendSvc);
+    this.trackedMapH = this.mapHeight();
+    this.mapLayout = createMapLayout(CONFIG.H, this.trackedMapH);
+    this.mapControls = mapControlsFor(this.mapLayout);
+    this.mapScroll = this.mapLayout.maxScroll;
   }
   /** 章节规则的表现层 */
   readonly ruleView: RuleView;
+
+  /** RankKit: 显示轻提示 */
+  showToast(text: string): void {
+    this.onEvent({ type: 'toast', text });
+  }
+
+  /** RankKit: 从排行榜 Tab 2 直接开启今日每日挑战 */
+  startDaily(): void {
+    this.resetLevelFx();
+    this.game.startDaily();
+  }
+
+  /** RankKit: 关闭排行榜并返回选关页 */
+  leaveRank(): void {
+    this.friendHost.hideBoard();
+    this.game.goLevels();
+  }
 
   private get canRetainFrame(): boolean {
     const scene = this.game.scene;
@@ -601,8 +663,48 @@ export class Renderer implements GardenKit {
     return true;
   }
 
+  /** 当前地图应展示的总章节数（随解锁进度动态展开） */
+  visibleChapters(): number {
+    return visibleChaptersForUnlock(this.game.unlock);
+  }
+
+  /** 当前整张地图动态总高度 */
+  mapHeight(): number {
+    return mapHeightForChapters(this.visibleChapters());
+  }
+
+  private syncMapHeight(): void {
+    const nextH = this.mapHeight();
+    if (nextH === this.trackedMapH) return;
+    const delta = nextH - this.trackedMapH;
+    this.trackedMapH = nextH;
+    const prev = this.mapLayout;
+    this.mapLayout = {
+      ...prev,
+      maxScroll: Math.max(prev.minScroll, nextH - CONFIG.H - prev.bottomOffset),
+    };
+    this.mapScroll = this.clampMapScroll(this.mapScroll + delta);
+    if (this.mapTarget !== null) this.mapTarget = this.clampMapScroll(this.mapTarget + delta);
+  }
+
+  /** 当前视口内可见章节范围 [startCh, endCh]（虚拟裁剪，跨度 <= 3 章） */
+  visibleChapterRange(): [number, number] {
+    this.syncMapHeight();
+    const visCh = this.visibleChapters();
+    const mapH = this.trackedMapH;
+    const margin = 140;
+    const yTop = this.mapScroll + this.mapLayout.viewTop - margin;
+    const yBottom = this.mapScroll + this.mapLayout.footerTop + margin;
+    const startCh = chapterAtY(yBottom, mapH, visCh);
+    const endCh = chapterAtY(yTop, mapH, visCh);
+    return [Math.min(startCh, endCh), Math.max(startCh, endCh)];
+  }
+
   /** 选关地图上正看着的章节（0 起，按屏幕中线所在位置算） */
-  get page(): number { return chapterAt(this.mapScroll + this.mapLayout.centerY); }
+  get page(): number {
+    this.syncMapHeight();
+    return chapterAtY(this.mapScroll + this.mapLayout.centerY, this.trackedMapH, this.visibleChapters());
+  }
   private get hasMapBackdrop(): boolean {
     const s = this.game.scene;
     return s === 'levels' || s === 'sign' || s === 'prep' || s === 'piggy';
@@ -612,12 +714,15 @@ export class Renderer implements GardenKit {
   }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
+    const nextH = this.mapHeight();
+    const delta = nextH - this.trackedMapH;
+    this.trackedMapH = nextH;
     const shift = this.mapLayout.focusY - layout.focusY;
     this.mapLayout = layout;
     this.mapControls = mapControlsFor(layout);
     this.garden.setHouseOffset(layout.topOffset);
-    this.mapScroll = this.clampMapScroll(this.mapScroll + shift);
-    if (this.mapTarget !== null) this.mapTarget = this.clampMapScroll(this.mapTarget + shift);
+    this.mapScroll = this.clampMapScroll(this.mapScroll + shift + delta);
+    if (this.mapTarget !== null) this.mapTarget = this.clampMapScroll(this.mapTarget + shift + delta);
   }
   private clampMapScroll(scroll: number): number {
     return clamp(scroll, this.mapLayout.minScroll, this.mapLayout.maxScroll);
@@ -628,11 +733,33 @@ export class Renderer implements GardenKit {
   /** 选关地图当前滚动值 */
   get scroll(): number { return this.mapScroll; }
   /** 第 i 关圆钮此刻在屏幕上的位置（点击判定与测试脚本共用） */
-  nodeOnScreen(i: number): { x: number; y: number; r: number } { return levelNode(i, this.mapScroll); }
+  nodeOnScreen(i: number): { x: number; y: number; r: number } {
+    this.syncMapHeight();
+    const n = mapNodeAt(i, this.trackedMapH);
+    return { ...n, y: n.y - this.mapScroll };
+  }
+  /** 判断屏幕点 (x, y) 命中的关卡下标（仅遍历当前视口窗口内章节，未命中返回 -1） */
+  hitLevelAt(x: number, y: number): number {
+    if (!this.isMapPoint(x, y)) return -1;
+    const [startCh, endCh] = this.visibleChapterRange();
+    const mapH = this.trackedMapH;
+    const maxIdx = this.visibleChapters() * CHAPTER_SIZE - 1;
+    const first = Math.max(0, startCh * CHAPTER_SIZE);
+    const last = Math.min(maxIdx, (endCh + 1) * CHAPTER_SIZE - 1);
+    for (let i = first; i <= last; i++) {
+      const n = mapNodeAt(i, mapH);
+      const ny = n.y - this.mapScroll;
+      if ((x - n.x) ** 2 + (y - ny) ** 2 < (n.r + 6) ** 2) return i;
+    }
+    return -1;
+  }
   /** 「继续闯关」对应的关卡（最新解锁的一关） */
-  private get mapCurIdx(): number { return Math.min(this.game.unlock, LEVELS.length) - 1; }
+  private get mapCurIdx(): number { return Math.max(0, this.game.unlock - 1); }
   /** 当前关相对屏幕阅读位置（55% 处）的偏移：正数表示在下方 */
-  get mapCurOff(): number { return mapNode(this.mapCurIdx).y - (this.mapScroll + this.mapLayout.focusY); }
+  get mapCurOff(): number {
+    this.syncMapHeight();
+    return mapNodeAt(this.mapCurIdx, this.trackedMapH).y - (this.mapScroll + this.mapLayout.focusY);
+  }
   /** 「回到当前关」浮钮是否显示：当前关离阅读位置太远 */
   get showMapCurBtn(): boolean { return Math.abs(this.mapCurOff) > 240; }
 
@@ -661,7 +788,8 @@ export class Renderer implements GardenKit {
   /** 把第 i 关滚到屏幕偏下的位置（smooth=false 时立即跳过去） */
   focusLevel(i: number, smooth = false): void {
     this.invalidate();
-    const s = this.clampMapScroll(mapNode(i).y - this.mapLayout.focusY);
+    this.syncMapHeight();
+    const s = this.clampMapScroll(mapNodeAt(i, this.trackedMapH).y - this.mapLayout.focusY);
     this.mapVel = 0;
     if (smooth && !REDUCED) this.mapTarget = s;
     else { this.mapScroll = s; this.mapTarget = null; }
@@ -670,7 +798,7 @@ export class Renderer implements GardenKit {
   focusCurrent(): void { this.focusLevel(this.mapCurIdx, true); }
   /** 第 i 关不在可点区域时才滚过去（准备卡背后保证能看到要开的那一关） */
   private ensureLevelVisible(i: number): void {
-    const { y } = levelNode(i, this.mapScroll);
+    const { y } = this.nodeOnScreen(i);
     if (y < this.mapLayout.viewTop + 40 || y > this.mapLayout.footerTop - 40) this.focusLevel(i);
   }
   /** 惯性滚动与平滑定位：每帧推进 */
@@ -690,7 +818,6 @@ export class Renderer implements GardenKit {
   }
   /** 贴纸册当前页（0 起） */
   get stickerPg(): number { return this.stickerPage; }
-  /** 贴纸册翻页；到头时返回 false */
   /** 图鉴翻页；到头了返回 false */
   turnCodexPage(dir: -1 | 1): boolean {
     const next = this.codexPage + dir;
@@ -700,9 +827,10 @@ export class Renderer implements GardenKit {
     return true;
   }
 
+  /** 贴纸册翻页（按动态 visibleStickerPages）；到头时返回 false */
   turnStickerPage(dir: -1 | 1): boolean {
     const next = this.stickerPage + dir;
-    if (next < 0 || next >= STICKER_PAGES) return false;
+    if (next < 0 || next >= this.game.visibleStickerPages) return false;
     this.stickerPage = next;
     this.pageT = 0;
     return true;
@@ -1039,9 +1167,13 @@ export class Renderer implements GardenKit {
       this.prevScene = g.scene;
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
+      if ((from === 'rank' || from === 'win') && g.scene !== 'rank' && g.scene !== 'win') {
+        this.friendHost.hideBoard();
+      }
+      if (g.scene === 'levels') this.syncMapHeight();
       if (g.scene === 'levels' && (from === 'menu' || from === 'play' || from === 'win' || from === 'fail')) {
         // 从首页进来定位到最新解锁的一关；打完一关回来，若解锁了新关就定位到新关，否则停在刚玩的那一关；
-        // 从小卖部 / 图鉴 / 签到 / 准备卡回来保持原来的滚动位置
+        // 从小卖部 / 图鉴 / 签到 / 准备卡 / 排行榜回来保持原来的滚动位置
         const focus = from === 'menu' ? this.mapCurIdx : Math.max(g.levelIdx, from === 'win' ? this.mapCurIdx : 0);
         this.focusLevel(focus);
         this.mapT = 0;
@@ -1053,8 +1185,14 @@ export class Renderer implements GardenKit {
       if (g.scene === 'garden') g.takeFlyCatch();   // 直接进了乐园，就不用再飞进小屋了
       if (g.scene === 'levels') this.garden.startFlights(g.takeFlyCatch());
       if (g.scene === 'prep') this.ensureLevelVisible(g.prepIdx);   // 准备卡背后能看到要开的那一关
-      if (g.scene === 'stickers' && from === 'levels') this.stickerPage = this.page;   // 贴纸册翻到地图上正看着的那一章
+      if (g.scene === 'stickers' && from === 'levels') {
+        this.stickerPage = clamp(this.page, 0, Math.max(0, g.visibleStickerPages - 1));   // 贴纸册翻到地图上正看着的那一章
+      }
       if (g.scene === 'codex') { this.codexPage = 0; this.pageT = 0; }
+      if (g.scene === 'rank') {
+        this.rank.resetEnter();
+        void this.rank.refresh();
+      }
       if (g.scene === 'win') {
         // 双侧彩带礼花炮开场狂欢
         this.spray(28, 560, -1.35, -0.7, 260, 480, CONFETTI, 22, 'rect', 360);
@@ -1066,6 +1204,7 @@ export class Renderer implements GardenKit {
     }
     this.sceneFadeT = Math.max(0, this.sceneFadeT - raw);
     this.garden.update(raw);
+    this.rank.update(raw);
     this.pageT += raw;
     this.mapT += raw;
     this.updateMapScroll(raw);
@@ -1530,6 +1669,8 @@ export class Renderer implements GardenKit {
     else if (game.scene === 'codex') this.drawCodex();
     else if (game.scene === 'garden') {
       this.garden.draw();
+    } else if (game.scene === 'rank') {
+      this.rank.render();
     }
     else {
       ctx.spriteAt('pond/frame');
@@ -2326,15 +2467,19 @@ export class Renderer implements GardenKit {
   }
 
   /**
-   * 选关页章节标题下方的规则胶囊：本章第 1 关的规则（第 6 章写「回顾」），没解锁的章节显示「？」。
-   * 第 1 章没有规则，不画
+   * 选关页章节标题下方的规则胶囊：Ch.2~Ch.7 显示各自章节规则，Ch.8~10 分别标示回顾/双规则/嘉年华，没解锁的章节显示「？」
    */
   private drawChapterRulePill(ch: number, y: number, locked: boolean): void {
     const { ctx } = this;
     const first = ch * CHAPTER_SIZE;
-    const rule = LEVEL_RULES[first]?.[0];
+    const rule = rulesForLevel(first)[0];
     if (!rule) return;
-    const text = locked ? '？' : ch >= 5 ? '规则回顾' : RULES[rule.id].name;
+    const text = locked ? '？'
+      : ch === 7 ? '规则回顾'
+      : ch === 8 ? '双规则挑战'
+      : ch === 9 ? '百关巡礼'
+      : ch >= 10 ? '无尽挑战'
+      : RULES[rule.id].name;
     const w = textW(text, 10.5) + 26, h = 18;
     const x = CONFIG.W / 2 + 12 - w / 2, top = y + 26;
     ctx.save();
@@ -3989,10 +4134,10 @@ export class Renderer implements GardenKit {
     ctx.fillStyle = PAL.butter; ctx.fill();
     this.label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
     this.label('放钩抓团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
-    this.label('6 大章节 30 关 · 5 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
-    const totalStars = LEVELS.reduce((sum, _, i) => sum + (game.stars[i] ?? 0), 0);
+    this.label('10 大章节 100+ 关 · 5 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
+    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
     if (game.unlock > 1 || totalStars > 0) {
-      const progressText = `已解锁 ${game.unlock}/${LEVELS.length} 关 · ★ ${totalStars}/${LEVELS.length * 3}`;
+      const progressText = `已解锁 第 ${game.unlock} 关 · ★ ${totalStars}`;
       const pw = textW(progressText, 11.5) + 28;
       this.card(CONFIG.W / 2 - pw / 2, 384, pw, 26, 13, PAL.paper, 2);
       this.label(progressText, CONFIG.W / 2, 397.5, { size: 11.5, weight: 800, color: PAL.scoreInk });
@@ -4097,41 +4242,55 @@ export class Renderer implements GardenKit {
   }
 
   /**
-   * 选关页：纵向「溯流而上」地图。
-   * 第 1 关在最底部的新手浅滩，往上一路溯流到星光秘境；地图随手指上下拖动，顶栏与底部按钮固定。
+   * 选关页：纵向「溯流而上」地图（视口虚拟滚动窗口，仅绘制可见 <= 3 章节点与装饰）。
+   * 第 1 关在最底部的新手浅滩，往上一路溯流向上；地图随手指上下拖动，顶栏与底部按钮固定。
    * 绘制顺序决定遮挡：地图矢量（底色 → 贴纸 → 小河 → 章节横幅 → 圆钮）→ 地图精灵 → 地图文字 → 纸雾 → 固定顶栏 / 底栏
    */
   private drawLevelSelect(): void {
     const { ctx, game } = this;
+    this.syncMapHeight();
+    const mapH = this.trackedMapH;
+    const visCh = this.visibleChapters();
+    const [startCh, endCh] = this.visibleChapterRange();
     const t = game.pondT;
     const S = this.mapScroll;
     const W = CONFIG.W;
     const { screenTop, screenBottom, topOffset, viewTop, footerTop } = this.mapLayout;
-    const { back, current, play, daily: dailyBtn, tabs } = this.mapControls;
+    const { back, rank: rankBtn, current, play, daily: dailyBtn, tabs } = this.mapControls;
     const { stars, unlock } = game;
     const curIdx = this.mapCurIdx;
     const curCh = Math.floor(curIdx / CHAPTER_SIZE);
-    const totalStars = LEVELS.reduce((sum, _, i) => sum + (stars[i] ?? 0), 0);
+    const totalStars = Object.values(stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+    const capStars = Math.max(INITIAL_LEVEL_COUNT, Math.ceil(unlock / CHAPTER_SIZE) * CHAPTER_SIZE) * 3;
     /** 地图 y 是否落在屏幕附近（上下多留 margin，避免贴纸、横幅在边缘突然出现） */
     const near = (y: number, margin = 90) => y > S + viewTop - margin && y < S + footerTop + margin;
     /** 圆钮下方的目标短语 */
-    const goalText = (i: number): string => {
-      const { goal, kind } = LEVELS[i];
+    const goalText = (lv: ReturnType<typeof getLevelDef>): string => {
+      const { goal, kind } = lv;
       const text = goal.type === 'groups' ? `消 ${goal.n} 组` : goal.type === 'score' ? `${goal.n} 分`
         : goal.type === 'order' ? '订单关' : goal.type === 'rescue' ? `寻宝 ${goal.n} 个` : '连击关';
-      return kind === 'boss' ? `Boss · ${text}` : kind === 'breather' ? `轻松 · ${text}` : text;
+      return kind === 'boss' ? `Boss · ${text}` : kind === 'hard' ? `困难 · ${text}` : kind === 'breather' ? `轻松 · ${text}` : text;
     };
-    const nodes = LEVELS.map((lv, i) => ({ i, lv, m: mapNode(i) }))
-      .filter(({ m }) => near(m.y))
-      .map(({ i, lv, m }) => {
-        const isNext = i === unlock - 1 && !stars[i];
-        const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
-        return {
-          i, lv, x: m.x, r: m.r, isNext, unlocked: i < unlock, star: stars[i] ?? 0,
-          y: m.y - S + (isNext && !REDUCED ? Math.sin(t * 4) * 3 : 0),
-          sc: pop * this.btnScale(`lv${i}`),
-        };
-      });
+
+    const windowNodes: { i: number; lv: ReturnType<typeof getLevelDef>; m: { x: number; y: number; r: number } }[] = [];
+    for (let ch = startCh; ch <= endCh; ch++) {
+      for (let k = 0; k < CHAPTER_SIZE; k++) {
+        const i = ch * CHAPTER_SIZE + k;
+        const m = mapNodeAt(i, mapH);
+        if (near(m.y)) {
+          windowNodes.push({ i, lv: getLevelDef(i), m });
+        }
+      }
+    }
+    const nodes = windowNodes.map(({ i, lv, m }) => {
+      const isNext = i === unlock - 1 && !stars[i];
+      const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
+      return {
+        i, lv, x: m.x, r: m.r, isNext, unlocked: i < unlock, star: stars[i] ?? 0,
+        y: m.y - S + (isNext && !REDUCED ? Math.sin(t * 4) * 3 : 0),
+        sc: pop * this.btnScale(`lv${i}`),
+      };
+    });
     /** 在圆钮自己的坐标系里绘制（原点 = 圆心，带入场与按压缩放） */
     const at = (n: typeof nodes[number], draw: () => void) => {
       if (n.sc <= 0.01) return;
@@ -4140,23 +4299,29 @@ export class Renderer implements GardenKit {
       draw();
       ctx.restore();
     };
-    const chapters = CHAPTERS.slice(0, CHAPTER_COUNT).map((c, ch) => ({ c, ch, y: chapterBannerY(ch) - S }))
-      .filter(({ y }) => y > viewTop - 80 && y < footerTop + 80);
-    const cur = mapNode(curIdx);
+
+    const chapters: { c: Chapter; ch: number; y: number }[] = [];
+    for (let ch = startCh; ch <= endCh; ch++) {
+      const y = chapterBannerYAt(ch, mapH) - S;
+      if (y > viewTop - 80 && y < footerTop + 80) {
+        chapters.push({ c: CHAPTERS[ch % CHAPTERS.length], ch, y });
+      }
+    }
+    const cur = mapNodeAt(curIdx, mapH);
     /** 吉祥物轻轻上下浮动 */
     const curY = cur.y - S + (REDUCED ? 0 : Math.sin(t * 2.4) * 3);
     const showMascot = near(cur.y, 160);
 
     ctx.pushClip(0, viewTop, W, footerTop - viewTop);
     // 1) 地图矢量层
-    this.drawMapBackground(S);
+    this.drawMapBackground(S, startCh, endCh, mapH, visCh);
     nodes.filter(n => n.lv.kind !== 'boss').forEach(n => {
       // 贴纸放在小路对侧的留白里，避免压到圆钮
       const side = n.x > W / 2 ? -1 : 1;
       const ch = Math.floor(n.i / CHAPTER_SIZE);
       this.drawMapDeco(CHAPTERS[ch % CHAPTERS.length].deco, W / 2 + side * (122 + (n.i % 2) * 22), n.y + 34, 0.85 + (n.i % 3) * 0.12);
     });
-    this.drawMapRiver(S, curIdx);
+    this.drawMapRiver(S, curIdx, startCh, endCh, mapH, visCh);
     chapters.forEach(({ ch, c, y }) => {
       ctx.save();
       ctx.translate(W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02);
@@ -4177,6 +4342,7 @@ export class Renderer implements GardenKit {
     nodes.forEach(n => at(n, () => {
       const { r } = n;
       const boss = n.lv.kind === 'boss';
+      const hard = n.lv.kind === 'hard';
       if (n.isNext && !REDUCED) {   // 当前要打的这一关：金色呼吸光环 + 向外扩散的光圈
         ctx.save();
         ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 4);
@@ -4191,8 +4357,8 @@ export class Renderer implements GardenKit {
       ctx.beginPath(); ctx.arc(0, 3, r, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
       ctx.beginPath(); ctx.arc(0, 0, r, 0, 7);
       if (n.unlocked) {
-        // 普通关珊瑚色、喘息关薄荷色、Boss 关薰衣草色
-        this.fillStroke(boss ? PAL.lavender : n.lv.kind === 'breather' ? PAL.mintDeep : PAL.coral);
+        // 普通关珊瑚色、喘息关薄荷色、困难关暖琥珀色、Boss 关薰衣草色
+        this.fillStroke(boss ? PAL.lavender : hard ? '#F6C87A' : n.lv.kind === 'breather' ? PAL.mintDeep : PAL.coral);
         ctx.beginPath(); ctx.ellipse(-r * 0.3, -r * 0.42, r * 0.27, r * 0.16, -0.5, 0, 7);
         ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
       } else {
@@ -4207,6 +4373,9 @@ export class Renderer implements GardenKit {
         ctx.lineTo(5.5, -r - 4); ctx.lineTo(13, -r - 9); ctx.lineTo(11, -r + 2);
         ctx.closePath();
         this.fillStroke(n.unlocked ? PAL.gold : PAL.paper, 1.8);
+      } else if (hard && n.unlocked) {   // 困难关左上角暖琥珀菱形标牌
+        ctx.beginPath(); ctx.arc(-r * 0.72, -r * 0.72, 8.5, 0, 7);
+        this.fillStroke('#F6C87A', 1.5);
       }
       if (n.unlocked && GOAL_BADGE[n.lv.goal.type]) {
         ctx.beginPath(); ctx.arc(r * 0.74, -r * 0.74, 9.5, 0, 7);
@@ -4246,14 +4415,15 @@ export class Renderer implements GardenKit {
     }
 
     // 3) 地图文字层
-    chapters.forEach(({ ch, c, y }) => {
+    chapters.forEach(({ ch, y }) => {
       const first = ch * CHAPTER_SIZE;
-      const n = Math.min(CHAPTER_SIZE, LEVELS.length - first);
-      const got = Array.from({ length: n }, (_, k) => stars[first + k] ?? 0).reduce((a, b) => a + b, 0);
+      const got = game.chapterStars(ch);
+      const title = `第 ${ch + 1} 章 · ${chapterTitleName(ch)}`;
+      const titleSize = textW(title, 18) > 188 ? 15.5 : 18;
       ctx.save();
       ctx.translate(W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02);
-      this.label(`第 ${ch + 1} 章 · ${c.name}`, 12, -6, { size: 18, weight: 800 });
-      this.label(first >= unlock ? `通关第 ${first} 关后开启` : `本章星星 ${got} / ${n * 3}`, 12, 15,
+      this.label(title, 12, -6, { size: titleSize, weight: 800 });
+      this.label(first >= unlock ? `通关第 ${first} 关后开启` : `本章星星 ${got} / ${CHAPTER_SIZE * 3}`, 12, 15,
         { size: 11.5, weight: 700, color: PAL.ink2 });
       ctx.restore();
       this.drawChapterRulePill(ch, y, first >= unlock);
@@ -4261,14 +4431,15 @@ export class Renderer implements GardenKit {
     nodes.forEach(n => at(n, () => {
       const { r } = n;
       const badge = GOAL_BADGE[n.lv.goal.type];
-      if (n.unlocked) this.label(String(n.i + 1), 0, 1, { size: r > 30 ? 22 : 19, weight: 800, color: PAL.btnInk });
+      if (n.unlocked) this.label(String(n.i + 1), 0, 1, { size: n.i >= 99 ? 16 : r > 30 ? 22 : 19, weight: 800, color: PAL.btnInk });
+      if (n.lv.kind === 'hard' && n.unlocked) this.label('难', -r * 0.72, -r * 0.72 + 0.5, { size: 9, weight: 800, color: PAL.btnInk });
       if (n.unlocked && badge) this.label(badge, r * 0.74, -r * 0.74 + 0.5, { size: 10, weight: 800, color: PAL.btnInk });
-      this.label(goalText(n.i), 0, r + 27, { size: 10.5, weight: 700, color: n.unlocked ? PAL.ink : PAL.ink2 });
+      this.label(goalText(n.lv), 0, r + 27, { size: 10.5, weight: 700, color: n.unlocked ? PAL.ink : PAL.ink2 });
     }));
     if (showMascot) this.label('冲鸭！', cur.x, curY - cur.r - 72, { size: 12, weight: 800 });
 
     // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
-    const fogBottom = chapterBannerY(curCh) - 50 - S;
+    const fogBottom = chapterBannerYAt(curCh, mapH) - 50 - S;
     if (fogBottom > viewTop) {
       ctx.save();
       ctx.fillStyle = PAL.paper;
@@ -4280,31 +4451,36 @@ export class Renderer implements GardenKit {
       });
       ctx.restore();
     }
-    // 地图顶端终点：星光秘境之上的拱门
+    // 地图顶端云海提示：继续闯关解锁新篇章
     const gateY = MAP_TOP_PAD - 28 - S;
     if (gateY > viewTop - 90) {
-      ctx.beginPath();
-      ctx.moveTo(W / 2 - 46, gateY + 40); ctx.lineTo(W / 2 - 46, gateY);
-      ctx.arc(W / 2, gateY, 46, Math.PI, Math.PI * 2);
-      ctx.lineTo(W / 2 + 46, gateY + 40);
-      ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
-      this.label('更多章节 · 敬请期待', W / 2, gateY + 26, { size: 12.5, weight: 800, color: PAL.ink2 });
+      [[-58, 12, 22], [-22, 2, 26], [18, 0, 26], [56, 12, 22]].forEach(([dx, dy, cr]) => {
+        ctx.beginPath(); ctx.arc(W / 2 + dx, gateY + dy, cr, 0, 7);
+        ctx.fillStyle = PAL.paper; ctx.fill();
+        ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
+      });
+      ctx.roundRect(W / 2 - 74, gateY + 2, 148, 28, 14);
+      ctx.fillStyle = PAL.paper; ctx.fill();
+      this.label('继续闯关解锁新篇章', W / 2, gateY + 18, { size: 12, weight: 800, color: PAL.ink2 });
     }
     ctx.popClip();
 
     // 5) 固定顶栏：奶油底 + 渐隐下沿 → 回首页 / 总星数 / 金币 → 正看着的章节小标签（静音章由 render 统一画）
-    // 奶油底一直盖到章节小标签下沿，地图上的文字滚到这里会被盖住，不会和小标签叠在一起
     this.drawFadeBand(screenTop, viewTop - screenTop, 12, 1);
     this.drawRoundBtn(back, 'home', 'hubBack');
-    this.card(58, 29 + topOffset, 78, 26, 13, PAL.paper, 2);
+    const starText = `${totalStars}/${capStars}`;
+    const starW = Math.max(78, textW(starText, 12) + 36);
+    this.card(58, 29 + topOffset, starW, 26, 13, PAL.paper, 2);
     this.starPath(73, 42 + topOffset, 7.5);
     this.fillStroke(PAL.gold, 1.5);
     this.drawCoinPill(CONFIG.W - 58, 42 + topOffset, game.coins);
     const viewCh = this.page;
-    ctx.roundRect(W / 2 - 74, 68 + topOffset, 148, 22, 11);
+    const chLabel = `第 ${viewCh + 1} 章 · ${chapterTitleName(viewCh)}`;
+    const chPillW = Math.max(148, textW(chLabel, 11.5) + 24);
+    ctx.roundRect(W / 2 - chPillW / 2, 68 + topOffset, chPillW, 22, 11);
     this.fillStroke(PAL.paper, 1.5);
-    this.label(`${totalStars}/${LEVELS.length * 3}`, 128, 43 + topOffset, { size: 12, weight: 800, align: 'right' });
-    this.label(`第 ${viewCh + 1} 章 · ${CHAPTERS[viewCh % CHAPTERS.length].name}`, W / 2, 79.5 + topOffset, { size: 11.5, weight: 800, color: PAL.ink2 });
+    this.label(starText, 58 + starW - 8, 43 + topOffset, { size: 12, weight: 800, align: 'right' });
+    this.label(chLabel, W / 2, 79.5 + topOffset, { size: 11.5, weight: 800, color: PAL.ink2 });
 
     // 6) 回到当前关浮钮：当前关离开阅读位置时出现，箭头指向它所在的方向
     if (this.showMapCurBtn) {
@@ -4322,27 +4498,28 @@ export class Renderer implements GardenKit {
       ctx.restore();
     }
 
+    // 常驻右上角奖杯排行圆章（先画排行圆章再画小屋，避免初次开张气泡被遮挡）
+    this.drawRankBadge(rankBtn);
     // 乐园小屋：金币胶囊正下方（第 1 关过关后出现）
     this.garden.drawHouse();
 
     // 7) 固定底部：奶油底 + 渐隐上沿 → 继续闯关 + 连胜小徽章 + 每日挑战 + 底栏入口
     this.drawFadeBand(footerTop, screenBottom - footerTop, 24, -1);
-    const allClear = (stars[LEVELS.length - 1] ?? 0) > 0;
-    this.drawButton({ ...play, label: `${allClear ? '全部通关 · 再玩' : '继续闯关 · '}第 ${curIdx + 1} 关` }, true, 'hubPlay');
+    this.drawButton({ ...play, label: `继续闯关 · 第 ${curIdx + 1} 关` }, true, 'hubPlay');
     if (game.winStreak >= 1) {
       const stText = `连胜 ×${game.winStreak}`;
       const sw = textW(stText, 10.5) + 18;
       this.card(play.x + play.w - sw - 6, play.y - 12, sw, 18, 9, PAL.butter, 2);
       this.label(stText, play.x + play.w - sw / 2 - 6, play.y - 2.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
     }
-    // 每日挑战：第 9 关解锁后开放；今天没过关时带红点
+    // 每日挑战：第 9 关解锁后开放；今天没过关或有昨日未领奖时带红点
     const dailyOpen = unlock >= 9;
     const daily = game.dailyRec;
     ctx.save();
     if (!dailyOpen) ctx.globalAlpha = 0.5;
     this.drawButton({ ...dailyBtn, label: daily.wins > 0 ? '今日已过' : '每日挑战' }, false, 'hubDaily');
     ctx.restore();
-    if (dailyOpen && daily.wins === 0) this.redDot(dailyBtn.x + dailyBtn.w - 10, dailyBtn.y + 6);
+    if (dailyOpen && (daily.wins === 0 || this.rank.hasUnclaimedDaily)) this.redDot(dailyBtn.x + dailyBtn.w - 10, dailyBtn.y + 6);
     /** 各入口的红点：今天没签到 / 有整页奖励可领 / 存钱罐能打开 */
     const dot: Partial<Record<HubTabKey, boolean>> = {
       sign: game.canSign, stickers: game.stickerClaimable, piggy: game.piggyReady,
@@ -4361,24 +4538,51 @@ export class Renderer implements GardenKit {
     });
   }
 
+  /** 选关页右上角常驻奖杯圆章（带红点） */
+  private drawRankBadge(r: Rect): void {
+    const { ctx } = this;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const sc = this.btnScale('rankBtn');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
+    ctx.beginPath(); ctx.arc(0, 3, r.w / 2 - 1, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r.w / 2 - 1, 0, 7);
+    this.fillStroke(PAL.paper, 2);
+    // 手绘金奖杯
+    ctx.beginPath();
+    ctx.moveTo(-10, -10); ctx.lineTo(10, -10); ctx.lineTo(7, 3); ctx.quadraticCurveTo(0, 8, 0, 8);
+    ctx.quadraticCurveTo(0, 8, -7, 3); ctx.closePath();
+    this.fillStroke(PAL.gold, 1.6);
+    ctx.beginPath(); ctx.arc(-10, -5, 4, Math.PI * 0.5, Math.PI * 1.5); ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
+    ctx.beginPath(); ctx.arc(10, -5, 4, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+    ctx.roundRect(-2, 7, 4, 5, 1); this.fillStroke(PAL.goldDeep, 1.4);
+    ctx.roundRect(-7, 11, 14, 4, 2); this.fillStroke(PAL.honey, 1.4);
+    ctx.restore();
+    if (this.rank.hasRedDot) this.redDot(r.x + r.w - 6, r.y + 6);
+    this.card(cx - 18, r.y + r.h + 1, 36, 16, 8, PAL.paper, 2);
+    this.label('排行', cx, r.y + r.h + 9, { size: 10.5, weight: 800 });
+  }
+
   /**
-   * 地图底色：每章一块底色，相邻两章之间用 8 级色带过渡（Ctx2D 没有渐变，用分级色带近似）。
-   * 半透明铺在纸纹背景上，保留手账纸的质感
+   * 地图底色：仅按可见章节窗口绘制底色与相邻过渡色带（Ctx2D 没有渐变，用分级色带近似）。
    */
-  private drawMapBackground(S: number): void {
+  private drawMapBackground(S: number, startCh: number, endCh: number, mapH: number, visCh: number): void {
     const { ctx } = this;
     const W = CONFIG.W;
     const viewStart = S + this.mapLayout.viewTop, viewEnd = S + this.mapLayout.footerTop;
     const STEPS = 8, BLEND = 120;
     ctx.save();
     ctx.globalAlpha = 0.85;
-    CHAPTERS.slice(0, CHAPTER_COUNT).forEach((c, ch) => {
+    for (let ch = startCh; ch <= endCh; ch++) {
+      const c = CHAPTERS[ch % CHAPTERS.length];
       // 本章在地图上的范围：下沿 y0，上沿 y1（地图最上 / 最下两章延伸到地图边缘）
-      const y0 = ch === 0 ? MAP_H : MAP_H - MAP_BOTTOM_PAD - ch * CHAPTER_H + BLEND / 2;
-      const y1 = ch === CHAPTER_COUNT - 1 ? 0 : MAP_H - MAP_BOTTOM_PAD - (ch + 1) * CHAPTER_H + BLEND / 2;
-      const top = Math.max(y1 + (ch === CHAPTER_COUNT - 1 ? 0 : BLEND), viewStart), bottom = Math.min(y0, viewEnd);
+      const y0 = ch === 0 ? mapH : mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H + BLEND / 2;
+      const y1 = ch === visCh - 1 ? 0 : mapH - MAP_BOTTOM_PAD - (ch + 1) * CHAPTER_H + BLEND / 2;
+      const top = Math.max(y1 + (ch === visCh - 1 ? 0 : BLEND), viewStart), bottom = Math.min(y0, viewEnd);
       if (bottom > top) { ctx.fillStyle = c.bg; ctx.fillRect(0, top - S, W, bottom - top); }
-      if (ch === CHAPTER_COUNT - 1) return;
+      if (ch === visCh - 1) continue;
       // 与上一章之间的过渡带
       const next = CHAPTERS[(ch + 1) % CHAPTERS.length].bg;
       Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
@@ -4387,11 +4591,11 @@ export class Renderer implements GardenKit {
         ctx.fillStyle = mixHex(c.bg, next, (k + 0.5) / STEPS);
         ctx.fillRect(0, yb - S, W, BLEND / STEPS + 0.5);
       });
-    });
+    }
     ctx.restore();
   }
 
-  /** 地图装饰贴纸：按章节主题画贝壳 / 彩虹 / 栈桥 / 浪花 / 芦苇 / 星星（原点 = 贴纸中心） */
+  /** 地图装饰贴纸：按 10 套章节主题绘制手绘贴纸（原点 = 贴纸中心） */
   private drawMapDeco(type: ChapterDeco, x: number, y: number, s: number): void {
     const { ctx } = this;
     if (y < -40 || y > CONFIG.H + 40) return;
@@ -4409,6 +4613,21 @@ export class Renderer implements GardenKit {
       ['#FF9AA8', '#FFD873', '#9FD6CC'].forEach((c, k) => {
         ctx.beginPath(); ctx.arc(0, 6, 22 - k * 6, Math.PI, Math.PI * 2); ink(5, c);
       });
+    } else if (type === 'lotus') {
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0.35, Math.PI * 2 - 0.15); ctx.lineTo(0, 0); ctx.closePath();
+      ctx.fillStyle = '#A9DCA8'; ctx.fill(); ink(1.6);
+      ctx.beginPath(); ctx.arc(-4, -5, 4.5, 0, 7); ctx.fillStyle = PAL.blush; ctx.fill(); ink(1.2);
+    } else if (type === 'ice') {
+      [0, Math.PI / 3, (2 * Math.PI) / 3].forEach(a => {
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * -12, Math.sin(a) * -12);
+        ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12);
+        ink(2, '#8CCCE8');
+      });
+      ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ink(1.4);
+    } else if (type === 'vortex') {
+      ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 1.4); ink(2.4, PAL.berry);
+      ctx.beginPath(); ctx.arc(0, 0, 7, 1, Math.PI * 2.2); ink(2, PAL.coral);
     } else if (type === 'pier') {
       [-14, 0, 14].forEach(dx => { ctx.beginPath(); ctx.moveTo(dx, 4); ctx.lineTo(dx, 16); ink(); });
       ctx.roundRect(-20, -4, 40, 8, 2); ctx.fillStyle = '#E8C9A0'; ctx.fill(); ink();
@@ -4427,6 +4646,12 @@ export class Renderer implements GardenKit {
         ctx.beginPath(); ctx.ellipse(dx, -14 + k * 3, 3, 6, 0, 0, 7);
         ctx.fillStyle = '#B89B7A'; ctx.fill(); ink(1.4);
       });
+    } else if (type === 'carnival') {
+      ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(14, -6); ink(2);
+      [-8, 0, 8].forEach((dx, k) => {
+        ctx.beginPath(); ctx.moveTo(dx - 4, -6); ctx.lineTo(dx, 4); ctx.lineTo(dx + 4, -6); ctx.closePath();
+        ctx.fillStyle = k === 1 ? PAL.gold : k === 0 ? PAL.coral : PAL.mintDeep; ctx.fill(); ink(1.2);
+      });
     } else {
       ctx.beginPath();
       [[0, -12], [3.5, -3.5], [12, 0], [3.5, 3.5], [0, 12], [-3.5, 3.5], [-12, 0], [-3.5, -3.5]]
@@ -4438,15 +4663,22 @@ export class Renderer implements GardenKit {
   }
 
   /**
-   * 小河：一条穿过所有关卡的平滑曲线。白色宽河床打底，走过的路段是珊瑚色点线，没走过的是浅灰点线。
-   * 只取屏幕附近的关卡（多带前后各一关，保证曲线在屏幕边缘连续）
+   * 小河：一条穿过可见关卡窗口的平滑曲线。白色宽河床打底，走过的路段是珊瑚色点线，没走过的是浅灰点线。
+   * 仅截取可见章节前后各 1 关，防止 100+ 关生成全量节点
    */
-  private drawMapRiver(S: number, curIdx: number): void {
+  private drawMapRiver(S: number, curIdx: number, startCh: number, endCh: number, mapH: number, visCh: number): void {
     const { ctx } = this;
-    const pts = LEVELS.map((_, i) => ({ i, ...mapNode(i) }));
     const { viewTop, footerTop } = this.mapLayout;
-    const vis = pts.filter(p => p.y > S + viewTop - MAP_GAP * 1.5 && p.y < S + footerTop + MAP_GAP * 1.5);
-    if (vis.length < 2) return;
+    const minI = Math.max(0, startCh * CHAPTER_SIZE - 1);
+    const maxI = Math.min(visCh * CHAPTER_SIZE - 1, (endCh + 1) * CHAPTER_SIZE);
+    const pts: { i: number; x: number; y: number; r: number }[] = [];
+    for (let i = minI; i <= maxI; i++) {
+      const m = mapNodeAt(i, mapH);
+      if (m.y > S + viewTop - MAP_GAP * 1.5 && m.y < S + footerTop + MAP_GAP * 1.5) {
+        pts.push({ i, ...m });
+      }
+    }
+    if (pts.length < 2) return;
     /** 从 a 号关到 b 号关的路径（相邻两关之间用竖向对称的三次贝塞尔连接） */
     const trace = (list: typeof pts) => {
       ctx.beginPath();
@@ -4458,11 +4690,11 @@ export class Renderer implements GardenKit {
     };
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    trace(vis);
+    trace(pts);
     ctx.globalAlpha = 0.6; ctx.lineWidth = 26; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.setLineDash([2, 9]); ctx.lineWidth = 4;
-    const done = vis.filter(p => p.i <= curIdx), todo = vis.filter(p => p.i >= curIdx);
+    const done = pts.filter(p => p.i <= curIdx), todo = pts.filter(p => p.i >= curIdx);
     if (done.length > 1) { trace(done); ctx.strokeStyle = '#FF9AA8'; ctx.stroke(); }
     if (todo.length > 1) { trace(todo); ctx.strokeStyle = '#C9B9A8'; ctx.stroke(); }
     ctx.setLineDash([]);
@@ -4515,7 +4747,7 @@ export class Renderer implements GardenKit {
   private drawPrepPanel(): void {
     const { ctx, game } = this;
     const idx = game.prepIdx;
-    const lv = LEVELS[idx];
+    const lv = getLevelDef(idx);
     const isHookLimited = (lv.hookLimit ?? 0) > 0;
     const goalText: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`, score: `目标：拿到 ${lv.goal.n} 分`,
@@ -4758,7 +4990,7 @@ export class Renderer implements GardenKit {
     this.panelIn(340);
     const pk = 1 + spring(this.panelKickT, 0.03);
     ctx.translate(CONFIG.W / 2, 340); ctx.scale(pk, pk); ctx.translate(-CONFIG.W / 2, -340);
-    this.card(36, 120, CONFIG.W - 72, 456, 24);
+    this.card(36, 120, CONFIG.W - 72, 496, 24);
     this.washiTape(CONFIG.W / 2, 122, 110, 24, -0.04, PAL.coral);
     if (!game.daily && game.winStreak >= 2) {
       ctx.save();
@@ -4833,12 +5065,32 @@ export class Renderer implements GardenKit {
     ctx.translate(CONFIG.W / 2, 352); ctx.scale(coinPop, coinPop);
     this.label(`金币 +${coinsShown}${game.winPiggy > 0 ? ` · 存钱罐 +${game.winPiggy}` : ''}`, 0, 0, { size: 14, weight: 800, color: PAL.scoreInk });
     ctx.restore();
-    this.drawCatchRow(377, t);
-    const isLast = game.levelIdx + 1 >= LEVELS.length;
-    const nextLabel = game.daily ? '返回选关' : isLast ? '全部通关 · 再玩终关' : '下一关';
+    if (game.winBossBonus) {
+      const b = game.winBossBonus;
+      const is100 = b.badgeId === 'stamp_100';
+      const bonusText = is100
+        ? `百关纪念邮戳！+${b.coins}币 · ${PROPS[b.prop].name}×${b.propCount}`
+        : `Boss首通大奖 +${b.coins}币 · ${PROPS[b.prop].name}×${b.propCount}`;
+      const bw = Math.min(CONFIG.W - 92, textW(bonusText, 11) + (is100 ? 40 : 24));
+      this.card(CONFIG.W / 2 - bw / 2, 365, bw, 24, 12, is100 ? '#FFF2C6' : PAL.butter, 2);
+      if (is100) {
+        ctx.beginPath(); ctx.arc(CONFIG.W / 2 - bw / 2 + 15, 377, 7, 0, 7);
+        this.fillStroke(PAL.coral, 1.4);
+        this.starPath(CONFIG.W / 2 - bw / 2 + 15, 377, 3.8);
+        ctx.fillStyle = PAL.paper; ctx.fill();
+      }
+      this.label(bonusText, CONFIG.W / 2 + (is100 ? 7 : 0), 377.5, {
+        size: 11,
+        weight: 800,
+        color: is100 ? PAL.scoreInk : PAL.btnInk,
+      });
+    }
+    this.drawCatchRow(game.winBossBonus ? 404 : 380, t);
+    const nextLabel = game.daily ? '返回选关' : '下一关';
     this.drawButton({ ...BTN.next, label: nextLabel }, true, 'next');
     this.drawButton(BTN.retry, false, 'retry');
     this.drawButton(BTN.winMenu, false, 'winMenu');
+    this.rank.drawWinSurpass(568);
     ctx.restore();
   }
 
@@ -4953,7 +5205,7 @@ export class Renderer implements GardenKit {
     this.drawCoinPill(CONFIG.W - 58, 42, game.coins);
     this.washiTape(CONFIG.W / 2, 78, 150, 20, 0.03, ch.tape);
     if (page > 0) this.drawRoundBtn(PAGE_BTN(-1), 'prev', 'stickerPrev');
-    if (page < STICKER_PAGES - 1) this.drawRoundBtn(PAGE_BTN(1), 'next', 'stickerNext');
+    if (page < game.visibleStickerPages - 1) this.drawRoundBtn(PAGE_BTN(1), 'next', 'stickerNext');
     this.card(24, 140, CONFIG.W - 48, 300, 20);
     cells.forEach(x => at(x, () => {
       const { c, owned, armed } = x;
@@ -4986,8 +5238,8 @@ export class Renderer implements GardenKit {
     }));
     // 3) 文字层
     this.label('贴纸册', 110, 43, { size: 20, weight: 800 });
-    this.label(`第 ${page + 1} 页 · ${ch.name}`, CONFIG.W / 2, 98, { size: 20, weight: 800 });
-    this.label(`本章星星 ${stars} / ${STICKERS_PER_PAGE * 3} · 已收集 ${game.stickerCount} 张`, CONFIG.W / 2, 124, { size: 12, weight: 600, color: PAL.ink2 });
+    this.label(`第 ${page + 1} 页 · ${chapterTitleName(page)}`, CONFIG.W / 2, 98, { size: 20, weight: 800 });
+    this.label(`本章星星 ${stars} / ${CHAPTER_SIZE * 3} · 已收集 ${game.stickerCount} 张`, CONFIG.W / 2, 124, { size: 12, weight: 600, color: PAL.ink2 });
     cells.forEach(x => at(x, () => {
       const { c, owned, armed, need, doll } = x;
       if (owned) this.label(doll === 'wild' ? '彩虹贴纸' : ITEMS[doll].name, c.x + c.w / 2, c.y + 100, { size: 11, weight: 800 });

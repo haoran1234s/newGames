@@ -1,0 +1,805 @@
+/**
+ * 三层排行榜表现层：
+ *  - Tab 1（好友榜）：1A 固定槽位，通过 FriendBoardHost.showBoard('tab', rect) 挂载，一期主域绘制 6 邻居+本人，二期自动留空
+ *  - Tab 2（每日挑战）：今日词条/目标/限钩预览 + 珊瑚主按钮「立即挑战」 + 昨日奖励领取 + 21 人日榜（纯手打金星 + hooks/time 单位区分）
+ *  - Tab 3（手账周赛）：<=10 关锁定提示；>=11 关显示段位徽章/称号/荣耀连冠、跨周领奖（grantRankReward + rankUp 音效）、30 人列表与第 8 名晋级虚线
+ *  - 结算页超越条：drawWinSurpass(y) 通过 FriendBoardHost.showBoard('win-surpass', rect) 绘制「已超过 @XX！」或「再过 N 关超越 @XX」
+ */
+import type { Ctx2D, TextOpts } from './ctx2d';
+import { CONFIG, MODS, PROPS } from '../core/game-core';
+import type { ClawGame, DollId, LevelGoal, ModId } from '../core/game-core';
+import { WEEKLY_TIER_NAMES, isoWeekId } from '../core/ranking';
+import type {
+  DailyRewardClaim, FriendBoardHost, RankBoardType, RankEntry,
+  RankingProvider, WeeklyLeagueState, WeeklyTier,
+} from '../core/ranking';
+import type { Sfx } from './audio';
+import { PAL } from './theme';
+import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
+
+export interface RankRect { x: number; y: number; w: number; h: number }
+export interface RankButton extends RankRect { label: string; icon?: 'tv' }
+
+export interface RankKit {
+  readonly sfx: Sfx;
+  card(x: number, y: number, w: number, h: number, r: number, fill?: string, shadowY?: number): void;
+  label(text: string, x: number, y: number, o?: TextOpts): void;
+  fillStroke(fill: string, lw?: number): void;
+  washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void;
+  drawButton(b: RankButton, primary?: boolean, kickKey?: string): void;
+  drawRoundBtn(r: RankRect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key: string): void;
+  drawDoll(d: { typeId: DollId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void;
+  drawCoinPill(rx: number, cy: number, coins: number): void;
+  redDot(x: number, y: number): void;
+  iconCoin(cx: number, cy: number, r: number): void;
+  starPath(cx: number, cy: number, r: number, inner?: number): void;
+  burst(x: number, y: number, color: string | string[], n: number, shape?: 'rect' | 'heart' | 'star' | 'dot' | 'shard', gravity?: number): void;
+  addRing(x: number, y: number, maxR: number, color: string, width?: number): void;
+  btnScale(key: string): number;
+  pressBtn(key: string, cx: number, cy: number, silent?: boolean): void;
+  showToast(text: string): void;
+  invalidate(): void;
+  startDaily(): void;
+  leaveRank(): void;
+}
+
+const W = CONFIG.W;
+const BACK_BTN_RECT: RankRect = { x: 13, y: 24, w: 36, h: 36 };
+const CARD_RECT: RankRect = { x: 18, y: 74, w: 339, h: 572 };
+export const RANK_CLOSE_BTN: RankRect = { x: 320, y: 82, w: 28, h: 28 };
+export const RANK_TABS: readonly { tab: RankBoardType; label: string; rect: RankRect }[] = [
+  { tab: 'friends', label: '好友榜', rect: { x: 30, y: 114, w: 99, h: 32 } },
+  { tab: 'daily', label: '每日挑战', rect: { x: 138, y: 114, w: 99, h: 32 } },
+  { tab: 'weekly', label: '手账周赛', rect: { x: 246, y: 114, w: 99, h: 32 } },
+];
+export const FRIEND_TAB_RECT: RankRect = { x: 28, y: 198, w: 319, h: 416 };
+export const DAILY_PLAY_BTN: RankButton = { x: 232, y: 186, w: 104, h: 42, label: '立即挑战' };
+export const DAILY_CLAIM_BTN: RankRect = { x: 28, y: 274, w: 319, h: 42 };
+export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
+
+const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
+const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+function goalSummary(goal: LevelGoal): string {
+  switch (goal.type) {
+    case 'groups': return `消 ${goal.n} 组`;
+    case 'score': return `拿 ${goal.n} 分`;
+    case 'order': return `订单 ${goal.n} 组`;
+    case 'combo': return `连击 x${goal.n}`;
+    case 'rescue': return `寻宝 ${goal.n} 盒`;
+  }
+}
+
+interface DailyPreviewCache {
+  key: string;
+  data: {
+    day: string;
+    levelIdx: number;
+    goal: LevelGoal;
+    hookLimit?: number;
+    mod: ModId | null;
+    best: number;
+    noPropBest: number;
+    wins: number;
+  };
+}
+
+export class RankView {
+  private readonly ctx: Ctx2D;
+  private readonly game: ClawGame;
+  private readonly kit: RankKit;
+  private ranking: RankingProvider;
+  private friendHost: FriendBoardHost;
+
+  private dailyEntries: RankEntry[] = [];
+  private unclaimedDaily: DailyRewardClaim | null = null;
+  private weeklyState: WeeklyLeagueState | null = null;
+  private previewCache: DailyPreviewCache | null = null;
+  private scroll = 0;
+  private maxScroll = 0;
+  private t = 0;
+  private openT = 0;
+  private refreshSeq = 0;
+  private autoLoadTriggered = false;
+  private claiming = false;
+
+  constructor(
+    ctx: Ctx2D,
+    game: ClawGame,
+    kit: RankKit,
+    ranking: RankingProvider,
+    friendHost: FriendBoardHost,
+  ) {
+    this.ctx = ctx;
+    this.game = game;
+    this.kit = kit;
+    this.ranking = ranking;
+    this.friendHost = friendHost;
+  }
+
+  /** 替换排行服务与好友榜宿主（测试或二期平台注入用） */
+  setServices(ranking: RankingProvider, friendHost: FriendBoardHost): void {
+    this.ranking = ranking;
+    this.friendHost = friendHost;
+  }
+
+  get hasUnclaimedDaily(): boolean {
+    return this.unclaimedDaily !== null;
+  }
+
+  get hasPendingWeekly(): boolean {
+    return this.game.unlock >= 11 && Boolean(this.weeklyState?.pendingSettle);
+  }
+
+  /** 有未领昨日日榜奖或未领上周周赛结算奖时返回 true */
+  get hasRedDot(): boolean {
+    return this.hasUnclaimedDaily || this.hasPendingWeekly;
+  }
+
+  resetEnter(): void {
+    this.openT = 0;
+    this.scroll = 0;
+  }
+
+  update(raw: number): void {
+    this.t += raw;
+    this.openT += raw;
+  }
+
+  async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
+    const day = this.game.dailyRec.day;
+    const weekId = isoWeekId(day);
+    const [dailyEntries, unclaimedDaily, weeklyState] = await Promise.all([
+      this.ranking.getDailyBoard(day),
+      this.ranking.getUnclaimedDailyReward(day),
+      this.ranking.getWeeklyLeague(weekId),
+    ]);
+    if (seq !== this.refreshSeq) return;
+    this.dailyEntries = dailyEntries;
+    this.unclaimedDaily = unclaimedDaily;
+    this.weeklyState = weeklyState;
+    this.autoLoadTriggered = true;
+    this.kit.invalidate();
+  }
+
+  private getDailyPreview() {
+    const rec = this.game.dailyRec;
+    const key = `${rec.day}:${rec.wins}:${rec.best}:${rec.noPropBest ?? 0}:${String(this.game.forceMod)}`;
+    if (!this.previewCache || this.previewCache.key !== key) {
+      this.previewCache = { key, data: this.game.dailyPreview() };
+    }
+    return this.previewCache.data;
+  }
+
+  private listRect(): RankRect | null {
+    const tab = this.game.rankTab;
+    if (tab === 'friends') return FRIEND_TAB_RECT;
+    if (tab === 'daily') {
+      const top = this.unclaimedDaily ? 322 : 276;
+      return { x: 28, y: top, w: 319, h: 634 - top };
+    }
+    if (tab === 'weekly' && this.game.unlock >= 11) {
+      const top = this.weeklyState?.pendingSettle ? 300 : 250;
+      return { x: 28, y: top, w: 319, h: 634 - top };
+    }
+    return null;
+  }
+
+  isListPoint(x: number, y: number): boolean {
+    const r = this.listRect();
+    return r !== null && hit(x, y, r);
+  }
+
+  onDrag(dy: number): void {
+    const next = clamp(this.scroll - dy, 0, this.maxScroll);
+    if (next !== this.scroll) {
+      this.scroll = next;
+      this.kit.invalidate();
+    }
+  }
+
+  onTap(x: number, y: number): boolean {
+    const { game, kit } = this;
+    if (hit(x, y, BACK_BTN_RECT) || hit(x, y, RANK_CLOSE_BTN)) {
+      const btn = hit(x, y, BACK_BTN_RECT) ? BACK_BTN_RECT : RANK_CLOSE_BTN;
+      kit.pressBtn('rankClose', btn.x + btn.w / 2, btn.y + btn.h / 2);
+      kit.leaveRank();
+      return true;
+    }
+
+    for (const item of RANK_TABS) {
+      if (hit(x, y, item.rect)) {
+        kit.pressBtn(`rankTab_${item.tab}`, item.rect.x + item.rect.w / 2, item.rect.y + item.rect.h / 2);
+        if (game.rankTab !== item.tab) {
+          if (item.tab !== 'friends') this.friendHost.hideBoard();
+          game.rankTab = item.tab;
+          this.scroll = 0;
+          this.maxScroll = 0;
+          void this.refresh();
+        }
+        return true;
+      }
+    }
+
+    if (game.rankTab === 'daily') {
+      if (hit(x, y, DAILY_PLAY_BTN)) {
+        kit.pressBtn('dailyPlay', DAILY_PLAY_BTN.x + DAILY_PLAY_BTN.w / 2, DAILY_PLAY_BTN.y + DAILY_PLAY_BTN.h / 2);
+        this.friendHost.hideBoard();
+        kit.startDaily();
+        return true;
+      }
+      if (this.unclaimedDaily && hit(x, y, DAILY_CLAIM_BTN)) {
+        kit.pressBtn('dailyClaim', DAILY_CLAIM_BTN.x + DAILY_CLAIM_BTN.w / 2, DAILY_CLAIM_BTN.y + DAILY_CLAIM_BTN.h / 2, true);
+        void this.claimDaily();
+        return true;
+      }
+    }
+
+    if (game.rankTab === 'weekly' && game.unlock >= 11 && this.weeklyState?.pendingSettle && hit(x, y, WEEKLY_CLAIM_BTN)) {
+      kit.pressBtn('weeklyClaim', WEEKLY_CLAIM_BTN.x + WEEKLY_CLAIM_BTN.w / 2, WEEKLY_CLAIM_BTN.y + WEEKLY_CLAIM_BTN.h / 2, true);
+      void this.claimWeekly();
+      return true;
+    }
+
+    if (!hit(x, y, CARD_RECT)) {
+      kit.leaveRank();
+      return true;
+    }
+    return true;
+  }
+
+  private async claimDaily(): Promise<void> {
+    if (this.claiming || !this.unclaimedDaily) return;
+    const claim = this.unclaimedDaily;
+    this.claiming = true;
+    try {
+      const reward = await this.ranking.claimDailyReward(claim.day);
+      if (!reward) return;
+      this.game.grantRankReward({
+        ...reward,
+        isDailyStamp: Boolean(reward.badgeId),
+      });
+      this.kit.burst(
+        DAILY_CLAIM_BTN.x + DAILY_CLAIM_BTN.w / 2,
+        DAILY_CLAIM_BTN.y + DAILY_CLAIM_BTN.h / 2,
+        [PAL.gold, PAL.coral, PAL.mintSpark],
+        16,
+        'star',
+      );
+      this.kit.showToast(`${reward.title}：金币 +${reward.coins}`);
+      await this.refresh();
+    } finally {
+      this.claiming = false;
+    }
+  }
+
+  private async claimWeekly(): Promise<void> {
+    const settle = this.weeklyState?.pendingSettle;
+    if (this.claiming || !settle) return;
+    this.claiming = true;
+    try {
+      const reward = await this.ranking.claimWeeklyReward(settle.prevWeekId);
+      if (!reward) return;
+      this.game.grantRankReward(reward);
+      this.kit.sfx.play('rankUp');
+      const cx = WEEKLY_CLAIM_BTN.x + WEEKLY_CLAIM_BTN.w / 2;
+      const cy = WEEKLY_CLAIM_BTN.y + WEEKLY_CLAIM_BTN.h / 2;
+      this.kit.burst(cx, cy, [PAL.gold, PAL.coral, '#FFFFFF'], 22, 'star');
+      this.kit.addRing(cx, cy, 62, PAL.gold, 4);
+      this.kit.showToast(`${settle.promoted ? '晋级 ' : ''}${reward.title}：+${reward.coins} 币`);
+      await this.refresh();
+    } finally {
+      this.claiming = false;
+    }
+  }
+
+  render(): void {
+    const { ctx, game, kit } = this;
+    const pop = REDUCED ? 1 : easeOutBack(clamp01(this.openT / 0.26));
+
+    // 顶栏返回与金币
+    kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
+    kit.drawCoinPill(W - 58, 42, game.coins);
+
+    ctx.save();
+    ctx.translate(W / 2, CARD_RECT.y + CARD_RECT.h / 2);
+    ctx.scale(pop, pop);
+    ctx.translate(-W / 2, -(CARD_RECT.y + CARD_RECT.h / 2));
+
+    // 主卡片与纸胶带
+    kit.card(CARD_RECT.x, CARD_RECT.y, CARD_RECT.w, CARD_RECT.h, 22, PAL.paper, 4);
+    kit.washiTape(W / 2, CARD_RECT.y + 2, 120, 22, -0.03, PAL.coral);
+    kit.label('手账排行榜', W / 2, CARD_RECT.y + 24, { size: 20, weight: 800 });
+
+    // 右上角关闭圆章
+    this.drawCloseBtn();
+
+    // 顶部 3 Tab 胶囊
+    RANK_TABS.forEach(item => {
+      const active = game.rankTab === item.tab;
+      const sc = kit.btnScale(`rankTab_${item.tab}`);
+      const cx = item.rect.x + item.rect.w / 2;
+      const cy = item.rect.y + item.rect.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      kit.card(item.rect.x, item.rect.y, item.rect.w, item.rect.h, 14, active ? PAL.coral : PAL.cream, active ? 2 : 1);
+      kit.label(item.label, cx, cy + 1, {
+        size: 13,
+        weight: 800,
+        color: active ? PAL.btnInk : PAL.ink2,
+      });
+      if (item.tab === 'daily' && this.hasUnclaimedDaily) {
+        kit.redDot(item.rect.x + item.rect.w - 8, item.rect.y + 6);
+      } else if (item.tab === 'weekly' && this.hasPendingWeekly) {
+        kit.redDot(item.rect.x + item.rect.w - 8, item.rect.y + 6);
+      }
+      ctx.restore();
+    });
+
+    if (game.rankTab === 'friends') {
+      this.drawFriendsTab();
+    } else if (game.rankTab === 'daily') {
+      this.friendHost.hideBoard();
+      this.drawDailyTab();
+    } else {
+      this.friendHost.hideBoard();
+      this.drawWeeklyTab();
+    }
+
+    ctx.restore();
+  }
+
+  private drawCloseBtn(): void {
+    const { ctx, kit } = this;
+    const r = RANK_CLOSE_BTN;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const s = kit.btnScale('rankClose');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.beginPath();
+    ctx.arc(0, 2, r.w / 2, 0, 7);
+    ctx.fillStyle = PAL.shadow;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, r.w / 2, 0, 7);
+    kit.fillStroke(PAL.cream, 1.8);
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -4.5);
+    ctx.lineTo(4.5, 4.5);
+    ctx.moveTo(4.5, -4.5);
+    ctx.lineTo(-4.5, 4.5);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = PAL.ink;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Tab 1：好友进度榜（1A 固定槽位） */
+  private drawFriendsTab(): void {
+    const { ctx, game, kit } = this;
+    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+    const cos = game.cosmetics;
+
+    // 个人进度 + 2A 荣誉摘要条
+    kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
+    kit.label(`我的进度：第 ${game.unlock} 关 · ★ ${totalStars}`, 40, 172, {
+      size: 12,
+      weight: 800,
+      align: 'left',
+      color: PAL.ink,
+    });
+    if (cos.badges.includes('stamp_100')) {
+      kit.card(254, 160, 82, 24, 12, PAL.butter, 1);
+      kit.label('百关邮戳', 295, 172.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
+    } else if (cos.stampCount > 0) {
+      kit.card(266, 160, 70, 24, 12, PAL.butter, 1);
+      kit.label(`邮戳 ×${cos.stampCount}`, 301, 172.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
+    } else if (cos.titles.length > 0) {
+      const latest = cos.titles[cos.titles.length - 1];
+      kit.card(244, 160, 92, 24, 12, PAL.butter, 1);
+      kit.label(latest, 290, 172.5, { size: 10, weight: 800, color: PAL.btnInk });
+    }
+
+    // 1A：通知宿主当前槽位矩形；一期有 sim 数据则在槽位内渲染，二期返回 null 时留空给开放数据域/原生画布
+    this.friendHost.showBoard('tab', FRIEND_TAB_RECT);
+    const entries = this.friendHost.getSimEntries?.() ?? null;
+    if (entries === null) {
+      this.maxScroll = 0;
+      kit.label('好友排行已挂载至原生榜单画布', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+      return;
+    }
+
+    const rowH = 52;
+    const step = 58;
+    this.maxScroll = Math.max(0, entries.length * step + 4 - FRIEND_TAB_RECT.h);
+    this.scroll = clamp(this.scroll, 0, this.maxScroll);
+
+    ctx.pushClip(FRIEND_TAB_RECT.x, FRIEND_TAB_RECT.y, FRIEND_TAB_RECT.w, FRIEND_TAB_RECT.h);
+    entries.forEach((entry, i) => {
+      const ry = FRIEND_TAB_RECT.y + 4 + i * step - this.scroll;
+      if (ry + rowH < FRIEND_TAB_RECT.y || ry > FRIEND_TAB_RECT.y + FRIEND_TAB_RECT.h) return;
+      const rx = FRIEND_TAB_RECT.x + 2;
+      const rw = FRIEND_TAB_RECT.w - 4;
+      kit.card(rx, ry, rw, rowH, 14, entry.isSelf ? PAL.butter : PAL.paper, 2);
+      if (entry.isSelf) {
+        ctx.roundRect(rx, ry, rw, rowH, 14);
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = PAL.coral;
+        ctx.stroke();
+      }
+      this.drawRankNum(rx + 22, ry + rowH / 2, i + 1);
+      ctx.save();
+      ctx.translate(rx + 56, ry + rowH / 2);
+      kit.drawDoll({ typeId: entry.avatarDoll, r: 15, blink: this.t + i * 0.6 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      ctx.restore();
+      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 82, ry + rowH / 2, {
+        size: 13.5,
+        weight: 800,
+        align: 'left',
+        color: PAL.ink,
+      });
+      kit.label(`第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`, rx + rw - 14, ry + rowH / 2, {
+        size: 12,
+        weight: 800,
+        align: 'right',
+        color: entry.isSelf ? PAL.scoreInk : PAL.ink2,
+      });
+    });
+    ctx.popClip();
+    kit.label('好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+  }
+
+  /** Tab 2：每日挑战预览 + 昨日领奖条 + 21 人日榜 */
+  private drawDailyTab(): void {
+    const { ctx, kit } = this;
+    const preview = this.getDailyPreview();
+    const claim = this.unclaimedDaily;
+
+    // 今日挑战预览小卡
+    kit.card(28, 156, 319, 112, 16, PAL.cream, 3);
+    const modTag = preview.mod ? ` · ${MODS[preview.mod].name}` : '';
+    const hookTag = preview.hookLimit ? ` · 限${preview.hookLimit}钩` : '';
+    kit.label(`今日挑战 · ${preview.day}`, 40, 174, { size: 13, weight: 800, align: 'left' });
+    kit.label(`${goalSummary(preview.goal)}${hookTag}${modTag}`, 40, 195, { size: 11.5, weight: 700, align: 'left', color: PAL.ink });
+    kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'}`, 40, 216, { size: 11.5, weight: 800, align: 'left', color: PAL.scoreInk });
+    kit.label(`纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 40, 235, { size: 11, weight: 700, align: 'left', color: PAL.timeInk });
+    kit.label('全员同配置 · 不用道具拿金星', 40, 253, { size: 10, weight: 600, align: 'left', color: PAL.ink2 });
+    kit.drawButton(DAILY_PLAY_BTN, true, 'dailyPlay');
+
+    // 昨日未领奖励条
+    if (claim) {
+      const sc = kit.btnScale('dailyClaim');
+      const cx = DAILY_CLAIM_BTN.x + DAILY_CLAIM_BTN.w / 2;
+      const cy = DAILY_CLAIM_BTN.y + DAILY_CLAIM_BTN.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      kit.card(DAILY_CLAIM_BTN.x, DAILY_CLAIM_BTN.y, DAILY_CLAIM_BTN.w, DAILY_CLAIM_BTN.h, 13, PAL.mint, 2);
+      const stampText = claim.reward.badgeId ? ' + 邮戳' : '';
+      kit.label(`领取昨日第 ${claim.rank} 名奖励（+${claim.reward.coins}币${stampText}）`, 40, cy + 0.5, {
+        size: 11.5,
+        weight: 800,
+        align: 'left',
+        color: PAL.btnInk,
+      });
+      kit.card(284, DAILY_CLAIM_BTN.y + 8, 52, 26, 13, PAL.butter, 1);
+      kit.label('领取', 310, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
+      ctx.restore();
+    }
+
+    const listRect = this.listRect()!;
+    const entries = this.dailyEntries;
+    if (entries.length === 0) {
+      this.maxScroll = 0;
+      if (!this.autoLoadTriggered) {
+        this.autoLoadTriggered = true;
+        void this.refresh();
+      }
+      kit.label('今日全服榜加载中…', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+      return;
+    }
+
+    const rowH = 42;
+    const step = 47;
+    this.maxScroll = Math.max(0, entries.length * step + 4 - listRect.h);
+    this.scroll = clamp(this.scroll, 0, this.maxScroll);
+
+    ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
+    entries.forEach((entry, i) => {
+      const ry = listRect.y + 4 + i * step - this.scroll;
+      if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
+      const rx = listRect.x + 2;
+      const rw = listRect.w - 4;
+      kit.card(rx, ry, rw, rowH, 12, entry.isSelf ? PAL.butter : PAL.paper, 2);
+      if (entry.isSelf) {
+        ctx.roundRect(rx, ry, rw, rowH, 12);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = PAL.coral;
+        ctx.stroke();
+      }
+      this.drawRankNum(rx + 20, ry + rowH / 2, i + 1);
+      ctx.save();
+      ctx.translate(rx + 46, ry + rowH / 2);
+      kit.drawDoll({ typeId: entry.avatarDoll, r: 12, blink: this.t + i * 0.4 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      ctx.restore();
+      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 66, ry + (entry.noProp ? 14 : 21), {
+        size: 12.5,
+        weight: 800,
+        align: 'left',
+        color: PAL.ink,
+      });
+      if (entry.noProp) {
+        kit.starPath(rx + 72, ry + 31, 5.2);
+        kit.fillStroke(PAL.gold, 1.2);
+        kit.label('纯手打', rx + 81, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
+      }
+      kit.label(`${entry.score} 分`, rx + rw - 12, ry + 14, {
+        size: 12.5,
+        weight: 800,
+        align: 'right',
+        color: PAL.ink,
+      });
+      if (entry.subScore !== undefined) {
+        const subText = entry.subScoreType === 'hooks' ? `余${entry.subScore}钩` : `余${entry.subScore}秒`;
+        kit.label(subText, rx + rw - 12, ry + 31, {
+          size: 10.5,
+          weight: 700,
+          align: 'right',
+          color: PAL.timeInk,
+        });
+      }
+    });
+    ctx.popClip();
+  }
+
+  /** Tab 3：手账周赛（<=10 关锁定；>=11 关段位徽章 + 跨周领奖 + 30 人列表） */
+  private drawWeeklyTab(): void {
+    const { ctx, game, kit } = this;
+    if (game.unlock <= 10) {
+      this.maxScroll = 0;
+      kit.card(34, 174, 307, 368, 18, PAL.cream, 3);
+      // 段位徽章与小锁图标
+      ctx.beginPath();
+      ctx.arc(W / 2, 266, 36, 0, 7);
+      kit.fillStroke(PAL.butter, 2);
+      ctx.beginPath();
+      ctx.arc(W / 2, 260, 12, Math.PI, 0);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = PAL.ink2;
+      ctx.stroke();
+      ctx.roundRect(W / 2 - 16, 260, 32, 22, 6);
+      ctx.fillStyle = PAL.ink2;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(W / 2, 270, 3.2, 0, 7);
+      ctx.fillStyle = PAL.paper;
+      ctx.fill();
+
+      kit.label('通过第 10 关解锁手账周赛', W / 2, 340, { size: 17, weight: 800 });
+      kit.label(`当前进度：第 ${game.unlock} / 10 关`, W / 2, 372, { size: 13, weight: 800, color: PAL.scoreInk });
+      kit.label('每周 30 人温和小组 · 前 8 名晋级 · 永不掉段', W / 2, 408, { size: 11.5, weight: 700, color: PAL.ink2 });
+      kit.label('主线过关与每日挑战均可累计周赛积分', W / 2, 432, { size: 11, weight: 600, color: PAL.ink2 });
+      return;
+    }
+
+    const state = this.weeklyState;
+    if (!state) {
+      this.maxScroll = 0;
+      if (!this.autoLoadTriggered) {
+        this.autoLoadTriggered = true;
+        void this.refresh();
+      }
+      kit.label('周赛小组数据加载中…', W / 2, 260, { size: 13, weight: 700, color: PAL.ink2 });
+      return;
+    }
+
+    const tier = state.tier;
+    const tierName = WEEKLY_TIER_NAMES[tier] ?? WEEKLY_TIER_NAMES[0];
+    const cos = game.cosmetics;
+    const activeTitle = cos.titles.length > 0 ? cos.titles[cos.titles.length - 1] : tierName;
+    const selfEntry = state.entries.find(e => e.isSelf);
+
+    // 周赛顶部段位卡（展示段位徽章图标、称号、荣耀连冠数、永不掉段说明）
+    kit.card(28, 156, 319, 88, 16, PAL.cream, 3);
+    this.drawTierBadge(58, 198, tier);
+    kit.label(tierName, 92, 177, { size: 16, weight: 800, align: 'left' });
+    kit.label(`第 ${state.selfRank} 名 · ${selfEntry?.score ?? 0} 分`, 335, 177, {
+      size: 12,
+      weight: 800,
+      align: 'right',
+      color: PAL.scoreInk,
+    });
+    kit.label('前 8 名晋级 · 永不掉段', 92, 199, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+    const crownTag = state.crowns > 0 ? ` · 连冠×${state.crowns}` : '';
+    const stampTag = cos.badges.includes('stamp_100') ? ' · 百关邮戳' : '';
+    kit.label(`称号：${activeTitle}${crownTag}${stampTag}`, 92, 221, {
+      size: 10.5,
+      weight: 800,
+      align: 'left',
+      color: PAL.timeInk,
+    });
+
+    // 跨周待领奖励条
+    const settle = state.pendingSettle;
+    if (settle) {
+      const sc = kit.btnScale('weeklyClaim');
+      const cx = WEEKLY_CLAIM_BTN.x + WEEKLY_CLAIM_BTN.w / 2;
+      const cy = WEEKLY_CLAIM_BTN.y + WEEKLY_CLAIM_BTN.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      kit.card(WEEKLY_CLAIM_BTN.x, WEEKLY_CLAIM_BTN.y, WEEKLY_CLAIM_BTN.w, WEEKLY_CLAIM_BTN.h, 13, PAL.butter, 2);
+      const propPart = settle.reward.prop ? ` + ${PROPS[settle.reward.prop].name}×${settle.reward.propCount ?? 1}` : '';
+      kit.label(`上周第 ${settle.prevRank} 名${settle.promoted ? '晋级！' : '结算'} +${settle.reward.coins}币${propPart}`, 40, cy + 0.5, {
+        size: 11.5,
+        weight: 800,
+        align: 'left',
+        color: PAL.ink,
+      });
+      kit.card(284, WEEKLY_CLAIM_BTN.y + 9, 52, 26, 13, PAL.coral, 1);
+      kit.label('领奖', 310, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
+      ctx.restore();
+    }
+
+    // 30 人小组列表（第 8 名下方画晋级虚线，默认首屏即可完整看到前 8 名与晋级线）
+    const listRect = this.listRect()!;
+    const rowH = 34;
+    const step = 38;
+    const promoGap = state.entries.length > 8 ? 20 : 0;
+    this.maxScroll = Math.max(0, state.entries.length * step + promoGap + 4 - listRect.h);
+    this.scroll = clamp(this.scroll, 0, this.maxScroll);
+
+    ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
+    state.entries.forEach((entry, i) => {
+      const ry = listRect.y + 4 + i * step + (i >= 8 ? promoGap : 0) - this.scroll;
+      if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
+      const rx = listRect.x + 2;
+      const rw = listRect.w - 4;
+      kit.card(rx, ry, rw, rowH, 11, entry.isSelf ? PAL.butter : PAL.paper, 2);
+      if (entry.isSelf) {
+        ctx.roundRect(rx, ry, rw, rowH, 11);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = PAL.coral;
+        ctx.stroke();
+      }
+      this.drawRankNum(rx + 20, ry + rowH / 2, i + 1, i < 8);
+      ctx.save();
+      ctx.translate(rx + 46, ry + rowH / 2);
+      kit.drawDoll({ typeId: entry.avatarDoll, r: 10, blink: this.t + i * 0.35 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      ctx.restore();
+      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 65, ry + rowH / 2, {
+        size: 12,
+        weight: 800,
+        align: 'left',
+        color: PAL.ink,
+      });
+      kit.label(`${entry.score} 分`, rx + rw - 14, ry + rowH / 2, {
+        size: 12,
+        weight: 800,
+        align: 'right',
+        color: entry.isSelf ? PAL.scoreInk : PAL.ink2,
+      });
+    });
+
+    if (state.entries.length > 8) {
+      const promoY = listRect.y + 4 + 8 * step + 8 - this.scroll;
+      if (promoY >= listRect.y - 12 && promoY <= listRect.y + listRect.h + 12) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        ctx.moveTo(listRect.x + 8, promoY);
+        ctx.lineTo(listRect.x + listRect.w - 8, promoY);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = PAL.coral;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        kit.card(W / 2 - 58, promoY - 9, 116, 18, 9, PAL.paper, 0);
+        kit.label('▲ 前 8 名晋级线 ▲', W / 2, promoY + 0.5, { size: 9.5, weight: 800, color: PAL.coral });
+        ctx.restore();
+      }
+    }
+    ctx.popClip();
+  }
+
+  /** 结算页底部「即将超越 / 已超过」固定槽位 */
+  drawWinSurpass(y: number): void {
+    const { ctx, game, kit } = this;
+    const rect: RankRect = { x: 48, y, w: W - 96, h: 34 };
+    this.friendHost.showBoard('win-surpass', rect);
+    const entries = this.friendHost.getSimEntries?.() ?? null;
+    if (!entries || entries.length === 0) return;
+
+    const selfIdx = entries.findIndex(e => e.isSelf);
+    if (selfIdx < 0) return;
+    const self = entries[selfIdx];
+    const above = selfIdx > 0 ? entries[selfIdx - 1] : null;
+    const below = selfIdx < entries.length - 1 ? entries[selfIdx + 1] : null;
+
+    let msg = '好友榜第 1 名！继续领跑';
+    let targetDoll: DollId = self.avatarDoll;
+    const justPassed = Boolean(game.lastWinDelta?.firstClear) && below !== null && below.score >= self.score - 1;
+
+    if (selfIdx === 0) {
+      if (below) {
+        msg = `已超过 @${below.name}！暂居好友第 1`;
+        targetDoll = below.avatarDoll;
+      }
+    } else if (justPassed && below) {
+      msg = `已超过 @${below.name}！`;
+      targetDoll = below.avatarDoll;
+    } else if (above) {
+      const diff = above.score - self.score;
+      msg = diff > 0 ? `再过 ${diff} 关超越 @${above.name}` : `再攒星星超越 @${above.name}`;
+      targetDoll = above.avatarDoll;
+    }
+
+    kit.card(rect.x, rect.y, rect.w, rect.h, 12, PAL.butter, 2);
+    ctx.save();
+    ctx.translate(rect.x + 22, rect.y + rect.h / 2);
+    kit.drawDoll({ typeId: targetDoll, r: 10, blink: this.t }, 'happy', 'dolls');
+    ctx.restore();
+    kit.label(msg, rect.x + 40, rect.y + rect.h / 2 + 0.5, {
+      size: 11.5,
+      weight: 800,
+      align: 'left',
+      color: PAL.btnInk,
+    });
+  }
+
+  private drawRankNum(cx: number, cy: number, rank: number, promoteZone = false): void {
+    const { ctx, kit } = this;
+    if (rank <= 3) {
+      const bg = rank === 1 ? PAL.gold : rank === 2 ? '#E4E8EE' : PAL.honey;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, 7);
+      kit.fillStroke(bg, 1.4);
+      kit.label(String(rank), cx, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
+    } else if (promoteZone) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, 7);
+      kit.fillStroke(PAL.mint, 1.2);
+      kit.label(String(rank), cx, cy + 0.5, { size: 10.5, weight: 800, color: PAL.timeInk });
+    } else {
+      kit.label(String(rank), cx, cy + 0.5, { size: 11.5, weight: 800, color: PAL.ink2 });
+    }
+  }
+
+  private drawTierBadge(cx: number, cy: number, tier: WeeklyTier): void {
+    const { ctx, kit } = this;
+    const fill = TIER_COLORS[tier] ?? PAL.mint;
+    ctx.save();
+    ctx.translate(cx, cy);
+    // 手账盾形/圆章段位徽章
+    ctx.beginPath();
+    ctx.arc(0, 2, 22, 0, 7);
+    ctx.fillStyle = PAL.shadow;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, 7);
+    kit.fillStroke(fill, 2);
+    kit.starPath(0, 1, 10.5, 0.5);
+    kit.fillStroke(PAL.paper, 1.5);
+    if (tier >= 3) {
+      // 高段位小皇冠角标
+      ctx.beginPath();
+      ctx.moveTo(-9, -16);
+      ctx.lineTo(-10, -24);
+      ctx.lineTo(-4, -19);
+      ctx.lineTo(0, -26);
+      ctx.lineTo(4, -19);
+      ctx.lineTo(10, -24);
+      ctx.lineTo(9, -16);
+      ctx.closePath();
+      kit.fillStroke(PAL.gold, 1.5);
+    }
+    ctx.restore();
+  }
+}

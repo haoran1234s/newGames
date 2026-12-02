@@ -3,16 +3,16 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node, view } from 'cc';
-import { ClawGame, CONFIG, LEVELS, PROP_IDS, BOOST_IDS } from '../core/game-core';
-import type { KVStorage } from '../core/game-core';
+import { ClawGame, CONFIG, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
+import type { KVStorage, SceneName } from '../core/game-core';
+import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId } from '../core/ranking';
 import { Art } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
-  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, MAP_H,
+  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL,
 } from './renderer';
-import { ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY, hex, PAL } from './theme';
@@ -67,9 +67,16 @@ interface BootUI {
 export class GameView extends Component {
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
+  private ranking: LocalSimRankingProvider | null = null;
+  private friendHost: LocalFriendBoardHost | null = null;
   private audio?: WeChatPlayback;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
+  /** 排行榜列表纵向轻滑状态 */
+  private rankDrag: { touchId: number; startX: number; startY: number; lastY: number; moved: boolean } | null = null;
+  private lastSyncedWinDelta: ClawGame['lastWinDelta'] = null;
+  private lastSceneForLayout: SceneName = 'menu';
+  private lastUnlockForLayout = 1;
 
   async start(): Promise<void> {
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
@@ -98,11 +105,19 @@ export class GameView extends Component {
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
       const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
-      renderer = new Renderer(ctx, game, storage, this.audio, isWeChat);
-      renderer.garden.onPlay = () => this.enterLevel(Math.min(game.unlock, LEVELS.length) - 1);
+      const ranking = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
+      const friendHost = new LocalFriendBoardHost(storage);
+      renderer = new Renderer(ctx, game, storage, this.audio, isWeChat, ranking, friendHost);
+      renderer.garden.onPlay = () => this.enterLevel(Math.max(0, game.unlock - 1));
       this.game = game;
       this.renderer = renderer;
+      this.ranking = ranking;
+      this.friendHost = friendHost;
+      this.lastUnlockForLayout = game.unlock;
+      this.lastSceneForLayout = game.scene;
       this.resizeMap();
+      const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+      void friendHost.submitFriendProgress(game.unlock, totalStars).then(() => renderer?.rank.refresh());
       view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
@@ -169,8 +184,10 @@ export class GameView extends Component {
       this.mapDrag = null;
       this.renderer.endMapDrag();
     }
+    this.rankDrag = null;
+    this.lastUnlockForLayout = this.game?.unlock ?? this.lastUnlockForLayout;
     this.renderer.setMapLayout(createMapLayout(
-      DESIGN_H, MAP_H, screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom,
+      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom,
     ));
   }
 
@@ -180,6 +197,7 @@ export class GameView extends Component {
       this.mapDrag = null;
       this.renderer?.endMapDrag();
     }
+    this.rankDrag = null;
     this.renderer?.garden.touchCancel();
     this.game?.pause();
     this.renderer?.sfx.suspend();
@@ -191,6 +209,25 @@ export class GameView extends Component {
     this.renderer?.invalidate();
   }
 
+  private syncWinRanking(delta: NonNullable<ClawGame['lastWinDelta']>): void {
+    const { game, renderer, ranking, friendHost } = this;
+    if (!game || !renderer) return;
+    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+    const tasks: Promise<void>[] = [];
+    if (friendHost) {
+      tasks.push(friendHost.submitFriendProgress(game.unlock, totalStars));
+    }
+    if (ranking) {
+      if (delta.daily) {
+        tasks.push(ranking.submitDailyScore(delta.day, delta.score, delta.subScore, delta.subScoreType, delta.noProp));
+      }
+      if (delta.weeklyDelta > 0 && game.unlock >= 11) {
+        tasks.push(ranking.addWeeklyPoints(isoWeekId(delta.day), delta.weeklyDelta, delta.daily ? 'daily' : 'level'));
+      }
+    }
+    void Promise.all(tasks).then(() => renderer.rank.refresh());
+  }
+
   update(dt: number): void {
     const { game, renderer } = this;
     if (!game || !renderer) return;
@@ -198,6 +235,15 @@ export class GameView extends Component {
     const logicDt = game.hitStop > 0 ? raw * 0.08 : raw;
     game.hitStop = Math.max(0, game.hitStop - raw);
     game.update(logicDt);
+    if (game.scene === 'win' && game.lastWinDelta && game.lastWinDelta !== this.lastSyncedWinDelta) {
+      this.lastSyncedWinDelta = game.lastWinDelta;
+      this.syncWinRanking(game.lastWinDelta);
+      this.resizeMap();
+    }
+    if (game.scene === 'levels' && (this.lastSceneForLayout !== 'levels' || game.unlock !== this.lastUnlockForLayout)) {
+      this.resizeMap();
+    }
+    this.lastSceneForLayout = game.scene;
     renderer.update(raw, logicDt);
     renderer.renderIfNeeded();
     const frameRate = renderer.isIdle ? 30 : 60;
@@ -230,13 +276,21 @@ export class GameView extends Component {
     else this.startLevel(idx);
   }
 
-  /** 手指拖动：乐园里拖团子；选关地图跟手滚动并记录速度（按 touchId 过滤防多指串扰） */
+  /** 手指拖动：乐园里拖团子；排行榜滚动列表；选关地图跟手滚动并记录速度（按 touchId 过滤防多指串扰） */
   private onTouchMove(e: EventTouch): void {
-    const { mapDrag: d, renderer, game } = this;
-    const tid = e.getID();
+    const { mapDrag: d, rankDrag: rd, renderer, game } = this;
+    const tid = e.getID() ?? 0;
     if (game?.scene === 'garden' && renderer) {
       const loc = e.getUILocation();
       renderer.garden.touchMove(loc.x, DESIGN_H - loc.y, tid);
+      return;
+    }
+    if (game?.scene === 'rank' && renderer && rd && rd.touchId === tid) {
+      const loc = e.getUILocation();
+      const x = loc.x, y = DESIGN_H - loc.y;
+      if (!rd.moved && Math.hypot(x - rd.startX, y - rd.startY) > DRAG_SLOP) rd.moved = true;
+      if (rd.moved) renderer.rank.onDrag(y - rd.lastY);
+      rd.lastY = y;
       return;
     }
     if (!d || d.touchId !== tid || !renderer || game?.scene !== 'levels') return;
@@ -254,9 +308,13 @@ export class GameView extends Component {
 
   /** 触摸被系统打断（来电/手势返回）：只取消拖拽，不触发点击或合成 */
   private onTouchCancel(e: EventTouch): void {
-    const tid = e.getID();
+    const tid = e.getID() ?? 0;
     if (this.game?.scene === 'garden' && this.renderer) {
       this.renderer.garden.touchCancel(tid);
+      return;
+    }
+    if (this.rankDrag && this.rankDrag.touchId === tid) {
+      this.rankDrag = null;
       return;
     }
     if (this.mapDrag && this.mapDrag.touchId === tid) {
@@ -267,10 +325,19 @@ export class GameView extends Component {
 
   /** 手指抬起：拖过就交给惯性滑动；没拖动（且不是按停）就当作点了一下地图上的关卡 */
   private onTouchEnd(e: EventTouch): void {
-    const { mapDrag: d, renderer, game } = this;
-    const tid = e.getID();
+    const { mapDrag: d, rankDrag: rd, renderer, game } = this;
+    const tid = e.getID() ?? 0;
     if (game?.scene === 'garden' && renderer) {
       renderer.garden.touchEnd(tid);
+      return;
+    }
+    if (game?.scene === 'rank' && renderer && rd && rd.touchId === tid) {
+      const moved = rd.moved;
+      this.rankDrag = null;
+      if (!moved) {
+        const loc = e.getUILocation();
+        renderer.rank.onTap(loc.x, DESIGN_H - loc.y);
+      }
       return;
     }
     if (!d || d.touchId !== tid || !renderer || !game) return;
@@ -287,10 +354,7 @@ export class GameView extends Component {
   private tapMapLevel(x: number, y: number): void {
     const { game, renderer } = this;
     if (!game || !renderer || !renderer.isMapPoint(x, y)) return;
-    const idx = LEVELS.findIndex((_, i) => {
-      const n = renderer.nodeOnScreen(i);
-      return (x - n.x) ** 2 + (y - n.y) ** 2 < (n.r + 6) ** 2;
-    });
+    const idx = renderer.hitLevelAt(x, y);
     if (idx < 0) return;
     if (idx >= game.unlock) {
       renderer.onEvent({ type: 'toast', text: `通关第 ${idx} 关后解锁` });
@@ -333,6 +397,12 @@ export class GameView extends Component {
           game.goGarden();
           break;
         }
+        // 右上角常驻奖杯排行圆章（优先于拖动地图）
+        if (hitBtn('rankBtn', mapControls.rank)) {
+          game.goRank('friends');
+          void renderer.rank.refresh();
+          break;
+        }
         // 浮在地图上的「回到当前关」按钮优先
         if (renderer.showMapCurBtn && hitBtn('mapCur', mapControls.current)) {
           renderer.focusCurrent();
@@ -341,7 +411,7 @@ export class GameView extends Component {
         // 地图区域（顶栏以下、底部按钮以上）：先记下按下位置，抬手时再判断是拖动还是点关卡
         if (renderer.isMapPoint(x, y)) {
           const caught = renderer.beginMapDrag();
-          this.mapDrag = { touchId: e.getID(), y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
+          this.mapDrag = { touchId: e.getID() ?? 0, y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
           break;
         }
         const tabIdx = mapControls.tabs.findIndex(b => hitRect(x, y, b));
@@ -354,12 +424,13 @@ export class GameView extends Component {
           else if (key === 'piggy') game.goPiggy();
           else game.goSign();
         } else if (hitBtn('hubPlay', mapControls.play)) {
-          this.enterLevel(Math.min(game.unlock, LEVELS.length) - 1);
+          this.enterLevel(Math.max(0, game.unlock - 1));
         } else if (hitRect(x, y, mapControls.daily)) {
-          // 每日挑战第 9 关解锁后才开放
+          // 每日挑战第 9 关解锁后才开放，点进排行榜 Tab 2 预览今日挑战与领奖
           if (game.unlock >= 9) {
             hitBtn('hubDaily', mapControls.daily);
-            this.startDaily();
+            game.goRank('daily');
+            void renderer.rank.refresh();
           } else {
             const b = mapControls.daily;
             renderer.pressBtn('hubDaily', b.x + b.w / 2, b.y + b.h / 2, true);
@@ -371,6 +442,13 @@ export class GameView extends Component {
         }
         break;
       }
+      case 'rank':
+        if (renderer.rank.isListPoint(x, y)) {
+          this.rankDrag = { touchId: e.getID() ?? 0, startX: x, startY: y, lastY: y, moved: false };
+        } else {
+          renderer.rank.onTap(x, y);
+        }
+        break;
       case 'prep': {
         const boostIdx = BOOST_IDS.findIndex((_, i) => hitRect(x, y, PREP_BOOST(i)));
         if (boostIdx >= 0) {
@@ -395,7 +473,7 @@ export class GameView extends Component {
         }
         break;
       case 'garden':
-        renderer.garden.touchStart(x, y, e.getID());
+        renderer.garden.touchStart(x, y, e.getID() ?? 0);
         break;
       case 'sign':
         if (game.canSign && hitBtn('signClaim', BTN.signClaim, true)) game.claimSign();
