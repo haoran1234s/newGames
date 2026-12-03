@@ -61,6 +61,14 @@ export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
 export const RANK_RETRY_BTN: RankRect = { x: 88, y: 384, w: 199, h: 46 };
 
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
+interface RankRowStyle {
+  height: number; step: number; radius: number; outline: number;
+  rankX: number; avatarX: number; avatarRadius: number; blinkStep: number;
+  daily?: boolean; promoGap?: number;
+}
+const FRIEND_ROWS: RankRowStyle = { height: 52, step: 58, radius: 14, outline: 2.2, rankX: 22, avatarX: 56, avatarRadius: 15, blinkStep: 0.6 };
+const DAILY_ROWS: RankRowStyle = { height: 42, step: 47, radius: 12, outline: 2, rankX: 20, avatarX: 46, avatarRadius: 12, blinkStep: 0.4, daily: true };
+const WEEKLY_ROWS: RankRowStyle = { height: 34, step: 38, radius: 11, outline: 2, rankX: 20, avatarX: 46, avatarRadius: 10, blinkStep: 0.35, promoGap: 20 };
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 const textW = (s: string, size: number) =>
@@ -565,36 +573,15 @@ export class RankView {
       return;
     }
 
-    const rowH = 52;
-    const step = 58;
-    this.maxScroll = Math.max(0, entries.length * step + 4 - FRIEND_TAB_RECT.h);
-    this.scroll = clamp(this.scroll, 0, this.maxScroll);
-
     ctx.pushClip(FRIEND_TAB_RECT.x, FRIEND_TAB_RECT.y, FRIEND_TAB_RECT.w, FRIEND_TAB_RECT.h);
-    entries.forEach((entry, i) => {
-      const ry = FRIEND_TAB_RECT.y + 4 + i * step - this.scroll;
-      if (ry + rowH < FRIEND_TAB_RECT.y || ry > FRIEND_TAB_RECT.y + FRIEND_TAB_RECT.h) return;
-      const rx = FRIEND_TAB_RECT.x + 2;
-      const rw = FRIEND_TAB_RECT.w - 4;
-      kit.card(rx, ry, rw, rowH, 14, entry.isSelf ? PAL.butter : PAL.paper, 2);
-      if (entry.isSelf) {
-        ctx.roundRect(rx, ry, rw, rowH, 14);
-        ctx.lineWidth = 2.2;
-        ctx.strokeStyle = PAL.coral;
-        ctx.stroke();
-      }
-      this.drawRankNum(rx + 22, ry + rowH / 2, i + 1);
-      ctx.save();
-      ctx.translate(rx + 56, ry + rowH / 2);
-      kit.drawDoll({ typeId: entry.avatarDoll, r: 15, blink: this.t + i * 0.6 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
-      ctx.restore();
-      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 82, ry + rowH / 2, {
+    this.drawListRows(entries, FRIEND_TAB_RECT, FRIEND_ROWS, (entry, rx, ry, rw) => {
+      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 82, ry + FRIEND_ROWS.height / 2, {
         size: 13.5,
         weight: 800,
         align: 'left',
         color: PAL.ink,
       });
-      kit.label(`第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`, rx + rw - 14, ry + rowH / 2, {
+      kit.label(`第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`, rx + rw - 14, ry + FRIEND_ROWS.height / 2, {
         size: 12,
         weight: 800,
         align: 'right',
@@ -604,6 +591,56 @@ export class RankView {
     this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
     kit.label('好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+  }
+
+  private drawListRows(
+    entries: readonly RankEntry[], rect: RankRect, style: RankRowStyle,
+    drawText: (entry: RankEntry, x: number, y: number, w: number) => void,
+  ): void {
+    const { ctx, kit } = this;
+    const { height, step, radius, outline, rankX, avatarX, avatarRadius, blinkStep, daily, promoGap } = style;
+    const gap = entries.length > 8 ? promoGap ?? 0 : 0;
+    const x = rect.x + 2, w = rect.w - 4;
+    this.maxScroll = Math.max(0, entries.length * step + gap + 4 - rect.h);
+    this.scroll = clamp(this.scroll, 0, this.maxScroll);
+
+    const rowY = (i: number) => rect.y + 4 + i * step + (i >= 8 ? gap : 0) - this.scroll;
+    const forEachVisible = (draw: (entry: RankEntry, i: number, y: number, cy: number) => void) => {
+      entries.forEach((entry, i) => {
+        const y = rowY(i);
+        if (y + height >= rect.y && y <= rect.y + rect.h) draw(entry, i, y, y + height / 2);
+      });
+    };
+
+    forEachVisible((entry, i, y, cy) => {
+      kit.card(x, y, w, height, radius, entry.isSelf ? PAL.butter : PAL.paper, 2);
+      if (entry.isSelf) {
+        ctx.roundRect(x, y, w, height, radius);
+        ctx.lineWidth = outline;
+        ctx.strokeStyle = PAL.coral;
+        ctx.stroke();
+      }
+      this.drawRankBadge(x + rankX, cy, i + 1, promoGap !== undefined && i < 8);
+      if (daily && entry.noProp) {
+        kit.starPath(x + 72, y + 31, 5.2);
+        kit.fillStroke(PAL.gold, 1.2);
+      }
+    });
+    forEachVisible((entry, i, _y, cy) => {
+      ctx.save();
+      ctx.translate(x + avatarX, cy);
+      kit.drawDoll({ typeId: entry.avatarDoll, r: avatarRadius, blink: this.t + i * blinkStep }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      ctx.restore();
+    });
+    forEachVisible((entry, i, y, cy) => {
+      const promoted = promoGap !== undefined && i < 8;
+      kit.label(String(i + 1), x + rankX, cy + 0.5, {
+        size: promoted && i >= 3 ? 10.5 : 11.5,
+        weight: 800,
+        color: i < 3 || promoted ? PAL.btnInk : PAL.ink2,
+      });
+      drawText(entry, x, y, w);
+    });
   }
 
   /** 列表底部柔和纸面渐隐，避免最后一行在裁剪边缘生硬截断 */
@@ -687,29 +724,8 @@ export class RankView {
     const retryRect = this.retryBannerRect();
     if (retryRect) this.drawRetryControl(retryRect, true);
 
-    const rowH = 42;
-    const step = 47;
-    this.maxScroll = Math.max(0, entries.length * step + 4 - listRect.h);
-    this.scroll = clamp(this.scroll, 0, this.maxScroll);
-
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
-    entries.forEach((entry, i) => {
-      const ry = listRect.y + 4 + i * step - this.scroll;
-      if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
-      const rx = listRect.x + 2;
-      const rw = listRect.w - 4;
-      kit.card(rx, ry, rw, rowH, 12, entry.isSelf ? PAL.butter : PAL.paper, 2);
-      if (entry.isSelf) {
-        ctx.roundRect(rx, ry, rw, rowH, 12);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = PAL.coral;
-        ctx.stroke();
-      }
-      this.drawRankNum(rx + 20, ry + rowH / 2, i + 1);
-      ctx.save();
-      ctx.translate(rx + 46, ry + rowH / 2);
-      kit.drawDoll({ typeId: entry.avatarDoll, r: 12, blink: this.t + i * 0.4 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
-      ctx.restore();
+    this.drawListRows(entries, listRect, DAILY_ROWS, (entry, rx, ry, rw) => {
       kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 66, ry + (entry.noProp ? 14 : 21), {
         size: 12.5,
         weight: 800,
@@ -717,8 +733,6 @@ export class RankView {
         color: PAL.ink,
       });
       if (entry.noProp) {
-        kit.starPath(rx + 72, ry + 31, 5.2);
-        kit.fillStroke(PAL.gold, 1.2);
         kit.label('纯手打', rx + 81, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
       }
       kit.label(`${entry.score} 分`, rx + rw - 12, ry + 14, {
@@ -849,37 +863,15 @@ export class RankView {
 
     // 30 人小组列表（第 8 名下方画晋级虚线，默认首屏即可完整看到前 8 名与晋级线）
     const listRect = this.listRect()!;
-    const rowH = 34;
-    const step = 38;
-    const promoGap = state.entries.length > 8 ? 20 : 0;
-    this.maxScroll = Math.max(0, state.entries.length * step + promoGap + 4 - listRect.h);
-    this.scroll = clamp(this.scroll, 0, this.maxScroll);
-
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
-    state.entries.forEach((entry, i) => {
-      const ry = listRect.y + 4 + i * step + (i >= 8 ? promoGap : 0) - this.scroll;
-      if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
-      const rx = listRect.x + 2;
-      const rw = listRect.w - 4;
-      kit.card(rx, ry, rw, rowH, 11, entry.isSelf ? PAL.butter : PAL.paper, 2);
-      if (entry.isSelf) {
-        ctx.roundRect(rx, ry, rw, rowH, 11);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = PAL.coral;
-        ctx.stroke();
-      }
-      this.drawRankNum(rx + 20, ry + rowH / 2, i + 1, i < 8);
-      ctx.save();
-      ctx.translate(rx + 46, ry + rowH / 2);
-      kit.drawDoll({ typeId: entry.avatarDoll, r: 10, blink: this.t + i * 0.35 }, entry.isSelf ? 'happy' : 'normal', 'dolls');
-      ctx.restore();
-      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 65, ry + rowH / 2, {
+    this.drawListRows(state.entries, listRect, WEEKLY_ROWS, (entry, rx, ry, rw) => {
+      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 65, ry + WEEKLY_ROWS.height / 2, {
         size: 12,
         weight: 800,
         align: 'left',
         color: PAL.ink,
       });
-      kit.label(`${entry.score} 分`, rx + rw - 14, ry + rowH / 2, {
+      kit.label(`${entry.score} 分`, rx + rw - 14, ry + WEEKLY_ROWS.height / 2, {
         size: 12,
         weight: 800,
         align: 'right',
@@ -888,7 +880,7 @@ export class RankView {
     });
 
     if (state.entries.length > 8) {
-      const promoY = listRect.y + 4 + 8 * step + 8 - this.scroll;
+      const promoY = listRect.y + 4 + 8 * WEEKLY_ROWS.step + 8 - this.scroll;
       if (promoY >= listRect.y - 12 && promoY <= listRect.y + listRect.h + 12) {
         ctx.save();
         ctx.beginPath();
@@ -953,21 +945,17 @@ export class RankView {
     });
   }
 
-  private drawRankNum(cx: number, cy: number, rank: number, promoteZone = false): void {
+  private drawRankBadge(cx: number, cy: number, rank: number, promoteZone: boolean): void {
     const { ctx, kit } = this;
     if (rank <= 3) {
       const bg = rank === 1 ? PAL.gold : rank === 2 ? '#E4E8EE' : PAL.honey;
       ctx.beginPath();
       ctx.arc(cx, cy, 11, 0, 7);
       kit.fillStroke(bg, 1.4);
-      kit.label(String(rank), cx, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
     } else if (promoteZone) {
       ctx.beginPath();
       ctx.arc(cx, cy, 10, 0, 7);
       kit.fillStroke(PAL.mint, 1.2);
-      kit.label(String(rank), cx, cy + 0.5, { size: 10.5, weight: 800, color: PAL.btnInk });
-    } else {
-      kit.label(String(rank), cx, cy + 0.5, { size: 11.5, weight: 800, color: PAL.ink2 });
     }
   }
 

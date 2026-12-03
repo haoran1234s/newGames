@@ -113,6 +113,21 @@ class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
 
+test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '4');
+  const { game, renderer } = makeRenderer(storage);
+  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
+  game.goLevels();
+  renderer.focusLevel(3);
+  const label = t.mock.method(renderer, 'label');
+  renderer.render();
+  const bubble = label.mock.calls.find(call => call.arguments[0] === '冲鸭！');
+  assert.ok(bubble, 'the mascot should still be displayed');
+  const locked = renderer.nodeOnScreen(4);
+  assert.ok(bubble.arguments[1] - 34 > locked.x + locked.r, 'the full callout clears the locked badge');
+});
+
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '4');
@@ -624,6 +639,34 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   await p2.renderer.rank.refresh();
   assert.doesNotThrow(() => p2.renderer.render());
   assert.equal(report.mock.callCount(), 0);
+});
+
+test('rank lists batch row cards, avatars, and rank labels within the clip', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '20');
+  const { game, renderer } = makeRenderer(storage, { today: () => '2026-12-02' });
+  const order: string[] = [];
+  const card = renderer.card.bind(renderer);
+  const label = renderer.label.bind(renderer);
+  t.mock.method(renderer, 'card', (...args: Parameters<typeof card>) => {
+    if (args[0] === 30 && (args[3] === 52 || args[3] === 42 || args[3] === 34)) order.push('card');
+    card(...args);
+  });
+  t.mock.method(renderer, 'drawDoll', () => order.push('avatar'));
+  t.mock.method(renderer, 'label', (...args: Parameters<typeof label>) => {
+    if (/^[1-9]\d*$/.test(args[0]) && [50, 52].includes(args[1])) order.push('rank');
+    label(...args);
+  });
+
+  for (const tab of ['friends', 'daily', 'weekly'] as const) {
+    game.goRank(tab);
+    await renderer.rank.refresh();
+    order.length = 0;
+    renderer.rank.render();
+    const rows = order.filter(layer => layer === 'card').length;
+    assert.ok(rows > 1, tab);
+    assert.deepEqual(order, ['card', 'avatar', 'rank'].flatMap(layer => Array(rows).fill(layer)), tab);
+  }
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

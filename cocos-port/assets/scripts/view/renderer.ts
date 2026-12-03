@@ -25,7 +25,7 @@ import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
 import {
   CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
-  visibleChaptersForUnlock, mapHeightForChapters, createMapLayout,
+  visibleChaptersForUnlock, mapHeightForChapters, createMapLayout, placeMapMascot,
 } from './map-layout';
 export { CHAPTER_SIZE, MAP_H };
 
@@ -4317,9 +4317,22 @@ export class Renderer implements GardenKit, RankKit {
       }
     }
     const cur = mapNodeAt(curIdx, mapH);
-    /** 吉祥物轻轻上下浮动 */
-    const curY = cur.y - S + (REDUCED ? 0 : Math.sin(t * 2.4) * 3);
-    const showMascot = near(cur.y, 160);
+    const mascot = near(cur.y, 160) ? placeMapMascot(cur.x, cur.y, cur.r, W, [
+      ...[curIdx - 1, curIdx + 1].filter(i => i >= 0 && i < visCh * CHAPTER_SIZE).map(i => {
+        const { x, y, r } = mapNodeAt(i, mapH);
+        const lv = getLevelDef(i);
+        const halfW = Math.max(r + 2, textW(goalText(lv), 10.5) / 2 + 3) * 1.2;
+        return { left: x - halfW, right: x + halfW, top: y - (r + (lv.kind === 'boss' ? 14 : 3)) * 1.2, bottom: y + (r + 35) * 1.2 };
+      }),
+      ...[curCh - 1, curCh].filter(ch => ch >= 0).map(ch => {
+        const y = chapterBannerYAt(ch, mapH);
+        return { left: W / 2 - 130, right: W / 2 + 130, top: y - 40, bottom: y + 49 };
+      }),
+    ]) : null;
+    const mascotX = mascot?.x ?? cur.x;
+    const mascotY = (mascot?.y ?? cur.y) - S;
+    const mascotBob = REDUCED ? 0 : Math.sin(t * 2.4) * 3;
+    const mascotBubbleY = mascotY + mascotBob - 44;
 
     ctx.pushClip(0, viewTop, W, footerTop - viewTop);
     // 1) 地图矢量层
@@ -4396,28 +4409,15 @@ export class Renderer implements GardenKit, RankKit {
         ctx.lineWidth = 1.4; ctx.strokeStyle = k < n.star ? PAL.line : 'rgba(107,74,58,0.35)'; ctx.stroke();
       });
     }));
-    // 当前关头顶吉祥物的脚下投影与气泡（气泡放在团子正上方，避免压到下一段小路的圆钮）
-    // 若当前关紧贴章节横幅下方，将「冲鸭！」气泡放到吉祥物侧边，避免遮挡章节规则胶囊
-    const mascotSide = showMascot && chapters.some(({ y }) => curY - cur.r - 84 < y + 48 && curY - cur.r - 55 > y - 28);
-    const mascotDir = cur.x >= W / 2 ? -1 : 1;
-    const mascotBubbleX = mascotSide ? cur.x + mascotDir * 56 : cur.x;
-    const mascotBubbleY = mascotSide ? curY - cur.r - 28 : curY - cur.r - 72;
-    if (showMascot) {
-      ctx.beginPath(); ctx.ellipse(cur.x, cur.y - S - cur.r - 8, 14, 3.5, 0, 0, 7);
+    if (mascot) {
+      ctx.beginPath(); ctx.ellipse(mascotX, mascotY + 20, 14, 3.5, 0, 0, 7);
       ctx.fillStyle = 'rgba(107,74,58,0.16)'; ctx.fill();
-      ctx.roundRect(mascotBubbleX - 32, mascotBubbleY - 12, 64, 24, 12);
+      ctx.roundRect(mascotX - 32, mascotBubbleY - 12, 64, 24, 12);
       this.fillStroke(PAL.paper, 1.8);
       ctx.beginPath();
-      if (mascotSide) {
-        const edgeX = mascotBubbleX - mascotDir * 31;
-        ctx.moveTo(edgeX, mascotBubbleY - 4.5);
-        ctx.lineTo(edgeX - mascotDir * 7, mascotBubbleY);
-        ctx.lineTo(edgeX, mascotBubbleY + 4.5);
-      } else {
-        ctx.moveTo(cur.x - 5, curY - cur.r - 61);
-        ctx.lineTo(cur.x, curY - cur.r - 55);
-        ctx.lineTo(cur.x + 5, curY - cur.r - 61);
-      }
+      ctx.moveTo(mascotX - 5, mascotBubbleY + 11);
+      ctx.lineTo(mascotX, mascotBubbleY + 17);
+      ctx.lineTo(mascotX + 5, mascotBubbleY + 11);
       ctx.closePath();
       ctx.fillStyle = PAL.paper; ctx.fill();
     }
@@ -4430,9 +4430,9 @@ export class Renderer implements GardenKit, RankKit {
       ctx.sprite(`dolls/${c.mascot}-happy`, { scale: 15 / REF_R });
       ctx.restore();
     });
-    if (showMascot) {
+    if (mascot) {
       ctx.save();
-      ctx.translate(cur.x, curY - cur.r - 28);
+      ctx.translate(mascotX, mascotY + mascotBob);
       ctx.sprite(`dolls/${CHAPTERS[curCh % CHAPTERS.length].mascot}-happy`, { scale: 18 / REF_R });
       ctx.restore();
     }
@@ -4459,7 +4459,7 @@ export class Renderer implements GardenKit, RankKit {
       if (n.unlocked && badge) this.label(badge, r * 0.74, -r * 0.74 + 0.5, { size: 10, weight: 800, color: PAL.btnInk });
       this.label(goalText(n.lv), 0, r + 27, { size: 10.5, weight: 700, color: n.unlocked ? PAL.ink : PAL.ink2 });
     }));
-    if (showMascot) this.label('冲鸭！', mascotBubbleX, mascotBubbleY, { size: 12, weight: 800 });
+    if (mascot) this.label('冲鸭！', mascotX, mascotBubbleY, { size: 12, weight: 800 });
 
     // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
     const fogBottom = chapterBannerYAt(curCh, mapH) - 50 - S;
