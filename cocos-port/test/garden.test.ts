@@ -336,6 +336,18 @@ test('订单持久化，匹配团子交付后按设施、园区、金币顺序�
   assert.equal(reopened.coins, coins + GARDEN.orderCoins);
 });
 
+test('乐园订单过滤每日挑战独有款，并替换旧存档里困住玩家的订单', () => {
+  for (const order of [undefined, { id: 'avocado', tier: 2 }]) {
+    const { g, storage } = makeGame();
+    setGarden(storage, [d('cat', 2), d('avocado', 2)], [], { best: { cat: 2, avocado: 3 }, ordersDone: 1, order });
+    g.goGarden();
+    assert.deepEqual(g.gardenOrder, { id: 'cat', tier: 2, reward: { kind: 'zone', zone: 'dessert' } });
+    assert.equal(g.gardenDeliverOrder(1), null);
+    assert.deepEqual(g.gardenDeliverOrder(0), { kind: 'zone', zone: 'dessert' });
+    assert.equal(g.gardenOrder.id, 'cat');
+  }
+});
+
 test('入住不损失在工坊时已产的金币，之后两处都产且保留 8 小时上限', () => {
   const { g, storage, clock } = makeGame();
   setGarden(storage, [d('cat', 2), d('cat')], [d('bear', 4)]);

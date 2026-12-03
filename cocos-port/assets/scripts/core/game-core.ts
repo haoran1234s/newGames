@@ -832,7 +832,7 @@ export const newDollsOf = (idx: number): DollId[] => {
  * 具体是哪几款、每款几组每局随机；每款数量恒为 3 的倍数。
  * roster 限定可选的团子（本章名单），prefer 里的款优先入选（章节头两关让新团子先露面）。
  */
-export function rollDolls(tpl: DollSet, rng: Rng, roster: DollId[] = DOLL_IDS, prefer: DollId[] = []): DollSet {
+function dollRolls(tpl: DollSet, roster: DollId[], prefer: DollId[]) {
   // 每个稀有度要几款、几组，以及本章名单里这个稀有度的候选
   const tiers = RARITIES.map(rarity => {
     const tier = DOLL_IDS.filter(id => ITEMS[id].rarity === rarity);
@@ -851,7 +851,11 @@ export function rollDolls(tpl: DollSet, rng: Rng, roster: DollId[] = DOLL_IDS, p
   const apart = scored.filter(s => s.d >= Math.min(COLOR_DIFF_MIN, best - 1e-6));
   // 2) 在不撞色的前提下，优先款（本章新团子）放得越多越好，再从中随机挑一组
   const most = Math.max(...apart.map(s => s.p));
-  const good = apart.filter(s => s.p === most);
+  return { tiers, good: apart.filter(s => s.p === most) };
+}
+
+export function rollDolls(tpl: DollSet, rng: Rng, roster: DollId[] = DOLL_IDS, prefer: DollId[] = []): DollSet {
+  const { tiers, good } = dollRolls(tpl, roster, prefer);
   const chosen = good[Math.floor(rng() * good.length)].c;
   return tiers.reduce<DollSet>((out, { kinds, groups }, ti) => {
     // 每款先给 1 组，余下的逐组随机分给还没到上限的款
@@ -2125,9 +2129,22 @@ export class ClawGame {
     return id;
   }
 
-  private makeGardenOrder(rec: GardenRec): NonNullable<GardenRec['order']> {
-    const known = DOLL_IDS.filter(id => (rec.best[id] ?? 0) >= 1);
-    const id = known.length > 0 ? known[rec.ordersDone % known.length] : GARDEN.gift.id;
+  private campaignDolls(): Set<DollId> {
+    const catchable = new Set<DollId>();
+    const unlocked = Math.min(this.unlock, INITIAL_LEVEL_COUNT + CHAPTER_LEVELS * CHAPTER_ROSTERS.length);
+    for (let idx = 0; idx < unlocked; idx++) {
+      const fresh = idx % CHAPTER_LEVELS < 2 ? newDollsOf(idx) : [];
+      const { good } = dollRolls(getLevelDef(idx).dolls, rosterOf(idx), fresh);
+      for (const roll of good) for (const ids of roll.c) for (const id of ids) catchable.add(id);
+      if (catchable.size === DOLL_IDS.length) break;
+    }
+    return catchable;
+  }
+
+  private makeGardenOrder(rec: GardenRec, catchable = this.campaignDolls()): NonNullable<GardenRec['order']> {
+    const known = DOLL_IDS.filter(id => catchable.has(id) && (rec.best[id] ?? 0) >= 1);
+    const id = known.length > 0 ? known[rec.ordersDone % known.length] :
+      catchable.has(GARDEN.gift.id) ? GARDEN.gift.id : catchable.values().next().value ?? GARDEN.gift.id;
     return { id, tier: (rec.best[id] ?? 0) >= 3 && rec.ordersDone > 0 ? 3 : 2 };
   }
 
@@ -2269,7 +2286,9 @@ export class ClawGame {
   goGarden(): void {
     const rec = this.settled(this.garden);
     const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (): GardenDoll => ({ id: GARDEN.gift.id, tier: 1 }));
-    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true, order: rec.order ?? this.makeGardenOrder(rec) };
+    const catchable = this.campaignDolls();
+    const order = rec.order && catchable.has(rec.order.id) ? rec.order : this.makeGardenOrder(rec, catchable);
+    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true, order };
     this.setScene('garden');
   }
 
