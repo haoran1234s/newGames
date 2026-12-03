@@ -530,18 +530,24 @@ export class GardenView {
     const { slots, open, basket } = game.gardenBoard;
     const order = game.gardenOrder, dragged = this.drag && slots[this.drag.from];
     const over = this.drag?.moved ? cellAt(this.drag.x, this.drag.y) : -1;
-    kit.card(12, 400, 351, 205, 15, '#F9EBD7', 2);
-    kit.card(ORDER_ROW.x, ORDER_ROW.y, ORDER_ROW.w, ORDER_ROW.h, 9, PAL.paper, 1);
-    for (let i = 0; i < slots.length; i++) {
-      const p = slotCenter(i), d = slots[i];
+    const cells = slots.map((d, i) => {
+      if (!open[i]) return 'locked';
       const matching = this.drag?.moved && d && dragged && d.id === dragged.id && d.tier === dragged.tier && d.tier < GARDEN_MAX_TIER;
-      this.shapeRect(p.x - CELL_W / 2 + 1.5, p.y - CELL_H / 2 + 0.5, CELL_W - 3, CELL_H - 3, 4,
-        !open[i] ? '#D6E6C0' : matching || over === i ? PAL.blush : PAL.paper, 0.85);
-      if (!open[i]) {
-        this.lock(p.x + 4, p.y - 1);
-        this.tuft(p.x - 11, p.y + 7);
+      return matching || over === i ? 'target' : 'open';
+    });
+    ctx.drawStaticGraphics('garden-board:' + cells.join(','), () => {
+      kit.card(12, 400, 351, 205, 15, '#F9EBD7', 2);
+      kit.card(ORDER_ROW.x, ORDER_ROW.y, ORDER_ROW.w, ORDER_ROW.h, 9, PAL.paper, 1);
+      for (let i = 0; i < cells.length; i++) {
+        const p = slotCenter(i), cell = cells[i];
+        this.shapeRect(p.x - CELL_W / 2 + 1.5, p.y - CELL_H / 2 + 0.5, CELL_W - 3, CELL_H - 3, 4,
+          cell === 'locked' ? '#D6E6C0' : cell === 'target' ? PAL.blush : PAL.paper, 0.85);
+        if (cell === 'locked') {
+          this.lock(p.x + 4, p.y - 1);
+          this.tuft(p.x - 11, p.y + 7);
+        }
       }
-    }
+    });
     this.label('合成工坊', 23, 409, { size: 10, weight: 900, align: 'left' });
     this.label('草丛旁合成可开格', 350, 409, { size: 9, weight: 800, align: 'right' });
     this.pill({ x: 222, y: 419, w: 126, h: 19 }, (match ? '交付领：' : '奖励：') + this.rewardLabel(order.reward), match ? PAL.mint : PAL.cream, 9);
@@ -611,8 +617,8 @@ export class GardenView {
     for (let i = 0; i < TABS.length; i++) this.pill(TABS[i], TABS[i].label, i === active ? PAL.mint : PAL.paper);
   }
 
-  private drawIsland(workshopReady: boolean): void {
-    const { ctx, game, kit } = this;
+  private drawIslandTerrain(zones: readonly ReturnType<ClawGame['gardenZone']>[]): void {
+    const { ctx, kit } = this;
     kit.card(MAP.x, MAP.y, MAP.w, MAP.h, 19, '#D8EFEA', 3);
     for (let i = 0; i < 8; i++) {
       const x = i % 2 ? 340 : 31, y = 118 + i * 31;
@@ -641,8 +647,8 @@ export class GardenView {
     road('#C69F76', 14); road('#FCE7B8', 11);
     ctx.setLineDash([2, 5]); road('#9A7357', 1.25); ctx.setLineDash([]);
     for (const [x, y] of [[66, 171], [51, 244], [173, 204], [305, 183], [322, 268], [161, 342], [302, 353]]) this.tree(x, y, 0.68);
-    for (const id of GARDEN_ZONE_IDS) {
-      const r = ZONES[id], z = game.gardenZone(id), mid = r.x + r.w / 2;
+    for (const [index, id] of GARDEN_ZONE_IDS.entries()) {
+      const r = ZONES[id], z = zones[index], mid = r.x + r.w / 2;
       if (!z.open) {
         this.cloud(mid, r.y + 15);
         if (id === 'apartment') this.towerIcon(mid, r.y + 54, 0);
@@ -659,13 +665,20 @@ export class GardenView {
       }
     }
     this.building(105, 325, PAL.lavender, true);
-    for (const id of GARDEN_ZONE_IDS) {
-      const { residents, open } = game.gardenZone(id), r = ZONES[id];
+  }
+
+  private drawIsland(workshopReady: boolean): void {
+    const { ctx, game, kit } = this;
+    const zones = GARDEN_ZONE_IDS.map(id => game.gardenZone(id));
+    const terrainKey = zones.map(z => z.open ? z.floors + ':' + z.facilities.join(',') : '-').join('/');
+    ctx.drawStaticGraphics('garden-island:' + terrainKey, () => this.drawIslandTerrain(zones));
+    for (const [index, id] of GARDEN_ZONE_IDS.entries()) {
+      const { residents, open } = zones[index], r = ZONES[id];
       if (open) this.drawResidents(residents, r.x + 13, r.y + r.h - 27, r.w - 26, 5, 0.38);
     }
     this.flowers.forEach(f => this.drawFlower(f));
-    for (const id of GARDEN_ZONE_IDS) {
-      const r = ZONES[id], z = game.gardenZone(id), cfg = GARDEN.zones[id];
+    for (const [index, id] of GARDEN_ZONE_IDS.entries()) {
+      const r = ZONES[id], z = zones[index], cfg = GARDEN.zones[id];
       const text = !z.open ? '解锁' + cfg.name + ' · ' + cfg.cost + '金' : cfg.name + '  ' + (id === 'apartment' ? z.floors + '层' : z.residents.length + '/' + z.capacity);
       this.pill({ x: r.x, y: r.y + r.h - 20, w: r.w, h: 20 }, text, z.open ? r.color : PAL.paper, 9.5);
     }
@@ -804,21 +817,24 @@ export class GardenView {
     if (id === 'apartment') { this.drawApartment(z); return; }
     this.pill({ x: 216, y: 107, w: 133, h: 25 }, '园区 Lv.' + (1 + z.facilities.length), ZONES[id].color, 11);
     const { ctx } = this;
-    this.shapeRect(28, 142, 319, 8, 4, PAL.track, 1);
-    if (z.residents.length > 0) {
-      const width = Math.min(317, Math.max(4, 317 * z.residents.length / z.capacity));
-      ctx.roundRect(29, 143, width, 6, 3); ctx.fillStyle = PAL.mintDeep; ctx.fill();
-    }
     const patches = [[88, 282], [255, 258], [241, 354], [84, 354]];
-    this.tree(48, 260, 0.9); this.tree(325, 267, 0.9); this.tree(323, 357, 0.86);
-    ctx.beginPath(); ctx.moveTo(33, 379); ctx.bezierCurveTo(208, 415, 110, 238, 343, 219);
-    ctx.strokeStyle = PAL.honey; ctx.lineWidth = 17; ctx.stroke();
-    this.oval(84, 354, 53, 16, PAL.butter);
-    this.facility(id, -1, 84, 349, 0.85);
-    z.facilities.forEach((index, i) => {
-      const [x, y] = patches[i];
-      this.oval(x, y, 57, 17, ZONES[id].color);
-      this.facility(id, index, x, y - 1, 1.15);
+    const occupancy = z.residents.length / z.capacity;
+    ctx.drawStaticGraphics('garden-zone:' + id + ':' + occupancy + ':' + z.facilities.join(','), () => {
+      this.shapeRect(28, 142, 319, 8, 4, PAL.track, 1);
+      if (occupancy > 0) {
+        const width = Math.min(317, Math.max(4, 317 * occupancy));
+        ctx.roundRect(29, 143, width, 6, 3); ctx.fillStyle = PAL.mintDeep; ctx.fill();
+      }
+      this.tree(48, 260, 0.9); this.tree(325, 267, 0.9); this.tree(323, 357, 0.86);
+      ctx.beginPath(); ctx.moveTo(33, 379); ctx.bezierCurveTo(208, 415, 110, 238, 343, 219);
+      ctx.strokeStyle = PAL.honey; ctx.lineWidth = 17; ctx.stroke();
+      this.oval(84, 354, 53, 16, PAL.butter);
+      this.facility(id, -1, 84, 349, 0.85);
+      z.facilities.forEach((index, i) => {
+        const [x, y] = patches[i];
+        this.oval(x, y, 57, 17, ZONES[id].color);
+        this.facility(id, index, x, y - 1, 1.15);
+      });
     });
     this.drawResidents(z.residents, 41, 346, 84, GARDEN.baseCapacity, 0.47);
     let offset = GARDEN.baseCapacity;

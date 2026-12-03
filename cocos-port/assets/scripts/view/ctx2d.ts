@@ -133,6 +133,7 @@ export class Ctx2D {
   private parents: Node[] = [];
   /** 当前可继续追加矢量的 Graphics（被精灵/文字打断后需要新开一个） */
   private activeGfx: Graphics | null = null;
+  private readonly staticGeometry = new WeakMap<Graphics, string>();
 
   private gfxPool: Pool<Graphics>;
   private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
@@ -235,7 +236,11 @@ export class Ctx2D {
   /** 结束一帧：隐藏未用节点，按调用顺序排列兄弟节点 */
   end(): void {
     this.gfxPool.forUnused(g => {
-      if (g.node.active) { g.clear(); g.node.active = false; }
+      if (g.node.active) {
+        g.clear();
+        this.staticGeometry.delete(g);
+        g.node.active = false;
+      }
     });
     this.spritePool.forUnused(({ s }) => { s.node.active = false; });
     this.labelPool.forUnused(({ l }) => { l.node.active = false; });
@@ -451,15 +456,42 @@ export class Ctx2D {
   }
 
   /* ============================== 绘制 ============================== */
+  /** 缓存一段纯矢量绘制，不包含文字、精灵或遮罩。 */
+  drawStaticGraphics(key: string, draw: () => void): void {
+    const [a, b, c, d, x, y] = this.st.m;
+    if (a !== 1 || b || c || d !== 1 || x || y || this.st.alpha !== 1) {
+      this.save();
+      try { draw(); } finally { this.restore(); }
+      return;
+    }
+    const g = this.takeGraphics();
+    try {
+      if (this.staticGeometry.get(g) === key) return;
+      this.staticGeometry.delete(g);
+      g.clear();
+      this.activeGfx = g;
+      this.save();
+      try { draw(); } finally { this.restore(); }
+      this.staticGeometry.set(g, key);
+    } finally {
+      this.activeGfx = null;
+    }
+  }
+
+  private takeGraphics(): Graphics {
+    const g = this.gfxPool.take();
+    const ut = g.node.getComponent(UITransform) as UITransform;
+    if (ut.width !== this.W || ut.height !== this.H) ut.setContentSize(this.W, this.H);
+    this.attach(g.node);
+    return g;
+  }
+
   /** 取当前可追加的 Graphics；被精灵/文字打断后新开一个，保证遮挡顺序 */
   private gfx(): Graphics {
     if (!this.activeGfx) {
-      const g = this.gfxPool.take();
+      const g = this.takeGraphics();
+      this.staticGeometry.delete(g);
       g.clear();
-      const ut = g.node.getComponent(UITransform) as UITransform;
-      ut.setContentSize(this.W, this.H);
-      g.node.setPosition(0, 0, 0);
-      this.attach(g.node);
       this.activeGfx = g;
     }
     return this.activeGfx;
