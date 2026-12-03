@@ -37,6 +37,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export const game = { on() {}, off() {}, frameRate: 60 };
   export const Game = { EVENT_HIDE: 'hide', EVENT_SHOW: 'show' };
   export const view = { on() {}, off() {}, getScaleY: () => 1, getDevicePixelRatio: () => 1, getFrameSize: () => ({ width: 375, height: 667 }) };
+  export const dynamicAtlasManager = { atlasCount: 0, reset() {} };
 `);
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {

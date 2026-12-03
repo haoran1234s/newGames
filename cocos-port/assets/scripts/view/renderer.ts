@@ -497,6 +497,7 @@ export class Renderer implements GardenKit, RankKit {
   private sceneT = 0;
   private sceneFadeT = 0;
   private prevScene: SceneName = 'menu';
+  private pendingPoolRelease = false;
   private renderDirty = true;
   private renderedMute = false;
   private readonly renderErrors = new Set<string>();
@@ -616,7 +617,10 @@ export class Renderer implements GardenKit, RankKit {
   renderIfNeeded(): void {
     if (this.isIdle) return;
     this.render();
-    if (this.isIdle) this.ctx.releaseUnusedGraphics();
+    if (this.isIdle || this.pendingPoolRelease) {
+      this.pendingPoolRelease = false;
+      this.ctx.releaseUnusedGraphics();
+    }
   }
 
   /** 飘一行字（乐园摘花 +1 等） */
@@ -1165,6 +1169,7 @@ export class Renderer implements GardenKit, RankKit {
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
       this.prevScene = g.scene;
+      if (g.scene !== 'menu' && g.scene !== 'levels') this.pendingPoolRelease = true;
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
       if ((from === 'rank' || from === 'win') && g.scene !== 'rank' && g.scene !== 'win') {
@@ -4391,13 +4396,27 @@ export class Renderer implements GardenKit, RankKit {
       });
     }));
     // 当前关头顶吉祥物的脚下投影与气泡（气泡放在团子正上方，避免压到下一段小路的圆钮）
+    // 若当前关紧贴章节横幅下方，将「冲鸭！」气泡放到吉祥物侧边，避免遮挡章节规则胶囊
+    const mascotSide = showMascot && chapters.some(({ y }) => curY - cur.r - 84 < y + 48 && curY - cur.r - 55 > y - 28);
+    const mascotDir = cur.x >= W / 2 ? -1 : 1;
+    const mascotBubbleX = mascotSide ? cur.x + mascotDir * 56 : cur.x;
+    const mascotBubbleY = mascotSide ? curY - cur.r - 28 : curY - cur.r - 72;
     if (showMascot) {
       ctx.beginPath(); ctx.ellipse(cur.x, cur.y - S - cur.r - 8, 14, 3.5, 0, 0, 7);
       ctx.fillStyle = 'rgba(107,74,58,0.16)'; ctx.fill();
-      ctx.roundRect(cur.x - 32, curY - cur.r - 84, 64, 24, 12);
+      ctx.roundRect(mascotBubbleX - 32, mascotBubbleY - 12, 64, 24, 12);
       this.fillStroke(PAL.paper, 1.8);
       ctx.beginPath();
-      ctx.moveTo(cur.x - 5, curY - cur.r - 61); ctx.lineTo(cur.x, curY - cur.r - 55); ctx.lineTo(cur.x + 5, curY - cur.r - 61);
+      if (mascotSide) {
+        const edgeX = mascotBubbleX - mascotDir * 31;
+        ctx.moveTo(edgeX, mascotBubbleY - 4.5);
+        ctx.lineTo(edgeX - mascotDir * 7, mascotBubbleY);
+        ctx.lineTo(edgeX, mascotBubbleY + 4.5);
+      } else {
+        ctx.moveTo(cur.x - 5, curY - cur.r - 61);
+        ctx.lineTo(cur.x, curY - cur.r - 55);
+        ctx.lineTo(cur.x + 5, curY - cur.r - 61);
+      }
       ctx.closePath();
       ctx.fillStyle = PAL.paper; ctx.fill();
     }
@@ -4439,7 +4458,7 @@ export class Renderer implements GardenKit, RankKit {
       if (n.unlocked && badge) this.label(badge, r * 0.74, -r * 0.74 + 0.5, { size: 10, weight: 800, color: PAL.btnInk });
       this.label(goalText(n.lv), 0, r + 27, { size: 10.5, weight: 700, color: n.unlocked ? PAL.ink : PAL.ink2 });
     }));
-    if (showMascot) this.label('冲鸭！', cur.x, curY - cur.r - 72, { size: 12, weight: 800 });
+    if (showMascot) this.label('冲鸭！', mascotBubbleX, mascotBubbleY, { size: 12, weight: 800 });
 
     // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
     const fogBottom = chapterBannerYAt(curCh, mapH) - 50 - S;
@@ -5003,12 +5022,12 @@ export class Renderer implements GardenKit, RankKit {
       this.label(`连胜 ×${game.winStreak}`, 0, 0.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
       ctx.restore();
     }
-    this.label('过关啦', CONFIG.W / 2, 170, { size: 28, weight: 800 });
+    this.label('过关啦', CONFIG.W / 2, 162, { size: 28, weight: 800 });
 
     // 3 星满星旋转暖光射线
     if (game.winStars === 3 && t > 0.72) {
       ctx.save();
-      ctx.translate(CONFIG.W / 2, 222);
+      ctx.translate(CONFIG.W / 2, 214);
       ctx.rotate(REDUCED ? 0 : t * 0.45);
       ctx.globalAlpha = 0.22 * clamp01((t - 0.72) / 0.3);
       ctx.fillStyle = PAL.butter;
@@ -5024,7 +5043,7 @@ export class Renderer implements GardenKit, RankKit {
       ctx.restore();
     }
 
-    const starsDef: [number, number, number][] = [[-72, 230, 26], [0, 218, 34], [72, 230, 26]];
+    const starsDef: [number, number, number][] = [[-72, 222, 25], [0, 210, 32], [72, 222, 25]];
     starsDef.forEach(([dx, y, r], k) => {
       const x = CONFIG.W / 2 + dx;
       this.starPath(x, y, r);
@@ -5058,14 +5077,14 @@ export class Renderer implements GardenKit, RankKit {
     const threeStarPct = Math.round((game.isHookLimited
       ? (game.level.kind === 'boss' ? CONFIG.starHookRatio3Boss : CONFIG.starHookRatio3)
       : game.threeStarTimeRatio) * 100);
-    this.label(`${game.isHookLimited ? '剩余钩数' : '剩余时间'} ${leftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 266,
+    this.label(`${game.isHookLimited ? '剩余钩数' : '剩余时间'} ${leftPct}% · 2 星 ≥ ${twoStarPct}% · 3 星 ≥ ${threeStarPct}%`, CONFIG.W / 2, 262,
       { size: 11, weight: 700, color: PAL.ink2 });
-    this.label('本关得分', CONFIG.W / 2, 282, { size: 11, weight: 600, color: PAL.ink2 });
-    this.label(String(shown), CONFIG.W / 2, 304, { size: 30, weight: 800, color: PAL.scoreInk });
-    this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}${game.daily ? ` · 今日最高 ${game.dailyRec.best}` : ''}`, CONFIG.W / 2, 330, { size: 12.5, weight: 700, color: PAL.ink });
+    this.label('本关得分', CONFIG.W / 2, 280, { size: 11, weight: 600, color: PAL.ink2 });
+    this.label(String(shown), CONFIG.W / 2, 305, { size: 30, weight: 800, color: PAL.scoreInk });
+    this.label(`消除 ${game.groupsDone} 组 · 最高连击 x${game.maxCombo}${game.daily ? ` · 今日最高 ${game.dailyRec.best}` : ''}`, CONFIG.W / 2, 332, { size: 12.5, weight: 700, color: PAL.ink });
     const coinPop = t > 0.55 ? 1 + spring(t - 0.55, 0.14) : 1;
     ctx.save();
-    ctx.translate(CONFIG.W / 2, 352); ctx.scale(coinPop, coinPop);
+    ctx.translate(CONFIG.W / 2, 354); ctx.scale(coinPop, coinPop);
     this.label(`金币 +${coinsShown}${game.winPiggy > 0 ? ` · 存钱罐 +${game.winPiggy}` : ''}`, 0, 0, { size: 14, weight: 800, color: PAL.scoreInk });
     ctx.restore();
     if (game.winBossBonus) {
