@@ -1,8 +1,9 @@
 /**
- * 三层排行榜表现层：
+ * 排行榜表现层：
  *  - Tab 1（好友榜）：1A 固定槽位，通过 FriendBoardHost.showBoard('tab', rect) 挂载，一期主域绘制 6 邻居+本人，二期自动留空
  *  - Tab 2（每日挑战）：今日词条/目标/限钩预览 + 珊瑚主按钮「立即挑战」 + 昨日奖励领取 + 21 人日榜（纯手打金星 + hooks/time 单位区分）
  *  - Tab 3（手账周赛）：<=10 关锁定提示；>=11 关显示段位徽章/称号/荣耀连冠、跨周领奖（grantRankReward + rankUp 音效）、30 人列表与第 8 名晋级虚线
+ *  - 全服榜：按最高通关得分排序，显示前 20 名和自己的排名
  *  - 结算页超越条：drawWinSurpass(y) 通过 FriendBoardHost.showBoard('win-surpass', rect) 绘制「已超过 @XX！」或「再过 N 关超越 @XX」
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
@@ -17,6 +18,7 @@ import type { Sfx } from './audio';
 import { PAL } from './theme';
 import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
 import type { ShareCard } from './share-card';
+import type { GlobalBoard } from '../core/wechat-cloud';
 
 export interface RankRect { x: number; y: number; w: number; h: number }
 export interface RankButton extends RankRect { label: string; icon?: 'tv' }
@@ -50,11 +52,13 @@ const CARD_RECT: RankRect = { x: 18, y: 74, w: 339, h: 572 };
 export const RANK_CLOSE_BTN: RankRect = { x: 320, y: 82, w: 28, h: 28 };
 export const RANK_SHARE_BTN: RankButton = { x: 29, y: 81, w: 64, h: 31, label: '分享卡' };
 export const RANK_TABS: readonly { tab: RankBoardType; label: string; rect: RankRect }[] = [
-  { tab: 'friends', label: '好友榜', rect: { x: 30, y: 114, w: 99, h: 32 } },
-  { tab: 'daily', label: '每日挑战', rect: { x: 138, y: 114, w: 99, h: 32 } },
-  { tab: 'weekly', label: '手账周赛', rect: { x: 246, y: 114, w: 99, h: 32 } },
+  { tab: 'friends', label: '好友榜', rect: { x: 28, y: 114, w: 76, h: 32 } },
+  { tab: 'global', label: '全服榜', rect: { x: 109, y: 114, w: 76, h: 32 } },
+  { tab: 'daily', label: '每日挑战', rect: { x: 190, y: 114, w: 76, h: 32 } },
+  { tab: 'weekly', label: '手账周赛', rect: { x: 271, y: 114, w: 76, h: 32 } },
 ];
 export const FRIEND_TAB_RECT: RankRect = { x: 28, y: 198, w: 319, h: 416 };
+const GLOBAL_LIST_RECT = FRIEND_TAB_RECT;
 export const DAILY_PLAY_BTN: RankButton = { x: 232, y: 186, w: 104, h: 42, label: '立即挑战' };
 export const DAILY_CLAIM_BTN: RankRect = { x: 28, y: 274, w: 319, h: 42 };
 export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
@@ -111,6 +115,7 @@ interface DailyPreviewCache {
 
 export class RankView {
   onShare?: (card: ShareCard) => void;
+  loadGlobal?: () => Promise<GlobalBoard>;
   private readonly ctx: Ctx2D;
   private readonly game: ClawGame;
   private readonly kit: RankKit;
@@ -131,6 +136,9 @@ export class RankView {
   private loadError = false;
   private claiming = false;
   private hostSlotKey: string | null = null;
+  private globalBoard: GlobalBoard | null = null;
+  private globalLoading = false;
+  private globalError = false;
 
   constructor(
     ctx: Ctx2D,
@@ -196,6 +204,7 @@ export class RankView {
   }
 
   async refresh(): Promise<void> {
+    if (this.game.scene === 'rank' && this.game.rankTab === 'global') void this.refreshGlobal();
     const seq = ++this.refreshSeq;
     const day = this.game.dailyRec.day;
     const weekId = isoWeekId(day);
@@ -206,7 +215,8 @@ export class RankView {
     this.kit.invalidate();
     try {
       const simSelf = this.friendHost.getSimEntries?.()?.find(e => e.isSelf);
-      const needFriendSync = !simSelf || this.game.unlock > simSelf.score || totalStars > (simSelf.subScore ?? 0);
+      const needFriendSync = this.friendHost.mode === 'local-sim'
+        && (!simSelf || this.game.unlock > simSelf.score || totalStars > (simSelf.subScore ?? 0));
       const [dailyEntries, unclaimedDaily, weeklyState] = await Promise.all([
         this.ranking.getDailyBoard(day),
         this.ranking.getUnclaimedDailyReward(day),
@@ -235,9 +245,25 @@ export class RankView {
     }
   }
 
+  private async refreshGlobal(): Promise<void> {
+    if (!this.loadGlobal || this.globalLoading) return;
+    this.globalLoading = true;
+    this.globalError = false;
+    this.kit.invalidate();
+    try {
+      this.globalBoard = await this.loadGlobal();
+    } catch {
+      this.globalError = true;
+    } finally {
+      this.globalLoading = false;
+      this.kit.invalidate();
+    }
+  }
+
   private retryBannerRect(): RankRect | null {
-    if (!this.loadError) return null;
     const tab = this.game.rankTab;
+    if (tab === 'global') return this.globalError && !this.globalBoard ? RANK_RETRY_BTN : null;
+    if (!this.loadError) return null;
     if (tab === 'daily') {
       if (this.dailyEntries.length === 0) return RANK_RETRY_BTN;
       const top = this.unclaimedDaily ? 322 : 276;
@@ -284,6 +310,7 @@ export class RankView {
   private listRect(): RankRect | null {
     const tab = this.game.rankTab;
     if (tab === 'friends') return FRIEND_TAB_RECT;
+    if (tab === 'global' && this.globalBoard?.rows.length) return GLOBAL_LIST_RECT;
     if (tab === 'daily') {
       const baseTop = this.unclaimedDaily ? 322 : 276;
       const top = this.loadError && this.dailyEntries.length > 0 ? baseTop + 38 : baseTop;
@@ -307,6 +334,10 @@ export class RankView {
   }
 
   onDrag(dy: number): void {
+    if (this.game.rankTab === 'friends' && this.friendHost.scrollBoard) {
+      this.friendHost.scrollBoard(dy);
+      return;
+    }
     const next = clamp(this.scroll - dy, 0, this.maxScroll);
     if (next !== this.scroll) {
       this.scroll = next;
@@ -317,6 +348,27 @@ export class RankView {
   shareCard(): ShareCard {
     const { rankTab: tab, unlock } = this.game;
     const board = RANK_TABS.find(item => item.tab === tab).label;
+    if (tab === 'global') {
+      const self = this.globalBoard?.self;
+      return {
+        title: self ? `我在团子抓抓乐全服榜排第 ${self.rank} 名！` : '来看看团子抓抓乐的全服排行榜！',
+        tag: '全服榜',
+        value: self ? `#${self.rank}` : String(unlock),
+        caption: self ? '我的全服排名' : '当前解锁关卡',
+        detail: self ? `最高通关得分 ${self.score}` : '通关后可参加全服排行',
+        accent: 'coral',
+      };
+    }
+    if (tab === 'friends' && this.friendHost.mode !== 'local-sim') {
+      return {
+        title: '来和我一起玩团子抓抓乐，看看微信好友榜！',
+        tag: '微信好友榜',
+        value: String(unlock),
+        caption: '当前解锁关卡',
+        detail: '与微信好友比拼闯关进度',
+        accent: 'mint',
+      };
+    }
     if (tab === 'weekly' && !this.weeklyUnlocked) {
       return {
         title: `一起解锁团子抓抓乐的${board}！`,
@@ -365,6 +417,8 @@ export class RankView {
           this.scroll = 0;
           this.maxScroll = 0;
           void this.refresh();
+        } else if (item.tab === 'global') {
+          void this.refreshGlobal();
         } else if (this.loadError) {
           void this.refresh();
         }
@@ -470,7 +524,7 @@ export class RankView {
     // 顶栏返回与金币
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
     kit.drawCoinPill(W - 58, 42, game.coins);
-    if (this.friendHost.mode === 'local-sim') {
+    if (game.rankTab === 'daily' || game.rankTab === 'weekly' || (game.rankTab === 'friends' && this.friendHost.mode === 'local-sim')) {
       kit.label('本地模拟榜', 64, 42, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
     }
 
@@ -488,7 +542,7 @@ export class RankView {
     this.drawCloseBtn();
     if (this.onShare) kit.drawButton(RANK_SHARE_BTN, false, 'rankShare');
 
-    // 顶部 3 Tab 胶囊
+    // 顶部 Tab 胶囊
     RANK_TABS.forEach(item => {
       const active = game.rankTab === item.tab;
       const sc = kit.btnScale(`rankTab_${item.tab}`);
@@ -514,6 +568,9 @@ export class RankView {
 
     if (game.rankTab === 'friends') {
       this.drawFriendsTab();
+    } else if (game.rankTab === 'global') {
+      this.clearFriendHost();
+      this.drawGlobalTab();
     } else if (game.rankTab === 'daily') {
       this.clearFriendHost();
       this.drawDailyTab();
@@ -581,11 +638,12 @@ export class RankView {
     }
 
     // 1A：通知宿主当前槽位矩形；一期有 sim 数据则在槽位内渲染，二期返回 null 时留空给开放数据域/原生画布
-    this.syncFriendHost('tab', FRIEND_TAB_RECT);
+    if (this.friendHost.mode === 'local-sim' || REDUCED || this.openT >= 0.26) this.syncFriendHost('tab', FRIEND_TAB_RECT);
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (entries === null) {
       this.maxScroll = 0;
-      kit.label('好友排行已挂载至原生榜单画布', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+      kit.label('正在加载微信好友榜…', W / 2, 405, { size: 14, color: PAL.ink2 });
+      kit.label('微信好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
       return;
     }
 
@@ -607,6 +665,45 @@ export class RankView {
     this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
     kit.label('好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+  }
+
+  private drawGlobalTab(): void {
+    const { ctx, kit } = this;
+    const board = this.globalBoard;
+    const self = board?.self;
+    kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
+    kit.label(self ? `我的排名：第 ${self.rank} 名 · 最高得分 ${self.score}` : '按最高通关得分排名', 40, 172, {
+      size: 12, weight: 800, align: 'left', color: PAL.ink,
+    });
+    this.maxScroll = 0;
+    if (!board) {
+      const text = this.globalLoading ? '正在加载全服榜…' : this.loadGlobal ? '全服榜暂不可用' : '全服榜暂未开放，请在微信中查看';
+      kit.label(text, W / 2, 340, { size: 14, color: PAL.ink2 });
+      if (this.globalError) this.drawRetryControl(RANK_RETRY_BTN, false);
+      return;
+    }
+    if (!board.rows.length) {
+      kit.label('暂无排行记录，通关后即可上榜', W / 2, 340, { size: 14, color: PAL.ink2 });
+      return;
+    }
+    const rect = GLOBAL_LIST_RECT;
+    const step = 47;
+    this.maxScroll = Math.max(0, board.rows.length * step - rect.h);
+    this.scroll = clamp(this.scroll, 0, this.maxScroll);
+    ctx.pushClip(rect.x, rect.y, rect.w, rect.h);
+    const start = Math.floor(this.scroll / step);
+    const end = Math.min(board.rows.length, Math.ceil((this.scroll + rect.h) / step));
+    for (let i = start; i < end; i++) {
+      const row = board.rows[i];
+      const y = rect.y + i * step - this.scroll;
+      kit.card(rect.x, y, rect.w, 42, 12, row.isSelf ? PAL.butter : PAL.cream, 0);
+      kit.label(`#${row.rank}`, rect.x + 28, y + 21, { size: 13, weight: 800 });
+      kit.label(row.name, rect.x + 66, y + 21, { size: 13, weight: 800, align: 'left' });
+      kit.label(String(row.score), rect.x + rect.w - 15, y + 21, { size: 13, weight: 800, align: 'right' });
+    }
+    this.drawListFade(rect);
+    ctx.popClip();
+    kit.label(this.globalError ? '更新失败 · 点击全服榜重试' : '全服前 20 · 同分并列', W / 2, 626, { size: 10.5, color: PAL.ink2 });
   }
 
   private drawListRows(

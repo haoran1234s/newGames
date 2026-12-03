@@ -1577,7 +1577,7 @@ export class ClawGame {
     weeklyDelta: number;
   } | null = null;
   /** 排行榜当前选中页签 */
-  rankTab: 'friends' | 'daily' | 'weekly' = 'friends';
+  rankTab: 'friends' | 'daily' | 'weekly' | 'global' = 'friends';
   /** 当前这局是不是每日挑战 */
   daily = false;
   items: PondItem[] = [];
@@ -2667,7 +2667,7 @@ export class ClawGame {
   /** 打开存钱罐（盖在选关页上的卡片） */
   goPiggy(): void { this.setScene('piggy'); }
   /** 打开排行榜（Tab 1 好友 / Tab 2 每日 / Tab 3 周赛） */
-  goRank(tab: 'friends' | 'daily' | 'weekly' = 'friends'): void {
+  goRank(tab: ClawGame['rankTab'] = 'friends'): void {
     if (this.scene === 'play') this.abandonRun();
     this.rankTab = tab;
     this.setScene('rank');

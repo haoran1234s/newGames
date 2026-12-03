@@ -9,7 +9,7 @@
  */
 import type { DollId, KVStorage, PropId } from './game-core';
 
-export type RankBoardType = 'friends' | 'daily' | 'weekly';
+export type RankBoardType = 'friends' | 'daily' | 'weekly' | 'global';
 export type WeeklyTier = 0 | 1 | 2 | 3 | 4;
 
 export const WEEKLY_TIER_NAMES: readonly string[] = [
@@ -67,6 +67,7 @@ export interface FriendBoardHost {
   submitFriendProgress(levelReached: number, totalStars: number): Promise<void>;
   showBoard(slot: 'tab' | 'win-surpass', rect: { x: number; y: number; w: number; h: number }): void;
   hideBoard(): void;
+  scrollBoard?(dy: number): void;
   getSimEntries?(): RankEntry[] | null;
 }
 
