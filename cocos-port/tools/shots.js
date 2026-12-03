@@ -66,7 +66,7 @@ const SCENES = [
       __view.startLevel(2); __game.beginPlay();
       Object.assign(__game, { groupsDone: 4, score: 700, timeLeft: 31, clearT: 1.6 });` },
   { name: '13-order', wait: 900, setup: `
-      __view.startLevel(11); __game.beginPlay(); ${PUT}
+      __view.startLevel(12); __game.beginPlay(); ${PUT}
       const first = __game.level.goal.order[0];
       __game.kindDone[first.id] = first.n; __game.score = 300;
       put(0, __game.level.goal.order[1].id); put(1, 'wild');` },
@@ -172,6 +172,20 @@ const SCENES = [
       __game.forceRule = undefined; __view.startLevel(29); __game.beginPlay(); __game.lightT = 0;` },
   { name: '45-levels-rules', wait: 900, setup: `
       localStorage.setItem('tt_unlock', '17'); __game.forceRule = undefined; __game.goLevels();` },
+  { name: '46-garden', wait: 1100, setup: `
+      const cat = { id: 'cat', tier: 1 }, rabbit = { id: 'rabbit', tier: 1 };
+      const slots = [cat, { id: 'cat', tier: 2 }, cat, cat, rabbit, rabbit, rabbit, ...Array(9).fill(null)];
+      localStorage.setItem('tt_coins', '1860');
+      localStorage.setItem('tt_garden', JSON.stringify({
+        slots, basket: [cat], pending: 40, last: 0, best: { cat: 2 }, fresh: 0, visited: true,
+      }));
+      __game.goGarden();` },
+  { name: '47-garden-zone', wait: 700, islandOnly: true, setup: `
+      __view.renderer.garden.openZone('strawberry');` },
+  { name: '48-garden-apartment', wait: 700, islandOnly: true, setup: `
+      __game.gardenUnlockZone('apartment');
+      __game.gardenBuildFloor();
+      __view.renderer.garden.openZone('apartment');` },
 ];
 
 (async () => {
@@ -185,6 +199,7 @@ const SCENES = [
       await sleep(250);
     }
     for (const sc of SCENES) {
+      if (sc.islandOnly && !(await page.evaluate('typeof __game.gardenZone === "function"'))) continue;
       try {
         await page.evaluate(`(() => { ${sc.setup} })()`);
       } catch (e) {
