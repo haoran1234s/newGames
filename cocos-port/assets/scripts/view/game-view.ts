@@ -3,7 +3,7 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node, view } from 'cc';
-import { ClawGame, CONFIG, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
+import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
 import type { KVStorage, SceneName } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId } from '../core/ranking';
 import { Art } from './art';
@@ -16,6 +16,8 @@ import {
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY, hex, PAL } from './theme';
+import { ShareCards } from './share-card';
+import type { ShareCard } from './share-card';
 
 const { ccclass } = _decorator;
 
@@ -40,22 +42,6 @@ interface MapDrag {
   caught: boolean;
 }
 
-/** 小游戏平台的分享接口（微信 wx / 抖音 tt 都叫 shareAppMessage） */
-interface ShareApi { shareAppMessage?: (o: { title: string }) => void }
-
-/** 调起平台分享；Web 预览没有分享接口时返回 false（核心会提示「演示：已分享」） */
-function shareToPlatform(title: string): boolean {
-  const g = globalThis as { wx?: ShareApi; tt?: ShareApi };
-  const api = g.wx?.shareAppMessage ? g.wx : g.tt?.shareAppMessage ? g.tt : null;
-  if (!api?.shareAppMessage) return false;
-  try {
-    api.shareAppMessage({ title });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** 启动页浮层控制器接口（由 web-mobile 模板注入，其他平台可省略） */
 interface BootUI {
   progress?: (pct: number, text?: string) => void;
@@ -70,6 +56,7 @@ export class GameView extends Component {
   private ranking: LocalSimRankingProvider | null = null;
   private friendHost: LocalFriendBoardHost | null = null;
   private audio?: WeChatPlayback;
+  private readonly shareCards = new ShareCards();
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
   /** 排行榜列表纵向轻滑状态 */
@@ -104,13 +91,18 @@ export class GameView extends Component {
       // sys.localStorage 在 Web 与各小游戏平台均已适配
       const storage: KVStorage = sys.localStorage;
       let renderer: Renderer | null = null;
-      const game = new ClawGame({ storage, emit: e => renderer?.onEvent(e), share: shareToPlatform, intro: true });
+      const game = new ClawGame({
+        storage, emit: e => renderer?.onEvent(e), intro: true,
+        share: title => this.shareCards.share(this.currentShareCard(title)),
+      });
       const ranking = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
       const friendHost = new LocalFriendBoardHost(storage);
       renderer = new Renderer(ctx, game, storage, this.audio, isWeChat, ranking, friendHost);
       renderer.garden.onPlay = () => this.enterLevel(Math.max(0, game.unlock - 1));
       this.game = game;
       this.renderer = renderer;
+      renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
+      if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
       this.ranking = ranking;
       this.friendHost = friendHost;
       this.lastUnlockForLayout = game.unlock;
@@ -155,6 +147,7 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.shareCards.dispose();
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();
     this.audio?.destroy();
@@ -166,6 +159,29 @@ export class GameView extends Component {
     ccGame.off(Game.EVENT_HIDE, this.onHide, this);
     ccGame.off(Game.EVENT_SHOW, this.onShow, this);
     if (ccGame.frameRate === 30) ccGame.frameRate = 60;
+  }
+
+  private currentShareCard(title?: string): ShareCard {
+    const { game, renderer } = this;
+    if (game?.scene === 'rank' && renderer) return renderer.rank.shareCard();
+    if (game?.scene === 'win') {
+      return {
+        title: `我在团子抓抓乐的${game.levelLabel}拿下 ${game.winScore} 分！`,
+        tag: game.daily ? '每日挑战' : '过关手账', value: String(game.winScore), caption: '本局得分',
+        detail: `${game.daily ? '每日挑战' : game.levelLabel} · ${game.winStars} 星过关 · 连击 ×${game.maxCombo}`, accent: 'coral',
+      };
+    }
+    if (game?.scene === 'fail') {
+      return {
+        title: title ?? `我在${game.levelLabel}卡住了，快来帮我捞团子！`,
+        tag: '团子求助', value: String(game.score), caption: '本局得分',
+        detail: `${game.levelLabel} · ${game.failGap().text}`, accent: 'mint',
+      };
+    }
+    return {
+      title: '团子抓抓乐 · 来一起捞团子！', tag: '我的闯关手账',
+      value: String(game?.unlock ?? 1), caption: '当前解锁关卡', detail: '瞄准放钩，凑齐三只团子', accent: 'mint',
+    };
   }
 
   private resizeMap(): void {
@@ -425,15 +441,14 @@ export class GameView extends Component {
         } else if (hitBtn('hubPlay', mapControls.play)) {
           this.enterLevel(Math.max(0, game.unlock - 1));
         } else if (hitRect(x, y, mapControls.daily)) {
-          // 每日挑战第 9 关解锁后才开放，点进排行榜 Tab 2 预览今日挑战与领奖（进榜刷新由 Renderer.update 统一触发）
-          if (game.unlock >= 9) {
+          if (game.dailyUnlocked) {
             hitBtn('hubDaily', mapControls.daily);
             game.goRank('daily');
           } else {
             const b = mapControls.daily;
             renderer.pressBtn('hubDaily', b.x + b.w / 2, b.y + b.h / 2, true);
             renderer.sfx.play('gardenNo');
-            renderer.onEvent({ type: 'toast', text: '打到第 9 关就能参加每日挑战' });
+            renderer.onEvent({ type: 'toast', text: `打到第 ${DAILY_UNLOCK_LEVEL} 关就能参加每日挑战` });
           }
         } else if (hitBtn('hubBack', mapControls.back)) {
           game.goMenu();
@@ -577,7 +592,9 @@ export class GameView extends Component {
         // 每日挑战过关后回选关页（不进关后小卖部）
         if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
         else if (hitBtn('retry', BTN.retry)) this.restart();
-        else if (hitBtn('winMenu', BTN.winMenu)) game.goLevels();
+        else if (hitBtn('winShare', BTN.winShare, true)) {
+          this.shareCards.share(this.currentShareCard(), text => renderer.showToast(text));
+        } else if (!game.daily && hitBtn('winMenu', BTN.winMenu)) game.goLevels();
         break;
       }
       case 'shop': {

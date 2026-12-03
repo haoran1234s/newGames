@@ -22,6 +22,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     _comps = [];
     constructor(name = '') { this.name = name; }
     addComponent(C) { const c = new C(); c.node = this; this._comps.push(c); return c; }
+    getComponent(C) { return this._comps.find(c => c instanceof C); }
     setParent(p) { this.parent = p; }
     getSiblingIndex() { return 0; }
     setSiblingIndex() {}
@@ -29,7 +30,14 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     setScale() {}
     destroy() { this.destroyed = true; }
   }
-  export class Graphics { node = null; clear() {} }
+  export class Graphics {
+    node = null; clears = 0; fills = 0;
+    clear() { this.clears++; }
+    moveTo() {}
+    lineTo() {}
+    close() {}
+    fill() { this.fills++; }
+  }
   export class Sprite {
     static SizeMode = { CUSTOM: 0 };
     node = null; spriteFrame = null; sizeMode = 0; trim = false;
@@ -190,6 +198,33 @@ test('Ctx2D.releaseUnusedGraphics 回收闲置 Label/Sprite/Clip/Graphics 并在
   assert.equal(droppedClip.destroyed, true);
   assert.equal(cc.dynamicAtlasManager.resets, 1);
   assert.equal(internal.labelPool.items[0].l.writes.updateRenderData, 1);
+});
+
+test('Ctx2D reuses static geometry until the key changes or its slot is reused', () => {
+  const ctx = new Ctx2D(new cc.Node('root'), { frame: () => null, meta: () => undefined, scale: 1 }, 375, 667);
+  const { gfxPool } = ctx as unknown as { gfxPool: { items: InstanceType<typeof cc.Graphics>[] } };
+  const rect = () => ctx.fillRect(10, 10, 20, 20);
+  const frame = (draw: () => void) => { ctx.begin(); draw(); ctx.end(); };
+  let draws = 0;
+  const cached = (key = 'terrain') => ctx.drawStaticGraphics(key, () => { draws++; rect(); });
+
+  frame(cached);
+  frame(cached);
+  assert.equal(draws, 1);
+  assert.equal(gfxPool.items[0].fills, 1);
+  assert.equal(gfxPool.items[0].clears, 1);
+  frame(() => cached('built-facility'));
+  assert.equal(draws, 2);
+  frame(rect);
+  frame(() => cached('built-facility'));
+  assert.equal(draws, 3);
+  frame(() => { ctx.translate(1, 0); cached('built-facility'); });
+  assert.equal(draws, 4);
+  frame(() => cached('built-facility'));
+  assert.equal(draws, 5);
+  frame(() => {});
+  ctx.releaseUnusedGraphics();
+  assert.equal(gfxPool.items.length, 0);
 });
 
 test('FONT_FAMILY 为多词字体名添加引号以兼容小游戏与 Web Canvas2D', () => {

@@ -3,13 +3,13 @@
  *
  * 约定：
  *  - 只读 ClawGame 的状态，不改逻辑；规则特效事件（type: 'rule'）由 renderer 转发到 onRuleFx
- *  - 全部用 Ctx2D 的矢量路径和已有精灵（fx/sparkle-gold 等）画，不需要新导出素材
+ *  - 荷叶、萤火虫等元素使用图集精灵（items/lotus-leaf、items/firefly、fx/clock-glow 等），减少 Graphics 合批打断
  *  - Ctx2D 不支持渐变、合成模式和任意形状裁剪：夜色遮罩用「竖条拼接」挖出光柱，亮着的物品在遮罩上再画一遍
  */
 import type { Ctx2D } from './ctx2d';
 import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
 import type { ClawGame, DollId, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
-import { PAL } from './theme';
+import { PAL, REF_R } from './theme';
 import { clamp01, rand, REDUCED } from './ease';
 
 /** 规则在标签、胶囊、规则卡上的代表色 */
@@ -383,33 +383,19 @@ export class RuleView {
     }
   }
 
-  /** 萤火虫本体（原点 = 物品中心）：底层呼吸光晕 + 翅膀 + 发光尾巴 + 小脑袋 */
+  /** 萤火虫本体（原点 = 物品中心）：底层呼吸光晕 + 精绘萤火虫精灵 + 金星点缀 */
   drawFirefly(r: number, phase: number): void {
     const { ctx, game } = this;
-    const k = REDUCED ? 1 : 0.7 + 0.3 * Math.sin(game.pondT * 6 + phase);
-    const flap = REDUCED ? 0.5 : Math.abs(Math.sin(game.pondT * 16 + phase));
+    const k = REDUCED ? 1 : 0.78 + 0.22 * Math.sin(game.pondT * 6 + phase);
+    const flap = REDUCED ? 0 : Math.sin(game.pondT * 16 + phase);
+    const scale = r / REF_R;
     ctx.save();
-    // 呼吸光晕画在本体之下，避免盖淡萤火虫五官
-    ctx.globalAlpha = 0.42 * k;
-    ctx.beginPath(); ctx.arc(0, 0, r + 8 * k, 0, 7);
-    ctx.fillStyle = '#FFF6B0'; ctx.fill();
-    // 翅膀
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.4;
-    [-1, 1].forEach(s => {
-      ctx.beginPath(); ctx.ellipse(s * r * 0.55, -r * 0.55, r * 0.55, r * (0.25 + flap * 0.2), s * 0.6, 0, 7);
-      ctx.fill(); ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
-    // 发光尾巴
-    ctx.beginPath(); ctx.arc(0, r * 0.35, r * 0.62, 0, 7);
-    ctx.fillStyle = '#FFE873'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.goldDeep; ctx.stroke();
-    // 头
-    ctx.beginPath(); ctx.arc(0, -r * 0.3, r * 0.48, 0, 7);
-    ctx.fillStyle = '#6B5A8A'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
-    // 眼睛
-    ctx.fillStyle = '#FFFFFF';
-    [-1, 1].forEach(s => { ctx.beginPath(); ctx.arc(s * r * 0.18, -r * 0.34, r * 0.1, 0, 7); ctx.fill(); });
+    ctx.globalAlpha = 0.5 * k;
+    ctx.sprite('fx/clock-glow', { scale: scale * (0.76 + 0.14 * k) });
+    ctx.restore();
+    ctx.save();
+    ctx.scale(1 + flap * 0.045, 1 - flap * 0.03);
+    ctx.sprite('items/firefly', { scale });
     ctx.restore();
     ctx.save();
     ctx.translate(r * 0.5, r * 0.6);
@@ -493,7 +479,6 @@ export class RuleView {
       const jx = wiggling && !REDUCED ? Math.sin(game.pondT * 28 + idx) * 1.4 : 0;
       const lx = leaf.x + jx, ly = leaf.y;
       const rot = (REDUCED ? 0 : Math.sin(game.pondT * 1.3 + idx * 1.6) * 0.09) + idx * 0.85 + (leaf.ring >= 0 ? leaf.angle * 0.25 : 0);
-      const notch = 0.34;
 
       // 水面投影
       ctx.save();
@@ -502,34 +487,11 @@ export class RuleView {
       ctx.beginPath(); ctx.arc(lx, ly + 4, leaf.r, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
 
-      // 带缺口嫩绿圆叶
+      // 精绘荷叶精灵（带缺口嫩绿圆叶 + 叶脉 + 露珠）
       ctx.save();
       ctx.translate(lx, ly);
       ctx.rotate(rot);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, leaf.r, notch, Math.PI * 2 - notch);
-      ctx.closePath();
-      ctx.fillStyle = RULE_COLOR.lotus; ctx.fill();
-      ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.line; ctx.stroke();
-
-      // 叶片高光与叶脉
-      ctx.globalAlpha = 0.42;
-      ctx.beginPath(); ctx.arc(-leaf.r * 0.14, -leaf.r * 0.14, leaf.r * 0.62, 0.5, Math.PI * 1.6);
-      ctx.fillStyle = '#CFEFD0'; ctx.fill();
-      ctx.globalAlpha = 0.65;
-      ctx.strokeStyle = '#6EA96D'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
-      ctx.beginPath();
-      [-2.35, -1.5, -0.75, 0.85, 1.7, 2.45].forEach(va => {
-        ctx.moveTo(Math.cos(va) * 4, Math.sin(va) * 4);
-        ctx.lineTo(Math.cos(va) * leaf.r * 0.74, Math.sin(va) * leaf.r * 0.74);
-      });
-      ctx.stroke();
-
-      // 露珠高光点
-      ctx.globalAlpha = 0.8;
-      ctx.beginPath(); ctx.arc(-leaf.r * 0.32, -leaf.r * 0.26, 2.5, 0, 7);
-      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.sprite('items/lotus-leaf', { scale: leaf.r / RULE_CFG.lotus.radius });
       ctx.restore();
 
       // 叶下团子定时微抖露出色点（提示下方有东西但保持神秘）
