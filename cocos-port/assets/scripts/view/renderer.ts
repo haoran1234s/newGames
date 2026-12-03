@@ -8,7 +8,7 @@ import type { Ctx2D, TextOpts } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
   CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
-  STICKERS_PER_PAGE, STICKER_STARS, MemoryStorage, slotX, stashX,
+  STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, MemoryStorage, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider } from '../core/ranking';
@@ -291,7 +291,8 @@ export const BTN: Record<string, Button> = {
   signClaim: { x: CONFIG.W / 2 - 90, y: 392, w: 180, h: 50, label: '签到领取' },
   signClose: { x: CONFIG.W / 2 - 70, y: 454, w: 140, h: 40, label: '关闭' },
   next: { x: CONFIG.W / 2 - 90, y: 422, w: 180, h: 46, label: '下一关' },
-  retry: { x: CONFIG.W / 2 - 90, y: 476, w: 180, h: 40, label: '重玩本关' },
+  retry: { x: 56, y: 476, w: 126, h: 40, label: '重玩本关' },
+  winShare: { x: 193, y: 476, w: 126, h: 40, label: '分享战绩' },
   winMenu: { x: CONFIG.W / 2 - 90, y: 522, w: 180, h: 38, label: '选关' },
   revive: { x: CONFIG.W / 2 - 90, y: 386, w: 180, h: 50, label: '看广告复活', icon: 'tv' },
   failRetry: { x: CONFIG.W / 2 - 90, y: 448, w: 180, h: 44, label: '重新开始' },
@@ -3980,6 +3981,7 @@ export class Renderer implements GardenKit, RankKit {
       ? `金光团子双倍分，消除还加 ${CONFIG.goldenHooks} 钩`
       : mod ? MODS[mod].desc : '';
     const rows: (IntroRow | null)[] = [
+      game.dualRuleIntro ? { icon: { kind: 'dot', color: PAL.gold }, head: '双规则 · 首次联动', text: '等闪光照出目标，再擦边推开挡路的团子' } : null,
       tip,
       mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: modDesc } : null,
       // 章节规则：第一次见到写成「新规则」+ 怎么用；之后写本章规则 + 玩法（Boss 关写 Boss 变化）
@@ -4141,16 +4143,15 @@ export class Renderer implements GardenKit, RankKit {
     ctx.roundRect(CONFIG.W / 2 - 98, 292, 196, 14, 7);
     ctx.fillStyle = PAL.butter; ctx.fill();
     this.label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
-    this.label('放钩抓团子 · 凑齐三只就消除', CONFIG.W / 2, 334, { size: 14, weight: 600, color: PAL.ink2 });
-    this.label('10 大章节 100+ 关 · 5 种道具助阵', CONFIG.W / 2, 356, { size: 13, weight: 600, color: PAL.ink2 });
+    this.label('放钩抓团子，凑齐三只就消除', CONFIG.W / 2, 335, { size: 14, weight: 700, color: PAL.ink2 });
     const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
     if (game.unlock > 1 || totalStars > 0) {
       const progressText = `已解锁 第 ${game.unlock} 关 · ★ ${totalStars}`;
       const pw = textW(progressText, 11.5) + 28;
-      this.card(CONFIG.W / 2 - pw / 2, 384, pw, 26, 13, PAL.paper, 2);
-      this.label(progressText, CONFIG.W / 2, 397.5, { size: 11.5, weight: 800, color: PAL.scoreInk });
+      this.card(CONFIG.W / 2 - pw / 2, 375, pw, 26, 13, PAL.paper, 2);
+      this.label(progressText, CONFIG.W / 2, 388.5, { size: 11.5, weight: 800, color: PAL.ink });
     }
-    this.drawButton(BTN.start, true, 'start');
+    this.drawButton({ ...BTN.start, label: game.unlock > 1 ? '继续闯关' : '开始游戏' }, true, 'start');
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */
@@ -4534,13 +4535,21 @@ export class Renderer implements GardenKit, RankKit {
       this.card(play.x + play.w - sw - 6, play.y - 12, sw, 18, 9, PAL.butter, 2);
       this.label(stText, play.x + play.w - sw / 2 - 6, play.y - 2.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
     }
-    // 每日挑战：第 9 关解锁后开放；今天没过关或有昨日未领奖时带红点
-    const dailyOpen = unlock >= 9;
+    const dailyOpen = game.dailyUnlocked;
     const daily = game.dailyRec;
-    ctx.save();
-    if (!dailyOpen) ctx.globalAlpha = 0.5;
-    this.drawButton({ ...dailyBtn, label: daily.wins > 0 ? '今日已过' : '每日挑战' }, false, 'hubDaily');
-    ctx.restore();
+    if (dailyOpen) {
+      this.drawButton({ ...dailyBtn, label: daily.wins > 0 ? '每日再挑战' : '每日挑战' }, false, 'hubDaily');
+    } else {
+      const cx = dailyBtn.x + dailyBtn.w / 2;
+      ctx.save();
+      ctx.translate(cx, dailyBtn.y + dailyBtn.h / 2);
+      const sc = this.btnScale('hubDaily');
+      ctx.scale(sc, sc);
+      this.card(-dailyBtn.w / 2, -dailyBtn.h / 2, dailyBtn.w, dailyBtn.h, dailyBtn.h / 2, PAL.cream, 2);
+      this.label('每日挑战', 0, -7, { size: 13, weight: 800 });
+      this.label(`第 ${DAILY_UNLOCK_LEVEL} 关解锁`, 0, 10, { size: 10.5, weight: 700, color: PAL.ink2 });
+      ctx.restore();
+    }
     if (dailyOpen && (daily.wins === 0 || this.rank.hasUnclaimedDaily)) this.redDot(dailyBtn.x + dailyBtn.w - 10, dailyBtn.y + 6);
     /** 各入口的红点：今天没签到 / 有整页奖励可领 / 存钱罐能打开 */
     const dot: Partial<Record<HubTabKey, boolean>> = {
@@ -5014,6 +5023,7 @@ export class Renderer implements GardenKit, RankKit {
     ctx.translate(CONFIG.W / 2, 340); ctx.scale(pk, pk); ctx.translate(-CONFIG.W / 2, -340);
     this.card(36, 120, CONFIG.W - 72, 496, 24);
     this.washiTape(CONFIG.W / 2, 122, 110, 24, -0.04, PAL.coral);
+    this.label(game.levelLabel, CONFIG.W / 2, 128, { size: 11, weight: 800, color: PAL.btnInk });
     if (!game.daily && game.winStreak >= 2) {
       ctx.save();
       ctx.translate(82, 152);
@@ -5111,8 +5121,9 @@ export class Renderer implements GardenKit, RankKit {
     const nextLabel = game.daily ? '返回选关' : '下一关';
     this.drawButton({ ...BTN.next, label: nextLabel }, true, 'next');
     this.drawButton(BTN.retry, false, 'retry');
-    this.drawButton(BTN.winMenu, false, 'winMenu');
-    this.rank.drawWinSurpass(568);
+    this.drawButton(BTN.winShare, false, 'winShare');
+    if (!game.daily) this.drawButton({ ...BTN.winMenu, label: '返回选关' }, false, 'winMenu');
+    this.rank.drawWinSurpass(game.daily ? 541 : 568);
     ctx.restore();
   }
 
@@ -5153,6 +5164,7 @@ export class Renderer implements GardenKit, RankKit {
     this.panelIn(330);
     this.card(36, 120, CONFIG.W - 72, 492, 24);
     this.washiTape(CONFIG.W / 2, 122, 110, 24, 0.04, PAL.mintDeep);
+    this.label(game.levelLabel, CONFIG.W / 2, 128, { size: 11, weight: 800, color: PAL.btnInk });
     const full = game.failReason === 'full';
     const hooksOut = game.failReason === 'hooks';
     this.label(full ? '槽位满啦' : hooksOut ? '钩数用完啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
@@ -5186,7 +5198,7 @@ export class Renderer implements GardenKit, RankKit {
       this.label('本局已复活过一次，换个节奏再来吧', CONFIG.W / 2, 410, { size: 12, weight: 700, color: PAL.ink2 });
     }
     if (!game.reviveUsed) this.drawButton(BTN.revive, true, 'revive');
-    this.drawButton(BTN.failRetry, false, 'failRetry');
+    this.drawButton(BTN.failRetry, game.reviveUsed && !rescue, 'failRetry');
     this.drawButton(BTN.failMenu, false, 'failMenu');
     // 卡片最下面一行小按钮：分享求助（每天第一次送挪一挪）
     this.drawButton(BTN.failShare, false, 'failShare');

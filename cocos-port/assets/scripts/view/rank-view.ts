@@ -6,7 +6,7 @@
  *  - 结算页超越条：drawWinSurpass(y) 通过 FriendBoardHost.showBoard('win-surpass', rect) 绘制「已超过 @XX！」或「再过 N 关超越 @XX」
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { CONFIG, MODS, PROPS } from '../core/game-core';
+import { CONFIG, DAILY_UNLOCK_LEVEL, MODS, PROPS } from '../core/game-core';
 import type { ClawGame, DollId, LevelGoal, ModId } from '../core/game-core';
 import { WEEKLY_TIER_NAMES, isoWeekId } from '../core/ranking';
 import type {
@@ -16,6 +16,7 @@ import type {
 import type { Sfx } from './audio';
 import { PAL } from './theme';
 import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
+import type { ShareCard } from './share-card';
 
 export interface RankRect { x: number; y: number; w: number; h: number }
 export interface RankButton extends RankRect { label: string; icon?: 'tv' }
@@ -47,6 +48,7 @@ const W = CONFIG.W;
 const BACK_BTN_RECT: RankRect = { x: 13, y: 24, w: 36, h: 36 };
 const CARD_RECT: RankRect = { x: 18, y: 74, w: 339, h: 572 };
 export const RANK_CLOSE_BTN: RankRect = { x: 320, y: 82, w: 28, h: 28 };
+export const RANK_SHARE_BTN: RankButton = { x: 29, y: 81, w: 64, h: 31, label: '分享卡' };
 export const RANK_TABS: readonly { tab: RankBoardType; label: string; rect: RankRect }[] = [
   { tab: 'friends', label: '好友榜', rect: { x: 30, y: 114, w: 99, h: 32 } },
   { tab: 'daily', label: '每日挑战', rect: { x: 138, y: 114, w: 99, h: 32 } },
@@ -98,6 +100,7 @@ interface DailyPreviewCache {
 }
 
 export class RankView {
+  onShare?: (card: ShareCard) => void;
   private readonly ctx: Ctx2D;
   private readonly game: ClawGame;
   private readonly kit: RankKit;
@@ -297,11 +300,34 @@ export class RankView {
     }
   }
 
+  shareCard(): ShareCard {
+    const tab = this.game.rankTab;
+    const board = RANK_TABS.find(item => item.tab === tab).label;
+    const entries = tab === 'friends' ? this.friendHost.getSimEntries?.()
+      : tab === 'daily' ? this.dailyEntries : this.weeklyState?.entries;
+    const i = entries?.findIndex(entry => entry.isSelf) ?? -1;
+    const score = i >= 0 ? entries[i].score : null;
+    const unit = tab === 'friends' ? '已解锁关卡' : tab === 'daily' ? '挑战得分' : '周赛积分';
+    return {
+      title: i >= 0 ? `我的团子抓抓乐${board}手账 · 模拟榜第 ${i + 1} 名` : `一起看看团子抓抓乐的${board}！`,
+      tag: `${board} · 模拟榜`,
+      value: i >= 0 ? `#${i + 1}` : String(this.game.unlock),
+      caption: i >= 0 ? '我的模拟排名' : '当前解锁关卡',
+      detail: score === null ? '来捞团子，记录你的闯关进度' : `${unit} ${score} · 本地模拟排名`,
+      accent: tab === 'friends' ? 'mint' : tab === 'daily' ? 'coral' : 'lavender',
+    };
+  }
+
   onTap(x: number, y: number): boolean {
     const { game, kit } = this;
+    if (this.onShare && hit(x, y, RANK_SHARE_BTN)) {
+      kit.pressBtn('rankShare', RANK_SHARE_BTN.x + RANK_SHARE_BTN.w / 2, RANK_SHARE_BTN.y + RANK_SHARE_BTN.h / 2);
+      this.onShare(this.shareCard());
+      return true;
+    }
     if (hit(x, y, BACK_BTN_RECT) || hit(x, y, RANK_CLOSE_BTN)) {
       const btn = hit(x, y, BACK_BTN_RECT) ? BACK_BTN_RECT : RANK_CLOSE_BTN;
-      kit.pressBtn('rankClose', btn.x + btn.w / 2, btn.y + btn.h / 2);
+      kit.pressBtn(btn === BACK_BTN_RECT ? 'rankBack' : 'rankClose', btn.x + btn.w / 2, btn.y + btn.h / 2);
       kit.leaveRank();
       return true;
     }
@@ -331,6 +357,11 @@ export class RankView {
 
     if (game.rankTab === 'daily') {
       if (hit(x, y, DAILY_PLAY_BTN)) {
+        if (!game.dailyUnlocked) {
+          kit.pressBtn('dailyPlay', DAILY_PLAY_BTN.x + DAILY_PLAY_BTN.w / 2, DAILY_PLAY_BTN.y + DAILY_PLAY_BTN.h / 2, true);
+          kit.showToast(`打到第 ${DAILY_UNLOCK_LEVEL} 关就能参加每日挑战`);
+          return true;
+        }
         kit.pressBtn('dailyPlay', DAILY_PLAY_BTN.x + DAILY_PLAY_BTN.w / 2, DAILY_PLAY_BTN.y + DAILY_PLAY_BTN.h / 2);
         this.clearFriendHost();
         kit.startDaily();
@@ -415,6 +446,9 @@ export class RankView {
     // 顶栏返回与金币
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
     kit.drawCoinPill(W - 58, 42, game.coins);
+    if (this.friendHost.mode === 'local-sim') {
+      kit.label('本地模拟榜', 64, 42, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+    }
 
     ctx.save();
     ctx.translate(W / 2, CARD_RECT.y + CARD_RECT.h / 2);
@@ -428,6 +462,7 @@ export class RankView {
 
     // 右上角关闭圆章
     this.drawCloseBtn();
+    if (this.onShare) kit.drawButton(RANK_SHARE_BTN, false, 'rankShare');
 
     // 顶部 3 Tab 胶囊
     RANK_TABS.forEach(item => {
@@ -603,7 +638,9 @@ export class RankView {
     kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'}`, 40, 216, { size: 11.5, weight: 800, align: 'left', color: PAL.scoreInk });
     kit.label(`纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 40, 235, { size: 11, weight: 700, align: 'left', color: PAL.timeInk });
     kit.label('全员同配置 · 不用道具拿金星', 40, 253, { size: 10, weight: 600, align: 'left', color: PAL.ink2 });
-    kit.drawButton(DAILY_PLAY_BTN, true, 'dailyPlay');
+    kit.drawButton(this.game.dailyUnlocked ? DAILY_PLAY_BTN : {
+      ...DAILY_PLAY_BTN, label: `第 ${DAILY_UNLOCK_LEVEL} 关解锁`,
+    }, this.game.dailyUnlocked, 'dailyPlay');
 
     // 昨日未领奖励条
     if (claim) {

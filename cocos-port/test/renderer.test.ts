@@ -62,13 +62,15 @@ const hook = registerHooks({
 const [
   { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN },
   { RULE_COLOR },
-  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
+  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
+  { ShareCards },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
   import('../assets/scripts/view/rank-view.ts'),
   import('../assets/scripts/view/game-view.ts'),
+  import('../assets/scripts/view/share-card.ts'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -110,6 +112,81 @@ function makeRenderer(
 class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
+
+test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '4');
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goRank('daily');
+  renderer.render();
+  assert.ok(labels.includes('第 5 关解锁'));
+  const tapPlay = () => renderer.rank.onTap(DAILY_PLAY_BTN.x + 2, DAILY_PLAY_BTN.y + 2);
+  tapPlay();
+  assert.equal(game.scene, 'rank');
+  storage.setItem('tt_unlock', '5');
+  tapPlay();
+  assert.equal(game.scene, 'play');
+  assert.equal(game.daily, true);
+});
+
+test('首次双规则关在两条规则都见过后仍显示联动提示', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_rules_seen', JSON.stringify(['ice', 'night']));
+  const { game, renderer } = makeRenderer(storage);
+  game.startLevel(80);
+  assert.equal(game.ruleFirst, false);
+  assert.ok(renderer.introLayout().rows.some(row => row.head === '双规则 · 首次联动'));
+  game.startLevel(81);
+  assert.ok(!renderer.introLayout().rows.some(row => row.head === '双规则 · 首次联动'));
+});
+
+test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用同一张临时图片', async () => {
+  const { game, renderer, friendHost, labels } = makeRenderer();
+  game.goRank('friends');
+  await friendHost.submitFriendProgress(24, 51);
+  const sent: { title: string; imageUrl?: string }[] = [];
+  const drawn: string[] = [];
+  const ctx = new Proxy({ fillText: (s: string) => drawn.push(s) }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as CanvasRenderingContext2D;
+  let menu: (() => { title: string; imageUrl?: string }) | undefined;
+  const share = new ShareCards({ wx: {
+    createOffscreenCanvas: () => ({
+      width: 0, height: 0, getContext: () => ctx, toTempFilePathSync: () => 'wxfile://card.png',
+    }),
+    shareAppMessage: message => sent.push(message),
+    onShareAppMessage: callback => { menu = callback; },
+    offShareAppMessage: () => { menu = undefined; },
+  } });
+  share.attachMenu(() => renderer.rank.shareCard());
+  renderer.rank.onShare = card => share.share(card);
+  renderer.render();
+  assert.ok(labels.includes('本地模拟榜') && labels.includes('分享卡'));
+  assert.deepEqual(drawn, [], '不在绘制普通排行榜帧时生成分享图片');
+  renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+  assert.match(sent[0].title, /模拟榜第 \d+ 名/);
+  assert.equal(sent[0].imageUrl, 'wxfile://card.png');
+  assert.ok(drawn.includes('已解锁关卡 24 · 本地模拟排名'));
+  const calls = drawn.length;
+  assert.deepEqual(menu?.(), sent[0]);
+  assert.equal(drawn.length, calls);
+  share.dispose();
+  assert.equal(menu, undefined);
+});
+
+test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {
+  const sent: { title: string; imageUrl?: string }[] = [];
+  const { renderer } = makeRenderer();
+  const card = renderer.rank.shareCard();
+  const share = new ShareCards({
+    wx: { createCanvas: () => { throw new Error('not supported'); }, shareAppMessage: msg => sent.push(msg) },
+  });
+  assert.equal(share.share(card), true);
+  assert.deepEqual(sent, [{ title: card.title }]);
+  const notes: string[] = [];
+  assert.equal(new ShareCards({}).share(card, text => notes.push(text)), false);
+  assert.deepEqual(notes, ['当前环境暂不支持分享']);
+});
 
 test('main menu shows the current game name', () => {
   const { renderer, labels } = makeRenderer();
