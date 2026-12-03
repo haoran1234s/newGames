@@ -132,3 +132,40 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+test('微信好友榜先显示含本人的模拟榜，查询为空或失败时保留或恢复模拟榜', () => {
+  let receive: (message: object) => void;
+  let handlers: { success(data: object): void; fail(): void };
+  const labels: string[] = [];
+  const ctx = {
+    fillRect(_x: number, _y: number, _w: number, h: number) { if (h === 514) labels.length = 0; },
+    fillText(text: string) { labels.push(text); },
+  };
+  const wx = {
+    getSharedCanvas: () => ({ width: 319, height: 514, getContext: () => ctx }),
+    onMessage: (cb: typeof receive) => { receive = cb; },
+    getFriendCloudStorage: (cb: typeof handlers) => { handlers = cb; },
+  };
+  runInNewContext(readFileSync(openData, 'utf8'), { wx });
+  const local = { nickname: '我', level: 12, stars: 30 };
+  const data = [{ nickname: '真实好友', KVDataList: [{ key: 'tuanzi_progress_v1', value: '{"level":15,"stars":42}' }] }];
+  receive!({ type: 'show', rows: [local] });
+  assert.ok(labels.includes('本地模拟榜'));
+  assert.ok(labels.includes('我'));
+  assert.ok(labels.includes('第 12 关 · ★ 30'));
+  handlers!.success({ data });
+  assert.ok(labels.includes('真实好友'));
+  assert.ok(!labels.includes('本地模拟榜'));
+  receive!({ type: 'simulation', rows: [{ ...local, level: 13 }] });
+  assert.ok(labels.includes('真实好友'));
+  receive!({ type: 'refresh' });
+  handlers!.success({ data: [] });
+  assert.ok(labels.includes('第 13 关 · ★ 30'));
+  assert.ok(labels.includes('本地模拟榜'));
+  receive!({ type: 'refresh' });
+  handlers!.success({ data });
+  receive!({ type: 'refresh' });
+  handlers!.fail();
+  assert.ok(labels.includes('本地模拟榜'));
+  assert.ok(!labels.includes('真实好友'));
+});

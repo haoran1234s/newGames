@@ -221,12 +221,22 @@ test('Weekly share shows how to unlock the tab until level 10 is cleared', async
   assert.equal(unlocked.tag, '手账周赛 · 模拟榜');
 });
 
-test('全服榜离线不冒充真实排名，连线后显示并列和未进前 20 的自己的排名', async () => {
-  const { game, renderer, labels } = makeRenderer();
+test('全服榜无配置、查询为空或失败时显示本人模拟排名，真实结果可替换模拟榜', async () => {
+  const storage = new MemoryStorage();
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.startLevel(0);
+  game.score = 1200;
+  game.timeLeft = 0;
+  (game as unknown as { endWin(): void }).endWin();
+  assert.equal(game.bestClearScore, 1200);
+  assert.equal(new ClawGame({ storage }).bestClearScore, 1200);
   game.goRank('global');
+  await renderer.rank.refresh();
   renderer.rank.render();
-  assert.ok(labels.includes('全服榜暂未开放，请在微信中查看'));
-  assert.ok(!labels.includes('本地模拟榜'));
+  assert.ok(labels.includes('本地模拟榜'));
+  assert.ok(labels.some(label => label.endsWith('最高得分 1200')));
+  assert.equal(renderer.rank.shareCard().tag, '全服榜 · 模拟榜');
+  labels.length = 0;
   renderer.rank.loadGlobal = async () => ({
     rows: [
       { name: '玩家 ABC123', score: 7000, rank: 1, isSelf: false },
@@ -239,6 +249,19 @@ test('全服榜离线不冒充真实排名，连线后显示并列和未进前 2
   assert.ok(labels.includes('我的排名：第 32 名 · 最高得分 1200'));
   assert.equal(labels.filter(label => label === '#1').length, 2);
   assert.equal(renderer.rank.shareCard().value, '#32');
+  assert.ok(!labels.includes('本地模拟榜'));
+  for (const emptyOrFailed of [
+    async () => ({ rows: [], self: null }),
+    async () => { throw new Error('offline'); },
+  ]) {
+    labels.length = 0;
+    renderer.rank.loadGlobal = emptyOrFailed;
+    await renderer.rank.refresh();
+    renderer.rank.render();
+    assert.ok(labels.includes('本地模拟榜'));
+    assert.ok(labels.some(label => label.endsWith('最高得分 1200')));
+    assert.equal(renderer.rank.shareCard().tag, '全服榜 · 模拟榜');
+  }
 });
 
 test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {

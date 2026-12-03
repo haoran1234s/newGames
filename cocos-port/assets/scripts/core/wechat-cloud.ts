@@ -1,15 +1,11 @@
 import type { RemoteSave, SaveSnapshot, SaveTransport } from './cloud-save';
+import type { GlobalBoard } from './ranking';
 
 const CLOUD_ENV_ID: string = '';
 
 interface WeChatCloud {
   init(options: { env: string }): void;
   callFunction(options: { name: string; data: object }): Promise<{ result: unknown }>;
-}
-
-export interface GlobalBoard {
-  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean }>;
-  self: { score: number; rank: number } | null;
 }
 
 export class WeChatCloudService implements SaveTransport {

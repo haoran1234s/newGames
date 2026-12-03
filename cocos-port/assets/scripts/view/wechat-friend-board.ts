@@ -1,5 +1,5 @@
 import { ImageAsset, Layers, Node, Sprite, SpriteFrame, Texture2D, UITransform } from 'cc';
-import type { FriendBoardHost } from '../core/ranking';
+import type { FriendBoardHost, LocalFriendBoardHost } from '../core/ranking';
 import type { RankRect } from './rank-view';
 import { DESIGN_H, DESIGN_W } from './theme';
 
@@ -26,29 +26,33 @@ export class WeChatFriendBoard implements FriendBoardHost {
   private readonly root: Node;
   private readonly wx: WeChatFriends;
   private readonly openData: OpenData;
+  private readonly sim: LocalFriendBoardHost;
   private board?: { node: Node; image: ImageAsset; texture: Texture2D; frame: SpriteFrame; height: number };
   private timer?: ReturnType<typeof setInterval>;
   private submitted = -1;
   private submitting?: Promise<void>;
 
-  static create(root: Node): WeChatFriendBoard | null {
+  static create(root: Node, sim: LocalFriendBoardHost): WeChatFriendBoard | null {
     const wx = (globalThis as { wx?: WeChatFriends }).wx;
     if (!wx?.getOpenDataContext || !wx?.setUserCloudStorage) return null;
     try {
       const openData = wx.getOpenDataContext();
-      return openData?.canvas ? new WeChatFriendBoard(root, wx, openData) : null;
+      return openData?.canvas && typeof openData.postMessage === 'function' ? new WeChatFriendBoard(root, wx, openData, sim) : null;
     } catch {
       return null;
     }
   }
 
-  private constructor(root: Node, wx: WeChatFriends, openData: OpenData) {
+  private constructor(root: Node, wx: WeChatFriends, openData: OpenData, sim: LocalFriendBoardHost) {
     this.root = root;
     this.wx = wx;
     this.openData = openData;
+    this.sim = sim;
   }
 
   async submitFriendProgress(levelReached: number, totalStars: number): Promise<void> {
+    await this.sim.submitFriendProgress(levelReached, totalStars);
+    if (this.board) this.send({ type: 'simulation', rows: this.simulationRows() });
     const level = Math.min(1_000_000, Math.max(1, Math.floor(levelReached)));
     const stars = Math.min(3_000_000, Math.max(0, Math.floor(totalStars)));
     const score = level * 3_000_001 + stars;
@@ -77,8 +81,6 @@ export class WeChatFriendBoard implements FriendBoardHost {
     }
     if (!this.board) {
       const canvas = this.openData.canvas;
-      canvas.width = WIDTH;
-      canvas.height = HEIGHT;
       const node = new Node('WeChatFriends');
       node.layer = Layers.Enum.UI_2D;
       const transform = node.addComponent(UITransform);
@@ -87,6 +89,8 @@ export class WeChatFriendBoard implements FriendBoardHost {
       const frame = new SpriteFrame();
       this.board = { node, image, texture, frame, height: rect.h };
       try {
+        canvas.width = WIDTH;
+        canvas.height = HEIGHT;
         image.reset(canvas);
         texture.image = image;
         texture.create(WIDTH, HEIGHT);
@@ -98,7 +102,10 @@ export class WeChatFriendBoard implements FriendBoardHost {
         transform.setContentSize(rect.w, rect.h);
         node.setPosition(rect.x + rect.w / 2 - DESIGN_W / 2, DESIGN_H / 2 - rect.y - rect.h / 2);
         this.root.addChild(node);
-        this.send({ type: 'show' });
+        if (!this.send({ type: 'show', rows: this.simulationRows() })) {
+          this.hideBoard();
+          return;
+        }
         this.timer = setInterval(() => {
           try { texture.uploadData(canvas); } catch { this.hideBoard(); }
         }, 250);
@@ -108,8 +115,19 @@ export class WeChatFriendBoard implements FriendBoardHost {
     }
   }
 
-  scrollBoard(dy: number): void {
-    if (this.board) this.send({ type: 'scroll', pixels: dy * HEIGHT / this.board.height });
+  getSimEntries() {
+    return this.board ? null : this.sim.getSimEntries();
+  }
+
+  private simulationRows() {
+    return this.sim.getSimEntries().map(entry => ({
+      nickname: entry.isSelf ? '我' : entry.name, level: entry.score, stars: entry.subScore ?? 0,
+    }));
+  }
+
+  scrollBoard(dy: number): boolean {
+    if (!this.board) return false;
+    return this.send({ type: 'scroll', pixels: dy * HEIGHT / this.board.height });
   }
 
   hideBoard(): void {
@@ -126,7 +144,12 @@ export class WeChatFriendBoard implements FriendBoardHost {
     this.board = undefined;
   }
 
-  private send(message: object): void {
-    try { this.openData.postMessage(message); } catch {}
+  private send(message: object): boolean {
+    try {
+      this.openData.postMessage(message);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

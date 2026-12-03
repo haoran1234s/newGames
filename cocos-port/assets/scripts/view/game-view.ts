@@ -111,7 +111,8 @@ export class GameView extends Component {
         share: title => this.shareCards.share(this.currentShareCard(title)),
       });
       const ranking = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
-      friendHost = (isWeChat ? WeChatFriendBoard.create(this.node) : null) ?? new LocalFriendBoardHost(storage);
+      const simFriends = new LocalFriendBoardHost(storage);
+      friendHost = (cloud ? WeChatFriendBoard.create(this.node, simFriends) : null) ?? simFriends;
       renderer = new Renderer(ctx, game, storage, this.audio, isWeChat, ranking, friendHost);
       if (cloud) renderer.rank.loadGlobal = async () => {
         await this.cloudSave?.sync();
@@ -127,9 +128,7 @@ export class GameView extends Component {
       this.lastUnlockForLayout = game.unlock;
       this.lastSceneForLayout = game.scene;
       this.resizeMap();
-      if (!this.cloudSave || friendHost.mode === 'local-sim') {
-        void this.submitFriendProgress(game, friendHost).then(() => renderer?.rank.refresh());
-      }
+      void this.submitFriendProgress(game, simFriends).then(() => renderer?.rank.refresh());
       view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
@@ -269,7 +268,6 @@ export class GameView extends Component {
   private syncWinRanking(delta: NonNullable<ClawGame['lastWinDelta']>): void {
     const { game, renderer, ranking, friendHost } = this;
     if (!game || !renderer) return;
-    this.cloudSave?.recordScore(delta.score);
     const tasks: Promise<void>[] = [];
     if (friendHost) {
       tasks.push(this.submitFriendProgress(game, friendHost));

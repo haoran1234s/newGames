@@ -1757,6 +1757,10 @@ export class ClawGame {
     return Number.isFinite(n) ? Math.max(1, n) : 1;
   }
   set unlock(v: number) { this.storage.setItem('tt_unlock', String(v)); }
+  get bestClearScore(): number {
+    const score = Number(this.storage.getItem('tt_cloud_best_score') || 0);
+    return Number.isSafeInteger(score) ? Math.max(0, score) : 0;
+  }
   /** 各关最高星级 */
   get stars(): Record<number, number> {
     try {
@@ -4242,6 +4246,9 @@ export class ClawGame {
     const twoStarRatio = this.isHookLimited ? CONFIG.starHookRatio2 : CONFIG.starTimeRatio2;
     this.winStars = ratio >= threeStarRatio ? 3 : ratio >= twoStarRatio ? 2 : 1;
     this.winScore = this.score + (this.isHookLimited ? Math.max(0, this.hooksLeft) * CONFIG.hookBonusScore : Math.floor(this.timeLeft) * 10);
+    if (Number.isSafeInteger(this.winScore) && this.winScore > this.bestClearScore) {
+      this.storage.setItem('tt_cloud_best_score', String(Math.min(this.winScore, 1_000_000_000)));
+    }
     this.score = this.winScore;
     this.winBossBonus = null;
     const day = this.todayFn();

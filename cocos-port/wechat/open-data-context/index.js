@@ -7,10 +7,12 @@ const PAPER = '#FFFDF7';
 const INK = '#5A3D31';
 const STEP = 64;
 const ROW = 57;
+const LABEL = 28;
 let rows = [];
+let simulation = [];
+let live = false;
 let scroll = 0;
 let shown = false;
-let status = '';
 let request = 0;
 
 function draw() {
@@ -19,17 +21,17 @@ function draw() {
   ctx.fillRect(0, 0, width, height);
   ctx.textBaseline = 'middle';
   ctx.fillStyle = INK;
-  if (status || !rows.length) {
-    ctx.font = '16px sans-serif';
+  const top = live ? 0 : LABEL;
+  if (!live) {
+    ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(status || '暂无参与排行的微信好友', width / 2, height / 2);
-    return;
+    ctx.fillText('本地模拟榜', width / 2, LABEL / 2);
   }
   const first = Math.floor(scroll / STEP);
-  const end = Math.min(rows.length, Math.ceil((scroll + height) / STEP));
+  const end = Math.min(rows.length, Math.ceil((scroll + height - top) / STEP));
   for (let i = first; i < end; i++) {
     const { nickname, level, stars } = rows[i];
-    const y = i * STEP - scroll;
+    const y = top + i * STEP - scroll;
     ctx.fillStyle = i % 2 ? '#FFF6E9' : '#F0F9ED';
     ctx.fillRect(0, y, width, ROW);
     ctx.fillStyle = INK;
@@ -56,38 +58,56 @@ function readRow(record) {
 }
 
 function move(next) {
-  scroll = Math.max(0, Math.min(rows.length * STEP - canvas.height, next));
+  scroll = Math.max(0, Math.min(rows.length * STEP - canvas.height + (live ? 0 : LABEL), next));
 }
 
 function load() {
   const current = ++request;
-  wx.getFriendCloudStorage({
-    keyList: [KEY],
-    success: ({ data }) => {
-      if (current !== request || !shown) return;
-      rows = (Array.isArray(data) ? data : []).map(readRow).filter(Boolean);
-      rows.sort((a, b) => b.level - a.level || b.stars - a.stars);
-      status = '';
-      move(scroll);
-      draw();
-    },
-    fail: () => {
-      if (current !== request || !shown) return;
-      if (!rows.length) status = '微信好友榜暂不可用，请稍后重试';
-      draw();
-    },
-  });
+  const apply = entries => {
+    if (current !== request || !shown) return;
+    const hasData = entries.length > 0;
+    if (!hasData && !live) return;
+    if (live !== hasData) scroll = 0;
+    live = hasData;
+    rows = live ? entries : simulation;
+    move(scroll);
+    draw();
+  };
+  try {
+    wx.getFriendCloudStorage({
+      keyList: [KEY],
+      success: ({ data }) => {
+        const entries = (Array.isArray(data) ? data : []).map(readRow).filter(Boolean);
+        entries.sort((a, b) => b.level - a.level || b.stars - a.stars);
+        apply(entries);
+      },
+      fail: () => apply([]),
+    });
+  } catch {
+    apply([]);
+  }
 }
 
 wx.onMessage(message => {
   switch (message.type) {
     case 'show':
       shown = true;
-      rows = [];
+      simulation = Array.isArray(message.rows) ? message.rows : [];
+      rows = simulation;
+      live = false;
       scroll = 0;
-      status = '正在加载微信好友榜…';
       draw();
       load();
+      break;
+    case 'simulation':
+      if (shown && Array.isArray(message.rows)) {
+        simulation = message.rows;
+        if (!live) {
+          rows = simulation;
+          move(scroll);
+          draw();
+        }
+      }
       break;
     case 'refresh':
       if (shown) load();
@@ -103,6 +123,7 @@ wx.onMessage(message => {
       shown = false;
       request++;
       rows = [];
+      simulation = [];
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       break;
   }

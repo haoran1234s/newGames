@@ -9,16 +9,15 @@
 import type { Ctx2D, TextOpts } from './ctx2d';
 import { CONFIG, DAILY_UNLOCK_LEVEL, MODS, PROPS } from '../core/game-core';
 import type { ClawGame, DollId, LevelGoal, ModId } from '../core/game-core';
-import { WEEKLY_TIER_NAMES, isoWeekId } from '../core/ranking';
+import { WEEKLY_TIER_NAMES, isoWeekId, simulateGlobalBoard } from '../core/ranking';
 import type {
-  DailyRewardClaim, FriendBoardHost, RankBoardType, RankEntry,
+  DailyRewardClaim, FriendBoardHost, GlobalBoard, RankBoardType, RankEntry,
   RankingProvider, WeeklyLeagueState, WeeklyTier,
 } from '../core/ranking';
 import type { Sfx } from './audio';
 import { PAL } from './theme';
 import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
 import type { ShareCard } from './share-card';
-import type { GlobalBoard } from '../core/wechat-cloud';
 
 export interface RankRect { x: number; y: number; w: number; h: number }
 export interface RankButton extends RankRect { label: string; icon?: 'tv' }
@@ -137,8 +136,8 @@ export class RankView {
   private claiming = false;
   private hostSlotKey: string | null = null;
   private globalBoard: GlobalBoard | null = null;
+  private simGlobal: GlobalBoard;
   private globalLoading = false;
-  private globalError = false;
 
   constructor(
     ctx: Ctx2D,
@@ -152,6 +151,7 @@ export class RankView {
     this.kit = kit;
     this.ranking = ranking;
     this.friendHost = friendHost;
+    this.simGlobal = simulateGlobalBoard(game.bestClearScore);
   }
 
   /** 替换排行服务与好友榜宿主（测试或二期平台注入用） */
@@ -246,14 +246,16 @@ export class RankView {
   }
 
   private async refreshGlobal(): Promise<void> {
+    const score = Math.max(this.game.bestClearScore, this.game.dailyRec.best || 0);
+    if (score !== this.simGlobal.self?.score) this.simGlobal = simulateGlobalBoard(score);
+    this.kit.invalidate();
     if (!this.loadGlobal || this.globalLoading) return;
     this.globalLoading = true;
-    this.globalError = false;
-    this.kit.invalidate();
     try {
-      this.globalBoard = await this.loadGlobal();
+      const board = await this.loadGlobal();
+      this.globalBoard = board.rows.length ? board : null;
     } catch {
-      this.globalError = true;
+      this.globalBoard = null;
     } finally {
       this.globalLoading = false;
       this.kit.invalidate();
@@ -262,7 +264,6 @@ export class RankView {
 
   private retryBannerRect(): RankRect | null {
     const tab = this.game.rankTab;
-    if (tab === 'global') return this.globalError && !this.globalBoard ? RANK_RETRY_BTN : null;
     if (!this.loadError) return null;
     if (tab === 'daily') {
       if (this.dailyEntries.length === 0) return RANK_RETRY_BTN;
@@ -310,7 +311,7 @@ export class RankView {
   private listRect(): RankRect | null {
     const tab = this.game.rankTab;
     if (tab === 'friends') return FRIEND_TAB_RECT;
-    if (tab === 'global' && this.globalBoard?.rows.length) return GLOBAL_LIST_RECT;
+    if (tab === 'global') return GLOBAL_LIST_RECT;
     if (tab === 'daily') {
       const baseTop = this.unclaimedDaily ? 322 : 276;
       const top = this.loadError && this.dailyEntries.length > 0 ? baseTop + 38 : baseTop;
@@ -334,10 +335,7 @@ export class RankView {
   }
 
   onDrag(dy: number): void {
-    if (this.game.rankTab === 'friends' && this.friendHost.scrollBoard) {
-      this.friendHost.scrollBoard(dy);
-      return;
-    }
+    if (this.game.rankTab === 'friends' && this.friendHost.scrollBoard?.(dy)) return;
     const next = clamp(this.scroll - dy, 0, this.maxScroll);
     if (next !== this.scroll) {
       this.scroll = next;
@@ -349,7 +347,18 @@ export class RankView {
     const { rankTab: tab, unlock } = this.game;
     const board = RANK_TABS.find(item => item.tab === tab).label;
     if (tab === 'global') {
-      const self = this.globalBoard?.self;
+      if (!this.globalBoard) {
+        const sim = this.simGlobal.self!;
+        return {
+          title: `我的团子抓抓乐全服模拟榜排名：第 ${sim.rank} 名`,
+          tag: '全服榜 · 模拟榜',
+          value: `#${sim.rank}`,
+          caption: '我的模拟排名',
+          detail: `最高通关得分 ${sim.score} · 不计入全服榜`,
+          accent: 'coral',
+        };
+      }
+      const self = this.globalBoard.self;
       return {
         title: self ? `我在团子抓抓乐全服榜排第 ${self.rank} 名！` : '来看看团子抓抓乐的全服排行榜！',
         tag: '全服榜',
@@ -524,7 +533,8 @@ export class RankView {
     // 顶栏返回与金币
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
     kit.drawCoinPill(W - 58, 42, game.coins);
-    if (game.rankTab === 'daily' || game.rankTab === 'weekly' || (game.rankTab === 'friends' && this.friendHost.mode === 'local-sim')) {
+    if (game.rankTab === 'daily' || game.rankTab === 'weekly'
+      || (game.rankTab === 'friends' && this.friendHost.mode === 'local-sim') || (game.rankTab === 'global' && !this.globalBoard)) {
       kit.label('本地模拟榜', 64, 42, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
     }
 
@@ -642,7 +652,6 @@ export class RankView {
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (entries === null) {
       this.maxScroll = 0;
-      kit.label('正在加载微信好友榜…', W / 2, 405, { size: 14, color: PAL.ink2 });
       kit.label('微信好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
       return;
     }
@@ -664,28 +673,18 @@ export class RankView {
     });
     this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
-    kit.label('好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+    const caption = this.friendHost.mode === 'local-sim' ? '好友榜按解锁关数与总星数排序' : '本地模拟榜 · 按解锁关数与总星数排序';
+    kit.label(caption, W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
   }
 
   private drawGlobalTab(): void {
     const { ctx, kit } = this;
-    const board = this.globalBoard;
-    const self = board?.self;
+    const board = this.globalBoard ?? this.simGlobal;
+    const self = board.self;
     kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
     kit.label(self ? `我的排名：第 ${self.rank} 名 · 最高得分 ${self.score}` : '按最高通关得分排名', 40, 172, {
       size: 12, weight: 800, align: 'left', color: PAL.ink,
     });
-    this.maxScroll = 0;
-    if (!board) {
-      const text = this.globalLoading ? '正在加载全服榜…' : this.loadGlobal ? '全服榜暂不可用' : '全服榜暂未开放，请在微信中查看';
-      kit.label(text, W / 2, 340, { size: 14, color: PAL.ink2 });
-      if (this.globalError) this.drawRetryControl(RANK_RETRY_BTN, false);
-      return;
-    }
-    if (!board.rows.length) {
-      kit.label('暂无排行记录，通关后即可上榜', W / 2, 340, { size: 14, color: PAL.ink2 });
-      return;
-    }
     const rect = GLOBAL_LIST_RECT;
     const step = 47;
     this.maxScroll = Math.max(0, board.rows.length * step - rect.h);
@@ -694,16 +693,19 @@ export class RankView {
     const start = Math.floor(this.scroll / step);
     const end = Math.min(board.rows.length, Math.ceil((this.scroll + rect.h) / step));
     for (let i = start; i < end; i++) {
+      const y = rect.y + i * step - this.scroll;
+      kit.card(rect.x, y, rect.w, 42, 12, board.rows[i].isSelf ? PAL.butter : PAL.cream, 0);
+    }
+    for (let i = start; i < end; i++) {
       const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
-      kit.card(rect.x, y, rect.w, 42, 12, row.isSelf ? PAL.butter : PAL.cream, 0);
       kit.label(`#${row.rank}`, rect.x + 28, y + 21, { size: 13, weight: 800 });
       kit.label(row.name, rect.x + 66, y + 21, { size: 13, weight: 800, align: 'left' });
       kit.label(String(row.score), rect.x + rect.w - 15, y + 21, { size: 13, weight: 800, align: 'right' });
     }
     this.drawListFade(rect);
     ctx.popClip();
-    kit.label(this.globalError ? '更新失败 · 点击全服榜重试' : '全服前 20 · 同分并列', W / 2, 626, { size: 10.5, color: PAL.ink2 });
+    kit.label(this.globalBoard ? '全服前 20 · 同分并列' : '模拟排名 · 不计入全服榜', W / 2, 626, { size: 10.5, color: PAL.ink2 });
   }
 
   private drawListRows(
@@ -1018,6 +1020,7 @@ export class RankView {
     const { ctx, game, kit } = this;
     const rect: RankRect = { x: 48, y, w: W - 96, h: 34 };
     this.syncFriendHost('win-surpass', rect);
+    if (this.friendHost.mode !== 'local-sim') return;
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (!entries || entries.length === 0) return;
 
