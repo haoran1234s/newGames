@@ -1987,7 +1987,7 @@ export class ClawGame {
         if (!open) continue;
         zones[id] = {
           open,
-          facilities: Array.isArray(z?.facilities) ? [...new Set(z.facilities.filter(i => Number.isInteger(i) && i >= 0 && i < GARDEN.zones[id].facilities.length))] : [],
+          facilities: Array.isArray(z?.facilities) ? Array.from(new Set(z.facilities.filter(i => Number.isInteger(i) && i >= 0 && i < GARDEN.zones[id].facilities.length))) : [],
           floors: id === 'apartment' ? Math.max(1, Math.floor(number(z?.floors))) : 0,
           residents: Array.isArray(z?.residents) ? z.residents.filter(valid) : [],
         };

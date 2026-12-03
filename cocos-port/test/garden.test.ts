@@ -336,6 +336,14 @@ test('订单持久化，匹配团子交付后按设施、园区、金币顺序�
   assert.equal(reopened.coins, coins + GARDEN.orderCoins);
 });
 
+test('重开乐园保留已摆放的有效设施并去重', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, [], [], { zones: { strawberry: { open: true, facilities: [1, 0, 1, 9], floors: 0, residents: [] } } });
+  g.goGarden();
+  assert.deepEqual(g.gardenZone('strawberry').facilities, [1, 0]);
+  assert.equal(g.gardenZone('strawberry').capacity, 12);
+});
+
 test('乐园订单过滤每日挑战独有款，并替换旧存档里困住玩家的订单', () => {
   for (const order of [undefined, { id: 'avocado', tier: 2 }]) {
     const { g, storage } = makeGame();
