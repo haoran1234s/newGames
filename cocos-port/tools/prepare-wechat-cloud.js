@@ -9,7 +9,7 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 const configFile = join(project, 'project.config.json');
 const config = read(configFile);
-const minigame = join(project, config.miniprogramRoot || '.');
+const minigame = resolve(project, config.miniprogramRoot || '.');
 const gameFile = join(minigame, 'game.json');
 const game = read(gameFile);
 

@@ -117,13 +117,13 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
     const config = join(project, 'project.config.json');
     const subpackages = [{ name: 'game-art', root: 'subpackages/game-art/' }];
     writeFileSync(game, JSON.stringify({ deviceOrientation: 'portrait', subpackages }));
-    writeFileSync(config, JSON.stringify({ appid: 'fixture', packOptions: { ignore: [{ type: 'file', value: 'original' }] } }));
+    writeFileSync(config, JSON.stringify({ appid: 'fixture', miniprogramRoot: './', packOptions: { ignore: [{ type: 'file', value: 'original' }] } }));
     const script = decodeURIComponent(prepare.pathname);
     execFileSync(process.execPath, [script, project]);
     execFileSync(process.execPath, [script, project]);
     assert.deepEqual(JSON.parse(readFileSync(game, 'utf8')), { deviceOrientation: 'portrait', subpackages, openDataContext: 'open-data-context' });
     assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')), {
-      appid: 'fixture', cloudfunctionRoot: 'cloudfunctions/',
+      appid: 'fixture', miniprogramRoot: './', cloudfunctionRoot: 'cloudfunctions/',
       packOptions: { ignore: [{ type: 'file', value: 'original' }, { type: 'folder', value: 'cloudfunctions' }] },
     });
     assert.ok(readFileSync(join(project, 'open-data-context/index.js')).equals(readFileSync(openData)));
