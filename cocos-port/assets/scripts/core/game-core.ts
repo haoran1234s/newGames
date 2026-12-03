@@ -359,6 +359,7 @@ interface GardenRec {
 export const CHAPTER_LEVELS = 10;
 /** 初始精排关卡总数（1~100 关；101+ 由 getLevelDef 确定性无限生成） */
 export const INITIAL_LEVEL_COUNT = 100;
+export const DAILY_UNLOCK_LEVEL = 5;
 /** 每页贴纸数（一页对应一章 10 关） */
 export const STICKERS_PER_PAGE = 5;
 /** 贴纸册初始页数（第 11 章起随进度动态展开） */
@@ -929,10 +930,12 @@ export function getLevelDef(idx: number): LevelDef {
     : isHard ? Math.min(2, 1 + Math.floor(chProg / 2))
     : Math.min(2, 1 + Math.floor(chProg / 3));
   const baseBubbles = n >= 22 && !isBreather ? (isBoss && chProg >= 3 ? 2 : 1) : 0;
-  const obs = capObstacles(baseRocks, basePuffers, baseBubbles, isBoss);
+  const beltTutorial = ch === 1 && p < 4;
+  const obs = capObstacles(beltTutorial && !isBreather ? baseRocks - 1 : baseRocks,
+    beltTutorial && p === 1 ? 0 : basePuffers, baseBubbles, isBoss);
 
   const stars = ch >= 3 ? 2 : 1;
-  const honey = n >= 11 ? (isBoss ? 1 : 2) : 0;
+  const honey = n >= 11 ? (isBoss || n === 11 ? 1 : 2) : 0;
   const magnets = n >= 41 && !isBoss ? 2 : 0;
   const twinPairs = n >= 26 ? (isBoss ? 1 : 2) : 0;
   const morphs = n >= 52 ? (isBoss ? 1 : isHard ? 1 : 2) : 0;
@@ -972,6 +975,12 @@ export function getLevelDef(idx: number): LevelDef {
     return { ...shared, goal: { type: 'score', n: scoreGoal }, time: baseTime, dolls, wilds: hasTwin && hasLotus ? 2 : 1 };
   }
   if (p === 2) {
+    if (rng && rng() < 0.35) {
+      return {
+        ...shared, goal: { type: 'score', n: hasTwin ? 1100 : 1300 }, time: 56,
+        dolls: hasTwin ? SET5_UNICORN : SET6, wilds: 1,
+      };
+    }
     const beltLotusDistract = n >= 42 && hasBelt && hasLotus;
     const t = n >= 42 ? (hasLotus || hasVortex ? 67 : 65) : (hasVortex ? 64 : 61);
     return {
@@ -983,12 +992,13 @@ export function getLevelDef(idx: number): LevelDef {
   if (p === 3) {
     const rescueObs = { ...obs, rocks: Math.min(obs.rocks, 2), bubbles: Math.min(obs.bubbles, 1) };
     // Ch.2 第 14 关 (idx=13) 首次寻宝；偶数索引章轮换限钩，奇数索引章出寻宝
-    if (ch % 2 === 1) {
+    const format = rng ? Math.floor(rng() * 3) : ch % 2 === 1 ? 0 : ch >= 4 && ch % 4 === 0 ? 1 : 2;
+    if (format === 0) {
       const nRescue = ch >= 5 ? 3 : 2;
       const t = nRescue === 2 ? (hasBelt ? 53 : hasIce ? 57 : 54) : hasTwin ? 50 : (hasLotus || hasBelt ? 57 : 60);
       return { ...shared, ...rescueObs, goal: { type: 'rescue', n: nRescue }, time: t, dolls: nRescue === 2 ? SET5 : SET5_RESCUE, wilds: 1 };
     }
-    if (ch >= 4 && ch % 4 === 0) {
+    if (format === 1) {
       return { ...shared, goal: { type: 'order', n: ORDER_GOAL }, time: 62, hookLimit: hasVortex ? 18 : 20, dolls: SET5, wilds: 1 };
     }
     return { ...shared, goal: { type: 'groups', n: 5 }, time: 60, hookLimit: 22, dolls: ch >= 3 ? SET6 : SET5, wilds: 1 };
@@ -1457,8 +1467,8 @@ export interface GameOptions {
   emit?: (e: GameEvent) => void;
   /** 返回今天的日期（YYYY-MM-DD），每日签到用；缺省取本地时区，测试可注入 */
   today?: () => string;
-  /** 调起平台分享（微信 / 抖音 shareAppMessage）；返回是否真的调起了。缺省没有分享能力 */
-  share?: (title: string) => boolean;
+  /** 调起平台分享或保存网页分享卡。缺省没有分享能力 */
+  share?: (title: string) => boolean | 'saved';
   /** 返回当前时间戳（毫秒），乐园离线产出用；缺省取 Date.now，测试可注入 */
   now?: () => number;
   /** 开局先弹关卡说明弹框，玩家点「开始」后才计时（界面层开启；测试与模拟缺省关闭，开局即开打） */
@@ -1617,7 +1627,7 @@ export class ClawGame {
   private storage: KVStorage;
   private emitFn: (e: GameEvent) => void;
   private todayFn: () => string;
-  private shareFn: (title: string) => boolean;
+  private shareFn: NonNullable<GameOptions['share']>;
   private nowFn: () => number;
   /** 是否启用开局说明弹框 */
   private introOn: boolean;
@@ -2185,6 +2195,8 @@ export class ClawGame {
       wins: rec.wins,
     };
   }
+  get dailyUnlocked(): boolean { return this.unlock >= DAILY_UNLOCK_LEVEL; }
+  get dualRuleIntro(): boolean { return this.levelIdx === 8 * CHAPTER_LEVELS && this.rules.length === 2; }
   /** 当前这局的名字（HUD / 暂停卡 / 结算面板用） */
   get levelLabel(): string { return this.daily ? '每日挑战' : `第 ${this.levelIdx + 1} 关`; }
 
@@ -2364,7 +2376,7 @@ export class ClawGame {
     const ok = cost <= this.coins;
     if (ok) this.coins -= cost;
     this.startLevel(this.prepIdx, ok ? this.prepPicks : { time: false, wild: false, aim: false });
-    const hasNewInfo = this.ruleFirst || !!this.teachProp || !!this.mod || !!this.introNote
+    const hasNewInfo = this.ruleFirst || this.dualRuleIntro || !!this.teachProp || !!this.mod || !!this.introNote
       || this.levelIdx % CHAPTER_LEVELS === 0 || !!this.level.tip || this.level.goal.type === 'order';
     if (this.intro && !hasNewInfo) this.intro = false;
   }
@@ -2502,7 +2514,7 @@ export class ClawGame {
     this.sfx('coin');
     this.emit({
       type: 'toast',
-      text: `${shared ? '已分享' : '演示：已分享'}${first ? '，送你 1 个挪一挪' : '（每天只送一次道具）'}`,
+      text: `${shared === 'saved' ? '已保存分享卡' : shared ? '已打开分享' : '演示：已分享'}${first ? '，送你 1 个挪一挪' : '（每天只送一次道具）'}`,
     });
     return true;
   }

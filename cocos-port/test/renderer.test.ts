@@ -62,13 +62,15 @@ const hook = registerHooks({
 const [
   { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN },
   { RULE_COLOR },
-  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
+  { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
+  { ShareCards },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
   import('../assets/scripts/view/rank-view.ts'),
   import('../assets/scripts/view/game-view.ts'),
+  import('../assets/scripts/view/share-card.ts'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -110,6 +112,123 @@ function makeRenderer(
 class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
+
+test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '4');
+  const { game, renderer } = makeRenderer(storage);
+  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
+  game.goLevels();
+  renderer.focusLevel(3);
+  const label = t.mock.method(renderer, 'label');
+  renderer.render();
+  const bubble = label.mock.calls.find(call => call.arguments[0] === '冲鸭！');
+  assert.ok(bubble, 'the mascot should still be displayed');
+  const locked = renderer.nodeOnScreen(4);
+  assert.ok(bubble.arguments[1] - 34 > locked.x + locked.r, 'the full callout clears the locked badge');
+});
+
+test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '4');
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goRank('daily');
+  renderer.render();
+  assert.ok(labels.includes('第 5 关解锁'));
+  const tapPlay = () => renderer.rank.onTap(DAILY_PLAY_BTN.x + 2, DAILY_PLAY_BTN.y + 2);
+  tapPlay();
+  assert.equal(game.scene, 'rank');
+  storage.setItem('tt_unlock', '5');
+  tapPlay();
+  assert.equal(game.scene, 'play');
+  assert.equal(game.daily, true);
+});
+
+test('首次双规则关在两条规则都见过后仍显示联动提示', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_rules_seen', JSON.stringify(['ice', 'night']));
+  const { game, renderer } = makeRenderer(storage);
+  game.startLevel(80);
+  assert.equal(game.ruleFirst, false);
+  assert.ok(renderer.introLayout().rows.some(row => row.head === '双规则 · 首次联动'));
+  game.startLevel(81);
+  assert.ok(!renderer.introLayout().rows.some(row => row.head === '双规则 · 首次联动'));
+});
+
+test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用同一张临时图片', async () => {
+  const { game, renderer, friendHost, labels } = makeRenderer();
+  game.goRank('friends');
+  await friendHost.submitFriendProgress(24, 51);
+  const sent: { title: string; imageUrl?: string }[] = [];
+  const drawn: string[] = [];
+  const ctx = new Proxy({ fillText: (s: string) => drawn.push(s) }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as CanvasRenderingContext2D;
+  let menu: (() => { title: string; imageUrl?: string }) | undefined;
+  const share = new ShareCards({ wx: {
+    createOffscreenCanvas: () => ({
+      width: 0, height: 0, getContext: () => ctx, toTempFilePathSync: () => 'wxfile://card.png',
+    }),
+    shareAppMessage: message => sent.push(message),
+    onShareAppMessage: callback => { menu = callback; },
+    offShareAppMessage: () => { menu = undefined; },
+  } });
+  share.attachMenu(() => renderer.rank.shareCard());
+  renderer.rank.onShare = card => share.share(card);
+  renderer.render();
+  assert.ok(labels.includes('本地模拟榜') && labels.includes('分享卡'));
+  assert.deepEqual(drawn, [], '不在绘制普通排行榜帧时生成分享图片');
+  renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+  assert.match(sent[0].title, /模拟榜第 \d+ 名/);
+  assert.equal(sent[0].imageUrl, 'wxfile://card.png');
+  assert.ok(drawn.includes('已解锁关卡 24 · 本地模拟排名'));
+  const calls = drawn.length;
+  assert.deepEqual(menu?.(), sent[0]);
+  assert.equal(drawn.length, calls);
+  share.dispose();
+  assert.equal(menu, undefined);
+});
+
+test('Weekly share shows how to unlock the tab until level 10 is cleared', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '10');
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goRank('weekly');
+  await renderer.rank.refresh();
+  const share = t.mock.fn((card: ReturnType<typeof renderer.rank.shareCard>) => card);
+  renderer.rank.onShare = share;
+  const tapShare = () => renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+
+  renderer.rank.render();
+  assert.ok(labels.includes('分享卡'));
+  assert.equal(tapShare(), true);
+  const locked = share.mock.calls[0].arguments[0];
+  assert.equal(locked.tag, '手账周赛 · 未解锁');
+  assert.equal(locked.value, '10');
+  assert.equal(locked.caption, '当前解锁关卡');
+  assert.equal(locked.detail, '通过第 10 关解锁手账周赛');
+  assert.ok(labels.includes(locked.detail));
+
+  game.unlock = 11;
+  assert.equal(tapShare(), true);
+  const unlocked = share.mock.calls[1].arguments[0];
+  assert.match(unlocked.value, /^#\d+$/);
+  assert.equal(unlocked.tag, '手账周赛 · 模拟榜');
+});
+
+test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {
+  const sent: { title: string; imageUrl?: string }[] = [];
+  const { renderer } = makeRenderer();
+  const card = renderer.rank.shareCard();
+  const share = new ShareCards({
+    wx: { createCanvas: () => { throw new Error('not supported'); }, shareAppMessage: msg => sent.push(msg) },
+  });
+  assert.equal(share.share(card), true);
+  assert.deepEqual(sent, [{ title: card.title }]);
+  const notes: string[] = [];
+  assert.equal(new ShareCards({}).share(card, text => notes.push(text)), false);
+  assert.deepEqual(notes, ['当前环境暂不支持分享']);
+});
 
 test('main menu shows the current game name', () => {
   const { renderer, labels } = makeRenderer();
@@ -547,6 +666,34 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   await p2.renderer.rank.refresh();
   assert.doesNotThrow(() => p2.renderer.render());
   assert.equal(report.mock.callCount(), 0);
+});
+
+test('rank lists batch row cards, avatars, and rank labels within the clip', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '20');
+  const { game, renderer } = makeRenderer(storage, { today: () => '2026-12-02' });
+  const order: string[] = [];
+  const card = renderer.card.bind(renderer);
+  const label = renderer.label.bind(renderer);
+  t.mock.method(renderer, 'card', (...args: Parameters<typeof card>) => {
+    if (args[0] === 30 && (args[3] === 52 || args[3] === 42 || args[3] === 34)) order.push('card');
+    card(...args);
+  });
+  t.mock.method(renderer, 'drawDoll', () => order.push('avatar'));
+  t.mock.method(renderer, 'label', (...args: Parameters<typeof label>) => {
+    if (/^[1-9]\d*$/.test(args[0]) && [50, 52].includes(args[1])) order.push('rank');
+    label(...args);
+  });
+
+  for (const tab of ['friends', 'daily', 'weekly'] as const) {
+    game.goRank(tab);
+    await renderer.rank.refresh();
+    order.length = 0;
+    renderer.rank.render();
+    const rows = order.filter(layer => layer === 'card').length;
+    assert.ok(rows > 1, tab);
+    assert.deepEqual(order, ['card', 'avatar', 'rank'].flatMap(layer => Array(rows).fill(layer)), tab);
+  }
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

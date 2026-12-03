@@ -18,6 +18,20 @@ const FRAME = 1 / 60;
 const pump = (g: ClawGame, sec: number) =>
   Array.from({ length: Math.ceil(sec / FRAME) }).forEach(() => g.step(FRAME));
 
+test('流水小湾前段腾出空间学习水道，后段保留障碍密度', () => {
+  assert.equal(getLevelDef(10).honey, 1);
+  assert.deepEqual([11, 12, 13, 14].map(i => {
+    const lv = getLevelDef(i);
+    return lv.rocks + lv.puffers;
+  }), [1, 2, 2, 3]);
+});
+
+test('第 101 关起，章内固定位置也会轮换分数、订单、限钩与寻宝', () => {
+  const chapters = Array.from({ length: 16 }, (_, i) => 100 + i * CHAPTER_LEVELS);
+  assert.deepEqual(new Set(chapters.map(i => getLevelDef(i + 2).goal.type)), new Set(['order', 'score']));
+  assert.deepEqual(new Set(chapters.map(i => getLevelDef(i + 3).goal.type)), new Set(['groups', 'order', 'rescue']));
+});
+
 test('10 章团子名单覆盖全部 39 款、每章 3~4 首发且满足 3普/2稀/1传', () => {
   assert.equal(CHAPTER_LEVELS, 10);
   assert.equal(CHAPTER_ROSTERS.length, 10);
