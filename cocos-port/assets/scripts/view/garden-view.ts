@@ -31,6 +31,7 @@ export interface GardenKit {
   addRing(x: number, y: number, maxR: number, color: string, width?: number): void;
   btnScale(key: string): number;
   pressBtn(key: string, cx: number, cy: number, silent?: boolean): void;
+  showToast(text: string): void;
   /** 飘一行字（如 +1 金币） */
   floatText(x: number, y: number, text: string, color: string, size: number): void;
 }
@@ -128,6 +129,7 @@ export class GardenView {
   private selected = -1;
   private flowers: Flower[] = [];
   private flowerAcc = 0;
+  private readonly labels: Parameters<GardenKit['label']>[] = [];
   /** 一键合成的演出队列与间隔计时 */
   private chain: GardenMergeStep[] = [];
   private chainT = 0;
@@ -258,7 +260,7 @@ export class GardenView {
       for (const [i, id] of GARDEN_ZONE_IDS.entries()) {
         if (!hit(x, y, this.residenceRow(i))) continue;
         const moved = game.gardenHouseDoll(slot, id);
-        this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', 472, !!moved);
+        this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', !!moved);
         return;
       }
       return;
@@ -289,7 +291,7 @@ export class GardenView {
       const order = game.gardenOrder;
       const slot = game.gardenBoard.slots.findIndex(d => d?.id === order.id && d.tier === order.tier);
       const reward = game.gardenDeliverOrder(slot);
-      this.feedback(reward ? this.rewardLabel(reward) : '先把订单团子放进棋盘', 397, !!reward);
+      this.feedback(reward ? '已交付 · ' + this.rewardLabel(reward) : '先把订单团子放进棋盘', !!reward);
       return;
     }
     if (press('gardenBasket', BASKET, true)) { this.place(); return; }
@@ -304,13 +306,13 @@ export class GardenView {
     if (!z.open) {
       if (hit(x, y, UNLOCK_BUTTON)) {
         const ok = game.gardenUnlockZone(this.zone);
-        this.feedback(ok ? '新园区开放啦！' : '金币不足', 530, ok);
+        this.feedback(ok ? '新园区开放啦！' : '金币不足', ok);
       }
     } else if (this.zone === 'apartment') {
       if (hit(x, y, FLOOR_BUTTON)) {
         const ok = game.gardenBuildFloor();
         if (ok) this.floorPage = Math.floor(z.floors / 5);
-        this.feedback(ok ? '新楼层落成！' : '金币不足', 198, ok);
+        this.feedback(ok ? '新楼层落成！' : '金币不足', ok);
       } else if (hit(x, y, FLOOR_PAGE)) {
         this.floorPage = clamp(this.floorPage + (x < W / 2 ? -1 : 1), 0, Math.floor((z.floors - 1) / 5));
       }
@@ -319,7 +321,7 @@ export class GardenView {
       const facility = GARDEN.zones[this.zone].facilities[index];
       if (facility && hit(x, y, this.facilityRow(index)) && !z.facilities.includes(index)) {
         const ok = game.gardenBuyFacility(this.zone, index);
-        this.feedback(ok ? '摆好了' + facility.name + '！' : '金币不足', 410, ok);
+        this.feedback(ok ? '摆好了' + facility.name + '！' : '金币不足', ok);
       }
     }
   }
@@ -333,9 +335,9 @@ export class GardenView {
   private facilityRow(i: number): Rect { return { ...FACILITY_LIST, y: FACILITY_LIST.y + i * 43 }; }
   private residenceRow(i: number): Rect { return { ...RESIDENCE_ROW, y: RESIDENCE_ROW.y + i * 43 }; }
 
-  private feedback(text: string, y: number, ok: boolean): void {
+  private feedback(text: string, ok: boolean): void {
     this.kit.sfx.play(ok ? 'gardenPlace' : 'gardenNo');
-    this.kit.floatText(W / 2, y, text, ok ? PAL.timeInk : PAL.danger, 13);
+    this.kit.showToast(text);
   }
 
   /** 手指移动：拖着团子走（仅响应同一根手指） */
@@ -469,17 +471,18 @@ export class GardenView {
   /* ============================== 绘制：乐园 ============================== */
   draw(): void {
     const { game, kit } = this;
+    this.labels.length = 0;
     const title = this.page === 'zone' ? GARDEN.zones[this.zone].name : this.page === 'workshop' ? '合成工坊' : this.page === 'guide' ? '玩法循环' : '团子小岛';
     if (this.page === 'map') {
       kit.drawRoundBtn(BACK, 'back', 'gardenBack');
       this.pill(CODEX_PILL, '图鉴', PAL.paper);
       this.pill(GUIDE, '玩法', PAL.paper);
     } else this.pill(BACK_MAP, '‹  回到小岛', PAL.paper);
-    kit.drawCoinPill(W - 104, 29, game.coins);
-    this.pill({ x: W - 96, y: 15, w: 81, h: 27 }, '乐园 Lv.' + game.gardenLevel, PAL.mint);
-    kit.label(title, 16, 70, { size: 26, weight: 900, align: 'left' });
+    kit.drawCoinPill(W - 126, 29, game.coins);
+    this.pill({ x: W - 120, y: 15, w: 65, h: 27 }, '乐园 Lv.' + game.gardenLevel, PAL.mint);
+    this.label(title, 16, 70, { size: 26, weight: 900, align: 'left' });
     const rate = Math.round(game.gardenRate * 10) / 10;
-    kit.label(rate ? '每小时 ' + rate + ' 金币 · 最多攒 ' + GARDEN.capHours + ' 小时' : '捞团子、摆设施，让乐园慢慢长大', 18, 88, { size: 9, weight: 700, color: PAL.ink2, align: 'left' });
+    this.label(rate ? '每小时 ' + rate + ' 金币 · 最多攒 ' + GARDEN.capHours + ' 小时' : '捞团子、摆设施，让乐园慢慢长大', 18, 88, { size: 9, weight: 700, color: PAL.ink2, align: 'left' });
     const coins = game.gardenCoins;
     if (coins > 0) this.pill(COIN_BUBBLE, '+' + coins + ' 领取', PAL.butter);
 
@@ -494,12 +497,26 @@ export class GardenView {
     } else if (this.page === 'zone') this.drawZone();
     else this.drawGuide();
     kit.drawButton(PLAY_BTN, true, 'gardenPlay');
-    if (this.selected >= 0) this.drawResidence();
+    this.flushLabels();
+    this.drawDraggedDoll();
+    if (this.selected >= 0) {
+      this.drawResidence();
+      this.flushLabels();
+    }
+  }
+
+  private label(...args: Parameters<GardenKit['label']>): void {
+    this.labels.push(args);
+  }
+
+  private flushLabels(): void {
+    for (const args of this.labels) this.kit.label(...args);
+    this.labels.length = 0;
   }
 
   private pill(r: Rect, text: string, color: string, size = 10): void {
     this.kit.card(r.x, r.y, r.w, r.h, r.h / 2, color, 1);
-    this.kit.label(text, r.x + r.w / 2, r.y + r.h / 2 + 0.5, { size, weight: 800 });
+    this.label(text, r.x + r.w / 2, r.y + r.h / 2 + 0.5, { size, weight: 800 });
   }
 
   private rewardLabel(reward: GardenOrder['reward']): string {
@@ -525,10 +542,10 @@ export class GardenView {
         this.tuft(p.x - 11, p.y + 7);
       }
     }
-    kit.label('合成工坊', 23, 409, { size: 10, weight: 900, align: 'left' });
-    kit.label('草丛旁合成可开格', 350, 409, { size: 9, weight: 800, align: 'right' });
+    this.label('合成工坊', 23, 409, { size: 10, weight: 900, align: 'left' });
+    this.label('草丛旁合成可开格', 350, 409, { size: 9, weight: 800, align: 'right' });
     this.pill({ x: 222, y: 419, w: 126, h: 19 }, (match ? '交付领：' : '奖励：') + this.rewardLabel(order.reward), match ? PAL.mint : PAL.cream, 9);
-    kit.label('订单：Lv' + order.tier + ' ' + ITEMS[order.id].name, 52, 429, { size: 10, weight: 800, align: 'left' });
+    this.label('订单：Lv' + order.tier + ' ' + ITEMS[order.id].name, 52, 429, { size: 10, weight: 800, align: 'left' });
     this.miniDoll({ id: order.id, tier: order.tier }, 36, 429, 0.36);
     slots.forEach((d, i) => { if (d && i !== this.drag?.from) this.drawPet(d, i); });
     const basketLabel = basket.length ? '篮子 ' + basket.length + ' 只 · 放入' : '篮子空空';
@@ -536,15 +553,21 @@ export class GardenView {
     ctx.save(); ctx.translate(BASKET.x + 18, BASKET.y + 17); ctx.scale(0.42, 0.42);
     this.drawBasket(0, 0, basket[0] ?? null);
     ctx.restore();
-    kit.label(basketLabel, BASKET.x + 37, BASKET.y + 16, { size: 11, weight: 800, align: 'left' });
+    this.label(basketLabel, BASKET.x + 37, BASKET.y + 16, { size: 11, weight: 800, align: 'left' });
     if (basket.length && slots.some((d, i) => !d && open[i])) kit.redDot(BASKET.x + BASKET.w - 12, BASKET.y + 7);
     kit.drawButton(MERGE_BTN, canMerge, 'gardenMerge');
-    if (dragged && this.drag) {
-      const { x, y, moved, from } = this.drag, p = moved ? { x, y } : this.petPos(from);
-      ctx.save(); ctx.translate(p.x, p.y); ctx.scale(0.56, 0.56);
-      this.drawTierDoll(dragged, moved ? 'shock' : 'happy', this.pets[from].blink);
-      ctx.restore();
-    }
+  }
+
+  private drawDraggedDoll(): void {
+    if (!this.drag) return;
+    const { ctx, game } = this;
+    const { x, y, moved, from } = this.drag;
+    const doll = game.gardenBoard.slots[from];
+    if (!doll) return;
+    const p = moved ? { x, y } : this.petPos(from);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(0.56, 0.56);
+    this.drawTierDoll(doll, moved ? 'shock' : 'happy', this.pets[from].blink);
+    ctx.restore();
   }
 
   private shapeRect(x: number, y: number, w: number, h: number, r: number, color: string, line = 1.5): void {
@@ -754,7 +777,7 @@ export class GardenView {
     this.pill({ x: 29, y: 108, w: 105, h: 24 }, '明星表演台', PAL.paper, 11);
     const stars = game.gardenShowcase;
     const n = stars.length;
-    if (!n) kit.label('捞到的团子会登上表演台', W / 2, 292, { size: 12, weight: 800 });
+    if (!n) this.label('捞到的团子会登上表演台', W / 2, 292, { size: 12, weight: 800 });
     for (let i = 0; i < n; i++) {
       const d = stars[i], x = W / 2 + (i - (n - 1) / 2) * 46;
       const y = 281 + (REDUCED ? 0 : Math.sin(this.t * 2.1 + i) * 3);
@@ -773,7 +796,7 @@ export class GardenView {
       if (id === 'apartment') this.towerIcon(W / 2, 326, 5);
       else if (id === 'spring') this.facility(id, 0, W / 2, 343, 1.55);
       else this.building(W / 2, 324, ZONES[id].color);
-      kit.label(cfg.name + '尚未开放', W / 2, 420, { size: 16, weight: 900 });
+      this.label(cfg.name + '尚未开放', W / 2, 420, { size: 16, weight: 900 });
       this.pill(UNLOCK_BUTTON, cfg.cost + ' 金币 · 解锁' + cfg.name, game.coins >= cfg.cost ? PAL.butter : PAL.track, 13);
       return;
     }
@@ -805,12 +828,12 @@ export class GardenView {
       offset += cap;
     });
     kit.card(14, 398, 347, 203, 15, PAL.paper, 1);
-    kit.label('摆设施', 26, 419, { size: 16, weight: 900, align: 'left' });
-    kit.label('空地 ' + GARDEN.baseCapacity + ' 位＋设施容量', 347, 420, { size: 9, weight: 800, align: 'right', color: PAL.ink2 });
+    this.label('摆设施', 26, 419, { size: 16, weight: 900, align: 'left' });
+    this.label('空地 ' + GARDEN.baseCapacity + ' 位＋设施容量', 347, 420, { size: 9, weight: 800, align: 'right', color: PAL.ink2 });
     cfg.facilities.forEach((f, i) => {
       const r = this.facilityRow(i), owned = z.facilities.includes(i);
       kit.card(r.x, r.y, r.w, r.h, 10, owned ? PAL.mint : PAL.cream, 1);
-      kit.label(f.name + '  ·  +' + f.capacity + '位', r.x + 13, r.y + r.h / 2, { size: 12, weight: 800, align: 'left' });
+      this.label(f.name + '  ·  +' + f.capacity + '位', r.x + 13, r.y + r.h / 2, { size: 12, weight: 800, align: 'left' });
       this.pill({ x: 235, y: r.y + 6, w: 108, h: 23 }, owned ? '已摆放' : f.cost + ' 金币 · 摆放', owned ? PAL.paper : PAL.butter, 10);
     });
   }
@@ -827,7 +850,7 @@ export class GardenView {
       this.line([69, y + 39, 108, y + 39], PAL.line, 1);
       this.drawResidents(z.residents.slice(level * GARDEN.floorCapacity, (level + 1) * GARDEN.floorCapacity),
         122, y + 42, 179, GARDEN.floorCapacity, 0.62);
-      kit.label('第' + (level + 1) + '层  ' + FLOOR_NAMES[level % FLOOR_NAMES.length], 68, y + 13, { size: 11, weight: 900, align: 'left' });
+      this.label('第' + (level + 1) + '层  ' + FLOOR_NAMES[level % FLOOR_NAMES.length], 68, y + 13, { size: 11, weight: 900, align: 'left' });
     }
     this.pill(FLOOR_PAGE, '‹     ' + (first + 1) + '—' + last + '层 ／ 共' + z.floors + '层     ›', PAL.paper, 11);
   }
@@ -847,13 +870,13 @@ export class GardenView {
       const y = 117 + i * 61;
       kit.card(27, y, 321, 49, 12, [PAL.mint, PAL.butter, PAL.blush, PAL.lavender][i % 4], 1);
       this.pill({ x: 37, y: y + 13, w: 29, h: 22 }, String(i + 1), PAL.paper);
-      kit.label(title, 77, y + 16, { size: 13, weight: 900, align: 'left' });
-      kit.label(detail, 77, y + 34, { size: 10, weight: 700, align: 'left' });
+      this.label(title, 77, y + 16, { size: 13, weight: 900, align: 'left' });
+      this.label(detail, 77, y + 34, { size: 10, weight: 700, align: 'left' });
       if (i < rows.length - 1) this.line([187, y + 50, 187, y + 58, 184, y + 55, 187, y + 58, 190, y + 55], PAL.line, 1.2);
     });
     this.pill({ x: 53, y: 496, w: 269, h: 24 }, '回池塘，再捞一轮团子', PAL.paper, 11);
-    kit.label('建议顺序 · 不必按天等待', W / 2, 537, { size: 10, weight: 800 });
-    kit.label('草莓花园 → 广场／公寓 → 温泉湖／蘑菇林', W / 2, 564, { size: 10, weight: 800 });
+    this.label('建议顺序 · 不必按天等待', W / 2, 537, { size: 10, weight: 800 });
+    this.label('草莓花园 → 广场／公寓 → 温泉湖／蘑菇林', W / 2, 564, { size: 10, weight: 800 });
   }
 
   private drawResidence(): void {
@@ -861,10 +884,10 @@ export class GardenView {
     if (!d) return;
     ctx.fillStyle = '#6B4A3A60'; ctx.fillRect(0, 95, W, 513);
     kit.card(29, 183, 317, 303, 18, PAL.paper, 4);
-    kit.label('入住小岛', W / 2, 209, { size: 19, weight: 900 });
-    kit.label('选择园区 · 入住后产金币，不参与合成', W / 2, 227, { size: 10, weight: 700 });
+    this.label('入住小岛', W / 2, 209, { size: 19, weight: 900 });
+    this.label('选择园区 · 入住后产金币，不参与合成', W / 2, 227, { size: 10, weight: 700 });
     this.miniDoll(d, 71, 214, 0.55);
-    kit.label('×', 321, 211, { size: 18, weight: 800 });
+    this.label('×', 321, 211, { size: 18, weight: 800 });
     GARDEN_ZONE_IDS.forEach((id, i) => {
       const z = game.gardenZone(id);
       const status = !z.open ? '未开放' : z.residents.length >= z.capacity ? '已住满' : z.residents.length + '/' + z.capacity + ' 位';

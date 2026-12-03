@@ -39,7 +39,7 @@ node tools/build.js --release         # 构建发布包（压缩）
 node tools/deploy.js                  # 发布包复制到仓库根目录 cocos/，提交推送后 GitHub Pages 生效
 
 # 截图对比与点击测试（先起服务：python -m http.server 8323 --directory build/web-mobile）
-node tools/shots.js                   # 45 个场景截图 → tools/shots/，并打印每个场景的 draw call
+node tools/shots.js                   # 48 个场景截图 → tools/shots/，并打印每个场景的 draw call
 node tools/tap-check.js               # 模拟手指点击：菜单 → 选关 → 道具 → 放钩 → 入槽 → 挪一挪 → 暂停菜单 → 选关页翻页 / 小卖部 / 图鉴 / 签到 → 局前准备卡
 ```
 

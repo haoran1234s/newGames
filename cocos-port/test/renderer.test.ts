@@ -143,6 +143,8 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   game.coins = 1000;
   tap(270, 454);
   assert.equal(game.gardenZone('strawberry').capacity, 8);
+  renderer.render();
+  assert.ok(labels.includes('摆好了藤蔓秋千！'));
   tap(57, 28);
   tap(233, 386);
   draw('团子公寓尚未开放');
