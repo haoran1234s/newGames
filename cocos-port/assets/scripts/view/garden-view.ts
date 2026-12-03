@@ -733,12 +733,12 @@ export class GardenView {
     // 小标签
     kit.card(cx - 20, r.y + r.h + 1, 40, 17, 8.5, PAL.paper, 2);
     kit.label('乐园', cx, r.y + r.h + 9.5, { size: 10.5, weight: 800 });
-    // 第一次开放：气泡放在小屋左侧并向右指，避免遮挡下方常驻排行圆章（RANK_BTN）
+    // 第一次开放：气泡放在小屋左下方（y = r.y + 34..58），同时避开顶部章节胶囊（y = r.y + 6..28）与下方排行圆章（y = r.y + 86）
     if (fresh) {
       const bobX = REDUCED ? 0 : Math.sin(this.t * 6) * 2;
       const bw = 122, bh = 24;
       const tx = r.x - bw - 10 + bobX;
-      const ty = r.y + (r.h - bh) / 2;
+      const ty = r.y + 34;
       kit.card(tx, ty, bw, bh, 12, PAL.butter, 2);
       kit.label('团子乐园开张啦', tx + bw / 2, ty + bh / 2 + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
       ctx.beginPath();
