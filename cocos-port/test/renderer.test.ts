@@ -129,6 +129,7 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
     for (const name of expected) assert.ok(labels.includes(name), name);
   };
   draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子 3 只 · 放入');
+  draw('在岛上游园，在工坊合成开地块', '0 / 4 位');
   tap(28, 429);
   assert.equal(game.gardenBasket.length, 3);
   tap(116, 580);
@@ -138,10 +139,10 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
   tap(269, 325);
   draw('草莓花园', '摆设施', '园区 Lv.1');
-  tap(270, 454);
+  tap(74, 530);
   assert.equal(game.gardenZone('strawberry').capacity, 4);
   game.coins = 1000;
-  tap(270, 454);
+  tap(74, 530);
   assert.equal(game.gardenZone('strawberry').capacity, 8);
   renderer.render();
   assert.ok(labels.includes('摆好了藤蔓秋千！'));
@@ -149,7 +150,7 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   tap(233, 386);
   draw('团子公寓尚未开放');
   tap(180, 502);
-  tap(171, 170);
+  tap(171, 376);
   draw('第2层  甜品店');
   tap(57, 28);
   tap(140, 386);
