@@ -1267,7 +1267,11 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
   assert.equal(CHAPTER_PALETTE[5].deco, 'night', '第 6 章萤火夜潭的地图装饰应为 night（新月+萤火），而非旧版 wave');
   for (const theme of POND_THEMES) {
     assert.ok(manifest.sprites[theme.sticker], `池塘主题贴纸 ${theme.sticker} 必须在 manifest 中注册`);
+    if (theme.tint) {
+      assert.ok(manifest.sprites[theme.tint], `池塘水体渐变精灵 ${theme.tint} 必须在 manifest 中注册`);
+    }
   }
+  assert.equal(POND_THEMES[0].tint, null, '第 1 章池塘应复用原生 pond/frame，零额外水体过绘');
   for (const spriteName of Object.values(MAP_DECO_SPRITE)) {
     assert.ok(manifest.sprites[spriteName], `地图装饰贴纸 ${spriteName} 必须在 manifest 中注册`);
   }

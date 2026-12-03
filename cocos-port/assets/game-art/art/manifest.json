@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 447,
+  "count": 456,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -4512,6 +4512,96 @@
       "anchorY": 0.4267,
       "left": -14.333,
       "top": -14.333,
+      "refR": 16
+    },
+    "pond/tint-creek": {
+      "file": "atlas/pond/tint-creek.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-lotus": {
+      "file": "atlas/pond/tint-lotus.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-ice": {
+      "file": "atlas/pond/tint-ice.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-vortex": {
+      "file": "atlas/pond/tint-vortex.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-night": {
+      "file": "atlas/pond/tint-night.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-pier": {
+      "file": "atlas/pond/tint-pier.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-tide": {
+      "file": "atlas/pond/tint-tide.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-star": {
+      "file": "atlas/pond/tint-star.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
+      "refR": 16
+    },
+    "pond/tint-carnival": {
+      "file": "atlas/pond/tint-carnival.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -2.0,
+      "top": -16.0,
       "refR": 16
     }
   }

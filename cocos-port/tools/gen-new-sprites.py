@@ -728,6 +728,41 @@ def make_sticker_carnival():
 # Meta 文件与 Manifest 同步
 # ==============================================================================
 
+def make_pond_tint(water_hex, water_a, depth_hex, depth_a, sheen_hex):
+    """生成 12x96 垂直渐变池水叠色精灵（预合成水面微光 + 水体基色 + 池底深水渐变，合批零额外 Draw Call）"""
+    w, h = 12, 96
+    wr, wg, wb, _ = hex_rgba(water_hex)
+    dr, dg, db, _ = hex_rgba(depth_hex)
+    sr, sg, sb, _ = hex_rgba(sheen_hex)
+    arr = np.zeros((h, w, 4), dtype=np.uint8)
+
+    def over(br, bg, bb, ba, fr, fg, fb, fa):
+        oa = fa + ba * (1.0 - fa)
+        if oa <= 1e-6:
+            return 0.0, 0.0, 0.0, 0.0
+        return (
+            (fr * fa + br * ba * (1.0 - fa)) / oa,
+            (fg * fa + bg * ba * (1.0 - fa)) / oa,
+            (fb * fa + bb * ba * (1.0 - fa)) / oa,
+            oa,
+        )
+
+    for y in range(h):
+        t = y / (h - 1.0)
+        r, g, b, a = wr, wg, wb, water_a
+        if t > 0.28:
+            dk = ((t - 0.28) / 0.72) ** 1.35 * depth_a
+            r, g, b, a = over(r, g, b, a, dr, dg, db, dk)
+        if t < 0.14:
+            sk = (1.0 - t / 0.14) ** 1.6 * 0.18
+            r, g, b, a = over(r, g, b, a, sr, sg, sb, sk)
+        arr[y, :, 0] = int(round(max(0, min(255, r))))
+        arr[y, :, 1] = int(round(max(0, min(255, g))))
+        arr[y, :, 2] = int(round(max(0, min(255, b))))
+        arr[y, :, 3] = int(round(max(0, min(255, a * 255))))
+    return Image.fromarray(arr, 'RGBA'), w / 2.0, h / 2.0
+
+
 def build_meta(rel_file, w, h, display_name):
     """生成与 Cocos Creator 3.8.8 clock.png.meta 完全一致的 .png.meta"""
     u = str(uuid.uuid5(uuid.NAMESPACE_URL, f'tuanzi-zhuazhuale/{rel_file}'))
@@ -840,6 +875,25 @@ def main():
         ('pond/sticker-tide', 'atlas/pond/sticker-tide.png', 16, make_sticker_tide),
         ('pond/sticker-star', 'atlas/pond/sticker-star.png', 16, make_sticker_star),
         ('pond/sticker-carnival', 'atlas/pond/sticker-carnival.png', 16, make_sticker_carnival),
+        # Ch.2~Ch.10 池塘水体渐变叠色精灵（12x96 极小纹理自动打入动态图集，Ch.1 复用原生 pond/frame 零额外开销）
+        ('pond/tint-creek', 'atlas/pond/tint-creek.png', 16,
+         lambda: make_pond_tint('#BCEFF0', 0.26, '#5CBAC4', 0.24, '#F4FFFD')),
+        ('pond/tint-lotus', 'atlas/pond/tint-lotus.png', 16,
+         lambda: make_pond_tint('#B2E8B6', 0.38, '#55A86A', 0.28, '#ECFBEC')),
+        ('pond/tint-ice', 'atlas/pond/tint-ice.png', 16,
+         lambda: make_pond_tint('#C2E4FF', 0.44, '#72B4E4', 0.30, '#F5FBFF')),
+        ('pond/tint-vortex', 'atlas/pond/tint-vortex.png', 16,
+         lambda: make_pond_tint('#FFCADF', 0.62, '#F09BB7', 0.28, '#FFF5F8')),
+        ('pond/tint-night', 'atlas/pond/tint-night.png', 16,
+         lambda: make_pond_tint('#484384', 0.46, '#262154', 0.40, '#C8C2F4')),
+        ('pond/tint-pier', 'atlas/pond/tint-pier.png', 16,
+         lambda: make_pond_tint('#FFDAB5', 0.60, '#DE9D7E', 0.26, '#FFF8EF')),
+        ('pond/tint-tide', 'atlas/pond/tint-tide.png', 16,
+         lambda: make_pond_tint('#AEEBE3', 0.30, '#52ACA6', 0.28, '#EEFCF9')),
+        ('pond/tint-star', 'atlas/pond/tint-star.png', 16,
+         lambda: make_pond_tint('#5E51A4', 0.46, '#34296E', 0.38, '#E0D6FF')),
+        ('pond/tint-carnival', 'atlas/pond/tint-carnival.png', 16,
+         lambda: make_pond_tint('#FFE4A0', 0.58, '#E6A86E', 0.24, '#FFFBF0')),
     ]
 
     with open(MANIFEST_PATH, 'r', encoding='utf-8') as f:

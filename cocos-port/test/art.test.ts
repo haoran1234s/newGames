@@ -11,6 +11,8 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
     'pond/sticker-beach', 'pond/sticker-creek', 'pond/sticker-lotus', 'pond/sticker-ice',
     'pond/sticker-vortex', 'pond/sticker-night', 'pond/sticker-pier', 'pond/sticker-tide',
     'pond/sticker-star', 'pond/sticker-carnival',
+    'pond/tint-creek', 'pond/tint-lotus', 'pond/tint-ice', 'pond/tint-vortex',
+    'pond/tint-night', 'pond/tint-pier', 'pond/tint-tide', 'pond/tint-star', 'pond/tint-carnival',
   ];
   for (const name of required) {
     const entry = manifest.sprites[name];

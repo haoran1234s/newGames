@@ -382,40 +382,41 @@ export const MAP_DECO_SPRITE: Record<ChapterDeco, string> = {
   star: 'pond/sticker-star',
   carnival: 'pond/sticker-carnival',
 };
-/** 章节池塘主题配色与氛围配置 */
+/** 章节池塘主题配置（预烘焙垂直渐变精灵 + 角落贴纸 + 氛围微粒，零额外 Draw Call） */
 export interface PondTheme {
-  waterTint: string;
-  waterAlpha: number;
-  depthTint: string;
-  depthAlpha: number;
-  sheen: string;
+  /** 12x96 预烘焙垂直渐变水体叠色精灵（Ch.1 复用原生 pond/frame，null = 零过绘开销） */
+  tint: string | null;
+  /** 波纹精灵透明度系数（夜潭/星河更柔和） */
   waveAlpha: number;
+  /** 池塘木框角落贴纸名 */
   sticker: string;
+  /** 池面漂浮环境微粒色（2-3 色循环） */
   moteColors: readonly string[];
+  /** 微粒透明度（0 = 不绘制） */
   moteAlpha: number;
 }
-/** 10 大章节的池塘水体主题（按章节下标循环；暖色系适度提高叠色透明度，避免与底图薄荷青中和发灰） */
+/** 10 大章节的池塘水体主题（按章节下标循环） */
 export const POND_THEMES: readonly PondTheme[] = [
-  // Ch.1 新手浅滩：暖阳浅滩
-  { waterTint: '#FFF6D8', waterAlpha: 0.16, depthTint: '#7BC9BC', depthAlpha: 0.22, sheen: '#FFFDF5', waveAlpha: 0.92, sticker: 'pond/sticker-beach', moteColors: ['#FFFFFF', '#FFF5C0'], moteAlpha: 0.48 },
+  // Ch.1 新手浅滩：复用原生暖阳浅滩水体（零额外过绘与合批开销）
+  { tint: null,                waveAlpha: 0.96, sticker: 'pond/sticker-beach',    moteColors: [],                                   moteAlpha: 0 },
   // Ch.2 流水小湾：清澈溪湾
-  { waterTint: '#BCEFF0', waterAlpha: 0.26, depthTint: '#5CBAC4', depthAlpha: 0.24, sheen: '#F4FFFD', waveAlpha: 0.95, sticker: 'pond/sticker-creek', moteColors: ['#FFFFFF', '#D8FAF5'], moteAlpha: 0.52 },
+  { tint: 'pond/tint-creek',   waveAlpha: 0.95, sticker: 'pond/sticker-creek',    moteColors: ['#FFFFFF', '#D8FAF5'],               moteAlpha: 0.52 },
   // Ch.3 荷叶莲池：翡翠荷塘
-  { waterTint: '#B2E8B6', waterAlpha: 0.38, depthTint: '#55A86A', depthAlpha: 0.28, sheen: '#ECFBEC', waveAlpha: 0.85, sticker: 'pond/sticker-lotus', moteColors: ['#FFD0DC', '#E6F9E6', '#FFFFFF'], moteAlpha: 0.58 },
+  { tint: 'pond/tint-lotus',   waveAlpha: 0.85, sticker: 'pond/sticker-lotus',    moteColors: ['#FFD0DC', '#E6F9E6', '#FFFFFF'],    moteAlpha: 0.58 },
   // Ch.4 冰糖湖：晶莹冰湖
-  { waterTint: '#C2E4FF', waterAlpha: 0.44, depthTint: '#72B4E4', depthAlpha: 0.30, sheen: '#F5FBFF', waveAlpha: 0.92, sticker: 'pond/sticker-ice', moteColors: ['#FFFFFF', '#DDF3FF'], moteAlpha: 0.68 },
+  { tint: 'pond/tint-ice',     waveAlpha: 0.92, sticker: 'pond/sticker-ice',      moteColors: ['#FFFFFF', '#DDF3FF'],               moteAlpha: 0.68 },
   // Ch.5 甜心漩涡：草莓奶昔粉池
-  { waterTint: '#FFCADF', waterAlpha: 0.62, depthTint: '#F09BB7', depthAlpha: 0.28, sheen: '#FFF5F8', waveAlpha: 0.88, sticker: 'pond/sticker-vortex', moteColors: ['#FF9FB8', '#FFFFFF', '#FFE399'], moteAlpha: 0.58 },
+  { tint: 'pond/tint-vortex',  waveAlpha: 0.88, sticker: 'pond/sticker-vortex',   moteColors: ['#FF9FB8', '#FFFFFF', '#FFE399'],    moteAlpha: 0.58 },
   // Ch.6 萤火夜潭：月色萤火夜潭
-  { waterTint: '#484384', waterAlpha: 0.46, depthTint: '#262154', depthAlpha: 0.40, sheen: '#C8C2F4', waveAlpha: 0.52, sticker: 'pond/sticker-night', moteColors: ['#FFE873', '#FFF6B8', '#C8C2F4'], moteAlpha: 0.78 },
+  { tint: 'pond/tint-night',   waveAlpha: 0.52, sticker: 'pond/sticker-night',    moteColors: ['#FFE873', '#FFF6B8', '#C8C2F4'],    moteAlpha: 0.78 },
   // Ch.7 双子码头：落日杏橘海港
-  { waterTint: '#FFDAB5', waterAlpha: 0.60, depthTint: '#DE9D7E', depthAlpha: 0.26, sheen: '#FFF8EF', waveAlpha: 0.88, sticker: 'pond/sticker-pier', moteColors: ['#FFE5B4', '#FFBFA0', '#FFFFFF'], moteAlpha: 0.54 },
+  { tint: 'pond/tint-pier',    waveAlpha: 0.88, sticker: 'pond/sticker-pier',     moteColors: ['#FFE5B4', '#FFBFA0', '#FFFFFF'],    moteAlpha: 0.54 },
   // Ch.8 潮汐游园：海沫浅绿泻湖
-  { waterTint: '#AEEBE3', waterAlpha: 0.30, depthTint: '#52ACA6', depthAlpha: 0.28, sheen: '#EEFCF9', waveAlpha: 0.92, sticker: 'pond/sticker-tide', moteColors: ['#FFFFFF', '#CFF7F0', '#FFE8A3'], moteAlpha: 0.54 },
+  { tint: 'pond/tint-tide',    waveAlpha: 0.92, sticker: 'pond/sticker-tide',     moteColors: ['#FFFFFF', '#CFF7F0', '#FFE8A3'],    moteAlpha: 0.54 },
   // Ch.9 星河秘境：星辉紫蓝秘境
-  { waterTint: '#5E51A4', waterAlpha: 0.46, depthTint: '#34296E', depthAlpha: 0.38, sheen: '#E0D6FF', waveAlpha: 0.56, sticker: 'pond/sticker-star', moteColors: ['#FFE873', '#FFFFFF', '#D8C8FF'], moteAlpha: 0.80 },
+  { tint: 'pond/tint-star',    waveAlpha: 0.56, sticker: 'pond/sticker-star',     moteColors: ['#FFE873', '#FFFFFF', '#D8C8FF'],    moteAlpha: 0.80 },
   // Ch.10 团子嘉年华：蜂蜜香槟庆典
-  { waterTint: '#FFE4A0', waterAlpha: 0.58, depthTint: '#E6A86E', depthAlpha: 0.24, sheen: '#FFFBF0', waveAlpha: 0.90, sticker: 'pond/sticker-carnival', moteColors: ['#FF8C9B', '#FFD873', '#7BD4C2'], moteAlpha: 0.62 },
+  { tint: 'pond/tint-carnival', waveAlpha: 0.90, sticker: 'pond/sticker-carnival', moteColors: ['#FF8C9B', '#FFD873', '#7BD4C2'],  moteAlpha: 0.62 },
 ];
 /** 规则 ID → 对应章节主题下标（用于每日挑战等无固定章节的场景） */
 const RULE_TO_CHAPTER: Record<RuleId, number> = {
@@ -1732,7 +1733,6 @@ export class Renderer implements GardenKit, RankKit {
     else {
       ctx.spriteAt('pond/frame');
       this.drawPondWater();
-      this.drawPondCornerStickers();
       if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
       ctx.spriteAt('claw/rail');
       const showTag = game.scene === 'play' || game.scene === 'fail';
@@ -1745,6 +1745,8 @@ export class Renderer implements GardenKit, RankKit {
       const night = !!game.rule('night');
       // 夜里看不见的团子不画同款呼吸圈（否则等于泄露位置）
       this.drawItemAuras(night ? sortedItems.filter(it => it.state !== 'pond' || game.isLit(it)) : sortedItems, pairWanted);
+      // 角落贴纸紧贴阴影与团子前绘制，与 fx/shadow 共享动态图集合批，零额外 Draw Call
+      this.drawPondCornerStickers();
       this.drawItemShadows(sortedItems);
       const fogY = game.fogY;
       if (night) {
@@ -2092,36 +2094,15 @@ export class Renderer implements GardenKit, RankKit {
     const P = CONFIG.pond, w = P.x1 - P.x0, h = P.y1 - P.y0;
     const theme = this.currentPondTheme();
     ctx.pushClip(P.x0, P.y0 - 6, w, h + 12);
-    // 1) 章节水体主题叠色 + 三段柔和深水渐变 + 双层水面微光（单次 Graphics 批次，无生硬分层线）
-    ctx.save();
-    ctx.globalAlpha = theme.waterAlpha;
-    ctx.fillStyle = theme.waterTint;
-    ctx.roundRect(P.x0, P.y0 - 6, w, h + 12, 16);
-    ctx.fill();
-    ctx.fillStyle = theme.depthTint;
-    [0.35, 0.50, 0.64, 0.77, 0.88].forEach(frac => {
-      ctx.globalAlpha = theme.depthAlpha * 0.20;
-      ctx.fillRect(P.x0, P.y0 + h * frac, w, h * (1 - frac) + 6);
-    });
-    ctx.fillStyle = theme.sheen;
-    ctx.globalAlpha = 0.14;
-    ctx.fillRect(P.x0, P.y0 - 6, w, 12);
-    ctx.globalAlpha = 0.08;
-    ctx.fillRect(P.x0, P.y0 + 6, w, 16);
-    // 章节氛围微光点（5 颗柔和漂浮微粒，不抢团子主体）
-    const t = REDUCED ? 0 : game.pondT;
-    for (let i = 0; i < 5; i++) {
-      const mx = P.x0 + 26 + ((i * 73 + t * (5 + (i % 3) * 2.5)) % (w - 52));
-      const my = P.y0 + 20 + ((i * 59 + Math.sin(t * 1.1 + i * 1.7) * 10) % (h - 40));
-      const pulse = REDUCED ? 0.8 : 0.45 + 0.55 * Math.sin(t * (2.1 + (i % 3) * 0.6) + i * 1.9);
-      ctx.globalAlpha = theme.moteAlpha * pulse;
-      ctx.fillStyle = theme.moteColors[i % theme.moteColors.length];
-      ctx.beginPath();
-      ctx.arc(mx, my, 1.8 + (i % 2) * 0.9, 0, Math.PI * 2);
-      ctx.fill();
+    // 1) 章节水体渐变精灵 + 水面波纹精灵（同属动态图集，合批为单次 Draw Call，且仅 1x 过绘）
+    if (theme.tint) {
+      ctx.save();
+      ctx.translate(P.x0 + w / 2, P.y0 + h / 2);
+      // 12x96 @ scale=3 → 逻辑 4x32；略外扩 8px 由 pushClip 裁切，避免动态图集双线性边缘采样渗色
+      ctx.scale((w + 8) / 4, (h + 20) / 32);
+      ctx.sprite(theme.tint);
+      ctx.restore();
     }
-    ctx.restore();
-    // 2) 水面波纹精灵层（合批绘制）
     [0.28, 0.55, 0.8].forEach((frac, li) => {
       const baseY = P.y0 + h * frac;
       const off = (game.pondT * (14 + li * 6)) % 90;
@@ -2134,6 +2115,22 @@ export class Renderer implements GardenKit, RankKit {
         ctx.restore();
       });
     });
+    // 2) 矢量水泡与章节氛围微粒（合并在同一 Graphics 批次，零额外 Draw Call）
+    if (theme.moteAlpha > 0 && theme.moteColors.length > 0) {
+      const t = REDUCED ? 0 : game.pondT;
+      ctx.save();
+      for (let i = 0; i < 5; i++) {
+        const mx = P.x0 + 26 + ((i * 73 + t * (5 + (i % 3) * 2.5)) % (w - 52));
+        const my = P.y0 + 20 + ((i * 59 + Math.sin(t * 1.1 + i * 1.7) * 10) % (h - 40));
+        const pulse = REDUCED ? 0.8 : 0.45 + 0.55 * Math.sin(t * (2.1 + (i % 3) * 0.6) + i * 1.9);
+        ctx.globalAlpha = theme.moteAlpha * pulse;
+        ctx.fillStyle = theme.moteColors[i % theme.moteColors.length];
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.8 + (i % 2) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     this.bubbles.forEach(b => {
       ctx.beginPath(); ctx.arc(b.x + Math.sin(b.ph) * 3, b.y, b.r, 0, 7);
       ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
