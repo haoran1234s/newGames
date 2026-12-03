@@ -1,7 +1,29 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+test('new element and chapter pond sticker sprites exist on disk with valid .meta files', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  const required = [
+    'items/lotus-leaf', 'items/gift-box', 'items/twin-bow', 'items/firefly',
+    'items/morph-star', 'items/morph-star-warn', 'items/order-star', 'items/hook-card',
+    'pond/sticker-beach', 'pond/sticker-creek', 'pond/sticker-lotus', 'pond/sticker-ice',
+    'pond/sticker-vortex', 'pond/sticker-night', 'pond/sticker-pier', 'pond/sticker-tide',
+    'pond/sticker-star', 'pond/sticker-carnival',
+  ];
+  for (const name of required) {
+    const entry = manifest.sprites[name];
+    assert.ok(entry, `manifest 缺少精灵 ${name}`);
+    const pngUrl = new URL(`../assets/game-art/art/${entry.file}`, import.meta.url);
+    const metaUrl = new URL(`../assets/game-art/art/${entry.file}.meta`, import.meta.url);
+    assert.ok(existsSync(pngUrl), `缺少 PNG 文件: ${entry.file}`);
+    assert.ok(existsSync(metaUrl), `缺少 Cocos meta 文件: ${entry.file}.meta`);
+    const meta = JSON.parse(readFileSync(metaUrl, 'utf8'));
+    assert.equal(meta.importer, 'image');
+    assert.equal(meta.userData?.type, 'sprite-frame');
+  }
+});
 
 test('art opens the game-art bundle before loading every manifest sprite', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));

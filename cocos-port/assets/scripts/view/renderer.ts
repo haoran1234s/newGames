@@ -368,16 +368,68 @@ export const CODEX_PER_PAGE = 12;
 const CODEX_CELL = (i: number): Rect => ({ x: 20 + (i % 2) * 172, y: 132 + Math.floor(i / 2) * 74, w: 163, h: 68 });
 
 /** 地图上的章节装饰贴纸种类 */
-type ChapterDeco = 'shell' | 'rainbow' | 'lotus' | 'ice' | 'vortex' | 'wave' | 'pier' | 'reed' | 'star' | 'carnival';
+export type ChapterDeco = 'shell' | 'rainbow' | 'lotus' | 'ice' | 'vortex' | 'night' | 'pier' | 'reed' | 'star' | 'carnival';
+/** 章节装饰种类 → 图集贴纸精灵名（地图与池塘木框共用同一套手账贴纸） */
+export const MAP_DECO_SPRITE: Record<ChapterDeco, string> = {
+  shell: 'pond/sticker-beach',
+  rainbow: 'pond/sticker-creek',
+  lotus: 'pond/sticker-lotus',
+  ice: 'pond/sticker-ice',
+  vortex: 'pond/sticker-vortex',
+  night: 'pond/sticker-night',
+  pier: 'pond/sticker-pier',
+  reed: 'pond/sticker-tide',
+  star: 'pond/sticker-star',
+  carnival: 'pond/sticker-carnival',
+};
+/** 章节池塘主题配色与氛围配置 */
+export interface PondTheme {
+  waterTint: string;
+  waterAlpha: number;
+  depthTint: string;
+  depthAlpha: number;
+  sheen: string;
+  waveAlpha: number;
+  sticker: string;
+  moteColors: readonly string[];
+  moteAlpha: number;
+}
+/** 10 大章节的池塘水体主题（按章节下标循环；暖色系适度提高叠色透明度，避免与底图薄荷青中和发灰） */
+export const POND_THEMES: readonly PondTheme[] = [
+  // Ch.1 新手浅滩：暖阳浅滩
+  { waterTint: '#FFF6D8', waterAlpha: 0.16, depthTint: '#7BC9BC', depthAlpha: 0.22, sheen: '#FFFDF5', waveAlpha: 0.92, sticker: 'pond/sticker-beach', moteColors: ['#FFFFFF', '#FFF5C0'], moteAlpha: 0.48 },
+  // Ch.2 流水小湾：清澈溪湾
+  { waterTint: '#BCEFF0', waterAlpha: 0.26, depthTint: '#5CBAC4', depthAlpha: 0.24, sheen: '#F4FFFD', waveAlpha: 0.95, sticker: 'pond/sticker-creek', moteColors: ['#FFFFFF', '#D8FAF5'], moteAlpha: 0.52 },
+  // Ch.3 荷叶莲池：翡翠荷塘
+  { waterTint: '#B2E8B6', waterAlpha: 0.38, depthTint: '#55A86A', depthAlpha: 0.28, sheen: '#ECFBEC', waveAlpha: 0.85, sticker: 'pond/sticker-lotus', moteColors: ['#FFD0DC', '#E6F9E6', '#FFFFFF'], moteAlpha: 0.58 },
+  // Ch.4 冰糖湖：晶莹冰湖
+  { waterTint: '#C2E4FF', waterAlpha: 0.44, depthTint: '#72B4E4', depthAlpha: 0.30, sheen: '#F5FBFF', waveAlpha: 0.92, sticker: 'pond/sticker-ice', moteColors: ['#FFFFFF', '#DDF3FF'], moteAlpha: 0.68 },
+  // Ch.5 甜心漩涡：草莓奶昔粉池
+  { waterTint: '#FFCADF', waterAlpha: 0.62, depthTint: '#F09BB7', depthAlpha: 0.28, sheen: '#FFF5F8', waveAlpha: 0.88, sticker: 'pond/sticker-vortex', moteColors: ['#FF9FB8', '#FFFFFF', '#FFE399'], moteAlpha: 0.58 },
+  // Ch.6 萤火夜潭：月色萤火夜潭
+  { waterTint: '#484384', waterAlpha: 0.46, depthTint: '#262154', depthAlpha: 0.40, sheen: '#C8C2F4', waveAlpha: 0.52, sticker: 'pond/sticker-night', moteColors: ['#FFE873', '#FFF6B8', '#C8C2F4'], moteAlpha: 0.78 },
+  // Ch.7 双子码头：落日杏橘海港
+  { waterTint: '#FFDAB5', waterAlpha: 0.60, depthTint: '#DE9D7E', depthAlpha: 0.26, sheen: '#FFF8EF', waveAlpha: 0.88, sticker: 'pond/sticker-pier', moteColors: ['#FFE5B4', '#FFBFA0', '#FFFFFF'], moteAlpha: 0.54 },
+  // Ch.8 潮汐游园：海沫浅绿泻湖
+  { waterTint: '#AEEBE3', waterAlpha: 0.30, depthTint: '#52ACA6', depthAlpha: 0.28, sheen: '#EEFCF9', waveAlpha: 0.92, sticker: 'pond/sticker-tide', moteColors: ['#FFFFFF', '#CFF7F0', '#FFE8A3'], moteAlpha: 0.54 },
+  // Ch.9 星河秘境：星辉紫蓝秘境
+  { waterTint: '#5E51A4', waterAlpha: 0.46, depthTint: '#34296E', depthAlpha: 0.38, sheen: '#E0D6FF', waveAlpha: 0.56, sticker: 'pond/sticker-star', moteColors: ['#FFE873', '#FFFFFF', '#D8C8FF'], moteAlpha: 0.80 },
+  // Ch.10 团子嘉年华：蜂蜜香槟庆典
+  { waterTint: '#FFE4A0', waterAlpha: 0.58, depthTint: '#E6A86E', depthAlpha: 0.24, sheen: '#FFFBF0', waveAlpha: 0.90, sticker: 'pond/sticker-carnival', moteColors: ['#FF8C9B', '#FFD873', '#7BD4C2'], moteAlpha: 0.62 },
+];
+/** 规则 ID → 对应章节主题下标（用于每日挑战等无固定章节的场景） */
+const RULE_TO_CHAPTER: Record<RuleId, number> = {
+  belt: 1, lotus: 2, ice: 3, vortex: 4, night: 5, twin: 6,
+};
 /** 章节主题：章节名、吉祥物团子、横幅胶带颜色、地图底色、装饰贴纸 */
 interface Chapter { name: string; mascot: DollId; tape: string; bg: string; deco: ChapterDeco }
-const CHAPTER_PALETTE: ReadonlyArray<{ tape: string; bg: string; deco: ChapterDeco }> = [
+export const CHAPTER_PALETTE: ReadonlyArray<{ tape: string; bg: string; deco: ChapterDeco }> = [
   { tape: PAL.coral,     bg: '#FFF3DC', deco: 'shell' },
   { tape: PAL.butter,    bg: '#FFE9EE', deco: 'rainbow' },
   { tape: '#A9DCA8',     bg: '#E6F5E8', deco: 'lotus' },
   { tape: PAL.mintDeep,  bg: '#E4F4EF', deco: 'ice' },
   { tape: PAL.blush,     bg: '#FFE4EC', deco: 'vortex' },
-  { tape: PAL.lavender,  bg: '#ECE5FA', deco: 'wave' },
+  { tape: PAL.lavender,  bg: '#ECE5FA', deco: 'night' },
   { tape: PAL.coral,     bg: '#FFF0E4', deco: 'pier' },
   { tape: PAL.mintSpark, bg: '#E2F3F0', deco: 'reed' },
   { tape: PAL.gold,      bg: '#E6E2FA', deco: 'star' },
@@ -1680,6 +1732,7 @@ export class Renderer implements GardenKit, RankKit {
     else {
       ctx.spriteAt('pond/frame');
       this.drawPondWater();
+      this.drawPondCornerStickers();
       if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
       ctx.spriteAt('claw/rail');
       const showTag = game.scene === 'play' || game.scene === 'fail';
@@ -2007,17 +2060,75 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /* ------------------------------ 池塘 ------------------------------ */
+  /** 当前关卡对应的章节池塘主题（每日挑战按主规则匹配，无规则时用嘉年华） */
+  private currentPondTheme(): PondTheme {
+    const { game } = this;
+    const idx = game.daily
+      ? (game.rules.length ? RULE_TO_CHAPTER[game.rules[0].id] : 9)
+      : Math.floor(Math.max(0, game.levelIdx) / CHAPTER_SIZE) % POND_THEMES.length;
+    return POND_THEMES[idx];
+  }
+
+  /** 池塘木框角落的章节主题手账贴纸（左下角主贴纸 + 右上角小伴贴，避开规则标签与托盘角标） */
+  private drawPondCornerStickers(): void {
+    const { ctx } = this;
+    const P = CONFIG.pond;
+    const theme = this.currentPondTheme();
+    ctx.save();
+    ctx.translate(P.x0 + 2, P.y1 + 10);
+    ctx.rotate(-0.12);
+    ctx.sprite(theme.sticker, { scale: 1.0 });
+    ctx.restore();
+    ctx.save();
+    ctx.translate(P.x1 - 4, P.y0 - 14);
+    ctx.rotate(0.14);
+    ctx.globalAlpha = 0.95;
+    ctx.sprite(theme.sticker, { scale: 0.78 });
+    ctx.restore();
+  }
+
   private drawPondWater(): void {
     const { ctx, game } = this;
     const P = CONFIG.pond, w = P.x1 - P.x0, h = P.y1 - P.y0;
+    const theme = this.currentPondTheme();
     ctx.pushClip(P.x0, P.y0 - 6, w, h + 12);
+    // 1) 章节水体主题叠色 + 三段柔和深水渐变 + 双层水面微光（单次 Graphics 批次，无生硬分层线）
+    ctx.save();
+    ctx.globalAlpha = theme.waterAlpha;
+    ctx.fillStyle = theme.waterTint;
+    ctx.roundRect(P.x0, P.y0 - 6, w, h + 12, 16);
+    ctx.fill();
+    ctx.fillStyle = theme.depthTint;
+    [0.35, 0.50, 0.64, 0.77, 0.88].forEach(frac => {
+      ctx.globalAlpha = theme.depthAlpha * 0.20;
+      ctx.fillRect(P.x0, P.y0 + h * frac, w, h * (1 - frac) + 6);
+    });
+    ctx.fillStyle = theme.sheen;
+    ctx.globalAlpha = 0.14;
+    ctx.fillRect(P.x0, P.y0 - 6, w, 12);
+    ctx.globalAlpha = 0.08;
+    ctx.fillRect(P.x0, P.y0 + 6, w, 16);
+    // 章节氛围微光点（5 颗柔和漂浮微粒，不抢团子主体）
+    const t = REDUCED ? 0 : game.pondT;
+    for (let i = 0; i < 5; i++) {
+      const mx = P.x0 + 26 + ((i * 73 + t * (5 + (i % 3) * 2.5)) % (w - 52));
+      const my = P.y0 + 20 + ((i * 59 + Math.sin(t * 1.1 + i * 1.7) * 10) % (h - 40));
+      const pulse = REDUCED ? 0.8 : 0.45 + 0.55 * Math.sin(t * (2.1 + (i % 3) * 0.6) + i * 1.9);
+      ctx.globalAlpha = theme.moteAlpha * pulse;
+      ctx.fillStyle = theme.moteColors[i % theme.moteColors.length];
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.8 + (i % 2) * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    // 2) 水面波纹精灵层（合批绘制）
     [0.28, 0.55, 0.8].forEach((frac, li) => {
       const baseY = P.y0 + h * frac;
       const off = (game.pondT * (14 + li * 6)) % 90;
       Array.from({ length: 6 }, (_, k) => P.x0 - 90 + k * 90 + off + li * 30).forEach((x0, k) => {
         const bobY = REDUCED ? 0 : Math.sin(game.pondT * (1.6 + li * 0.4) + k * 1.1) * 1.8;
         ctx.save();
-        ctx.globalAlpha = REDUCED ? 1 : 0.78 + 0.22 * Math.sin(game.pondT * 1.8 + li + k * 0.9);
+        ctx.globalAlpha = (REDUCED ? 1 : 0.78 + 0.22 * Math.sin(game.pondT * 1.8 + li + k * 0.9)) * theme.waveAlpha;
         ctx.translate(x0 + 20, baseY + bobY);
         ctx.sprite('pond/wave');
         ctx.restore();
@@ -2773,13 +2884,10 @@ export class Renderer implements GardenKit, RankKit {
         ctx.restore();
       } else if (game.level.goal.type === 'order' && it.state === 'pond' && !game.inFog(it)
         && (game.level.goal.order ?? []).some(l => l.id === it.typeId && (game.kindDone[l.id] ?? 0) < l.n)) {
-        // 订单关未完成的目标款：右上角一枚清新薄荷小星徽，避免与干扰团子混淆
+        // 订单关未完成的目标款：右上角一枚清新薄荷小星徽（图集精灵）
         ctx.save();
         ctx.translate(it.r * 0.76, -it.r * 0.84);
-        ctx.beginPath(); ctx.arc(0, 0, 6.2, 0, 7);
-        this.fillStroke(PAL.mintDeep, 1.2);
-        this.starPath(0, 0, 3.6, 0.48);
-        ctx.fillStyle = '#FFFFFF'; ctx.fill();
+        ctx.sprite('items/order-star');
         ctx.restore();
       }
       if (k === 'doll' && it.morphId !== null && !game.inFog(it)) this.drawMorphBadge(it);
@@ -2852,40 +2960,22 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 丝带双胞胎顶部珊瑚色蝴蝶结 */
+  /** 丝带双胞胎顶部珊瑚色蝴蝶结（图集精灵） */
   private drawTwinBow(r: number): void {
     const { ctx } = this;
     ctx.save();
     ctx.translate(0, -r * 0.52);
-    // 两根小丝带尾
-    ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-2, 1); ctx.lineTo(-6, 7);
-    ctx.moveTo(2, 1); ctx.lineTo(6, 7);
-    ctx.stroke();
-    // 左右蝴蝶结环
-    [-1, 1].forEach(s => {
-      ctx.beginPath();
-      ctx.ellipse(s * 6, -1.5, 5.2, 3.4, s * 0.35, 0, 7);
-      this.fillStroke(PAL.coral, 1.4);
-    });
-    // 中心结
-    ctx.beginPath(); ctx.arc(0, -1, 2.8, 0, 7);
-    this.fillStroke(PAL.berry, 1.3);
+    ctx.sprite('items/twin-bow', { scale: r / REF_R });
     ctx.restore();
   }
 
-  /** 变脸团子头顶小星星变身徽章（morphWarn 时闪烁提示，减弱动效下保持静态金底，旁附次形态色点） */
+  /** 变脸团子头顶小星星变身徽章（图集精灵；morphWarn 时切金底，旁附次形态色点） */
   private drawMorphBadge(it: PondItem): void {
     const { ctx, game } = this;
     const warnTint = it.morphWarn && (REDUCED || Math.sin(game.pondT * 24) > 0);
     ctx.save();
     ctx.translate(0, -it.r * 0.96);
-    ctx.beginPath(); ctx.arc(0, 0, 7.6, 0, 7);
-    this.fillStroke(warnTint ? PAL.gold : PAL.lavender, 1.4);
-    this.starPath(0, 0, 4.4, 0.48);
-    ctx.fillStyle = '#FFFFFF'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.stroke();
+    ctx.sprite(warnTint ? 'items/morph-star-warn' : 'items/morph-star');
     if (it.morphId) {
       ctx.beginPath(); ctx.arc(7.5, 2, 3.2, 0, 7);
       this.fillStroke(DOLL_BODY[it.morphId] ?? PAL.paper, 1.1);
@@ -2893,46 +2983,19 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 寻宝大礼盒：奶油手账风箱身 + 珊瑚色丝带蝴蝶结 + 2px 深棕描边 + 微光 */
+  /** 寻宝大礼盒（图集精灵）：柔和呼吸金晕 + 精绘奶油珊瑚礼盒 + 右上微光星点 */
   private drawTreasure(it: PondItem): void {
     const { ctx, game } = this;
     const s = it.r * 0.76;
-    const glowA = REDUCED ? 0.45 : 0.35 + 0.2 * Math.sin(game.pondT * 3.2 + it.phase);
+    const k = it.r / REF_R;
+    const glowA = REDUCED ? 0.5 : 0.4 + 0.2 * Math.sin(game.pondT * 3.2 + it.phase);
+    const glowScale = k * (REDUCED ? 0.95 : 0.92 + 0.08 * Math.sin(game.pondT * 3.2 + it.phase));
     ctx.save();
-    // 柔和金晕
     ctx.save();
     ctx.globalAlpha = glowA;
-    ctx.beginPath(); ctx.arc(0, 0, it.r * 1.24, 0, 7);
-    ctx.fillStyle = PAL.warmGlow; ctx.fill();
+    ctx.sprite('fx/clock-glow', { scale: glowScale });
     ctx.restore();
-    // 礼盒箱体
-    ctx.roundRect(-s, -s * 0.68, s * 2, s * 1.5, 6);
-    this.fillStroke(PAL.butter, 2);
-    // 横竖珊瑚丝带（箱体）
-    ctx.fillStyle = PAL.coral;
-    ctx.fillRect(-s * 0.22, -s * 0.68, s * 0.44, s * 1.5);
-    ctx.fillRect(-s, -s * 0.08, s * 2, s * 0.34);
-    ctx.roundRect(-s, -s * 0.68, s * 2, s * 1.5, 6);
-    ctx.lineWidth = 2; ctx.strokeStyle = PAL.line; ctx.stroke();
-    // 盒盖
-    ctx.roundRect(-s * 1.08, -s * 0.88, s * 2.16, s * 0.4, 4);
-    this.fillStroke(PAL.paper, 2);
-    ctx.fillStyle = PAL.coral;
-    ctx.fillRect(-s * 0.24, -s * 0.88, s * 0.48, s * 0.4);
-    ctx.roundRect(-s * 1.08, -s * 0.88, s * 2.16, s * 0.4, 4);
-    ctx.lineWidth = 2; ctx.strokeStyle = PAL.line; ctx.stroke();
-    // 顶部珊瑚蝴蝶结
-    ctx.save();
-    ctx.translate(0, -s * 0.92);
-    [-1, 1].forEach(side => {
-      ctx.beginPath();
-      ctx.ellipse(side * s * 0.36, -s * 0.12, s * 0.34, s * 0.2, side * 0.32, 0, 7);
-      this.fillStroke(PAL.coral, 1.8);
-    });
-    ctx.beginPath(); ctx.arc(0, -s * 0.06, s * 0.16, 0, 7);
-    this.fillStroke(PAL.berry, 1.5);
-    ctx.restore();
-    // 右上角微光星点
+    ctx.sprite('items/gift-box', { scale: k });
     ctx.save();
     ctx.translate(s * 0.86, -s * 0.96);
     ctx.globalAlpha = REDUCED ? 0.8 : 0.55 + 0.45 * Math.sin(game.pondT * 4 + it.phase);
@@ -2948,15 +3011,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.save();
     ctx.rotate(REDUCED ? 0 : Math.sin(game.pondT * 9) * 0.08);
     if (game.isHookLimited) {
-      // 限钩关：「+2 钩」金钩牌样式
-      ctx.roundRect(-15, -13, 30, 26, 8);
-      this.fillStroke(PAL.gold, 2);
-      ctx.roundRect(-12, -10.5, 24, 6, 3);
-      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(0, -10); ctx.lineTo(0, -5);
-      ctx.arc(-2.5, -5, 2.5, 0, Math.PI);
-      ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.btnInk; ctx.stroke();
+      // 限钩关：「+2 钩」金钩牌精灵
+      ctx.sprite('items/hook-card', { scale: k });
       this.label(`+${CONFIG.starHooks}钩`, 0, 4.5, { size: 9.5, weight: 800, color: PAL.btnInk });
     } else {
       ctx.sprite('items/clock', { scale: k });
@@ -4617,70 +4673,15 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 地图装饰贴纸：按 10 套章节主题绘制手绘贴纸（原点 = 贴纸中心） */
+  /** 地图装饰贴纸：按 10 套章节主题绘制图集手账贴纸（原点 = 贴纸中心） */
   private drawMapDeco(type: ChapterDeco, x: number, y: number, s: number): void {
     const { ctx } = this;
     if (y < -40 || y > CONFIG.H + 40) return;
     ctx.save();
-    ctx.translate(x, y); ctx.scale(s, s);
-    ctx.globalAlpha = 0.85;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    /** 描一条深可可色手绘线 */
-    const ink = (lw = 2, color: string = PAL.line) => { ctx.lineWidth = lw; ctx.strokeStyle = color; ctx.stroke(); };
-    if (type === 'shell') {
-      ctx.beginPath(); ctx.moveTo(-16, 8); ctx.quadraticCurveTo(0, -22, 16, 8); ctx.closePath();
-      ctx.fillStyle = '#FFD9C7'; ctx.fill(); ink();
-      [-8, 0, 8].forEach(dx => { ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(dx, -6); ink(1.4); });
-    } else if (type === 'rainbow') {
-      ['#FF9AA8', '#FFD873', '#9FD6CC'].forEach((c, k) => {
-        ctx.beginPath(); ctx.arc(0, 6, 22 - k * 6, Math.PI, Math.PI * 2); ink(5, c);
-      });
-    } else if (type === 'lotus') {
-      ctx.beginPath(); ctx.arc(0, 0, 14, 0.35, Math.PI * 2 - 0.15); ctx.lineTo(0, 0); ctx.closePath();
-      ctx.fillStyle = '#A9DCA8'; ctx.fill(); ink(1.6);
-      ctx.beginPath(); ctx.arc(-4, -5, 4.5, 0, 7); ctx.fillStyle = PAL.blush; ctx.fill(); ink(1.2);
-    } else if (type === 'ice') {
-      [0, Math.PI / 3, (2 * Math.PI) / 3].forEach(a => {
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * -12, Math.sin(a) * -12);
-        ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12);
-        ink(2, '#8CCCE8');
-      });
-      ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ink(1.4);
-    } else if (type === 'vortex') {
-      ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 1.4); ink(2.4, PAL.berry);
-      ctx.beginPath(); ctx.arc(0, 0, 7, 1, Math.PI * 2.2); ink(2, PAL.coral);
-    } else if (type === 'pier') {
-      [-14, 0, 14].forEach(dx => { ctx.beginPath(); ctx.moveTo(dx, 4); ctx.lineTo(dx, 16); ink(); });
-      ctx.roundRect(-20, -4, 40, 8, 2); ctx.fillStyle = '#E8C9A0'; ctx.fill(); ink();
-    } else if (type === 'wave') {
-      /** 一行连续的小波浪 */
-      const wave = (x0: number, y0: number, n: number, color: string) => {
-        ctx.beginPath(); ctx.moveTo(x0, y0);
-        Array.from({ length: n }, (_, k) => k).forEach(k => ctx.quadraticCurveTo(x0 + k * 11 + 5.5, y0 - 8, x0 + (k + 1) * 11, y0));
-        ink(2.2, color);
-      };
-      wave(-22, 0, 4, '#FF9A84');
-      wave(-16, 9, 3, '#FFC3B4');
-    } else if (type === 'reed') {
-      [-6, 0, 6].forEach((dx, k) => {
-        ctx.beginPath(); ctx.moveTo(dx, 14); ctx.quadraticCurveTo(dx + 2, 0, dx, -14 + k * 3); ink();
-        ctx.beginPath(); ctx.ellipse(dx, -14 + k * 3, 3, 6, 0, 0, 7);
-        ctx.fillStyle = '#B89B7A'; ctx.fill(); ink(1.4);
-      });
-    } else if (type === 'carnival') {
-      ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(14, -6); ink(2);
-      [-8, 0, 8].forEach((dx, k) => {
-        ctx.beginPath(); ctx.moveTo(dx - 4, -6); ctx.lineTo(dx, 4); ctx.lineTo(dx + 4, -6); ctx.closePath();
-        ctx.fillStyle = k === 1 ? PAL.gold : k === 0 ? PAL.coral : PAL.mintDeep; ctx.fill(); ink(1.2);
-      });
-    } else {
-      ctx.beginPath();
-      [[0, -12], [3.5, -3.5], [12, 0], [3.5, 3.5], [0, 12], [-3.5, 3.5], [-12, 0], [-3.5, -3.5]]
-        .forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
-      ctx.closePath();
-      ctx.fillStyle = PAL.butter; ctx.fill(); ink(1.4);
-    }
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.globalAlpha = 0.92;
+    ctx.sprite(MAP_DECO_SPRITE[type]);
     ctx.restore();
   }
 

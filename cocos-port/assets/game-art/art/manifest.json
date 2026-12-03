@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 429,
+  "count": 447,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -4333,6 +4333,186 @@
       "left": -23.796,
       "top": -25.429,
       "refR": 20
+    },
+    "items/lotus-leaf": {
+      "file": "atlas/items/lotus-leaf.png",
+      "w": 210,
+      "h": 216,
+      "anchorX": 0.5143,
+      "anchorY": 0.4954,
+      "left": -36.0,
+      "top": -36.333,
+      "refR": 34
+    },
+    "items/gift-box": {
+      "file": "atlas/items/gift-box.png",
+      "w": 106,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.4038,
+      "left": -17.667,
+      "top": -20.667,
+      "refR": 20
+    },
+    "items/twin-bow": {
+      "file": "atlas/items/twin-bow.png",
+      "w": 78,
+      "h": 47,
+      "anchorX": 0.5,
+      "anchorY": 0.6596,
+      "left": -13.0,
+      "top": -5.333,
+      "refR": 20
+    },
+    "items/morph-star": {
+      "file": "atlas/items/morph-star.png",
+      "w": 52,
+      "h": 52,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -8.667,
+      "top": -8.667,
+      "refR": 10
+    },
+    "items/morph-star-warn": {
+      "file": "atlas/items/morph-star-warn.png",
+      "w": 52,
+      "h": 52,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -8.667,
+      "top": -8.667,
+      "refR": 10
+    },
+    "items/order-star": {
+      "file": "atlas/items/order-star.png",
+      "w": 43,
+      "h": 43,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -7.167,
+      "top": -7.167,
+      "refR": 8
+    },
+    "items/hook-card": {
+      "file": "atlas/items/hook-card.png",
+      "w": 98,
+      "h": 86,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -16.333,
+      "top": -14.333,
+      "refR": 20
+    },
+    "items/firefly": {
+      "file": "atlas/items/firefly.png",
+      "w": 138,
+      "h": 133,
+      "anchorX": 0.5,
+      "anchorY": 0.4737,
+      "left": -23.0,
+      "top": -23.333,
+      "refR": 20
+    },
+    "pond/sticker-beach": {
+      "file": "atlas/pond/sticker-beach.png",
+      "w": 87,
+      "h": 68,
+      "anchorX": 0.5057,
+      "anchorY": 0.5294,
+      "left": -14.667,
+      "top": -10.667,
+      "refR": 16
+    },
+    "pond/sticker-creek": {
+      "file": "atlas/pond/sticker-creek.png",
+      "w": 104,
+      "h": 70,
+      "anchorX": 0.5,
+      "anchorY": 0.4571,
+      "left": -17.333,
+      "top": -12.667,
+      "refR": 16
+    },
+    "pond/sticker-lotus": {
+      "file": "atlas/pond/sticker-lotus.png",
+      "w": 79,
+      "h": 81,
+      "anchorX": 0.5063,
+      "anchorY": 0.5309,
+      "left": -13.333,
+      "top": -12.667,
+      "refR": 16
+    },
+    "pond/sticker-ice": {
+      "file": "atlas/pond/sticker-ice.png",
+      "w": 81,
+      "h": 80,
+      "anchorX": 0.4938,
+      "anchorY": 0.525,
+      "left": -13.333,
+      "top": -12.667,
+      "refR": 16
+    },
+    "pond/sticker-vortex": {
+      "file": "atlas/pond/sticker-vortex.png",
+      "w": 70,
+      "h": 89,
+      "anchorX": 0.5,
+      "anchorY": 0.5393,
+      "left": -11.667,
+      "top": -13.667,
+      "refR": 16
+    },
+    "pond/sticker-night": {
+      "file": "atlas/pond/sticker-night.png",
+      "w": 89,
+      "h": 89,
+      "anchorX": 0.5393,
+      "anchorY": 0.5281,
+      "left": -16.0,
+      "top": -14.0,
+      "refR": 16
+    },
+    "pond/sticker-pier": {
+      "file": "atlas/pond/sticker-pier.png",
+      "w": 78,
+      "h": 79,
+      "anchorX": 0.5,
+      "anchorY": 0.4937,
+      "left": -13.0,
+      "top": -13.333,
+      "refR": 16
+    },
+    "pond/sticker-tide": {
+      "file": "atlas/pond/sticker-tide.png",
+      "w": 66,
+      "h": 87,
+      "anchorX": 0.3788,
+      "anchorY": 0.4943,
+      "left": -8.333,
+      "top": -14.667,
+      "refR": 16
+    },
+    "pond/sticker-star": {
+      "file": "atlas/pond/sticker-star.png",
+      "w": 90,
+      "h": 86,
+      "anchorX": 0.5111,
+      "anchorY": 0.5349,
+      "left": -15.333,
+      "top": -13.333,
+      "refR": 16
+    },
+    "pond/sticker-carnival": {
+      "file": "atlas/pond/sticker-carnival.png",
+      "w": 86,
+      "h": 75,
+      "anchorX": 0.5,
+      "anchorY": 0.4267,
+      "left": -14.333,
+      "top": -14.333,
+      "refR": 16
     }
   }
 }

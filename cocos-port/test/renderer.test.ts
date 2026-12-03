@@ -60,7 +60,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -84,10 +84,13 @@ function makeRenderer(
   const labels: string[] = [];
   const frames: string[] = [];
   const dashes: number[][] = [];
+  const sprites: string[] = [];
   const ctx = new Proxy({
     begin: () => frames.push('begin'),
     end: () => frames.push('end'),
     text: (label: string) => labels.push(label),
+    sprite: (name: string) => sprites.push(name),
+    spriteAt: (name: string) => sprites.push(name),
     setLineDash: (d: number[]) => dashes.push([...d]),
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
@@ -104,7 +107,7 @@ function makeRenderer(
   const friendHost = opts?.friendHost ?? new LocalFriendBoardHost(storage);
   const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
   rendererRef = renderer;
-  return { ctx, game, renderer, ranking, friendHost, labels, frames, dashes };
+  return { ctx, game, renderer, ranking, friendHost, labels, frames, dashes, sprites };
 }
 
 class WeChatStorage extends MemoryStorage {
@@ -1253,4 +1256,64 @@ test('C1/I2/I3/I4/I5/I6/I7 回归：限钩复活文案、每日返回选关视�
     renderer.update(1 / 60, 1 / 60);
     assert.equal(hideCalls, 2);
   }
+});
+
+test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校验', t => {
+  const report = t.mock.method(console, 'error', () => {});
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+
+  assert.equal(POND_THEMES.length, 10, '应包含全部 10 大章节的池塘主题');
+  assert.equal(CHAPTER_PALETTE.length, 10);
+  assert.equal(CHAPTER_PALETTE[5].deco, 'night', '第 6 章萤火夜潭的地图装饰应为 night（新月+萤火），而非旧版 wave');
+  for (const theme of POND_THEMES) {
+    assert.ok(manifest.sprites[theme.sticker], `池塘主题贴纸 ${theme.sticker} 必须在 manifest 中注册`);
+  }
+  for (const spriteName of Object.values(MAP_DECO_SPRITE)) {
+    assert.ok(manifest.sprites[spriteName], `地图装饰贴纸 ${spriteName} 必须在 manifest 中注册`);
+  }
+
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '100');
+  const { game, renderer, sprites } = makeRenderer(storage);
+  // 10 个章节依次入关渲染，确认对应章节贴纸均被绘制
+  for (let ch = 0; ch < 10; ch++) {
+    sprites.length = 0;
+    game.startLevel(ch * 10);
+    renderer.update(1 / 60, 1 / 60);
+    renderer.render();
+    assert.ok(
+      sprites.includes(POND_THEMES[ch].sticker),
+      `第 ${ch + 1} 章池塘应绘制角落贴纸 ${POND_THEMES[ch].sticker}`,
+    );
+  }
+
+  // 检验新元素（荷叶、礼盒、双胞胎蝴蝶结、变脸星徽、限钩金钩牌、萤火虫）均走图集精灵渲染
+  sprites.length = 0;
+  game.startLevel(25); // 含荷叶 / 双胞胎
+  const rng = seededRandom(7);
+  game.items.push(
+    new PondItem('treasure', 120, 360, rng),
+    new PondItem('firefly', 180, 360, rng),
+  );
+  const morphDoll = game.items.find(it => (DOLL_IDS as readonly string[]).includes(it.typeId));
+  assert.ok(morphDoll, '关卡内应有普通团子');
+  morphDoll.morphId = 'mochi';
+  morphDoll.twinPair = true;
+  renderer.update(1 / 60, 1 / 60);
+  renderer.render();
+  assert.ok(sprites.includes('items/gift-box'), '寻宝礼盒应使用 items/gift-box 精灵');
+  assert.ok(sprites.includes('items/firefly'), '萤火虫应使用 items/firefly 精灵');
+  assert.ok(sprites.includes('items/twin-bow'), '双胞胎蝴蝶结应使用 items/twin-bow 精灵');
+  assert.ok(sprites.includes('items/morph-star'), '变脸星徽应使用 items/morph-star 精灵');
+  assert.ok(sprites.includes('items/lotus-leaf'), '荷叶应使用 items/lotus-leaf 精灵');
+
+  // 限钩关时钟星使用 items/hook-card 精灵
+  sprites.length = 0;
+  game.startLevel(6); // Ch.1 第 7 关限钩教学关
+  game.items.push(new PondItem('star', 200, 380, rng));
+  renderer.update(1 / 60, 1 / 60);
+  renderer.render();
+  assert.ok(sprites.includes('items/hook-card'), '限钩关加钩牌应使用 items/hook-card 精灵');
+
+  assert.equal(report.mock.callCount(), 0);
 });
