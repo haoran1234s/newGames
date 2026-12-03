@@ -189,6 +189,33 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
   assert.equal(menu, undefined);
 });
 
+test('Weekly share shows how to unlock the tab until level 10 is cleared', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '10');
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goRank('weekly');
+  await renderer.rank.refresh();
+  const share = t.mock.fn((card: ReturnType<typeof renderer.rank.shareCard>) => card);
+  renderer.rank.onShare = share;
+  const tapShare = () => renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+
+  renderer.rank.render();
+  assert.ok(labels.includes('分享卡'));
+  assert.equal(tapShare(), true);
+  const locked = share.mock.calls[0].arguments[0];
+  assert.equal(locked.tag, '手账周赛 · 未解锁');
+  assert.equal(locked.value, '10');
+  assert.equal(locked.caption, '当前解锁关卡');
+  assert.equal(locked.detail, '通过第 10 关解锁手账周赛');
+  assert.ok(labels.includes(locked.detail));
+
+  game.unlock = 11;
+  assert.equal(tapShare(), true);
+  const unlocked = share.mock.calls[1].arguments[0];
+  assert.match(unlocked.value, /^#\d+$/);
+  assert.equal(unlocked.tag, '手账周赛 · 模拟榜');
+});
+
 test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {
   const sent: { title: string; imageUrl?: string }[] = [];
   const { renderer } = makeRenderer();

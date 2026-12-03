@@ -60,6 +60,8 @@ export const DAILY_CLAIM_BTN: RankRect = { x: 28, y: 274, w: 319, h: 42 };
 export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
 export const RANK_RETRY_BTN: RankRect = { x: 88, y: 384, w: 199, h: 46 };
 
+const WEEKLY_REQUIRED_CLEAR = 10;
+const WEEKLY_LOCK_MESSAGE = `通过第 ${WEEKLY_REQUIRED_CLEAR} 关解锁手账周赛`;
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
 interface RankRowStyle {
   height: number; step: number; radius: number; outline: number;
@@ -170,8 +172,12 @@ export class RankView {
     return this.unclaimedDaily !== null;
   }
 
+  private get weeklyUnlocked(): boolean {
+    return this.game.unlock > WEEKLY_REQUIRED_CLEAR;
+  }
+
   get hasPendingWeekly(): boolean {
-    return this.game.unlock >= 11 && Boolean(this.weeklyState?.pendingSettle);
+    return this.weeklyUnlocked && Boolean(this.weeklyState?.pendingSettle);
   }
 
   /** 有未领昨日日榜奖或未领上周周赛结算奖时返回 true */
@@ -237,7 +243,7 @@ export class RankView {
       const top = this.unclaimedDaily ? 322 : 276;
       return { x: 28, y: top, w: 319, h: 32 };
     }
-    if (tab === 'weekly' && this.game.unlock >= 11) {
+    if (tab === 'weekly' && this.weeklyUnlocked) {
       if (!this.weeklyState) return RANK_RETRY_BTN;
       const top = this.weeklyState.pendingSettle ? 300 : 250;
       return { x: 28, y: top, w: 319, h: 32 };
@@ -283,7 +289,7 @@ export class RankView {
       const top = this.loadError && this.dailyEntries.length > 0 ? baseTop + 38 : baseTop;
       return { x: 28, y: top, w: 319, h: 634 - top };
     }
-    if (tab === 'weekly' && this.game.unlock >= 11) {
+    if (tab === 'weekly' && this.weeklyUnlocked) {
       const baseTop = this.weeklyState?.pendingSettle ? 300 : 250;
       const top = this.loadError && this.weeklyState ? baseTop + 38 : baseTop;
       return { x: 28, y: top, w: 319, h: 634 - top };
@@ -309,8 +315,18 @@ export class RankView {
   }
 
   shareCard(): ShareCard {
-    const tab = this.game.rankTab;
+    const { rankTab: tab, unlock } = this.game;
     const board = RANK_TABS.find(item => item.tab === tab).label;
+    if (tab === 'weekly' && !this.weeklyUnlocked) {
+      return {
+        title: `一起解锁团子抓抓乐的${board}！`,
+        tag: `${board} · 未解锁`,
+        value: String(unlock),
+        caption: '当前解锁关卡',
+        detail: WEEKLY_LOCK_MESSAGE,
+        accent: 'lavender',
+      };
+    }
     const entries = tab === 'friends' ? this.friendHost.getSimEntries?.()
       : tab === 'daily' ? this.dailyEntries : this.weeklyState?.entries;
     const i = entries?.findIndex(entry => entry.isSelf) ?? -1;
@@ -382,7 +398,7 @@ export class RankView {
       }
     }
 
-    if (game.rankTab === 'weekly' && game.unlock >= 11 && this.weeklyState?.pendingSettle && hit(x, y, WEEKLY_CLAIM_BTN)) {
+    if (game.rankTab === 'weekly' && this.weeklyUnlocked && this.weeklyState?.pendingSettle && hit(x, y, WEEKLY_CLAIM_BTN)) {
       kit.pressBtn('weeklyClaim', WEEKLY_CLAIM_BTN.x + WEEKLY_CLAIM_BTN.w / 2, WEEKLY_CLAIM_BTN.y + WEEKLY_CLAIM_BTN.h / 2, true);
       void this.claimWeekly();
       return true;
@@ -766,7 +782,7 @@ export class RankView {
   /** Tab 3：手账周赛（<=10 关锁定；>=11 关段位徽章 + 跨周领奖 + 30 人列表） */
   private drawWeeklyTab(): void {
     const { ctx, game, kit } = this;
-    if (game.unlock <= 10) {
+    if (!this.weeklyUnlocked) {
       this.maxScroll = 0;
       kit.card(34, 174, 307, 368, 18, PAL.cream, 3);
       // 段位徽章与小锁图标
@@ -786,8 +802,8 @@ export class RankView {
       ctx.fillStyle = PAL.paper;
       ctx.fill();
 
-      kit.label('通过第 10 关解锁手账周赛', W / 2, 340, { size: 17, weight: 800 });
-      kit.label(`当前进度：第 ${game.unlock} / 10 关`, W / 2, 372, { size: 13, weight: 800, color: PAL.scoreInk });
+      kit.label(WEEKLY_LOCK_MESSAGE, W / 2, 340, { size: 17, weight: 800 });
+      kit.label(`当前进度：第 ${game.unlock} / ${WEEKLY_REQUIRED_CLEAR} 关`, W / 2, 372, { size: 13, weight: 800, color: PAL.scoreInk });
       kit.label('每周 30 人温和小组 · 前 8 名晋级 · 永不掉段', W / 2, 408, { size: 11.5, weight: 700, color: PAL.ink2 });
       kit.label('主线过关与每日挑战均可累计周赛积分', W / 2, 432, { size: 11, weight: 600, color: PAL.ink2 });
       return;
