@@ -89,6 +89,8 @@ const UNLOCK_BUTTON: Rect = { x: 73, y: 484, w: 229, h: 35 };
 const RESIDENCE_ROW: Rect = { x: 43, y: 243, w: 289, h: 39 };
 const FLOOR_NAMES = ['卧室', '甜品店', '游戏房', '音乐室', '屋顶花园'];
 const FLOOR_COLORS = [PAL.blush, '#F5D4B4', PAL.mint, PAL.lavender, '#D0E8CC'];
+const FLOOR_TITLE_BAND = 27;
+const FURNITURE_RISE = 40;
 /** 选关页右上角的乐园小屋圆章（金币胶囊正下方） */
 const GARDEN_HOUSE: Rect = { x: W - 70, y: 62, w: 56, h: 56 };
 
@@ -957,8 +959,9 @@ export class GardenView {
         this.shapeRect(77, y + height - 15, 205, 10, 3, '#EBC6A7', 0);
         this.shapeRect(82, y + 8, 21, 16, 4, PAL.paper, 1);
         this.shapeRect(231, y + 8, 46, 16, 7, PAL.butter, 1);
-        this.window(260, y + Math.min(39, height * 0.46));
-        this.roomFurniture(theme, 130, y + height - 17, Math.min(1.32, (height - 24) / 42));
+        this.window(260, y + FLOOR_TITLE_BAND + 10);
+        const furnitureBase = height - 14;
+        this.roomFurniture(theme, 130, y + furnitureBase, Math.min(1.32, (furnitureBase - FLOOR_TITLE_BAND) / FURNITURE_RISE));
       }
       if (canBuild) {
         ctx.setLineDash([4, 3]);
