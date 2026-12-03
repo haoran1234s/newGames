@@ -111,5 +111,5 @@ export function toAngle(rad: number): number {
   return -rad * 180 / Math.PI;
 }
 
-/** 系统圆体字体栈（Web 平台生效；小游戏平台用系统默认字体） */
-export const FONT_FAMILY = 'PingFang SC, HarmonyOS Sans SC, MiSans, Microsoft YaHei, sans-serif';
+/** 系统圆体字体栈（多词字体名加引号，避免小游戏/Web Canvas2D ctx.font 解析失败回退异常字形） */
+export const FONT_FAMILY = '"PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';

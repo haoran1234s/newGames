@@ -159,7 +159,14 @@ export class Ctx2D {
       l.useSystemFont = true;
       l.fontFamily = fontFamily;
       l.overflow = Label.Overflow.NONE;
-      l.cacheMode = Label.CacheMode.CHAR;
+      // 统一使用 CacheMode.NONE：单场景游戏中 CHAR 模式的全局 1024x1024 字符图集永不清空且按颜色+透明度分桶，
+      // 多页/渐隐后极易触发 12100 溢出导致后续文字全部消失；且 CHAR 忽略 isBold、以 1x 渲染，
+      // 与有描边的 NONE 文字混用会造成字号/粗细/清晰度不一致。池化按序复用 + 按需写入属性即可保证零冗余重绘。
+      l.cacheMode = Label.CacheMode.NONE;
+      l.fontSize = 14;
+      l.lineHeight = 19;
+      l.horizontalAlign = Label.HorizontalAlign.CENTER;
+      l.verticalAlign = Label.VerticalAlign.CENTER;
       return { l, ut };
     });
     this.clipPool = new Pool(() => {
@@ -471,7 +478,8 @@ export class Ctx2D {
     ut.setContentSize(meta.w * k, meta.h * k);
     ut.setAnchorPoint(meta.anchorX, meta.anchorY);
     this.placeNode(n);
-    s.color = ccColor('#FFFFFF', this.st.alpha);
+    const sc = ccColor('#FFFFFF', this.st.alpha);
+    if (!s.color.equals(sc)) s.color = sc;
     this.attach(n);
   }
 
@@ -494,7 +502,8 @@ export class Ctx2D {
     ut.setContentSize(meta.w / this.art.scale, meta.h / this.art.scale);
     ut.setAnchorPoint(0, 1);
     this.placeNode(s.node);
-    s.color = ccColor('#FFFFFF', this.st.alpha);
+    const sc = ccColor('#FFFFFF', this.st.alpha);
+    if (!s.color.equals(sc)) s.color = sc;
     this.attach(s.node);
   }
 
@@ -510,28 +519,43 @@ export class Ctx2D {
     n.setScale(sx, sy, 1);
   }
 
-  /** 文字（对应原型 label()），基线居中；无描边文字走 CHAR 字符图集合批以大幅降低 Draw Call */
+  /** 文字（对应原型 label()），基线居中；统一 NONE 缓存并按需更新属性，避免 CHAR 1024 图集溢出丢字与字重/清晰度异常 */
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
+    const text = str == null ? '' : String(str);
+    if (!text) return;
     const { size = 14, weight = 700, color = '#000000', align = 'center', outline = null } = o;
-    const fontSize = Math.max(8, Math.round(size));
+    const fontSize = Math.max(9, Math.round(size));
+    const lineHeight = Math.ceil(fontSize * 1.32);
     this.activeGfx = null;
     const { l, ut } = this.labelPool.take();
-    const wantCache = outline ? Label.CacheMode.NONE : Label.CacheMode.CHAR;
-    if (l.cacheMode !== wantCache) l.cacheMode = wantCache;
-    if (l.string !== str) l.string = str;
-    if (l.fontSize !== fontSize) { l.fontSize = fontSize; l.lineHeight = Math.ceil(fontSize * 1.25); }
-    // 与浏览器一致：系统中文字体只有常规/粗体两档，font-weight ≥ 600 时浏览器选用粗体
+    if (l.cacheMode !== Label.CacheMode.NONE) l.cacheMode = Label.CacheMode.NONE;
+    if (l.string !== text) l.string = text;
+    if (l.fontSize !== fontSize) l.fontSize = fontSize;
+    if (l.lineHeight !== lineHeight) l.lineHeight = lineHeight;
+    // 与浏览器一致：系统中文字体只有常规/粗体两档，font-weight ≥ 600 时选用粗体
     const bold = weight >= 600;
     if (l.isBold !== bold) l.isBold = bold;
-    l.horizontalAlign = align === 'left' ? Label.HorizontalAlign.LEFT : align === 'right' ? Label.HorizontalAlign.RIGHT : Label.HorizontalAlign.CENTER;
-    l.color = ccColor(color, this.st.alpha);
+    const hAlign = align === 'left'
+      ? Label.HorizontalAlign.LEFT
+      : align === 'right'
+        ? Label.HorizontalAlign.RIGHT
+        : Label.HorizontalAlign.CENTER;
+    if (l.horizontalAlign !== hAlign) l.horizontalAlign = hAlign;
+    if (l.verticalAlign !== Label.VerticalAlign.CENTER) l.verticalAlign = Label.VerticalAlign.CENTER;
+    const tc = ccColor(color, this.st.alpha);
+    if (!l.color.equals(tc)) l.color = tc;
     if (outline) {
-      l.enableOutline = true;
+      if (!l.enableOutline) l.enableOutline = true;
       // 原型描边宽度为 max(3, size·0.28)，以字形边缘为中心，外露一半
-      l.outlineWidth = Math.max(3, fontSize * 0.28) / 2;
-      l.outlineColor = ccColor(outline, this.st.alpha);
-    } else if (l.enableOutline) l.enableOutline = false;
-    ut.setAnchorPoint(align === 'left' ? 0 : align === 'right' ? 1 : 0.5, 0.5);
+      const ow = Math.max(3, fontSize * 0.28) / 2;
+      if (l.outlineWidth !== ow) l.outlineWidth = ow;
+      const oc = ccColor(outline, this.st.alpha);
+      if (!l.outlineColor.equals(oc)) l.outlineColor = oc;
+    } else if (l.enableOutline) {
+      l.enableOutline = false;
+    }
+    const ax = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
+    if (ut.anchorX !== ax || ut.anchorY !== 0.5) ut.setAnchorPoint(ax, 0.5);
     this.save();
     this.translate(x, y);
     this.placeNode(l.node);

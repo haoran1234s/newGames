@@ -584,17 +584,32 @@ export class RuleView {
         ctx.stroke();
       }
     } else if (id === 'lotus') {
-      // 荷叶教学：指向最靠上/居中的荷叶，提示先下钩掀开荷叶
+      // 荷叶教学：指向最靠上/居中的荷叶，提示先下钩掀开荷叶；若靠近池塘上沿则翻转到荷叶下方，避免与左上规则胶囊重叠
       const leaf = [...game.lotusLeaves].sort((a, b) => a.y - b.y)[0];
       if (leaf) {
         ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.arc(leaf.x, leaf.y, leaf.r + 6 + bob * 0.4, 0, 7); ctx.stroke();
         ctx.setLineDash([]);
-        const ay = leaf.y - leaf.r - 10 + bob;
-        ctx.beginPath(); ctx.moveTo(leaf.x, ay - 14); ctx.lineTo(leaf.x, ay);
-        ctx.moveTo(leaf.x - 6, ay - 6); ctx.lineTo(leaf.x, ay); ctx.lineTo(leaf.x + 6, ay - 6);
-        ctx.stroke();
-        ctx.text('先掀荷叶', leaf.x, ay - 22, { size: 10, weight: 800, color: PAL.coral });
+        const placeBelow = leaf.y - leaf.r - 36 < CONFIG.pond.y0 + 14;
+        if (placeBelow) {
+          const ay = leaf.y + leaf.r + 10 - bob;
+          ctx.beginPath(); ctx.moveTo(leaf.x, ay + 14); ctx.lineTo(leaf.x, ay);
+          ctx.moveTo(leaf.x - 6, ay + 6); ctx.lineTo(leaf.x, ay); ctx.lineTo(leaf.x + 6, ay + 6);
+          ctx.stroke();
+          ctx.roundRect(leaf.x - 28, ay + 15, 56, 18, 9);
+          ctx.fillStyle = PAL.paper; ctx.fill();
+          ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.coral; ctx.stroke();
+          ctx.text('先掀荷叶', leaf.x, ay + 24.5, { size: 10.5, weight: 800, color: PAL.coral });
+        } else {
+          const ay = leaf.y - leaf.r - 10 + bob;
+          ctx.beginPath(); ctx.moveTo(leaf.x, ay - 14); ctx.lineTo(leaf.x, ay);
+          ctx.moveTo(leaf.x - 6, ay - 6); ctx.lineTo(leaf.x, ay); ctx.lineTo(leaf.x + 6, ay - 6);
+          ctx.stroke();
+          ctx.roundRect(leaf.x - 28, ay - 33, 56, 18, 9);
+          ctx.fillStyle = PAL.paper; ctx.fill();
+          ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.coral; ctx.stroke();
+          ctx.text('先掀荷叶', leaf.x, ay - 23.5, { size: 10.5, weight: 800, color: PAL.coral });
+        }
       }
     } else if (id === 'ice') {
       // 第一块挡在团子上方的石头旁边：「擦这里」虚线圈 + 侧推小箭头

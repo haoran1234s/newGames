@@ -182,15 +182,21 @@ export class RankView {
     const seq = ++this.refreshSeq;
     const day = this.game.dailyRec.day;
     const weekId = isoWeekId(day);
+    const totalStars = Object.values(this.game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
     this.loading = true;
     this.autoLoadTriggered = true;
     this.loadError = false;
     this.kit.invalidate();
     try {
+      const simSelf = this.friendHost.getSimEntries?.()?.find(e => e.isSelf);
+      const needFriendSync = !simSelf || this.game.unlock > simSelf.score || totalStars > (simSelf.subScore ?? 0);
       const [dailyEntries, unclaimedDaily, weeklyState] = await Promise.all([
         this.ranking.getDailyBoard(day),
         this.ranking.getUnclaimedDailyReward(day),
         this.ranking.getWeeklyLeague(weekId),
+        needFriendSync
+          ? this.friendHost.submitFriendProgress(this.game.unlock, totalStars).catch(() => {})
+          : Promise.resolve(),
       ]);
       if (seq !== this.refreshSeq) return;
       this.dailyEntries = dailyEntries;
@@ -560,8 +566,26 @@ export class RankView {
         color: entry.isSelf ? PAL.scoreInk : PAL.ink2,
       });
     });
+    this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
     kit.label('好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
+  }
+
+  /** 列表底部柔和纸面渐隐，避免最后一行在裁剪边缘生硬截断 */
+  private drawListFade(rect: RankRect): void {
+    if (this.maxScroll <= 0 || this.scroll >= this.maxScroll - 2) return;
+    const { ctx } = this;
+    const fadeH = 18;
+    const steps = 4;
+    const stepH = fadeH / steps;
+    const baseY = rect.y + rect.h - fadeH;
+    ctx.save();
+    ctx.fillStyle = PAL.paper;
+    for (let k = 0; k < steps; k++) {
+      ctx.globalAlpha = ((k + 1) / steps) * 0.82;
+      ctx.fillRect(rect.x, baseY + k * stepH, rect.w, stepH + 0.5);
+    }
+    ctx.restore();
   }
 
   /** Tab 2：每日挑战预览 + 昨日领奖条 + 21 人日榜 */
@@ -684,6 +708,7 @@ export class RankView {
         });
       }
     });
+    this.drawListFade(listRect);
     ctx.popClip();
   }
 
@@ -842,6 +867,7 @@ export class RankView {
         ctx.restore();
       }
     }
+    this.drawListFade(listRect);
     ctx.popClip();
   }
 
