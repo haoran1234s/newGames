@@ -730,23 +730,17 @@ export class GardenView {
       kit.iconCoin(r.x - bw + 7, by + 10, 5.5);
       kit.label(label, r.x - bw / 2 + 4, by + 10.5, { size: 11, weight: 800, color: PAL.btnInk });
     }
-    // 小标签
-    kit.card(cx - 20, r.y + r.h + 1, 40, 17, 8.5, PAL.paper, 2);
-    kit.label('乐园', cx, r.y + r.h + 9.5, { size: 10.5, weight: 800 });
-    // 第一次开放：气泡放在小屋左下方（y = r.y + 34..58），同时避开顶部章节胶囊（y = r.y + 6..28）与下方排行圆章（y = r.y + 86）
+    // 小标签：首次开放时直接把小屋正下方标签升级为亮黄「开张啦!」，完全留在右侧按钮栏内，
+    // 绝不侵占左侧地图路径（顶部关卡「消 6 组」）、顶部章节胶囊或下方排行圆章
     if (fresh) {
-      const bobX = REDUCED ? 0 : Math.sin(this.t * 6) * 2;
-      const bw = 122, bh = 24;
-      const tx = r.x - bw - 10 + bobX;
-      const ty = r.y + 34;
-      kit.card(tx, ty, bw, bh, 12, PAL.butter, 2);
-      kit.label('团子乐园开张啦', tx + bw / 2, ty + bh / 2 + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
-      ctx.beginPath();
-      ctx.moveTo(tx + bw - 1, ty + bh / 2 - 4.5);
-      ctx.lineTo(tx + bw + 7, ty + bh / 2);
-      ctx.lineTo(tx + bw - 1, ty + bh / 2 + 4.5);
-      ctx.closePath();
-      kit.fillStroke(PAL.butter, 1.4);
+      const bobY = REDUCED ? 0 : Math.sin(this.t * 6) * 1.5;
+      const bw = 56, bh = 18;
+      const ty = r.y + r.h + 1 + bobY;
+      kit.card(cx - bw / 2, ty, bw, bh, 9, PAL.butter, 2);
+      kit.label('开张啦!', cx, ty + bh / 2 + 0.5, { size: 10.5, weight: 800, color: PAL.btnInk });
+    } else {
+      kit.card(cx - 20, r.y + r.h + 1, 40, 17, 8.5, PAL.paper, 2);
+      kit.label('乐园', cx, r.y + r.h + 9.5, { size: 10.5, weight: 800 });
     }
     // 飞进小屋的团子：从下方弧线飞入，越近越小
     this.flights.forEach(f => {

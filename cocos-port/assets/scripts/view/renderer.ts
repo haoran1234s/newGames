@@ -497,6 +497,7 @@ export class Renderer implements GardenKit, RankKit {
   private sceneT = 0;
   private sceneFadeT = 0;
   private prevScene: SceneName = 'menu';
+  private pendingPoolRelease = false;
   private renderDirty = true;
   private renderedMute = false;
   private readonly renderErrors = new Set<string>();
@@ -616,7 +617,10 @@ export class Renderer implements GardenKit, RankKit {
   renderIfNeeded(): void {
     if (this.isIdle) return;
     this.render();
-    if (this.isIdle) this.ctx.releaseUnusedGraphics();
+    if (this.isIdle || this.pendingPoolRelease) {
+      this.pendingPoolRelease = false;
+      this.ctx.releaseUnusedGraphics();
+    }
   }
 
   /** 飘一行字（乐园摘花 +1 等） */
@@ -1165,6 +1169,7 @@ export class Renderer implements GardenKit, RankKit {
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
       this.prevScene = g.scene;
+      if (g.scene !== 'menu' && g.scene !== 'levels') this.pendingPoolRelease = true;
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
       if ((from === 'rank' || from === 'win') && g.scene !== 'rank' && g.scene !== 'win') {

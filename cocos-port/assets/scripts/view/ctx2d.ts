@@ -10,7 +10,7 @@
  *
  * 不支持：渐变（原型里的渐变都已导出为精灵）、clip（改用 pushClip 矩形遮罩）
  */
-import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, SpriteFrame } from 'cc';
+import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, SpriteFrame, dynamicAtlasManager } from 'cc';
 
 /** manifest.json 中单个素材的描述 */
 export interface SpriteMeta {
@@ -97,6 +97,9 @@ class Pool<T> {
     return this.items[this.used++];
   }
   reset(): void { this.used = 0; }
+  forUsed(visit: (item: T) => void): void {
+    for (let i = 0; i < this.used; i++) visit(this.items[i]);
+  }
   forUnused(visit: (item: T) => void): void {
     for (let i = this.used; i < this.items.length; i++) visit(this.items[i]);
   }
@@ -118,8 +121,10 @@ export class Ctx2D {
 
   private st: DrawState;
   private stack: DrawState[] = [];
+  private stackLen = 0;
   private path: SubPath[] = [];
   private cur: SubPath | null = null;
+  private dashBuf: number[] = [];
 
   /** 本帧按顺序排列的节点（决定遮挡关系） */
   private order: Node[] = [];
@@ -159,10 +164,10 @@ export class Ctx2D {
       l.useSystemFont = true;
       l.fontFamily = fontFamily;
       l.overflow = Label.Overflow.NONE;
-      // 统一使用 CacheMode.NONE：单场景游戏中 CHAR 模式的全局 1024x1024 字符图集永不清空且按颜色+透明度分桶，
-      // 多页/渐隐后极易触发 12100 溢出导致后续文字全部消失；且 CHAR 忽略 isBold、以 1x 渲染，
-      // 与有描边的 NONE 文字混用会造成字号/粗细/清晰度不一致。池化按序复用 + 按需写入属性即可保证零冗余重绘。
-      l.cacheMode = Label.CacheMode.NONE;
+      // 统一使用 CacheMode.BITMAP：与 NONE 共用同一套 TTF Canvas 管线（完整支持 isBold、描边与原生 DPR 清晰度，
+      // 彻底绕开 CHAR 1024x1024 字符图集永不清空导致的 12100 溢出丢字），同时通过 dynamicAtlasManager 自动合批，
+      // 保持与 CHAR 相同的低 Draw Call；图集满时引擎自动回退独立纹理，不会丢字。
+      l.cacheMode = Label.CacheMode.BITMAP;
       l.fontSize = 14;
       l.lineHeight = 19;
       l.horizontalAlign = Label.HorizontalAlign.CENTER;
@@ -184,16 +189,47 @@ export class Ctx2D {
     };
   }
 
+  private static copyState(dst: DrawState, src: DrawState): void {
+    const dm = dst.m, sm = src.m;
+    dm[0] = sm[0]; dm[1] = sm[1]; dm[2] = sm[2]; dm[3] = sm[3]; dm[4] = sm[4]; dm[5] = sm[5];
+    dst.alpha = src.alpha;
+    dst.fill = src.fill;
+    dst.stroke = src.stroke;
+    dst.lineWidth = src.lineWidth;
+    dst.lineCap = src.lineCap;
+    dst.lineJoin = src.lineJoin;
+    const dd = dst.dash, sd = src.dash;
+    dd.length = sd.length;
+    for (let i = 0; i < sd.length; i++) dd[i] = sd[i];
+  }
+
+  private resetState(): void {
+    const m = this.st.m;
+    m[0] = 1; m[1] = 0; m[2] = 0; m[3] = 1; m[4] = 0; m[5] = 0;
+    this.st.alpha = 1;
+    this.st.fill = '#000000';
+    this.st.stroke = '#000000';
+    this.st.lineWidth = 1;
+    this.st.lineCap = 'butt';
+    this.st.lineJoin = 'miter';
+    this.st.dash.length = 0;
+  }
+
   /* ============================ 帧生命周期 ============================ */
   /** 开始一帧 */
   begin(): void {
-    [this.gfxPool, this.spritePool, this.labelPool, this.clipPool].forEach(p => p.reset());
+    this.gfxPool.reset();
+    this.spritePool.reset();
+    this.labelPool.reset();
+    this.clipPool.reset();
     this.order.length = 0;
-    this.parents = [this.root];
+    this.parents.length = 0;
+    this.parents.push(this.root);
     this.activeGfx = null;
-    this.st = Ctx2D.defaultState();
-    this.stack = [];
-    this.path = []; this.cur = null;
+    this.resetState();
+    this.stackLen = 0;
+    this.path.length = 0;
+    this.cur = null;
   }
 
   /** 结束一帧：隐藏未用节点，按调用顺序排列兄弟节点 */
@@ -215,9 +251,30 @@ export class Ctx2D {
     counters.clear();
   }
 
-  /** Graphics.clear 保留 GPU 缓冲；菜单稳定后释放上一场景剩余的矢量节点。 */
+  /** 切页或页面稳定后释放上一场景剩余的矢量、精灵、文字与遮罩节点，并压缩多张动态图集 */
   releaseUnusedGraphics(): void {
     this.gfxPool.releaseUnused(g => g.node.destroy());
+    this.spritePool.releaseUnused(({ s }) => {
+      s.spriteFrame = null;
+      s.node.destroy();
+    });
+    this.labelPool.releaseUnused(({ l }) => {
+      l.string = '';
+      (l as unknown as { destroyRenderData?: () => void }).destroyRenderData?.();
+      l.node.destroy();
+    });
+    this.clipPool.releaseUnused(({ n }) => n.destroy());
+    const dam = dynamicAtlasManager as unknown as { atlasCount?: number; reset?: () => void } | undefined;
+    if (dam && typeof dam.atlasCount === 'number' && dam.atlasCount > 1 && typeof dam.reset === 'function') {
+      dam.reset();
+      this.labelPool.forUsed(({ l }) => {
+        (l as unknown as { updateRenderData?: (force?: boolean) => void }).updateRenderData?.(true);
+      });
+    }
+    this.order.length = 0;
+    this.path.length = 0;
+    this.cur = null;
+    this.stack.length = this.stackLen;
   }
 
   /** 把节点挂到当前父节点并登记顺序 */
@@ -229,8 +286,22 @@ export class Ctx2D {
   }
 
   /* ============================ 状态与变换 ============================ */
-  save(): void { this.stack.push({ ...this.st, m: [...this.st.m] as Mat, dash: [...this.st.dash] }); }
-  restore(): void { this.st = this.stack.pop() ?? Ctx2D.defaultState(); }
+  save(): void {
+    let slot = this.stack[this.stackLen];
+    if (!slot) {
+      slot = Ctx2D.defaultState();
+      this.stack[this.stackLen] = slot;
+    }
+    Ctx2D.copyState(slot, this.st);
+    this.stackLen++;
+  }
+  restore(): void {
+    if (this.stackLen > 0) {
+      Ctx2D.copyState(this.st, this.stack[--this.stackLen]);
+    } else {
+      this.resetState();
+    }
+  }
 
   translate(x: number, y: number): void {
     const m = this.st.m;
@@ -255,51 +326,59 @@ export class Ctx2D {
   set lineWidth(v: number) { this.st.lineWidth = v; }
   set lineCap(v: 'butt' | 'round' | 'square') { this.st.lineCap = v; }
   set lineJoin(v: 'miter' | 'round' | 'bevel') { this.st.lineJoin = v; }
-  setLineDash(d: number[]): void { this.st.dash = [...d]; }
+  setLineDash(d: number[]): void {
+    const dst = this.st.dash;
+    dst.length = d.length;
+    for (let i = 0; i < d.length; i++) dst[i] = d[i];
+  }
 
   /** 当前矩阵的平均缩放（线宽、采样精度用） */
   private matScale(): number {
-    const [a, b, c, d] = this.st.m;
-    return Math.sqrt(Math.abs(a * d - b * c)) || 1;
-  }
-  private tx(x: number, y: number): [number, number] {
-    const [a, b, c, d, e, f] = this.st.m;
-    return [a * x + c * y + e, b * x + d * y + f];
+    const m = this.st.m;
+    return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
   }
 
   /* ============================== 路径 ============================== */
-  beginPath(): void { this.path = []; this.cur = null; }
+  beginPath(): void { this.path.length = 0; this.cur = null; }
 
   /** 当前点与子路径起点（变换前坐标），曲线从当前点出发 */
-  private last: [number, number] = [0, 0];
-  private start: [number, number] = [0, 0];
+  private lastX = 0;
+  private lastY = 0;
+  private startX = 0;
+  private startY = 0;
 
   moveTo(x: number, y: number): void {
-    this.cur = { pts: [...this.tx(x, y)], closed: false };
+    const m = this.st.m;
+    this.cur = { pts: [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]], closed: false };
     this.path.push(this.cur);
-    this.last = [x, y]; this.start = [x, y];
+    this.lastX = x; this.lastY = y;
+    this.startX = x; this.startY = y;
   }
   lineTo(x: number, y: number): void {
     if (!this.cur) { this.moveTo(x, y); return; }
-    const [px, py] = this.tx(x, y);
+    const m = this.st.m;
+    const px = m[0] * x + m[2] * y + m[4];
+    const py = m[1] * x + m[3] * y + m[5];
     const pts = this.cur.pts;
-    if (pts.length >= 2 && Math.abs(px - pts[pts.length - 2]) < 1e-3 && Math.abs(py - pts[pts.length - 1]) < 1e-3) {
-      this.last = [x, y];
+    const len = pts.length;
+    if (len >= 2 && Math.abs(px - pts[len - 2]) < 1e-3 && Math.abs(py - pts[len - 1]) < 1e-3) {
+      this.lastX = x; this.lastY = y;
       return;
     }
     pts.push(px, py);
-    this.last = [x, y];
+    this.lastX = x; this.lastY = y;
   }
   /** 闭合子路径，当前点回到起点（Canvas 语义） */
   closePath(): void {
     if (!this.cur) return;
     this.cur.closed = true;
     this.cur = null;
-    this.last = [...this.start];
+    this.lastX = this.startX;
+    this.lastY = this.startY;
   }
 
   quadraticCurveTo(cx: number, cy: number, x: number, y: number): void {
-    const [x0, y0] = this.last;
+    const x0 = this.lastX, y0 = this.lastY;
     const n = this.segments(Math.hypot(cx - x0, cy - y0) + Math.hypot(x - cx, y - cy));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
@@ -308,7 +387,7 @@ export class Ctx2D {
     }
   }
   bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number): void {
-    const [x0, y0] = this.last;
+    const x0 = this.lastX, y0 = this.lastY;
     const n = this.segments(Math.hypot(c1x - x0, c1y - y0) + Math.hypot(c2x - c1x, c2y - c1y) + Math.hypot(x - c2x, y - c2y));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
@@ -328,16 +407,15 @@ export class Ctx2D {
     const step = 2 * Math.acos(1 - Math.min(1, 0.2 / Math.max(radius, 0.2)));
     const n = Math.max(4, Math.min(64, Math.ceil(Math.abs(sweep) / step)));
     const cr = Math.cos(rot), sr = Math.sin(rot);
-    const pt = (a: number): [number, number] => {
-      const ex = Math.cos(a) * rx, ey = Math.sin(a) * ry;
-      return [cx + ex * cr - ey * sr, cy + ex * sr + ey * cr];
-    };
-    const [sx, sy] = pt(a0);
+    const ex0 = Math.cos(a0) * rx, ey0 = Math.sin(a0) * ry;
+    const sx = cx + ex0 * cr - ey0 * sr;
+    const sy = cy + ex0 * sr + ey0 * cr;
     // Canvas 语义：若已有当前子路径，从当前点连线到弧起点；否则新开子路径
     if (this.cur) this.lineTo(sx, sy); else this.moveTo(sx, sy);
     for (let i = 1; i <= n; i++) {
-      const [x, y] = pt(a0 + sweep * i / n);
-      this.lineTo(x, y);
+      const a = a0 + sweep * i / n;
+      const ex = Math.cos(a) * rx, ey = Math.sin(a) * ry;
+      this.lineTo(cx + ex * cr - ey * sr, cy + ex * sr + ey * cr);
     }
   }
   arc(cx: number, cy: number, r: number, a0: number, a1: number, ccw = false): void {
@@ -399,33 +477,48 @@ export class Ctx2D {
   }
 
   fill(): void {
-    const subs = this.path.filter(p => p.pts.length >= 6);
-    if (!subs.length) return;
+    let hasSub = false;
+    for (let i = 0; i < this.path.length; i++) {
+      if (this.path[i].pts.length >= 6) { hasSub = true; break; }
+    }
+    if (!hasSub) return;
     const g = this.gfx();
-    subs.forEach(p => this.emit(g, p.pts, true));
+    for (let i = 0; i < this.path.length; i++) {
+      const p = this.path[i];
+      if (p.pts.length >= 6) this.emit(g, p.pts, true);
+    }
     g.fillColor = ccColor(this.st.fill, this.st.alpha);
     g.fill();
   }
 
   stroke(): void {
-    const subs = this.path.filter(p => p.pts.length >= 4);
-    if (!subs.length) return;
+    let hasSub = false;
+    for (let i = 0; i < this.path.length; i++) {
+      if (this.path[i].pts.length >= 4) { hasSub = true; break; }
+    }
+    if (!hasSub) return;
     const g = this.gfx();
-    g.lineWidth = this.st.lineWidth * this.matScale();
+    const scale = this.matScale();
+    g.lineWidth = this.st.lineWidth * scale;
     g.lineCap = this.st.lineCap === 'round' ? Graphics.LineCap.ROUND
       : this.st.lineCap === 'square' ? Graphics.LineCap.SQUARE : Graphics.LineCap.BUTT;
     g.lineJoin = this.st.lineJoin === 'round' ? Graphics.LineJoin.ROUND
       : this.st.lineJoin === 'bevel' ? Graphics.LineJoin.BEVEL : Graphics.LineJoin.MITER;
     g.strokeColor = ccColor(this.st.stroke, this.st.alpha);
-    const dash = this.st.dash.map(d => d * this.matScale());
-    subs.forEach(p => {
+    const srcDash = this.st.dash;
+    const dash = this.dashBuf;
+    dash.length = srcDash.length;
+    for (let i = 0; i < srcDash.length; i++) dash[i] = srcDash[i] * scale;
+    for (let i = 0; i < this.path.length; i++) {
+      const p = this.path[i];
+      if (p.pts.length < 4) continue;
       if (dash.length) {
         const pts = p.closed ? [...p.pts, p.pts[0], p.pts[1]] : p.pts;
         this.emitDashed(g, pts, dash);
       } else {
         this.emit(g, p.pts, p.closed);
       }
-    });
+    }
     g.stroke();
   }
 
@@ -519,7 +612,7 @@ export class Ctx2D {
     n.setScale(sx, sy, 1);
   }
 
-  /** 文字（对应原型 label()），基线居中；统一 NONE 缓存并按需更新属性，避免 CHAR 1024 图集溢出丢字与字重/清晰度异常 */
+  /** 文字（对应原型 label()），基线居中；统一 BITMAP 缓存（动态图集合批 + 完整字重/清晰度 + 避免 CHAR 1024 图集溢出丢字） */
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
     const text = str == null ? '' : String(str);
     if (!text) return;
@@ -528,7 +621,7 @@ export class Ctx2D {
     const lineHeight = Math.ceil(fontSize * 1.32);
     this.activeGfx = null;
     const { l, ut } = this.labelPool.take();
-    if (l.cacheMode !== Label.CacheMode.NONE) l.cacheMode = Label.CacheMode.NONE;
+    if (l.cacheMode !== Label.CacheMode.BITMAP) l.cacheMode = Label.CacheMode.BITMAP;
     if (l.string !== text) l.string = text;
     if (l.fontSize !== fontSize) l.fontSize = fontSize;
     if (l.lineHeight !== lineHeight) l.lineHeight = lineHeight;

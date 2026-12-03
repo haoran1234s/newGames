@@ -18,7 +18,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     setContentSize(w, h) { this.width = w; this.height = h; }
   }
   export class Node {
-    layer = 0; active = true; parent = null; angle = 0;
+    layer = 0; active = true; parent = null; angle = 0; destroyed = false;
     _comps = [];
     constructor(name = '') { this.name = name; }
     addComponent(C) { const c = new C(); c.node = this; this._comps.push(c); return c; }
@@ -27,7 +27,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     setSiblingIndex() {}
     setPosition() {}
     setScale() {}
-    destroy() {}
+    destroy() { this.destroyed = true; }
   }
   export class Graphics { node = null; clear() {} }
   export class Sprite {
@@ -57,17 +57,24 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     _string = '';
     _color = new Color();
     _outlineColor = new Color();
-    writes = { string: 0, color: 0, fontSize: 0, outlineColor: 0, cacheMode: 0 };
+    writes = { string: 0, color: 0, fontSize: 0, outlineColor: 0, cacheMode: 0, destroyRenderData: 0, updateRenderData: 0 };
     get string() { return this._string; }
     set string(v) { this.writes.string++; this._string = v; }
     get color() { return this._color; }
     set color(c) { this.writes.color++; this._color = c.clone(); }
     get outlineColor() { return this._outlineColor; }
     set outlineColor(c) { this.writes.outlineColor++; this._outlineColor = c.clone(); }
+    destroyRenderData() { this.writes.destroyRenderData++; }
+    updateRenderData() { this.writes.updateRenderData++; }
   }
   export class Mask { static Type = { GRAPHICS_RECT: 0 }; type = 0; }
   export const Layers = { Enum: { UI_2D: 0 } };
   export class SpriteFrame {}
+  export const dynamicAtlasManager = {
+    atlasCount: 0,
+    resets: 0,
+    reset() { this.resets++; this.atlasCount = 0; },
+  };
 `);
 
 const hook = registerHooks({
@@ -97,7 +104,7 @@ const [{ Ctx2D }, { FONT_FAMILY }, cc] = await Promise.all([
   import('cc'),
 ]).finally(() => hook.deregister());
 
-test('Ctx2D.text 统一使用 CacheMode.NONE、居中基线、1.32x 行高、跳过空串且静态帧零冗余写入', () => {
+test('Ctx2D.text 统一使用 CacheMode.BITMAP、居中基线、1.32x 行高、跳过空串且静态帧零冗余写入', () => {
   const root = new cc.Node('root');
   const art = { frame: () => null, meta: () => undefined, scale: 3 };
   const ctx = new Ctx2D(root, art, 375, 667, FONT_FAMILY);
@@ -112,8 +119,8 @@ test('Ctx2D.text 统一使用 CacheMode.NONE、居中基线、1.32x 行高、跳
   assert.equal(pool.length, 2, '空字符串不应占用 Label 节点');
   const [plain, outlined] = pool.map(p => p.l);
 
-  assert.equal(plain.cacheMode, cc.Label.CacheMode.NONE, '无描边文字也必须使用 CacheMode.NONE，避免 CHAR 1024 图集溢出丢字');
-  assert.equal(outlined.cacheMode, cc.Label.CacheMode.NONE);
+  assert.equal(plain.cacheMode, cc.Label.CacheMode.BITMAP, '普通文字使用 CacheMode.BITMAP，兼顾动态图集合批与避开 CHAR 1024 图集溢出');
+  assert.equal(outlined.cacheMode, cc.Label.CacheMode.BITMAP);
   assert.equal(plain.isBold, true);
   assert.equal(plain.verticalAlign, cc.Label.VerticalAlign.CENTER);
   assert.equal(plain.lineHeight, Math.ceil(28 * 1.32));
@@ -131,6 +138,58 @@ test('Ctx2D.text 统一使用 CacheMode.NONE、居中基线、1.32x 行高、跳
 
   assert.deepEqual(plain.writes, w1Plain, '静态帧复用普通 Label 不应冗余写入属性');
   assert.deepEqual(outlined.writes, w1Outlined, '静态帧复用描边 Label 不应冗余写入属性');
+});
+
+test('Ctx2D.releaseUnusedGraphics 回收闲置 Label/Sprite/Clip/Graphics 并在多张动态图集时压缩重排', () => {
+  const root = new cc.Node('root');
+  const frame = new cc.SpriteFrame();
+  const art = {
+    frame: () => frame,
+    meta: () => ({ file: 'x.png', w: 30, h: 30, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 }),
+    scale: 1,
+  };
+  const ctx = new Ctx2D(root, art, 375, 667, FONT_FAMILY);
+
+  // 第一帧：较重场景（3 个 Label + 2 个 Sprite + 1 个 Clip）
+  ctx.begin();
+  ctx.pushClip(0, 0, 100, 100);
+  ctx.sprite('a');
+  ctx.sprite('b');
+  ctx.text('行 1', 50, 20);
+  ctx.text('行 2', 50, 40);
+  ctx.text('行 3', 50, 60);
+  ctx.popClip();
+  ctx.end();
+
+  const internal = ctx as unknown as {
+    labelPool: { items: Array<{ l: InstanceType<typeof cc.Label> }> };
+    spritePool: { items: Array<{ s: InstanceType<typeof cc.Sprite> }> };
+    clipPool: { items: Array<{ n: InstanceType<typeof cc.Node> }> };
+  };
+  const droppedLabel = internal.labelPool.items[1].l;
+  const droppedSprite = internal.spritePool.items[1].s;
+  const droppedClip = internal.clipPool.items[0].n;
+
+  // 第二帧：回到轻场景（1 个 Label + 1 个 Sprite + 0 个 Clip）
+  ctx.begin();
+  ctx.sprite('a');
+  ctx.text('行 1', 50, 20);
+  ctx.end();
+
+  cc.dynamicAtlasManager.atlasCount = 3;
+  cc.dynamicAtlasManager.resets = 0;
+  ctx.releaseUnusedGraphics();
+
+  assert.equal(internal.labelPool.items.length, 1);
+  assert.equal(internal.spritePool.items.length, 1);
+  assert.equal(internal.clipPool.items.length, 0);
+  assert.equal(droppedLabel.writes.destroyRenderData, 1);
+  assert.equal(droppedLabel.node.destroyed, true);
+  assert.equal(droppedSprite.spriteFrame, null);
+  assert.equal(droppedSprite.node.destroyed, true);
+  assert.equal(droppedClip.destroyed, true);
+  assert.equal(cc.dynamicAtlasManager.resets, 1);
+  assert.equal(internal.labelPool.items[0].l.writes.updateRenderData, 1);
 });
 
 test('FONT_FAMILY 为多词字体名添加引号以兼容小游戏与 Web Canvas2D', () => {
