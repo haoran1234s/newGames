@@ -1701,8 +1701,8 @@ export class ClawGame {
     this.nowFn = opts.now ?? (() => Date.now());
     this.introOn = opts.intro ?? false;
     // 新版本背包迁移/首启初始化：老存档保留金币并重置为四件套初始道具
-    if (this.storage.getItem('tt_init2') === null) {
-      if (this.storage.getItem('tt_coins') === null) this.coins = ECONOMY.startCoins;
+    if (!this.storage.getItem('tt_init2')) {
+      if (!this.storage.getItem('tt_coins')) this.coins = ECONOMY.startCoins;
       this.props = { ...ECONOMY.startProps };
       this.storage.setItem('tt_init2', '1');
     }
@@ -1759,7 +1759,12 @@ export class ClawGame {
   set unlock(v: number) { this.storage.setItem('tt_unlock', String(v)); }
   /** 各关最高星级 */
   get stars(): Record<number, number> {
-    try { return JSON.parse(this.storage.getItem('tt_stars') ?? '{}'); } catch { return {}; }
+    try {
+      const raw = JSON.parse(this.storage.getItem('tt_stars') || '{}');
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch {
+      return {};
+    }
   }
   set stars(v: Record<number, number>) { this.storage.setItem('tt_stars', JSON.stringify(v)); }
   /** 当前金币数 */
@@ -1771,7 +1776,7 @@ export class ClawGame {
   /** 背包道具数量（v2 五件套；老存档没有的道具按 0 计） */
   get props(): Record<PropId, number> {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_props2') ?? '{}') as Partial<Record<PropId, number>>;
+      const raw = JSON.parse(this.storage.getItem('tt_props2') || '{}') as Partial<Record<PropId, number>>;
       return {
         power: raw.power ?? 0,
         shuffle: raw.shuffle ?? 0,
@@ -1787,7 +1792,7 @@ export class ClawGame {
   /** 已经认识的道具（引导过或自己用过），这些不再做开局引导 */
   get propSeen(): PropId[] {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_propSeen') ?? '[]') as unknown;
+      const raw = JSON.parse(this.storage.getItem('tt_propSeen') || '[]') as unknown;
       return Array.isArray(raw) ? raw.filter((id): id is PropId => PROP_IDS.includes(id as PropId)) : [];
     } catch {
       return [];
@@ -1801,7 +1806,7 @@ export class ClawGame {
   /** 已经见过的章节规则（第一次见到时开局弹框显示规则卡） */
   get rulesSeen(): RuleId[] {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_rules_seen') ?? '[]') as unknown;
+      const raw = JSON.parse(this.storage.getItem('tt_rules_seen') || '[]') as unknown;
       return Array.isArray(raw) ? raw.filter((id): id is RuleId => RULE_IDS.includes(id as RuleId)) : [];
     } catch {
       return [];
@@ -1816,7 +1821,7 @@ export class ClawGame {
   /** 同一关的连败记录 */
   private get streak(): StreakRec {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_streak') ?? 'null') as Partial<StreakRec> | null;
+      const raw = JSON.parse(this.storage.getItem('tt_streak') || 'null') as Partial<StreakRec> | null;
       return { lv: raw?.lv ?? -1, n: raw?.n ?? 0, gift: raw?.gift ?? false };
     } catch {
       return { lv: -1, n: 0, gift: false };
@@ -1858,7 +1863,7 @@ export class ClawGame {
   /** 签到记录 */
   private get sign(): SignRec {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_sign') ?? 'null') as Partial<SignRec> | null;
+      const raw = JSON.parse(this.storage.getItem('tt_sign') || 'null') as Partial<SignRec> | null;
       return { n: raw?.n ?? 0, day: raw?.day ?? '' };
     } catch {
       return { n: 0, day: '' };
@@ -1876,7 +1881,7 @@ export class ClawGame {
   /** 荣誉与外观存档（徽章 / 头衔 / 邮戳数） */
   get cosmetics(): CosmeticsRec {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_cosmetics') ?? 'null') as Partial<CosmeticsRec> | null;
+      const raw = JSON.parse(this.storage.getItem('tt_cosmetics') || 'null') as Partial<CosmeticsRec> | null;
       return {
         badges: Array.isArray(raw?.badges) ? raw.badges.filter((s): s is string => typeof s === 'string') : [],
         titles: Array.isArray(raw?.titles) ? raw.titles.filter((s): s is string => typeof s === 'string') : [],
@@ -1890,7 +1895,7 @@ export class ClawGame {
   /** 已领取首通大奖的章节 Boss 下标 */
   private get bossClaimed(): number[] {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_boss_claimed') ?? '[]') as unknown;
+      const raw = JSON.parse(this.storage.getItem('tt_boss_claimed') || '[]') as unknown;
       return Array.isArray(raw) ? raw.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
     } catch {
       return [];
@@ -1900,7 +1905,7 @@ export class ClawGame {
   /** 贴纸册存档 */
   private get stickerRec(): StickerRec {
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_stickers') ?? 'null') as Partial<StickerRec> | null;
+      const raw = JSON.parse(this.storage.getItem('tt_stickers') || 'null') as Partial<StickerRec> | null;
       return { bought: raw?.bought ?? [], claimed: raw?.claimed ?? [] };
     } catch {
       return { bought: [], claimed: [] };
@@ -1940,7 +1945,7 @@ export class ClawGame {
   get dailyRec(): DailyRec {
     const today = this.todayFn();
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_daily') ?? 'null') as Partial<DailyRec> | null;
+      const raw = JSON.parse(this.storage.getItem('tt_daily') || 'null') as Partial<DailyRec> | null;
       if (raw?.day !== today) return { day: today, best: 0, wins: 0 };
       const rec: DailyRec = { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 };
       if (typeof raw.noPropBest === 'number' && Number.isFinite(raw.noPropBest)) rec.noPropBest = raw.noPropBest;
@@ -4815,7 +4820,7 @@ export class ClawGame {
       this.sfx('crisis');
       this.buzz(50);
     }
-    if (this.scene === 'play' && this.tray.filter(Boolean).length >= 5 && this.storage.getItem('tt_hint_props') === null) {
+    if (this.scene === 'play' && this.tray.filter(Boolean).length >= 5 && !this.storage.getItem('tt_hint_props')) {
       this.emit({ type: 'toast', text: '槽快满了，试试魔法棒' });
       this.storage.setItem('tt_hint_props', '1');
     }

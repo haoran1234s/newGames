@@ -316,6 +316,60 @@ test('新存档：初始金币 200 且四件套道具数量正确', () => {
   assert.deepEqual(g.props, { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 });
 });
 
+class WeChatEmptyStorage extends MemoryStorage {
+  override getItem(key: string): string { return super.getItem(key) ?? ''; }
+}
+
+test('微信新存档：第 1 关发放初始金币和道具，重进不补发', () => {
+  const storage = new WeChatEmptyStorage();
+  const g = new ClawGame({ storage });
+  assert.equal(g.unlock, 1);
+  assert.deepEqual(g.stars, {});
+  g.startLevel(0);
+  assert.equal(g.coins, 200);
+  assert.deepEqual(g.props, { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 });
+  assert.equal(storage.getItem('tt_init2'), '1');
+
+  g.coins = 0;
+  g.props = { ...g.props, power: 0 };
+  const reopened = new ClawGame({ storage });
+  assert.equal(reopened.coins, 0);
+  assert.equal(reopened.props.power, 0);
+});
+
+test('微信旧存档迁移：保留已存的零金币，发放初始道具', () => {
+  const storage = new WeChatEmptyStorage();
+  storage.setItem('tt_coins', '0');
+  const g = new ClawGame({ storage });
+  assert.equal(g.coins, 0);
+  assert.deepEqual(g.props, ECONOMY.startProps);
+});
+
+test('读到损坏的星级存档时显示零颗星', () => {
+  const storage = new WeChatEmptyStorage();
+  const g = new ClawGame({ storage });
+  for (const bad of ['null', '[3]', '{']) {
+    storage.setItem('tt_stars', bad);
+    assert.deepEqual(g.stars, {});
+    assert.equal(g.chapterStars(0), 0);
+  }
+});
+
+test('微信新存档：槽快满时只提示一次使用魔法棒', () => {
+  const storage = new WeChatEmptyStorage();
+  const events: GameEvent[] = [];
+  const g = new ClawGame({ storage, emit: e => events.push(e) });
+  g.startLevel(0);
+  (['cat', 'rabbit', 'bear', 'shiba'] as const).forEach((id, i) => putTray(g, i, id));
+  for (const [slot, id] of [[4, 'strawberry'], [5, 'unicorn']] as const) {
+    const item = new PondItem(id, 0, 0, 20);
+    item.slotIdx = slot;
+    g.trayArrive(item);
+  }
+  assert.equal(storage.getItem('tt_hint_props'), '1');
+  assert.equal(events.filter(e => e.type === 'toast' && e.text === '槽快满了，试试魔法棒').length, 1);
+});
+
 test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
   const { g } = makeGame();
   g.startLevel(0);

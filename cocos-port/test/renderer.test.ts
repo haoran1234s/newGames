@@ -261,6 +261,7 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
   tap(269, 325);
   draw('草莓花园', '摆设施', '园区 Lv.1');
+  game.coins = 0;
   tap(74, 530);
   assert.equal(game.gardenZone('strawberry').capacity, 4);
   game.coins = 1000;
