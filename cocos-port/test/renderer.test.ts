@@ -117,6 +117,46 @@ test('main menu shows the current game name', () => {
   assert.ok(labels.includes('团子抓抓乐'));
 });
 
+test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
+  const { game, renderer, labels } = makeRenderer(new WeChatStorage());
+  game.goGarden();
+  renderer.update(1 / 60, 1 / 60);
+  const garden = renderer.garden;
+  const tap = (x: number, y: number) => { garden.touchStart(x, y, 1); garden.touchEnd(1); };
+  const draw = (...expected: string[]) => {
+    labels.length = 0;
+    garden.draw();
+    for (const name of expected) assert.ok(labels.includes(name), name);
+  };
+  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子 3 只 · 放入');
+  tap(28, 429);
+  assert.equal(game.gardenBasket.length, 3);
+  tap(116, 580);
+  tap(43, 463);
+  draw('入住小岛', '草莓花园   ·   0/4 位');
+  tap(150, 263);
+  assert.equal(game.gardenZone('strawberry').residents.length, 1);
+  tap(269, 325);
+  draw('草莓花园', '摆设施', '园区 Lv.1');
+  tap(270, 454);
+  assert.equal(game.gardenZone('strawberry').capacity, 4);
+  game.coins = 1000;
+  tap(270, 454);
+  assert.equal(game.gardenZone('strawberry').capacity, 8);
+  tap(57, 28);
+  tap(233, 386);
+  draw('团子公寓尚未开放');
+  tap(180, 502);
+  tap(171, 170);
+  draw('第2层  甜品店');
+  tap(57, 28);
+  tap(140, 386);
+  draw('明星表演台', '合成工坊');
+  tap(57, 28);
+  tap(134, 27);
+  draw('玩法循环', '增加容量、产金币');
+});
+
 for (const [name, storage] of [['standard', new MemoryStorage()], ['WeChat', new WeChatStorage()]] as const) {
   test(`level select draws the first chapter and continue button on fresh ${name} storage`, () => {
     const { game, renderer, labels, frames } = makeRenderer(storage);

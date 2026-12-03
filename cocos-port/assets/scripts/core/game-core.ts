@@ -294,14 +294,16 @@ export const ECONOMY = {
 /** 乐园里一只团子：款式 + 等级（1~4） */
 export interface GardenDoll { id: DollId; tier: number }
 
-/** 乐园草地落脚点数（4 × 4） */
-export const GARDEN_SLOTS = 16;
+export const GARDEN_COLS = 7;
+export const GARDEN_ROWS = 4;
+export const GARDEN_SLOTS = GARDEN_COLS * GARDEN_ROWS;
+const GARDEN_START_COLS = 4;
 /** 团子最高等级 */
 export const GARDEN_MAX_TIER = 4;
 
 /** 乐园规则与数值（改数值后用 tools/balance-sim.ts 看过关金币，保证产出不冲垮道具定价） */
 export const GARDEN = {
-  /** 门口篮子容量（草地满了新团子先进篮子） */
+  /** 门口篮子容量（新团子先进篮子） */
   basketCap: 40,
   /** 篮子也满了：每只按「等级 × 这个数」换成金币 */
   overflowCoins: 5,
@@ -323,7 +325,50 @@ export const GARDEN = {
   gift: { id: 'cat' as DollId, n: 3 },
   /** 各等级名字后缀（下标 = 等级） */
   tierNames: ['', '', '蝴蝶结', '皇冠', '传说'],
+  baseCapacity: 4,
+  floorCapacity: 4,
+  floorBaseCost: 200,
+  floorCostStep: 100,
+  orderCoins: 150,
+  zones: {
+    strawberry: { name: '草莓花园', cost: 0, facilities: [
+      { name: '藤蔓秋千', cost: 120, capacity: 4 },
+      { name: '云朵摩天轮', cost: 480, capacity: 4 },
+      { name: '野餐角', cost: 180, capacity: 4 },
+    ] },
+    dessert: { name: '甜点广场', cost: 300, facilities: [
+      { name: '冰淇淋车', cost: 240, capacity: 4 },
+      { name: '饼干屋', cost: 300, capacity: 4 },
+    ] },
+    apartment: { name: '团子公寓', cost: 600, facilities: [] },
+    mushroom: { name: '蘑菇林', cost: 500, facilities: [
+      { name: '蘑菇小屋', cost: 300, capacity: 4 },
+    ] },
+    spring: { name: '温泉湖', cost: 2000, facilities: [
+      { name: '温泉池', cost: 480, capacity: 4 },
+    ] },
+  },
 };
+
+export type GardenZoneId = keyof typeof GARDEN.zones;
+export const GARDEN_ZONE_IDS = Object.keys(GARDEN.zones) as GardenZoneId[];
+interface GardenZone {
+  open: boolean;
+  facilities: number[];
+  floors: number;
+  residents: GardenDoll[];
+}
+export type GardenReward = { kind: 'facility'; zone: GardenZoneId; facility: number }
+  | { kind: 'zone'; zone: GardenZoneId } | { kind: 'coins'; coins: number };
+export interface GardenOrder { id: DollId; tier: number; reward: GardenReward }
+
+const defaultGardenCells = () => Array.from({ length: GARDEN_SLOTS }, (_, i) => i % GARDEN_COLS < GARDEN_START_COLS);
+
+function gardenCapacity(id: GardenZoneId, zone: GardenZone): number {
+  if (!zone.open) return 0;
+  return id === 'apartment' ? zone.floors * GARDEN.floorCapacity : GARDEN.baseCapacity +
+    zone.facilities.reduce((sum, i) => sum + GARDEN.zones[id].facilities[i].capacity, 0);
+}
 
 /** 这只团子在乐园里每小时产多少金币 */
 export function gardenRateOf(d: GardenDoll): number {
@@ -331,15 +376,19 @@ export function gardenRateOf(d: GardenDoll): number {
 }
 
 /** 一次合成的结果（表现层按 step 顺序逐个播放）：slot = 结果落在草地第几格，-1 表示落在篮子里 */
-export interface GardenMergeStep { id: DollId; tier: number; slot: number }
+export interface GardenMergeStep { id: DollId; tier: number; slot: number; opened?: number }
 
 /** 一组能合成的 3 只团子：款式、等级与各自的位置（slot = 草地格，basket = 篮子下标，不在那里的为 -1） */
 interface MergeGroup { id: DollId; tier: number; at: { slot: number; basket: number }[] }
 
 /** 乐园存档 */
 interface GardenRec {
-  /** 草地 16 个落脚点 */
+  /** 工坊棋盘；旧存档的 16 格依序迁入左四列 */
   slots: (GardenDoll | null)[];
+  open: boolean[];
+  zones: Record<GardenZoneId, GardenZone>;
+  ordersDone: number;
+  order: { id: DollId; tier: number } | null;
   /** 门口篮子（草地满了才往这里放） */
   basket: GardenDoll[];
   /** 已产出还没领的金币（保留小数） */
@@ -1892,34 +1941,78 @@ export class ClawGame {
   }
   private set dailyRec(v: DailyRec) { this.storage.setItem('tt_daily', JSON.stringify(v)); }
   /* ------------------------------ 团子乐园 ------------------------------ */
+  private gardenCache?: { raw: string | null; rec: GardenRec };
+  private gardenShowcaseCache?: { rec: GardenRec; dolls: ReadonlyArray<Readonly<GardenDoll>> };
+
   /** 乐园存档（缺字段时按空乐园补齐） */
   private get garden(): GardenRec {
+    const raw = this.storage.getItem('tt_garden');
+    if (this.gardenCache && this.gardenCache.raw === raw) return this.gardenCache.rec;
+    const rec = this.readGarden(raw);
+    this.gardenCache = { raw, rec };
+    return rec;
+  }
+
+  private readGarden(saved: string | null): GardenRec {
+    const emptyZone = (id: GardenZoneId): GardenZone => ({ open: id === 'strawberry', facilities: [], floors: 0, residents: [] });
     const empty: GardenRec = {
       slots: Array(GARDEN_SLOTS).fill(null), basket: [], pending: 0, last: 0, best: {}, fresh: 0, visited: false,
+      open: defaultGardenCells(), zones: Object.fromEntries(GARDEN_ZONE_IDS.map(id => [id, emptyZone(id)])) as GardenRec['zones'],
+      ordersDone: 0, order: null,
     };
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_garden') ?? 'null') as Partial<GardenRec> | null;
+      const raw = JSON.parse(saved || 'null') as Partial<GardenRec> | null;
       if (!raw) return empty;
-      const valid = (d: GardenDoll | null | undefined): d is GardenDoll => !!d && DOLL_IDS.indexOf(d.id) >= 0 && d.tier >= 1;
+      const valid = (d: GardenDoll | null | undefined): d is GardenDoll =>
+        !!d && DOLL_IDS.includes(d.id) && Number.isInteger(d.tier) && d.tier >= 1 && d.tier <= GARDEN_MAX_TIER;
+      const number = (n: number | undefined) => typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0;
+      const dolls = Array.isArray(raw.slots) ? raw.slots : [];
+      const legacy = !Array.isArray(raw.open) && dolls.length <= GARDEN_START_COLS * GARDEN_ROWS;
+      const slots = empty.slots;
+      const open = empty.open;
+      for (let i = 0; i < slots.length; i++) {
+        const col = i % GARDEN_COLS;
+        const d = legacy ? (col < GARDEN_START_COLS ? dolls[Math.floor(i / GARDEN_COLS) * GARDEN_START_COLS + col] : null) : dolls[i];
+        if (valid(d)) slots[i] = d;
+        open[i] = open[i] || raw.open?.[i] === true || slots[i] !== null;
+      }
+      const zones = empty.zones;
+      for (const id of GARDEN_ZONE_IDS) {
+        const z = raw.zones?.[id];
+        const open = id === 'strawberry' || z?.open === true;
+        if (!open) continue;
+        zones[id] = {
+          open,
+          facilities: Array.isArray(z?.facilities) ? [...new Set(z.facilities.filter(i => Number.isInteger(i) && i >= 0 && i < GARDEN.zones[id].facilities.length))] : [],
+          floors: id === 'apartment' ? Math.max(1, Math.floor(number(z?.floors))) : 0,
+          residents: Array.isArray(z?.residents) ? z.residents.filter(valid) : [],
+        };
+      }
       return {
-        slots: Array.from({ length: GARDEN_SLOTS }, (_, i) => (valid(raw.slots?.[i]) ? raw.slots?.[i] ?? null : null)),
-        basket: (raw.basket ?? []).filter(valid),
-        pending: raw.pending ?? 0,
-        last: raw.last ?? 0,
+        slots, open, zones,
+        basket: Array.isArray(raw.basket) ? raw.basket.filter(valid) : [],
+        pending: number(raw.pending),
+        last: number(raw.last),
         best: raw.best ?? {},
-        fresh: raw.fresh ?? 0,
-        visited: raw.visited ?? false,
+        fresh: number(raw.fresh),
+        visited: raw.visited === true,
+        ordersDone: Math.floor(number(raw.ordersDone)),
+        order: valid(raw.order) && (raw.order.tier === 2 || raw.order.tier === 3) ? raw.order : null,
       };
     } catch {
       return empty;
     }
   }
-  private set garden(v: GardenRec) { this.storage.setItem('tt_garden', JSON.stringify(v)); }
+  private set garden(rec: GardenRec) {
+    const raw = JSON.stringify(rec);
+    this.storage.setItem('tt_garden', raw);
+    this.gardenCache = { raw, rec };
+  }
 
-  /** 草地 16 个落脚点（只读副本） */
-  get gardenSlots(): (GardenDoll | null)[] { return this.garden.slots; }
+  /** 工坊棋盘（只读副本） */
+  get gardenSlots(): (GardenDoll | null)[] { return this.garden.slots.map(d => d ? { ...d } : null); }
   /** 门口篮子（只读副本） */
-  get gardenBasket(): GardenDoll[] { return this.garden.basket; }
+  get gardenBasket(): GardenDoll[] { return this.garden.basket.map(d => ({ ...d })); }
   /** 上次进乐园以后新住进来的只数 */
   get gardenFresh(): number { return this.garden.fresh; }
   /** 乐园入口是否已开放：第 1 关过关后（或已经进过乐园） */
@@ -1930,20 +2023,154 @@ export class ClawGame {
   gardenBest(id: DollId): number { return this.garden.best[id] ?? 0; }
   /** 这款团子的闪光组是否已解锁 */
   shinyUnlocked(id: DollId): boolean { return this.gardenBest(id) >= GARDEN.shinyFrom; }
-  /** 草地上所有团子每小时一共产多少金币（篮子里的不产） */
-  get gardenRate(): number {
-    return this.garden.slots.filter((d): d is GardenDoll => !!d).reduce((sum, d) => sum + gardenRateOf(d), 0);
+  /** 工坊和入住小岛的团子都产金币（篮子里的不产） */
+  get gardenRate(): number { return this.gardenRateOfRecord(this.garden); }
+  private gardenRateOfRecord(rec: GardenRec): number {
+    let rate = 0;
+    for (const d of rec.slots) if (d) rate += gardenRateOf(d);
+    for (const id of GARDEN_ZONE_IDS) for (const d of rec.zones[id].residents) rate += gardenRateOf(d);
+    return rate;
   }
   /** 此刻可以领的金币（含上次结算后到现在新产的，封顶 capHours 小时的产量） */
   get gardenCoins(): number { return Math.floor(this.settled(this.garden).pending); }
   /** 有没有能合成的团子（草地 + 篮子里同款同级凑够 3 只） */
   get gardenCanMerge(): boolean { return this.mergeGroup(this.garden) !== null; }
 
+  get gardenBoard(): { readonly slots: ReadonlyArray<Readonly<GardenDoll> | null>; readonly open: readonly boolean[]; readonly basket: ReadonlyArray<Readonly<GardenDoll>> } {
+    return this.garden;
+  }
+
+  gardenZone(id: GardenZoneId): { open: boolean; capacity: number; residents: ReadonlyArray<Readonly<GardenDoll>>; facilities: readonly number[]; floors: number; floorCost: number } {
+    const z = this.garden.zones[id];
+    return { ...z, capacity: gardenCapacity(id, z), floorCost: GARDEN.floorBaseCost + Math.max(0, z.floors - 1) * GARDEN.floorCostStep };
+  }
+
+  get gardenLevel(): number {
+    const rec = this.garden;
+    let points = 0;
+    for (const id of GARDEN_ZONE_IDS) {
+      const z = rec.zones[id];
+      points += z.residents.length + z.facilities.length + z.floors;
+    }
+    return 1 + Math.floor(points / 5);
+  }
+
+  get gardenShowcase(): ReadonlyArray<Readonly<GardenDoll>> {
+    const rec = this.garden;
+    if (this.gardenShowcaseCache?.rec === rec) return this.gardenShowcaseCache.dolls;
+    const dolls: GardenDoll[] = [];
+    const consider = (d: GardenDoll | null) => {
+      if (!d || (dolls.length === 4 && dolls[3].tier >= d.tier)) return;
+      const at = dolls.findIndex(other => other.tier < d.tier);
+      dolls.splice(at < 0 ? dolls.length : at, 0, d);
+      if (dolls.length > 4) dolls.pop();
+    };
+    rec.slots.forEach(consider);
+    rec.basket.forEach(consider);
+    for (const id of GARDEN_ZONE_IDS) rec.zones[id].residents.forEach(consider);
+    this.gardenShowcaseCache = { rec, dolls };
+    return dolls;
+  }
+
+  gardenUnlockZone(id: GardenZoneId): boolean {
+    if (this.scene !== 'garden') return false;
+    const rec = this.garden, z = rec.zones[id], cost = GARDEN.zones[id]?.cost;
+    if (!z || z.open || cost === undefined || this.coins < cost) return false;
+    this.coins -= cost;
+    this.garden = this.unlockGardenZone(rec, id);
+    return true;
+  }
+
+  private unlockGardenZone(rec: GardenRec, id: GardenZoneId): GardenRec {
+    return { ...rec, zones: { ...rec.zones,
+      [id]: { ...rec.zones[id], open: true, floors: id === 'apartment' ? 1 : 0 } } };
+  }
+
+  gardenBuyFacility(id: GardenZoneId, index: number): boolean {
+    if (this.scene !== 'garden') return false;
+    const rec = this.garden, z = rec.zones[id], facility = GARDEN.zones[id]?.facilities[index];
+    if (!z?.open || !facility || z.facilities.includes(index) || this.coins < facility.cost) return false;
+    this.coins -= facility.cost;
+    this.garden = this.grantGardenFacility(rec, id, index);
+    return true;
+  }
+
+  private grantGardenFacility(rec: GardenRec, id: GardenZoneId, index: number): GardenRec {
+    const z = rec.zones[id];
+    return { ...rec, zones: { ...rec.zones, [id]: { ...z, facilities: [...z.facilities, index] } } };
+  }
+
+  gardenBuildFloor(): boolean {
+    if (this.scene !== 'garden') return false;
+    const rec = this.garden, z = rec.zones.apartment;
+    const cost = GARDEN.floorBaseCost + Math.max(0, z.floors - 1) * GARDEN.floorCostStep;
+    if (!z.open || this.coins < cost) return false;
+    this.coins -= cost;
+    this.garden = { ...rec, zones: { ...rec.zones, apartment: { ...z, floors: z.floors + 1 } } };
+    return true;
+  }
+
+  gardenHouseDoll(slot: number, preferred?: GardenZoneId): GardenZoneId | null {
+    if (this.scene !== 'garden') return null;
+    const rec = this.garden, d = rec.slots[slot];
+    if (!d || !rec.open[slot]) return null;
+    const id = (preferred ? [preferred] : GARDEN_ZONE_IDS).find(id => {
+      const z = rec.zones[id];
+      return z && z.residents.length < gardenCapacity(id, z);
+    });
+    if (!id) return null;
+    const z = rec.zones[id];
+    this.garden = { ...this.settled(rec), slots: rec.slots.map((d, i) => i === slot ? null : d),
+      zones: { ...rec.zones, [id]: { ...z, residents: [...z.residents, d] } } };
+    return id;
+  }
+
+  private makeGardenOrder(rec: GardenRec): NonNullable<GardenRec['order']> {
+    const known = DOLL_IDS.filter(id => (rec.best[id] ?? 0) >= 1);
+    const id = known.length > 0 ? known[rec.ordersDone % known.length] : GARDEN.gift.id;
+    return { id, tier: (rec.best[id] ?? 0) >= 3 && rec.ordersDone > 0 ? 3 : 2 };
+  }
+
+  private orderReward(rec: GardenRec): GardenReward {
+    const reward = rec.ordersDone % 3;
+    if (reward === 0) {
+      for (const zone of GARDEN_ZONE_IDS) {
+        const z = rec.zones[zone];
+        if (!z.open) continue;
+        const facility = GARDEN.zones[zone].facilities.findIndex((_, i) => !z.facilities.includes(i));
+        if (facility >= 0) return { kind: 'facility', zone, facility };
+      }
+    }
+    if (reward === 1) {
+      const zone = GARDEN_ZONE_IDS.find(id => !rec.zones[id].open);
+      if (zone) return { kind: 'zone', zone };
+    }
+    return { kind: 'coins', coins: GARDEN.orderCoins };
+  }
+
+  get gardenOrder(): GardenOrder {
+    const rec = this.garden;
+    return { ...(rec.order ?? this.makeGardenOrder(rec)), reward: this.orderReward(rec) };
+  }
+
+  gardenDeliverOrder(slot: number): GardenReward | null {
+    if (this.scene !== 'garden') return null;
+    const rec = this.garden, d = rec.slots[slot], order = rec.order ?? this.makeGardenOrder(rec);
+    if (!d || !rec.open[slot] || d.id !== order.id || d.tier !== order.tier) return null;
+    const reward = this.orderReward(rec);
+    let next = { ...this.settled(rec), slots: rec.slots.map((d, i) => i === slot ? null : d), ordersDone: rec.ordersDone + 1 };
+    if (reward.kind === 'facility') next = this.grantGardenFacility(next, reward.zone, reward.facility);
+    else if (reward.kind === 'zone') next = this.unlockGardenZone(next, reward.zone);
+    else this.coins += reward.coins;
+    this.garden = { ...next, order: this.makeGardenOrder(next) };
+    return reward;
+  }
+
   /** 结算离线产出：把上次结算到现在的产量加进 pending（不写存档，返回新记录） */
   private settled(rec: GardenRec): GardenRec {
     const now = this.nowFn();
     if (rec.last <= 0) return { ...rec, last: now };
-    const rate = rec.slots.filter((d): d is GardenDoll => !!d).reduce((sum, d) => sum + gardenRateOf(d), 0);
+    const rate = this.gardenRateOfRecord(rec);
     const hours = Math.max(0, now - rec.last) / 3600000;
     const cap = rate * GARDEN.capHours;
     // 已经超过上限就不再涨，但也不扣（合成后产量变低时，已攒的照样能领）
@@ -1973,13 +2200,18 @@ export class ClawGame {
   private applyMerge(rec: GardenRec, g: MergeGroup, target?: number): { rec: GardenRec; step: GardenMergeStep } {
     const slotIdxs = g.at.filter(p => p.slot >= 0).map(p => p.slot);
     const basketIdxs = g.at.filter(p => p.basket >= 0).map(p => p.basket);
-    const dest = target !== undefined && slotIdxs.indexOf(target) >= 0 ? target : slotIdxs[0] ?? -1;
+    const dest = target !== undefined && slotIdxs.indexOf(target) >= 0 ? target
+      : slotIdxs[0] ?? rec.slots.findIndex((d, i) => !d && rec.open[i]);
     const tier = g.tier + 1;
     const made: GardenDoll = { id: g.id, tier };
     const slots = rec.slots.map((d, i) => (i === dest ? made : slotIdxs.indexOf(i) >= 0 ? null : d));
     const basket = [...rec.basket.filter((_, i) => basketIdxs.indexOf(i) < 0), ...(dest < 0 ? [made] : [])];
     const best = { ...rec.best, [g.id]: Math.max(rec.best[g.id] ?? 0, tier) };
-    return { rec: { ...rec, slots, basket, best }, step: { id: g.id, tier, slot: dest } };
+    const opened = dest < 0 ? -1 : rec.open.findIndex((isOpen, i) => !isOpen &&
+      Math.abs(i % GARDEN_COLS - dest % GARDEN_COLS) + Math.abs(Math.floor(i / GARDEN_COLS) - Math.floor(dest / GARDEN_COLS)) === 1);
+    const open = opened < 0 ? rec.open : rec.open.map((v, i) => v || i === opened);
+    const step = opened < 0 ? { id: g.id, tier, slot: dest } : { id: g.id, tier, slot: dest, opened };
+    return { rec: { ...rec, slots, open, basket, best }, step };
   }
 
   /** 合成后的提示：第一次合到某个等级、解锁闪光 */
@@ -2037,7 +2269,7 @@ export class ClawGame {
   goGarden(): void {
     const rec = this.settled(this.garden);
     const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (): GardenDoll => ({ id: GARDEN.gift.id, tier: 1 }));
-    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true };
+    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true, order: rec.order ?? this.makeGardenOrder(rec) };
     this.setScene('garden');
   }
 
@@ -2047,9 +2279,9 @@ export class ClawGame {
     const rec = this.settled(this.garden);
     const [first, ...rest] = rec.basket;
     if (!first) return -1;
-    const slot = rec.slots.findIndex(d => d === null);
+    const slot = rec.slots.findIndex((d, i) => d === null && rec.open[i]);
     if (slot < 0) {
-      this.emit({ type: 'toast', text: '草地站满啦，先合成腾点地方' });
+      this.emit({ type: 'toast', text: '工坊站满啦，先合成腾点地方' });
       this.sfx('gardenNo');
       return -1;
     }
@@ -2062,7 +2294,7 @@ export class ClawGame {
   gardenMove(from: number, to: number): boolean {
     if (this.scene !== 'garden' || from === to) return false;
     const rec = this.garden;
-    if (!rec.slots[from] || to < 0 || to >= GARDEN_SLOTS) return false;
+    if (!rec.slots[from] || !rec.open[from] || !rec.open[to]) return false;
     const slots = rec.slots.map((d, i) => (i === from ? rec.slots[to] : i === to ? rec.slots[from] : d));
     this.garden = { ...rec, slots };
     return true;
@@ -2076,7 +2308,7 @@ export class ClawGame {
     if (this.scene !== 'garden' || from === to) return null;
     const rec = this.settled(this.garden);
     const a = rec.slots[from], b = rec.slots[to];
-    if (!a || !b || a.id !== b.id || a.tier !== b.tier || a.tier >= GARDEN_MAX_TIER) return null;
+    if (!a || !b || !rec.open[from] || !rec.open[to] || a.id !== b.id || a.tier !== b.tier || a.tier >= GARDEN_MAX_TIER) return null;
     // 被拖的两只必须参与，第 3 只先在草地上找，再到篮子里找
     const same = (d: GardenDoll | null) => !!d && d.id === a.id && d.tier === a.tier;
     const slot3 = rec.slots.findIndex((d, i) => i !== from && i !== to && same(d));
@@ -2111,7 +2343,7 @@ export class ClawGame {
       return [];
     }
     // 结果落在篮子里的，草地有空位就顺手放出来
-    const free = rec.slots.map((d, i) => (d ? -1 : i)).filter(i => i >= 0);
+    const free = rec.slots.map((d, i) => (d || !rec.open[i] ? -1 : i)).filter(i => i >= 0);
     const fromBasket = rec.basket.slice(0, free.length);
     const placed = { ...rec, slots: rec.slots.map((d, i) => d ?? fromBasket[free.indexOf(i)] ?? null), basket: rec.basket.slice(fromBasket.length) };
     this.garden = placed;

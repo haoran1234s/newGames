@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ClawGame, PondItem, MemoryStorage, seededRandom, GARDEN, GARDEN_SLOTS,
+  ClawGame, PondItem, MemoryStorage, seededRandom, GARDEN, GARDEN_COLS, GARDEN_SLOTS,
   type DollId, type GardenDoll, type ItemId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -22,7 +22,7 @@ function makeGame(seed = 1) {
 /** 直接写乐园存档 */
 function setGarden(storage: MemoryStorage, slots: (GardenDoll | null)[], basket: GardenDoll[] = [], extra: object = {}) {
   const full = Array.from({ length: GARDEN_SLOTS }, (_, i) => slots[i] ?? null);
-  storage.setItem('tt_garden', JSON.stringify({ slots: full, basket, pending: 0, last: 0, best: {}, fresh: 0, visited: true, ...extra }));
+  storage.setItem('tt_garden', JSON.stringify({ slots: full, open: full.map(() => true), basket, pending: 0, last: 0, best: {}, fresh: 0, visited: true, ...extra }));
 }
 
 /** 直接在槽位放一只团子（不触发结算） */
@@ -223,4 +223,127 @@ test('坏存档按空乐园处理', () => {
   storage.setItem('tt_garden', JSON.stringify({ slots: [{ id: 'dragon', tier: 1 }], basket: [{ id: 'cat', tier: 0 }] }));
   assert.ok(g.gardenSlots.every(x => x === null));
   assert.equal(g.gardenBasket.length, 0);
+});
+
+test('旧 4×4 存档迁到工坊左四列，保留团子、篮子、已攒金币和图鉴', () => {
+  const { g, storage, clock } = makeGame();
+  const slots = Array.from({ length: 16 }, (_, i) => d(i < 8 ? 'cat' : 'bear', i % 4 + 1));
+  storage.setItem('tt_garden', JSON.stringify({
+    slots, basket: [d('rabbit', 3)], best: { rabbit: 3 }, pending: 12.5, last: clock.t, fresh: 2, visited: true,
+  }));
+  assert.equal(g.gardenNew, false);
+  assert.equal(g.gardenFresh, 2);
+  assert.equal(g.gardenCoins, 12);
+  assert.equal(g.gardenBest('rabbit'), 3);
+  assert.equal(g.gardenBoard.open.filter(Boolean).length, 16);
+  assert.deepEqual(g.gardenBoard.slots.filter(Boolean), slots);
+  assert.deepEqual(g.gardenSlots[GARDEN_COLS], slots[4]);
+  assert.equal(g.gardenSlots[4], null);
+  g.goGarden();
+  assert.deepEqual(g.gardenBasket, [d('rabbit', 3)]);
+  assert.equal(g.gardenCollect(), 12);
+  assert.equal(JSON.parse(storage.getItem('tt_garden')!).pending, 0.5);
+});
+
+test('工坊只能在开放格操作，靠草丛合成只解锁相邻且最靠前的一格', () => {
+  const { g, storage } = makeGame();
+  const open = Array.from({ length: GARDEN_SLOTS }, (_, i) => i % GARDEN_COLS < 4);
+  setGarden(storage, [d('cat'), null, d('cat'), d('cat')], [], { open });
+  g.goGarden();
+  assert.equal(g.gardenPlace(), -1);
+  assert.equal(g.gardenMove(0, 4), false);
+  assert.equal(g.gardenMerge(0, 4), null);
+  assert.deepEqual(g.gardenMerge(0, 3), { ...d('cat', 2), slot: 3, opened: 4 });
+  assert.equal(g.gardenBoard.open[4], true);
+  assert.equal(g.gardenBoard.open[5], false);
+  assert.equal(g.gardenBoard.open[11], false);
+  assert.equal(g.gardenBoard.open.filter(Boolean).length, 17);
+});
+
+test('一键合成的篮子结果仍能放进开放格，但不会绕过草丛', () => {
+  const { g, storage } = makeGame();
+  const open = Array.from({ length: GARDEN_SLOTS }, (_, i) => i % GARDEN_COLS < 4);
+  const slots = open.map((allowed, i) => allowed && i !== 3 ? d('bear', 4) : null);
+  setGarden(storage, slots, [d('cat'), d('cat'), d('cat')], { open });
+  g.goGarden();
+  assert.deepEqual(g.gardenMergeAll(), [{ ...d('cat', 2), slot: 3, opened: 4 }]);
+  assert.deepEqual(g.gardenSlots[3], d('cat', 2));
+  assert.equal(g.gardenSlots[4], null);
+  assert.equal(g.gardenSlots[5], null);
+});
+
+test('入住只搬走工坊里的团子，入住满员后需要摆设施扩容', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, Array.from({ length: 5 }, () => d('cat', 2)));
+  assert.equal(g.gardenHouseDoll(0), null);
+  g.goGarden();
+  assert.equal(g.gardenZone('strawberry').capacity, 4);
+  for (let i = 0; i < 4; i++) assert.equal(g.gardenHouseDoll(i), 'strawberry');
+  assert.equal(g.gardenHouseDoll(4), null);
+  assert.equal(g.gardenHouseDoll(4, 'dessert'), null);
+  assert.equal(g.gardenCanMerge, false);
+  g.coins = 119;
+  assert.equal(g.gardenBuyFacility('strawberry', 0), false);
+  assert.equal(g.gardenBuyFacility('dessert', 0), false);
+  g.coins = 120;
+  assert.equal(g.gardenBuyFacility('strawberry', -1), false);
+  assert.equal(g.gardenBuyFacility('strawberry', 0), true);
+  assert.equal(g.gardenBuyFacility('strawberry', 0), false);
+  assert.equal(g.coins, 0);
+  assert.equal(g.gardenZone('strawberry').capacity, 8);
+  assert.equal(g.gardenHouseDoll(4, 'strawberry'), 'strawberry');
+  assert.equal(g.gardenZone('strawberry').residents.length, 5);
+  assert.equal(g.gardenLevel, 2);
+});
+
+test('园区与公寓使用金币解锁，公寓每层加 4 位且下一层更贵', () => {
+  const { g } = makeGame();
+  g.goGarden();
+  g.coins = 299;
+  assert.equal(g.gardenUnlockZone('dessert'), false);
+  assert.equal(g.gardenBuildFloor(), false);
+  g.coins = 1100;
+  assert.equal(g.gardenUnlockZone('dessert'), true);
+  assert.equal(g.gardenUnlockZone('dessert'), false);
+  assert.equal(g.gardenBuyFacility('apartment', 0), false);
+  assert.equal(g.gardenUnlockZone('apartment'), true);
+  assert.equal(g.gardenZone('apartment').floors, 1);
+  assert.equal(g.gardenZone('apartment').capacity, 4);
+  assert.equal(g.gardenBuildFloor(), true);
+  assert.equal(g.gardenZone('apartment').floors, 2);
+  assert.equal(g.gardenZone('apartment').capacity, 8);
+  assert.equal(g.gardenZone('apartment').floorCost, 300);
+  assert.equal(g.gardenBuildFloor(), false);
+  assert.equal(g.coins, 0);
+});
+
+test('订单持久化，匹配团子交付后按设施、园区、金币顺序发奖', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, [d('cat', 2), d('cat', 2), d('cat', 2), d('bear', 2)], [], { best: { cat: 2 } });
+  g.goGarden();
+  assert.equal(g.gardenDeliverOrder(3), null);
+  assert.equal(g.gardenDeliverOrder(20), null);
+  assert.deepEqual(g.gardenDeliverOrder(0), { kind: 'facility', zone: 'strawberry', facility: 0 });
+  assert.equal(g.gardenSlots[0], null);
+  assert.equal(g.gardenZone('strawberry').capacity, 8);
+  const reopened = new ClawGame({ storage });
+  reopened.goGarden();
+  assert.deepEqual(reopened.gardenOrder, g.gardenOrder);
+  assert.deepEqual(reopened.gardenDeliverOrder(1), { kind: 'zone', zone: 'dessert' });
+  assert.equal(reopened.gardenZone('dessert').open, true);
+  const coins = reopened.coins;
+  assert.deepEqual(reopened.gardenDeliverOrder(2), { kind: 'coins', coins: GARDEN.orderCoins });
+  assert.equal(reopened.coins, coins + GARDEN.orderCoins);
+});
+
+test('入住不损失在工坊时已产的金币，之后两处都产且保留 8 小时上限', () => {
+  const { g, storage, clock } = makeGame();
+  setGarden(storage, [d('cat', 2), d('cat')], [d('bear', 4)]);
+  g.goGarden();
+  clock.t += HOUR;
+  assert.equal(g.gardenHouseDoll(0), 'strawberry');
+  assert.equal(g.gardenCoins, 5);
+  assert.equal(g.gardenRate, 5);
+  clock.t += 12 * HOUR;
+  assert.equal(g.gardenCoins, 40);
 });
