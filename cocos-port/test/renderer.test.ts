@@ -32,6 +32,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export const Layers = { Enum: { UI_2D: 0 } };
   export const Mask = { Type: { GRAPHICS_RECT: 0 } };
   export const assetManager = { getBundle: () => null, loadBundle: () => {} };
+  export const resources = {};
   export const input = { on() {}, off() {} };
   export const Input = { EventType: { TOUCH_START: 'ts', TOUCH_MOVE: 'tm', TOUCH_END: 'te', TOUCH_CANCEL: 'tc' } };
   export class EventTouch {}
@@ -67,12 +68,14 @@ const [
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_START_TIME },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
   import('../assets/scripts/view/rank-view.ts'),
   import('../assets/scripts/view/game-view.ts'),
   import('../assets/scripts/view/share-card.ts'),
+  import('../assets/scripts/view/home-view.ts'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -282,6 +285,55 @@ test('main menu shows the current game name', () => {
   const { renderer, labels } = makeRenderer();
   renderer.render();
   assert.ok(labels.includes('团子抓抓乐'));
+});
+
+test('home uses both claw arms, places mute below the capsule and opens the same level map after its visual cue', () => {
+  const { game, renderer, labels, sprites } = makeRenderer();
+  renderer.setHomeMuteTop(48);
+  assert.equal(renderer.muteRect?.y, 56);
+  renderer.render();
+  assert.ok(labels.includes('开始游戏'));
+  assert.ok(sprites.includes('claw/arm-left'));
+  assert.ok(sprites.includes('claw/arm-right'));
+  assert.equal(renderer.beginHomeStart(), true);
+  renderer.advanceHome(HOME_START_TIME * 0.75);
+  assert.equal(game.scene, 'menu');
+  assert.equal(renderer.beginHomeStart(), true);
+  renderer.advanceHome(HOME_START_TIME * 0.25 + 0.001);
+  assert.equal(game.scene, 'levels');
+});
+
+test('loading draws from zero, advances monotonically, and hands off only once at 100%', () => {
+  const { ctx, labels, sprites } = makeRenderer();
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('0%'));
+  assert.ok(sprites.includes('claw/arm-right'));
+  loading.progress(0.6);
+  assert.equal(loading.tick(1), false);
+  loading.progress(0.2);
+  assert.equal(loading.displayed, 0.6);
+  loading.finish();
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('100%'));
+  assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), false);
+  loading.finish();
+  assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), true);
+});
+
+test('failed loading does not complete or show active progress', () => {
+  const { ctx, labels } = makeRenderer();
+  const loading = new HomeLoadingState();
+  loading.fail();
+  loading.progress(0.7);
+  loading.finish();
+  assert.equal(loading.tick(2), false);
+  assert.equal(loading.target, 0);
+  assert.equal(loading.handoff, -1);
+  new HomeView(ctx).drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('游戏素材加载失败，请重新打开游戏'));
+  assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {

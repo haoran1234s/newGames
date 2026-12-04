@@ -23,6 +23,8 @@ import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
 import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
+import { HomeView, HOME_START, HOME_START_TIME } from './home-view';
+import type { HomeLoadingState } from './home-view';
 import {
   CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
   visibleChaptersForUnlock, mapHeightForChapters, createMapLayout, placeMapMascot,
@@ -277,7 +279,7 @@ export const SHOP_CARD = (i: number, n = 3): Rect => (
 );
 
 export const BTN: Record<string, Button> = {
-  start: { x: CONFIG.W / 2 - 90, y: 430, w: 180, h: 54, label: '开始游戏' },
+  start: HOME_START,
   hubPlay: { x: 20, y: 530, w: 206, h: 48, label: '继续闯关' },
   hubDaily: { x: 234, y: 530, w: 121, h: 48, label: '每日挑战' },
   stickerClaim: { x: CONFIG.W / 2 - 90, y: 470, w: 180, h: 46, label: '领取整页奖励' },
@@ -610,6 +612,10 @@ export class Renderer implements GardenKit, RankKit {
   /** 开局说明弹框弹出动画计时 / 上一帧弹框是否开着 */
   private introT = 9;
   private prevIntro = false;
+  private readonly home: HomeView;
+  private homeStartT = -1;
+  private homePoolTrimmed = false;
+  private homeMute: Rect = MUTE_BTN('menu')!;
 
   constructor(
     private readonly ctx: Ctx2D,
@@ -621,6 +627,7 @@ export class Renderer implements GardenKit, RankKit {
     friendHost?: FriendBoardHost,
   ) {
     this.sfx = new Sfx(storage, clips, preferClips);
+    this.home = new HomeView(ctx);
     this.garden = new GardenView(ctx, game, this);
     this.ruleView = new RuleView(ctx, game);
     const store = storage ?? new MemoryStorage();
@@ -671,7 +678,9 @@ export class Renderer implements GardenKit, RankKit {
   renderIfNeeded(): void {
     if (this.isIdle) return;
     this.render();
-    if (this.isIdle || this.pendingPoolRelease) {
+    const trimHome = this.game.scene === 'menu' && !this.homePoolTrimmed && this.canRetainFrame;
+    if (this.isIdle || trimHome || this.pendingPoolRelease) {
+      if (trimHome) this.homePoolTrimmed = true;
       this.pendingPoolRelease = false;
       this.ctx.releaseUnusedGraphics();
     }
@@ -766,7 +775,11 @@ export class Renderer implements GardenKit, RankKit {
     return s === 'levels' || s === 'sign' || s === 'prep' || s === 'piggy';
   }
   get muteRect(): Rect | null {
+    if (this.game.scene === 'menu') return this.homeMute;
     return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
+  }
+  setHomeMuteTop(capsuleBottom: number): void {
+    this.homeMute.y = Math.max(24, capsuleBottom + 8);
   }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
@@ -1223,6 +1236,7 @@ export class Renderer implements GardenKit, RankKit {
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
       this.prevScene = g.scene;
+      this.homePoolTrimmed = false;
       if (g.scene !== 'menu' && g.scene !== 'levels') this.pendingPoolRelease = true;
       this.sceneT = 0;
       this.sceneFadeT = REDUCED ? 0 : 0.2;
@@ -1600,6 +1614,41 @@ export class Renderer implements GardenKit, RankKit {
       this.toast.life -= raw;
       if (this.toast.life <= 0) this.toast = null;
     }
+  }
+
+  beginHomeStart(): boolean {
+    if (REDUCED) return false;
+    if (this.homeStartT < 0) this.homeStartT = 0;
+    return true;
+  }
+
+  advanceHome(dt: number): void {
+    if (this.game.scene !== 'menu') {
+      this.homeStartT = -1;
+      return;
+    }
+    if (REDUCED) return;
+    this.invalidate();
+    if (this.homeStartT >= 0) {
+      this.homeStartT += dt;
+      if (this.homeStartT >= HOME_START_TIME) {
+        this.homeStartT = -1;
+        this.game.goLevels();
+      }
+    }
+  }
+
+  private totalHomeStars(): number {
+    let total = 0;
+    for (const key in this.game.stars) {
+      const count = this.game.stars[key];
+      if (Number.isFinite(count)) total += count;
+    }
+    return total;
+  }
+
+  drawHomeHandoff(loading: HomeLoadingState, startup: HomeView): void {
+    startup.drawLoading(loading, this.game.unlock, this.totalHomeStars());
   }
 
   stopRecurringSfx(): void {
@@ -4174,37 +4223,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawMenu(): void {
-    const { ctx, game } = this;
-    const t = game.pondT;
-    const bob = (ph: number, amp = 6) => (REDUCED ? 0 : Math.sin(t * 2 + ph) * amp);
-    const dolls: [number, number, string, number, number][] = [
-      [95, 232, 'ui/menu-rabbit-normal', 28, 1.2], [282, 230, 'ui/menu-bear-normal', 28, 2.4], [187, 192, 'ui/menu-cat-happy', 50, 0],
-    ];
-    dolls.forEach(([x, y, name, r, ph]) => {
-      const dy = bob(ph);
-      // 地面影子先在原位画出，避免跟着团子呼吸缩放而左右抖动
-      const shadowScale = 1 - dy * 0.015;
-      ctx.beginPath(); ctx.ellipse(x, y + r * 1.02, r * 0.8 * shadowScale, r * 0.16 * shadowScale, 0, 0, 7);
-      ctx.fillStyle = 'rgba(107,74,58,0.12)'; ctx.fill();
-      ctx.save();
-      ctx.translate(x, y + dy);
-      const q = REDUCED ? 0 : Math.sin(t * 4 + ph) * 0.03;
-      ctx.scale(1 + q, 1 - q);
-      this.drawUiDoll(name, name.endsWith('-happy') ? undefined : t + r);
-      ctx.restore();
-    });
-    ctx.roundRect(CONFIG.W / 2 - 98, 292, 196, 14, 7);
-    ctx.fillStyle = PAL.butter; ctx.fill();
-    this.label('团子抓抓乐', CONFIG.W / 2, 290, { size: 38, weight: 800 });
-    this.label('放钩抓团子，凑齐三只就消除', CONFIG.W / 2, 335, { size: 14, weight: 700, color: PAL.ink2 });
-    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
-    if (game.unlock > 1 || totalStars > 0) {
-      const progressText = `已解锁 第 ${game.unlock} 关 · ★ ${totalStars}`;
-      const pw = textW(progressText, 11.5) + 28;
-      this.card(CONFIG.W / 2 - pw / 2, 375, pw, 26, 13, PAL.paper, 2);
-      this.label(progressText, CONFIG.W / 2, 388.5, { size: 11.5, weight: 800, color: PAL.ink });
-    }
-    this.drawButton({ ...BTN.start, label: game.unlock > 1 ? '继续闯关' : '开始游戏' }, true, 'start');
+    this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT);
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */

@@ -2,7 +2,7 @@
  * 素材库：读取 game-art 包内的 art/manifest.json，并按完整路径加载全部 SpriteFrame
  * （不同目录下有同名文件，如 dolls/cat-normal 与 dolls-tray/cat-normal，因此不能按文件名索引）
  */
-import { assetManager, JsonAsset, SpriteFrame } from 'cc';
+import { assetManager, JsonAsset, resources, SpriteFrame } from 'cc';
 import type { Asset, AssetManager } from 'cc';
 import type { ArtSource, SpriteMeta } from './ctx2d';
 
@@ -52,4 +52,43 @@ export class Art implements ArtSource {
 
   frame(name: string): SpriteFrame | null { return this.frames.get(name) ?? null; }
   meta(name: string): SpriteMeta | undefined { return this.metas[name]; }
+}
+
+const STARTUP_SPRITES: Record<string, SpriteMeta> = {
+  'claw/arm-left': { file: 'arm-left', w: 76, h: 133, anchorX: 0.37, anchorY: 0.808, left: 0, top: 0 },
+  'claw/arm-right': { file: 'arm-right', w: 76, h: 133, anchorX: 0.63, anchorY: 0.808, left: 0, top: 0 },
+  'ui/menu-cat-happy': { file: 'menu-cat-happy', w: 362, h: 348, anchorX: 0.4992, anchorY: 0.4652, left: 0, top: 0 },
+  'ui/menu-rabbit-normal': { file: 'menu-rabbit-normal', w: 212, h: 234, anchorX: 0.4915, anchorY: 0.3872, left: 0, top: 0 },
+  'ui/menu-bear-normal': { file: 'menu-bear-normal', w: 203, h: 186, anchorX: 0.4912, anchorY: 0.4892, left: 0, top: 0 },
+};
+
+export class StartupArt implements ArtSource {
+  readonly scale = 3;
+  private readonly frames = new Map<string, SpriteFrame>();
+  private active = true;
+
+  load(): void {
+    for (const name in STARTUP_SPRITES) {
+      const path = `home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`;
+      resources.load(path, SpriteFrame, (err, frame) => {
+        if (err) return;
+        if (!this.active) {
+          resources.release(path, SpriteFrame);
+          return;
+        }
+        this.frames.set(name, frame);
+      });
+    }
+  }
+
+  release(): void {
+    this.active = false;
+    for (const name of this.frames.keys()) {
+      resources.release(`home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`, SpriteFrame);
+    }
+    this.frames.clear();
+  }
+
+  frame(name: string): SpriteFrame | null { return this.frames.get(name) ?? null; }
+  meta(name: string): SpriteMeta | undefined { return STARTUP_SPRITES[name]; }
 }

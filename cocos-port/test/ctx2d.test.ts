@@ -26,8 +26,8 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     setParent(p) { this.parent = p; }
     getSiblingIndex() { return 0; }
     setSiblingIndex() {}
-    setPosition() {}
-    setScale() {}
+    setPosition(...xyz) { this.position = xyz; }
+    setScale(...xyz) { this.scale = xyz; }
     destroy() { this.destroyed = true; }
   }
   export class Graphics {
@@ -232,4 +232,30 @@ test('FONT_FAMILY 为多词字体名添加引号以兼容小游戏与 Web Canvas
   assert.ok(FONT_FAMILY.includes('"HarmonyOS Sans SC"'));
   assert.ok(FONT_FAMILY.includes('"Microsoft YaHei"'));
   assert.ok(FONT_FAMILY.endsWith('sans-serif'));
+});
+
+test('moving cached graphics reuses the mesh and clears its transform when the slot is reused', () => {
+  const ctx = new Ctx2D(new cc.Node('root'), { frame: () => null, meta: () => undefined, scale: 1 }, 375, 667);
+  const { gfxPool } = ctx as unknown as { gfxPool: { items: InstanceType<typeof cc.Graphics>[] } };
+  const rect = () => ctx.fillRect(10, 10, 20, 20);
+  ctx.begin();
+  ctx.drawStaticGraphics('rope', rect, 0, 10, 1, 25);
+  ctx.end();
+  const gfx = gfxPool.items[0];
+  assert.deepEqual(gfx.node.position, [0, -10, 0]);
+  assert.deepEqual(gfx.node.scale, [1, 25, 1]);
+
+  ctx.begin();
+  ctx.drawStaticGraphics('rope', rect, 4, 5, 1, 40, Math.PI / 4);
+  ctx.end();
+  assert.equal(gfx.fills, 1);
+  assert.deepEqual(gfx.node.position, [4, -5, 0]);
+  assert.equal(gfx.node.angle, -45);
+
+  ctx.begin();
+  rect();
+  ctx.end();
+  assert.deepEqual(gfx.node.position, [0, 0, 0]);
+  assert.deepEqual(gfx.node.scale, [1, 1, 1]);
+  assert.equal(gfx.node.angle, 0);
 });

@@ -134,6 +134,7 @@ export class Ctx2D {
   /** 当前可继续追加矢量的 Graphics（被精灵/文字打断后需要新开一个） */
   private activeGfx: Graphics | null = null;
   private readonly staticGeometry = new WeakMap<Graphics, string>();
+  private readonly transformedGraphics = new WeakSet<Graphics>();
 
   private gfxPool: Pool<Graphics>;
   private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
@@ -456,15 +457,30 @@ export class Ctx2D {
   }
 
   /* ============================== 绘制 ============================== */
-  /** 缓存一段纯矢量绘制，不包含文字、精灵或遮罩。 */
-  drawStaticGraphics(key: string, draw: () => void): void {
+  /** 缓存一段纯矢量绘制；可绕画布中心变换节点，不重新构建几何。 */
+  drawStaticGraphics(key: string, draw: () => void, dx = 0, dy = 0, sx = 1, sy = 1, rotation = 0): void {
     const [a, b, c, d, x, y] = this.st.m;
+    const transformed = dx !== 0 || dy !== 0 || sx !== 1 || sy !== 1 || rotation !== 0;
     if (a !== 1 || b || c || d !== 1 || x || y || this.st.alpha !== 1) {
       this.save();
-      try { draw(); } finally { this.restore(); }
+      try {
+        if (transformed) {
+          this.translate(this.W / 2 + dx, this.H / 2 + dy);
+          this.rotate(rotation);
+          this.scale(sx, sy);
+          this.translate(-this.W / 2, -this.H / 2);
+        }
+        draw();
+      } finally { this.restore(); }
       return;
     }
-    const g = this.takeGraphics();
+    const g = this.takeGraphics(transformed);
+    if (transformed) {
+      g.node.setPosition(dx, -dy, 0);
+      g.node.setScale(sx, sy, 1);
+      g.node.angle = -rotation * 180 / Math.PI;
+      this.transformedGraphics.add(g);
+    }
     try {
       if (this.staticGeometry.get(g) === key) return;
       this.staticGeometry.delete(g);
@@ -478,8 +494,13 @@ export class Ctx2D {
     }
   }
 
-  private takeGraphics(): Graphics {
+  private takeGraphics(keepTransform = false): Graphics {
     const g = this.gfxPool.take();
+    if (!keepTransform && this.transformedGraphics.delete(g)) {
+      g.node.setPosition(0, 0, 0);
+      g.node.setScale(1, 1, 1);
+      g.node.angle = 0;
+    }
     const ut = g.node.getComponent(UITransform) as UITransform;
     if (ut.width !== this.W || ut.height !== this.H) ut.setContentSize(this.W, this.H);
     this.attach(g.node);
