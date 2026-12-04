@@ -68,7 +68,7 @@ const [
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
-  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_START_TIME },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_START_TIME },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
@@ -304,6 +304,20 @@ test('home uses both claw arms, places mute below the capsule and opens the same
   assert.equal(game.scene, 'levels');
 });
 
+test('home uses distinct cached mute graphics and moves its badge without redrawing its path', t => {
+  const { ctx, renderer } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  renderer.render();
+  renderer.setHomeMuteTop(48);
+  renderer.render();
+  renderer.sfx.toggleMute();
+  renderer.render();
+  const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
+  assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
+  assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 32);
+});
+
 test('loading draws from zero, advances monotonically, and hands off only once at 100%', () => {
   const { ctx, labels, sprites } = makeRenderer();
   const loading = new HomeLoadingState();
@@ -316,6 +330,10 @@ test('loading draws from zero, advances monotonically, and hands off only once a
   loading.progress(0.2);
   assert.equal(loading.displayed, 0.6);
   loading.finish();
+  assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
+  assert.equal(loading.handoff, -1);
+  assert.ok(loading.displayed < 1);
+  assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('100%'));
   assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), false);
@@ -331,6 +349,7 @@ test('failed loading does not complete or show active progress', () => {
   loading.finish();
   assert.equal(loading.tick(2), false);
   assert.equal(loading.target, 0);
+  assert.equal(loading.release, -1);
   assert.equal(loading.handoff, -1);
   new HomeView(ctx).drawLoading(loading, 1, 0);
   assert.ok(labels.includes('游戏素材加载失败，请重新打开游戏'));
@@ -345,12 +364,15 @@ test('loading celebrates completion with the full trio before revealing the home
   artwork.drawLoading(loading, 1, 0);
   assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
   loading.finish();
+  loading.tick(HOME_RELEASE_TIME);
+  sprites.length = 0;
   loading.tick(HOME_HANDOFF_TIME * 0.2);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('100%'));
   assert.ok(sprites.includes('ui/menu-rabbit-normal'));
   assert.ok(sprites.includes('ui/menu-cat-happy'));
   assert.ok(sprites.includes('ui/menu-bear-normal'));
+  assert.ok(!sprites.some(name => name.startsWith('claw/')));
   assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
   assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-ready-pill'));
   assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));

@@ -15,9 +15,10 @@ const LOAD_CLOUD_MINT = '#BFE6DF70';
 const LOAD_CLOUD_LAVENDER = '#CDBCF266';
 const LOAD_PAW_INK = '#F3D9A877';
 const SMALL_TEXT: TextOpts = { size: 14, weight: 800, color: PAL.ink };
-const PERCENT: TextOpts = { size: 21, weight: 800, color: PAL.ink };
+const PERCENT: TextOpts = { size: 25, weight: 800, color: PAL.ink };
+const LOAD_TIP: TextOpts = { size: 17, weight: 800, color: PAL.ink };
 const CTA: TextOpts = { size: 23, weight: 900, color: PAL.paper, outline: PAL.scoreInk };
-const LOAD_CTA: TextOpts = { size: 16, weight: 800, color: PAL.ink };
+const LOAD_CTA: TextOpts = { size: 23, weight: 800, color: PAL.ink };
 const PILL: TextOpts = { size: 13, weight: 800, color: PAL.ink };
 const CAT = 'ui/menu-cat-happy';
 const RABBIT = 'ui/menu-rabbit-normal';
@@ -25,11 +26,13 @@ const BEAR = 'ui/menu-bear-normal';
 const LEFT = 'claw/arm-left';
 const RIGHT = 'claw/arm-right';
 const HOME_CAT = 0.94;
-const LOAD_CAT = 0.94;
+const LOAD_CAT = 1.4;
 const NEIGHBOR = 1.08;
-const SMALL_NEIGHBOR = 0.96;
+const LOAD_NEIGHBOR = 1.32;
 const PERCENT_TEXT = Array.from({ length: 101 }, (_, i) => `${i}%`);
-const LOAD_BAR = { x: 63, y: 479, w: DESIGN_W - 126, h: 28 };
+const LOAD_BAR = { x: 57, y: 479, w: DESIGN_W - 114, h: 31 };
+const LOAD_READY = { x: 75, y: 540, w: DESIGN_W - 150, h: 52 };
+export const HOME_RELEASE_TIME = 0.18;
 export const HOME_START = { x: 67, y: 501, w: DESIGN_W - 134, h: 67, label: '开始游戏' };
 export const HOME_HANDOFF_TIME = 0.5;
 export const HOME_START_TIME = 0.35;
@@ -41,6 +44,7 @@ export class HomeLoadingState {
   age = 0;
   displayed = 0;
   target = 0;
+  release = -1;
   handoff = -1;
   failed = false;
 
@@ -49,17 +53,28 @@ export class HomeLoadingState {
   }
 
   finish(): void {
-    if (this.failed || this.handoff >= 0) return;
+    if (this.failed || this.release >= 0) return;
+    this.release = REDUCED ? 1 : 0;
+    if (REDUCED) this.completeRelease();
+    else this.progress(0.99);
+  }
+
+  fail(): void { this.failed = true; }
+
+  private completeRelease(): void {
     this.progress(1);
     this.displayed = 1;
     this.handoff = 0;
   }
 
-  fail(): void { this.failed = true; }
-
   tick(dt: number): boolean {
     if (this.failed) return false;
     this.displayed = Math.min(this.target, this.displayed + dt * 2.5);
+    if (this.release >= 0 && this.release < 1) {
+      this.release = clamp01(this.release + dt / HOME_RELEASE_TIME);
+      if (this.release === 1) this.completeRelease();
+      return false;
+    }
     if (this.handoff < 0) {
       this.age += dt;
       return false;
@@ -94,8 +109,9 @@ export class HomeView {
 
   drawLoading(state: HomeLoadingState, level: number, stars: number): void {
     const completion = Math.max(0, state.handoff);
-    const p = smooth(clamp01((completion - 0.23) / 0.77));
-    const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(completion * Math.PI);
+    const p = smooth(clamp01((completion - 0.35) / 0.65));
+    const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(Math.PI * clamp01(completion / 0.57));
+    const release = smooth(Math.max(0, state.release));
     const t = REDUCED || state.failed ? 0 : state.age;
     const q = (t % 2.8) / 2.8;
     const down = (q < 0.37 ? smooth(q / 0.37) : q < 0.50 ? 1 : 1 - smooth(clamp01((q - 0.5) / 0.26)));
@@ -110,40 +126,41 @@ export class HomeView {
       ctx.drawStaticGraphics('loading-accents', this.loadingAccents);
       ctx.restore();
     }
-    this.title(lerp(105, 121, p), lerp(0.74, 1, p));
+    this.title(lerp(102, 121, p), lerp(0.90, 1, p));
     this.machine(p, 0);
     const lift = Math.sin(p * Math.PI) * 36;
-    const settle = smooth(clamp01(completion / 0.23));
-    const catY = lerp(361 - carried * 70 * (1 - settle), 348, easeOutCubic(p)) - lift - cheer * 8;
+    const catY = lerp(361 - carried * 70 * (1 - release), 348, easeOutCubic(p)) - lift - cheer * 11;
     const hold = smooth(clamp01((q - 0.38) / 0.10)) * (1 - smooth(clamp01((q - 0.88) / 0.08)));
-    const clawY = lerp(230 + down * 69 - hold * 8, 263, p) - lift;
-    const spread = lerp(lerp(0.88, 0.64, hold), 0.6, p);
-    const neighborSize = lerp(SMALL_NEIGHBOR, NEIGHBOR, p);
-    this.doll(RABBIT, lerp(108, 106, p), lerp(376, 362, p) - cheer * 14, neighborSize + cheer * 0.055);
-    this.doll(BEAR, 269, lerp(379, 369, p) - cheer * 13, neighborSize + cheer * 0.055);
-    if (state.handoff >= 0 && p > 0.75) {
-      this.claw(CX, lerp(137, 213, p), clawY, lerp(1.42, 1.23, p), spread, swing * (1 - p));
+    const clawY = 224 + down * 57 - hold * 9;
+    const spread = lerp(lerp(0.88, 0.64, hold), 1, release);
+    const neighborSize = lerp(LOAD_NEIGHBOR, NEIGHBOR, p);
+    this.doll(RABBIT, lerp(79, 106, p), lerp(383, 362, p) - cheer * 17, neighborSize + cheer * 0.055);
+    this.doll(BEAR, lerp(296, 269, p), lerp(386, 369, p) - cheer * 15, neighborSize + cheer * 0.055);
+    if (p > 0.55) {
+      const lower = smooth((p - 0.55) / 0.45);
+      this.claw(CX, 213, lerp(213, 263, lower), 1.23 * lower, 0.6, 0);
     }
     this.doll(CAT, CX, catY, lerp(LOAD_CAT, HOME_CAT, p));
-    if (state.handoff < 0 || p <= 0.75) {
-      this.claw(CX, lerp(137, 213, p), clawY, lerp(1.42, 1.23, p), spread, swing * (1 - p));
+    if (state.handoff < 0) {
+      const rise = release * 410;
+      this.claw(CX, 139 - rise, clawY - rise, 1.98, spread, swing * (1 - release));
     }
-    if (!state.failed && state.handoff < 0) {
-      ctx.drawStaticGraphics('loading-claw-rays', this.loadingClawRays, 0, clawY - 290);
+    if (!state.failed && state.release < 0) {
+      ctx.drawStaticGraphics('loading-claw-rays', this.loadingClawRays, 17, clawY - 276, 1.16, 1.16);
     }
     this.machine(p, 1);
     if (state.failed) {
       ctx.text(LOAD_FAILED, CX, 497, SMALL_TEXT);
       return;
     }
-    if (cheer > 0) {
-      const s = 0.78 + completion * 0.34;
-      ctx.drawStaticGraphics('loading-cheer', this.cheerGeometry, 0, -completion * 48, s, s);
+    if (state.handoff >= 0 && p === 0 && !REDUCED) {
+      const s = 1.12 + cheer * 0.23;
+      ctx.drawStaticGraphics('loading-cheer', this.cheerGeometry, 0, -cheer * 19, s, s);
     }
     if (p < 1) this.bar(state.displayed, p, t, state.handoff >= 0);
     if (state.handoff >= 0 && p === 0) {
       ctx.drawStaticGraphics('loading-ready-pill', this.readyPill);
-      ctx.text(HOME_START.label, CX, 560, LOAD_CTA);
+      ctx.text(HOME_START.label, CX, LOAD_READY.y + LOAD_READY.h / 2, LOAD_CTA);
     }
     if (p > 0) {
       const labelsAlpha = smooth(clamp01((p - 0.44) / 0.56));
@@ -183,8 +200,8 @@ export class HomeView {
     this.cloud(DESIGN_W, 192, LOAD_CLOUD_LAVENDER);
     this.cloud(0, 638, LOAD_CLOUD_MINT);
     this.cloud(DESIGN_W, 642, LOAD_CLOUD_LAVENDER);
-    this.round(54, 89, 7, 27, 4, LOAD_CLOUD_MINT);
-    this.round(314, 89, 7, 27, 4, LOAD_CLOUD_LAVENDER);
+    this.round(38, 87, 7, 29, 4, LOAD_CLOUD_MINT);
+    this.round(330, 87, 7, 29, 4, LOAD_CLOUD_LAVENDER);
     this.pawPads(90, 164, LOAD_PAW_INK);
     this.pawPads(299, 154, LOAD_PAW_INK);
     this.pawPads(62, 267, LOAD_PAW_INK);
@@ -421,10 +438,12 @@ export class HomeView {
     if (readoutAlpha > 0) {
       ctx.globalAlpha = readoutAlpha;
       ctx.text(PERCENT_TEXT[Math.round(displayed * 100)], CX, LOAD_BAR.y - 20, PERCENT);
-      if (!finished) ctx.text(!REDUCED && Math.floor(t / 2.8) % 2 ? TIP_PLAY : TIP_LOAD, CX, LOAD_BAR.y + 50, SMALL_TEXT);
+      if (!finished) ctx.text(!REDUCED && Math.floor(t / 2.8) % 2 ? TIP_PLAY : TIP_LOAD, CX, LOAD_BAR.y + 56, LOAD_TIP);
     }
     ctx.globalAlpha = 1 - p;
-    this.paw(x + 3 + fill, y + h / 2);
+    if (!p) {
+      ctx.drawStaticGraphics('loading-paw-marker', this.paw, x + 3 + fill - CX, y + h / 2 - DESIGN_H / 2);
+    } else this.drawPaw(x + 3 + fill, y + h / 2);
     ctx.restore();
   }
 
@@ -434,14 +453,25 @@ export class HomeView {
   };
 
   private readonly readyPill = (): void => {
-    this.round(CX - 100, 540, 200, 40, 20, PAL.berry, PAL.line, 1.6);
-    this.oval(CX - 78, 548, 6, 2.5, PAL.blush);
+    const { x, y, w, h } = LOAD_READY;
+    this.round(x, y + 4, w, h, h / 2, PAL.shadow);
+    this.round(x, y, w, h, h / 2, PAL.coral, PAL.line, 2.3);
+    this.round(x + 5, y + 4, w - 10, h - 12, h / 2, PAL.berry);
+    this.oval(x + 22, y + 12, 8, 3, PAL.blush);
   };
 
-  private paw(x: number, y: number): void {
-    this.ctx.beginPath(); this.ctx.arc(x, y, 13, 0, Math.PI * 2);
-    this.paint(PAL.paper, PAL.line, 1.5);
-    this.pawPads(x, y, PAL.line);
+  private readonly paw = (): void => {
+    this.drawPaw(CX, DESIGN_H / 2);
+  };
+
+  private drawPaw(x: number, y: number): void {
+    this.ctx.beginPath(); this.ctx.arc(x, y, 17, 0, Math.PI * 2);
+    this.paint(PAL.paper, PAL.line, 1.8);
+    this.ctx.save();
+    this.ctx.translate(x, y);
+    this.ctx.scale(1.28, 1.28);
+    this.pawPads(0, 0, PAL.line);
+    this.ctx.restore();
   }
 
   private pawPads(x: number, y: number, color: string): void {

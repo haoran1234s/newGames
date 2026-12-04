@@ -2017,16 +2017,29 @@ export class Renderer implements GardenKit, RankKit {
 
   /** 右上角手账静音小圆章 */
   private drawMuteButton(): void {
-    const { ctx, sfx } = this;
     const r = this.muteRect;
     if (!r) return;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const s = this.btnScale('mute');
+    if (this.game.scene === 'menu' && s === 1) {
+      this.ctx.drawStaticGraphics(this.sfx.muted ? 'home-mute-off' : 'home-mute-on', this.homeMuteGeometry,
+        cx - CONFIG.W / 2, cy - CONFIG.H / 2);
+      return;
+    }
+    this.drawMuteGeometry(cx, cy, r.w / 2, s);
+  }
+
+  private readonly homeMuteGeometry = (): void => {
+    this.drawMuteGeometry(CONFIG.W / 2, CONFIG.H / 2, this.homeMute.w / 2, 1);
+  };
+
+  private drawMuteGeometry(cx: number, cy: number, radius: number, s: number): void {
+    const { ctx, sfx } = this;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(s, s);
-    ctx.beginPath(); ctx.arc(0, 2, r.w / 2, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
-    ctx.beginPath(); ctx.arc(0, 0, r.w / 2, 0, 7);
+    ctx.beginPath(); ctx.arc(0, 2, radius, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, radius, 0, 7);
     this.fillStroke(sfx.muted ? PAL.track : PAL.paper, 1.8);
     // 喇叭主体
     ctx.beginPath();
