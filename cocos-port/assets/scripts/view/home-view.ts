@@ -41,13 +41,14 @@ const RABBIT_BLINK = 'ui/home-rabbit-wade-blink';
 const BEAR_WADE = 'ui/home-bear-wade';
 const BEAR_BLINK = 'ui/home-bear-wade-blink';
 const CAT_WADE = 'ui/home-cat-wade';
+const CAT_BLINK = 'ui/home-cat-wade-blink';
 const CAT_LIFT = 'ui/home-cat-lift';
 
-const RAIL_Y = 172;
+const RAIL_Y = 169;
 const POND_Y = 362;
 const POND_SCALE = 1.34;
 const RAIL_SCALE = 1.53;
-const CLOUD_SCALE = 0.92;
+const CLOUD_SCALE = 0.86;
 const PERCENT_TEXT = Array.from({ length: 101 }, (_, i) => `${i}%`);
 
 /** 加载页外层奶油托盘与内层进度槽（与 first-screen.js 着色器坐标严格对齐） */
@@ -166,13 +167,13 @@ export class HomeView {
     const liftUp = push <= 0.45 ? 0 : easeOutCubic((push - 0.45) / 0.55);
 
     this.ambientDecor(t, 1);
-    this.header(74, 1.18);
+    this.header(72, 1.18);
     this.subtitle(1);
 
     // 木轨与微笑云朵钩爪：点击开始时云朵钩爪下探合拢，将池心橘猫轻轻提离水面
     const swayX = REDUCED || push > 0 ? 0 : Math.sin(t * 1.15) * 9;
-    const cloudY = 205 + bob * 2 + grabCurve * 34 - liftUp * 16;
-    const spread = lerp(0.42 + bob * 0.025, 0.22, smooth(clamp01(push / 0.48)));
+    const cloudY = 224 + bob * 1.8 + grabCurve * 26 - liftUp * 14;
+    const spread = lerp(0.44 + bob * 0.025, 0.28, smooth(clamp01(push / 0.48)));
     this.railAndStem(CX + swayX, cloudY);
 
     // 木盆薄荷浅滩后层 + 动态水面微涟漪
@@ -181,17 +182,18 @@ export class HomeView {
     // 左右泡水欢呼团子（错峰呼吸与眨眼）
     const rabbitBlink = !REDUCED && (t + 0.9) % 4.1 < 0.12;
     const bearBlink = !REDUCED && (t + 2.5) % 4.3 < 0.12;
+    const catBlink = !REDUCED && (t + 1.7) % 4.6 < 0.12;
     this.spriteAt(rabbitBlink ? RABBIT_BLINK : RABBIT_WADE, 96, 354 + bob * 1.8, 1.08);
     this.spriteAt(bearBlink ? BEAR_BLINK : BEAR_WADE, 279, 360 - bob * 1.8, 1.12);
 
-    // 池心爱心眼橘猫：平时泡在浅水里，点击开始后切换为带小爪提姿并溅起水滴
+    // 池心清澈圆眼橘猫：平时泡在浅水里眨眼呼吸，点击开始后切换为带小爪提姿并溅起水滴
     if (liftUp > 0.08) {
-      const catY = lerp(338, 298, liftUp);
+      const catY = lerp(338, 306, liftUp);
       this.waterDimple(CX, 358, 0.85 * (1 - liftUp * 0.25));
-      this.splashes(CX, catY + 12, liftUp);
+      this.splashes(CX, catY + 10, liftUp);
       this.spriteAt(CAT_LIFT, CX, catY, 0.78);
     } else {
-      this.spriteAt(CAT_WADE, CX, 340 - bob * 1.6, 0.76);
+      this.spriteAt(catBlink ? CAT_BLINK : CAT_WADE, CX, 340 - bob * 1.6, 0.76);
     }
 
     // 云朵钩爪双臂置顶于橘猫前方两侧，从左右自然包夹，杜绝穿到猫头背后
@@ -215,16 +217,16 @@ export class HomeView {
     this.ctx.drawStaticGraphics('loading-paper', this.paper);
     this.ambientDecor(t, 1);
 
-    // 2) 顶部和纸胶带标题牌（从 y=82 微收至 y=74，给副标题留出呼吸空间）
-    this.header(lerp(82, 74, p), lerp(1.22, 1.18, p));
+    // 2) 顶部和纸胶带标题牌（从 y=82 微收至 y=72，给副标题与木轨滑套留足呼吸空间）
+    this.header(lerp(82, 72, p), lerp(1.22, 1.18, p));
     if (p > 0.2) this.subtitle(smooth((p - 0.2) / 0.8));
 
     // 3) 木轨与微笑云朵钩爪：加载时轻提橘猫上下呼吸，释放后张开双臂回到待机高度
     const bobCycle = Math.sin(t * 2.3);
-    const loadCloudY = 208 + bobCycle * 4 * (1 - release);
-    const cloudY = lerp(loadCloudY, 205, p);
-    const swing = Math.sin(t * 1.8) * 0.035 * (1 - release) * (1 - p);
-    const spread = lerp(0.24, 0.42, Math.max(release, p));
+    const loadCloudY = 226 + bobCycle * 3.5 * (1 - release);
+    const cloudY = lerp(loadCloudY, 224, p);
+    const swing = Math.sin(t * 1.8) * 0.03 * (1 - release) * (1 - p);
+    const spread = lerp(0.31, 0.44, Math.max(release, p));
     this.railAndStem(CX, cloudY);
 
     // 4) 木盆薄荷浅滩后层 + 小兔小熊欢呼跳跃
@@ -235,10 +237,10 @@ export class HomeView {
     // 5) 橘猫从钩爪怀里欢快落入池心（easeOutBack 弹性入水 + 庆祝星花水珠）
     const dropK = state.handoff < 0 ? release * 0.22 : clamp01(0.22 + easeOutBack(clamp01(completion / 0.68)) * 0.78);
     if (dropK < 0.82) {
-      const liftBob = bobCycle * 4 * (1 - release);
-      const catY = lerp(298 + liftBob, 340, dropK);
+      const liftBob = bobCycle * 3.5 * (1 - release);
+      const catY = lerp(306 + liftBob, 340, dropK);
       this.waterDimple(CX, 358, 1 - dropK * 0.7);
-      if (!state.failed) this.splashes(CX, 308 + liftBob * 0.5, 1 - dropK * 0.85);
+      if (!state.failed) this.splashes(CX, 312 + liftBob * 0.5, 1 - dropK * 0.85);
       this.spriteAt(CAT_LIFT, CX, catY, lerp(0.78, 0.76, dropK));
     } else {
       const settleBounce = cheer * 6;
@@ -293,13 +295,13 @@ export class HomeView {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.drawStaticGraphics('home-subtitle-stars', this.subtitleStars);
-    ctx.text(HOME_CAPTION, CX, 139, SUBTITLE_TEXT);
+    ctx.text(HOME_CAPTION, CX, 136, SUBTITLE_TEXT);
     ctx.restore();
   }
 
   private readonly subtitleStars = (): void => {
-    this.star(63, 139, 5.5, PAL.butter, '#C69A5B');
-    this.star(312, 139, 5.5, PAL.butter, '#C69A5B');
+    this.star(63, 136, 5.5, PAL.butter, '#C69A5B');
+    this.star(312, 136, 5.5, PAL.butter, '#C69A5B');
   };
 
   private ambientDecor(t: number, alpha: number): void {
@@ -343,11 +345,18 @@ export class HomeView {
   }
 
   private railAndStem(clawX: number, cloudY: number): void {
-    const { ctx } = this;
-    const stemTop = RAIL_Y + 4;
-    const stemH = Math.max(4, cloudY - stemTop);
-    this.round(clawX - 3.2, stemTop, 6.4, stemH, 2, '#E6DDD0', PAL.line, 1.6);
+    const stemTop = RAIL_Y + 16;
+    const stemH = Math.max(6, cloudY - 20 - stemTop);
+    this.round(clawX - 3, stemTop, 6, stemH, 2, '#E6DDD0', PAL.line, 1.6);
     this.spriteAt(RAIL_SPRITE, CX, RAIL_Y, RAIL_SCALE);
+    // 抱轨暖金手账滑套扣 + 下沿连接耳座 + 高光与中心铆钉（随云朵钩爪同步滑动）
+    this.round(clawX - 5.5, RAIL_Y + 18.5, 11, 6, 2.5, '#E4BE7E', PAL.line, 1.6);
+    this.round(clawX - 10.5, RAIL_Y - 20.5, 21, 41, 5.5, '#F6D79A', PAL.line, 1.9);
+    this.round(clawX - 7.2, RAIL_Y - 17.2, 14.4, 5.4, 2.5, '#FFF7E2');
+    this.round(clawX - 7.2, RAIL_Y + 13, 14.4, 4.5, 2, '#DFB16D');
+    this.ctx.beginPath();
+    this.ctx.arc(clawX, RAIL_Y, 2.6, 0, Math.PI * 2);
+    this.paint(PAL.paper, PAL.line, 1.3);
   }
 
   private cloudClaw(x: number, y: number, spread: number, swing: number): void {
@@ -357,18 +366,26 @@ export class HomeView {
     ctx.rotate(swing);
     // 左右弧形爪臂先画在云朵下方两肩，包夹下方团子
     ctx.save();
-    ctx.translate(-34, 13);
+    ctx.translate(-35, 12);
     ctx.rotate(-spread);
     ctx.scale(CLOUD_SCALE, CLOUD_SCALE);
     ctx.sprite(ARM_LEFT);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(34, 13);
+    ctx.translate(35, 12);
     ctx.rotate(spread);
     ctx.scale(CLOUD_SCALE, CLOUD_SCALE);
     ctx.sprite(ARM_RIGHT);
     ctx.restore();
+
+    // 云顶暖金圆挂环（下半圈自然收进云朵描边后方）
+    ctx.beginPath();
+    ctx.arc(0, -27.5, 5.2, 0, Math.PI * 2);
+    this.paint('#F6D79A', PAL.line, 1.7);
+    ctx.beginPath();
+    ctx.arc(0, -27.5, 2, 0, Math.PI * 2);
+    this.paint(PAL.cream, PAL.line, 1.1);
 
     ctx.save();
     ctx.scale(CLOUD_SCALE, CLOUD_SCALE);

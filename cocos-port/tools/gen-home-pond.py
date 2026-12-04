@@ -14,10 +14,12 @@ import uuid
 from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(ROOT)
 KIT_PATH = os.path.join(REPO_ROOT, 'store-assets', 'home-redesign', 'plan-b-sprite-kit.png')
+IP_CAT_PATH = os.path.join(REPO_ROOT, '团子IP', '动物类', '小猫.png')
 ART_DIR = os.path.join(ROOT, 'assets', 'game-art', 'art')
 ATLAS_UI_DIR = os.path.join(ART_DIR, 'atlas', 'ui')
 MANIFEST_PATH = os.path.join(ART_DIR, 'manifest.json')
@@ -235,14 +237,162 @@ def extract_pond_front(pond_img):
     return front_trimmed, anchor_cx, anchor_cy
 
 
-def make_wading_doll(src_png, body_fill, paw_dx_ratio=0.36, submerge_ratio=0.78):
+def clean_rail_sprite(rail_img):
+    """清除木轨底边正中原画残留的 6px 吊杆缺口，使木纹与底侧深可可描边连续完整"""
+    arr = np.asarray(rail_img, dtype=np.float32).copy()
+    h, w, _ = arr.shape
+    x0, x1 = 308, 366
+    src = arr[h - 14:h, 230:230 + (x1 - x0)].copy()
+    xs = np.linspace(0.0, 1.0, x1 - x0)[None, :, None]
+    ys = np.linspace(0.0, 1.0, 14)[:, None, None]
+    w_mask = (np.sin(xs * math.pi) ** 0.65) * np.clip((ys - 0.1) / 0.35, 0.0, 1.0)
+    arr[h - 14:h, x0:x1] = arr[h - 14:h, x0:x1] * (1.0 - w_mask) + src * w_mask
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
+def clean_cloud_sprite(cloud_img):
+    """清除云朵头顶残留的 14px 吊杆断茬，并沿原云顶弧度闭合手绘双色调深可可描边"""
+    arr = np.asarray(cloud_img, dtype=np.float32).copy()
+    h, _, _ = arr.shape
+    pts_out = []
+    for x in list(range(106, 125)) + list(range(169, 188)):
+        ys_a = np.nonzero(arr[:36, x, 3] > 128)[0]
+        if len(ys_a):
+            pts_out.append((float(x), float(ys_a.min())))
+    xs = np.array([p[0] for p in pts_out])
+    ys = np.array([p[1] for p in pts_out])
+    mat_a = np.column_stack([2 * xs, 2 * ys, np.ones_like(xs)])
+    vec_b = xs ** 2 + ys ** 2
+    c, _, _, _ = np.linalg.lstsq(mat_a, vec_b, rcond=None)
+    cxo, cyo = float(c[0]), float(c[1])
+    ro = math.sqrt(max(1.0, c[2] + cxo ** 2 + cyo ** 2))
+    stroke_w = 6.8
+    ri = ro - stroke_w
+
+    dark_rim = np.array([76.0, 44.0, 29.0])
+    mid_brown = np.array([124.0, 79.0, 52.0])
+    fill_rgb = np.array([255.0, 252.0, 246.0])
+
+    for y in range(0, 24):
+        for x in range(116, 178):
+            dist = math.hypot(x - cxo, y - cyo)
+            a_out = np.clip(0.5 - (dist - ro) / 1.2, 0.0, 1.0) * 255.0
+            pos = np.clip((dist - ri) / stroke_w, 0.0, 1.0)
+            edge_k = (abs(pos - 0.5) * 2.0) ** 1.4
+            stroke_rgb = mid_brown * (1.0 - edge_k) + dark_rim * edge_k
+            t_fill = np.clip(0.5 - (dist - ri) / 1.2, 0.0, 1.0)
+            rgb = stroke_rgb * (1.0 - t_fill) + fill_rgb * t_fill
+            bx = min(max(0.0, (x - 116) / 7.0), max(0.0, (177 - x) / 7.0), 1.0)
+            by = np.clip((21 - y) / 4.5, 0.0, 1.0)
+            blend = bx * by
+            arr[y, x, :3] = arr[y, x, :3] * (1.0 - blend) + rgb * blend
+            arr[y, x, 3] = arr[y, x, 3] * (1.0 - blend) + a_out * blend
+
+    fixed, _, _ = trim_rgba(Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)), pad=2)
+    return fixed
+
+
+def build_clean_cat_faces():
+    """
+    构建方案 A「清澈双高光圆萌眼 + 阳光开心笑口」橘猫表情（睁眼 + 眨眼）：
+    优先从 团子IP/动物类/小猫.png 高清原图切取，若缺失则回退至 atlas/dolls/cat-*.png。
+    """
+    target_size = (362, 348)
+    if os.path.exists(IP_CAT_PATH):
+        raw = Image.open(IP_CAT_PATH).convert('RGBA')
+        work = 2400
+        im = raw.resize((work, work), Image.LANCZOS)
+        a = np.asarray(im, dtype=np.float32)
+        rgb, alpha = a[..., :3], a[..., 3]
+        light = (rgb.min(axis=2) > 232) | (alpha < 10)
+        lab, _ = ndimage.label(light)
+        border = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+        bg = np.isin(lab, border[border > 0])
+        fg = ~bg
+        ring = ndimage.binary_dilation(bg, iterations=2) & fg
+        soft = np.clip((255 - rgb.min(axis=2)) / 60, 0, 1)
+        out = a.copy()
+        out[..., 3] = np.where(bg, 0, np.where(ring, alpha * soft, alpha))
+        glab, n = ndimage.label(ndimage.binary_dilation(fg, iterations=18))
+        sizes = ndimage.sum(np.ones_like(glab), glab, range(1, n + 1))
+        keep = [i + 1 for i in np.argsort(sizes)[::-1][:9] if sizes[i] > (work / 12) ** 2]
+        boxes = ndimage.find_objects(glab)
+        cells = []
+        for k in keep:
+            sl = boxes[k - 1]
+            m = (glab[sl] == k) & fg[sl]
+            cy, cx = (sl[0].start + sl[0].stop) / 2, (sl[1].start + sl[1].stop) / 2
+            cells.append((cy, cx, sl, m))
+        rowh = work / 3
+        cells.sort(key=lambda c: (int(c[0] // rowh), c[1]))
+
+        def get_cell(idx):
+            _, _, sl, m = cells[idx]
+            px = out[sl].copy()
+            px[..., 3] *= m
+            ys, xs = np.nonzero(px[..., 3] > 8)
+            crop = Image.fromarray(px[ys.min():ys.max() + 1, xs.min():xs.max() + 1].clip(0, 255).astype(np.uint8))
+            return crop.resize(target_size, Image.LANCZOS)
+
+        c_laugh = get_cell(0)
+        c_blink = get_cell(1)
+        c_round = get_cell(2)
+    else:
+        dolls_dir = os.path.join(ART_DIR, 'atlas', 'dolls')
+        c_laugh = Image.open(os.path.join(dolls_dir, 'cat-normal.png')).convert('RGBA').resize(target_size, Image.LANCZOS)
+        c_blink = Image.open(os.path.join(dolls_dir, 'cat-blink.png')).convert('RGBA').resize(target_size, Image.LANCZOS)
+        c_round = Image.open(os.path.join(dolls_dir, 'cat-shock.png')).convert('RGBA').resize(target_size, Image.LANCZOS)
+
+    laugh_arr = np.asarray(c_laugh, dtype=np.float32)
+    round_arr = np.asarray(c_round, dtype=np.float32)
+    blink_arr = np.asarray(c_blink, dtype=np.float32)
+
+    # 仅在嘴部奶白椭圆区 (cx=181, cy=236, rx=48, ry=45) 平滑融合开心笑口，彻底覆盖原嘴型且零脸颊接缝
+    yy, xx = np.mgrid[0:target_size[1], 0:target_size[0]].astype(np.float32)
+    mouth_d = np.sqrt(((xx - 181.0) / 48.0) ** 2 + ((yy - 236.0) / 45.0) ** 2)
+    t_mouth = np.clip((1.12 - mouth_d) / 0.26, 0.0, 1.0)[..., None]
+
+    merged_open = round_arr * (1.0 - t_mouth) + laugh_arr * t_mouth
+    cat_open = Image.fromarray(np.clip(merged_open, 0, 255).astype(np.uint8))
+
+    # 定位内脸区域原生圆眼圆心，超采样 4x 绘制琥珀透光双高光清澈大圆眼
+    eye_l = (round_arr[145:205, 85:158, 0] < 115) & (round_arr[145:205, 85:158, 3] > 200)
+    eye_r = (round_arr[145:205, 204:277, 0] < 115) & (round_arr[145:205, 204:277, 3] > 200)
+    ly, lx = np.nonzero(eye_l)
+    ry, rx = np.nonzero(eye_r)
+    lcx, lcy = float(lx.mean() + 85), float(ly.mean() + 145)
+    rcx, rcy = float(rx.mean() + 204), float(ry.mean() + 145)
+    lr_est = (lx.max() - lx.min()) / 2.0
+
+    ss = 4
+    ov = Image.new('RGBA', (target_size[0] * ss, target_size[1] * ss), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    erx, ery = (lr_est + 2.2) * ss, (lr_est + 3.0) * ss
+    for ecx, ecy in ((lcx, lcy + 1.0), (rcx, rcy + 1.0)):
+        sx, sy = ecx * ss, ecy * ss
+        od.ellipse((sx - erx, sy - ery, sx + erx, sy + ery), fill=(76, 46, 34, 255))
+        od.ellipse((sx - erx * 0.72, sy - ery * 0.15, sx + erx * 0.72, sy + ery * 0.80), fill=(122, 74, 50, 255))
+        od.ellipse((sx - erx * 0.68, sy - ery * 0.72, sx + erx * 0.68, sy + ery * 0.25), fill=(76, 46, 34, 255))
+        hx1, hy1, hr1 = sx - erx * 0.28, sy - ery * 0.30, erx * 0.35
+        od.ellipse((hx1 - hr1, hy1 - hr1, hx1 + hr1, hy1 + hr1), fill=(255, 253, 248, 255))
+        hx2, hy2, hr2 = sx + erx * 0.32, sy + ery * 0.28, erx * 0.17
+        od.ellipse((hx2 - hr2, hy2 - hr2, hx2 + hr2, hy2 + hr2), fill=(255, 253, 248, 248))
+
+    cat_open.alpha_composite(ov.resize(target_size, Image.LANCZOS))
+
+    merged_blink = blink_arr * (1.0 - t_mouth) + laugh_arr * t_mouth
+    cat_blink = Image.fromarray(np.clip(merged_blink, 0, 255).astype(np.uint8))
+    return cat_open, cat_blink
+
+
+def make_wading_doll(src_input, body_fill, paw_dx_ratio=0.36, submerge_ratio=0.78):
     """
     将主角团子精灵加工为「泡在清澈薄荷水里」版本：
       - 腰线以下沿柔和弧形水波渐隐（保留淡淡水下透影）
       - 腰线处绘制柔白水波纹圈
       - 两侧添上软萌举起的小爪手（2px 深可可描边），还原方案 B 原画神态
     """
-    base = Image.open(src_png).convert('RGBA')
+    base = src_input.convert('RGBA') if isinstance(src_input, Image.Image) else Image.open(src_input).convert('RGBA')
     bw, bh = base.size
     pad_x, pad_y = int(bw * 0.16), int(bh * 0.10)
     cw, ch = bw + pad_x * 2, bh + pad_y * 2
@@ -309,9 +459,9 @@ def make_wading_doll(src_png, body_fill, paw_dx_ratio=0.36, submerge_ratio=0.78)
     return trimmed, acx, acy
 
 
-def make_lifted_cat(src_png):
+def make_lifted_cat(src_input):
     """被云朵钩爪提起时的开心橘猫：保留完整圆滚滚身体，并在下方两侧添上蜷起的小橘爪"""
-    base = Image.open(src_png).convert('RGBA')
+    base = src_input.convert('RGBA') if isinstance(src_input, Image.Image) else Image.open(src_input).convert('RGBA')
     bw, bh = base.size
     pad = int(bw * 0.08)
     cw, ch = bw + pad * 2, bh + pad * 2
@@ -401,38 +551,55 @@ def build_first_screen_jpg(sprites_map, out_jpg):
     # 2) 顶部和纸胶带标题牌（CX=187.5, y=82, scale=1.22）
     draw_sp('ui/home-logo', 187.5, 82, 1.22)
 
-    # 3) 木轨 + 连接竖杆
-    rail_y = 172
-    cloud_y = 208
-    d.rectangle(((187.5 - 3.2) * K, rail_y * K, (187.5 + 3.2) * K, cloud_y * K),
-                fill=(228, 218, 206, 255), outline=LINE, width=int(round(1.6 * K)))
+    # 3) 木轨 + 抱轨暖金滑套扣 + 吊杆 + 云顶圆挂环（与 HomeView.railAndStem 严格对齐）
+    rail_y = 169
+    cloud_y = 226
+    # 先画后层连接吊杆（从滑套下沿穿至云顶挂环）
+    d.rounded_rectangle(((187.5 - 3.0) * K, (rail_y + 16) * K, (187.5 + 3.0) * K, (cloud_y - 20) * K),
+                        radius=2 * K, fill=(230, 221, 208, 255), outline=LINE, width=int(round(1.6 * K)))
     draw_sp('ui/home-rail', 187.5, rail_y, 1.53)
+    # 抱轨暖金滑套扣（套合木横梁上下边缘 + 高光条 + 中心小铆钉）
+    d.rounded_rectangle(((187.5 - 5.5) * K, (rail_y + 18.5) * K, (187.5 + 5.5) * K, (rail_y + 24.5) * K),
+                        radius=2.5 * K, fill=(228, 190, 126, 255), outline=LINE, width=int(round(1.6 * K)))
+    d.rounded_rectangle(((187.5 - 10.5) * K, (rail_y - 20.5) * K, (187.5 + 10.5) * K, (rail_y + 20.5) * K),
+                        radius=5.5 * K, fill=(246, 215, 154, 255), outline=LINE, width=int(round(1.9 * K)))
+    d.rounded_rectangle(((187.5 - 7.2) * K, (rail_y - 17.2) * K, (187.5 + 7.2) * K, (rail_y - 11.8) * K),
+                        radius=2.5 * K, fill=(255, 247, 226, 255))
+    d.rounded_rectangle(((187.5 - 7.2) * K, (rail_y + 13.0) * K, (187.5 + 7.2) * K, (rail_y + 17.5) * K),
+                        radius=2.0 * K, fill=(223, 177, 109, 255))
+    d.ellipse(((187.5 - 2.6) * K, (rail_y - 2.6) * K, (187.5 + 2.6) * K, (rail_y + 2.6) * K),
+              fill=(255, 253, 247, 255), outline=LINE, width=int(round(1.3 * K)))
 
     # 4) 木盆薄荷浅滩后层 + 池心水面深色凹影
     draw_sp('ui/home-pond', 187.5, 362, 1.34)
     d.ellipse(((187.5 - 32) * K, (358 - 9) * K, (187.5 + 32) * K, (358 + 9) * K), fill=(122, 198, 184, 115))
 
-    # 5) 左右泡水欢呼小兔与小熊 + 中央被提起的爱心眼橘猫 + 水花飞沫
+    # 5) 左右泡水欢呼小兔与小熊 + 中央被提起的清澈圆眼橘猫 + 水花飞沫
     draw_sp('ui/home-rabbit-wade', 96, 354, 1.08)
     draw_sp('ui/home-bear-wade', 279, 360, 1.12)
 
     # 飞溅水滴（橘猫两侧向上跃起的水珠）
     for side in (-1, 1):
-        for dx, dy, rx, ry, ang in ((44, -18, 8.5, 3.6, 32), (54, 4, 7.0, 3.0, 16)):
+        for dx, dy, rx, ry, ang in ((46, -16, 8.5, 3.6, 32), (56, 5, 7.0, 3.0, 16)):
             sp = Image.new('RGBA', (int(40 * K), int(40 * K)), (0, 0, 0, 0))
             sd = ImageDraw.Draw(sp)
             c0 = 20 * K
             sd.ellipse((c0 - rx * K, c0 - ry * K, c0 + rx * K, c0 + ry * K),
                        fill=(220, 250, 244, 235), outline=(126, 196, 184, 210), width=max(1, int(K)))
             sp = sp.rotate(-side * ang, resample=Image.BICUBIC)
-            bg.alpha_composite(sp, (int((187.5 + side * dx - 20) * K), int((308 + dy - 20) * K)))
+            bg.alpha_composite(sp, (int((187.5 + side * dx - 20) * K), int((312 + dy - 20) * K)))
 
-    draw_sp('ui/home-cat-lift', 187.5, 298, 0.78)
+    draw_sp('ui/home-cat-lift', 187.5, 306, 0.78)
 
-    # 6) 前层爪臂 + 微笑云朵爪头（自然贴合橘猫两颊外沿，零穿帮）
-    draw_sp('ui/home-arm-left', 187.5 - 34, cloud_y + 13, 0.92, -0.24)
-    draw_sp('ui/home-arm-right', 187.5 + 34, cloud_y + 13, 0.92, 0.24)
-    draw_sp('ui/home-cloud', 187.5, cloud_y, 0.92)
+    # 6) 前层爪臂 + 云顶小圆挂环 + 微笑云朵爪头（从两颊外侧轻托，不挡额头高光与五官）
+    draw_sp('ui/home-arm-left', 187.5 - 35, cloud_y + 12, 0.86, -0.31)
+    draw_sp('ui/home-arm-right', 187.5 + 35, cloud_y + 12, 0.86, 0.31)
+    ring_y = cloud_y - 27.5
+    d.ellipse(((187.5 - 5.2) * K, (ring_y - 5.2) * K, (187.5 + 5.2) * K, (ring_y + 5.2) * K),
+              fill=(246, 215, 154, 255), outline=LINE, width=int(round(1.7 * K)))
+    d.ellipse(((187.5 - 2.0) * K, (ring_y - 2.0) * K, (187.5 + 2.0) * K, (ring_y + 2.0) * K),
+              fill=(255, 246, 233, 255), outline=LINE, width=int(round(1.1 * K)))
+    draw_sp('ui/home-cloud', 187.5, cloud_y, 0.86)
 
     # 7) 木盆浅滩前景框（睡莲荷叶 + 珍珠贝壳 + 前沿木边）
     draw_sp('ui/home-pond-front', 187.5, 362, 1.34)
@@ -484,6 +651,8 @@ def main():
 
     pond_img = trimmed_parts['pond']
     pond_front_img, pf_cx, pf_cy = extract_pond_front(pond_img)
+    trimmed_parts['rail'] = clean_rail_sprite(trimmed_parts['rail'])
+    trimmed_parts['cloud'] = clean_cloud_sprite(trimmed_parts['cloud'])
 
     # 计算左右爪臂顶部转轴锚点
     arm_l_img = trimmed_parts['arm_l']
@@ -496,7 +665,8 @@ def main():
     ar_ys, ar_xs = np.nonzero(ar_arr[:24, :, 3] > 40)
     ar_cx, ar_cy = float(ar_xs.mean()), float(ar_ys.mean())
 
-    # 生成泡水团子与提起橘猫精灵（基于游戏标准 3x 团子精灵，保证全游戏画风 100% 统一）
+    # 生成泡水团子与提起橘猫精灵（橘猫采用方案 A 清澈双高光圆萌眼 + 开心笑口）
+    cat_face_open, cat_face_blink = build_clean_cat_faces()
     rabbit_wade, rw_cx, rw_cy = make_wading_doll(
         os.path.join(ATLAS_UI_DIR, 'menu-rabbit-normal.png'), (255, 253, 249, 255), 0.37, 0.79
     )
@@ -509,10 +679,9 @@ def main():
     bear_wade_blink, bwb_cx, bwb_cy = make_wading_doll(
         os.path.join(ATLAS_UI_DIR, 'menu-bear-blink.png'), (252, 186, 198, 255), 0.39, 0.77
     )
-    cat_wade, cw_cx, cw_cy = make_wading_doll(
-        os.path.join(ATLAS_UI_DIR, 'menu-cat-happy.png'), (252, 180, 96, 255), 0.38, 0.78
-    )
-    cat_lift, cl_cx, cl_cy = make_lifted_cat(os.path.join(ATLAS_UI_DIR, 'menu-cat-happy.png'))
+    cat_wade, cw_cx, cw_cy = make_wading_doll(cat_face_open, (252, 180, 96, 255), 0.38, 0.78)
+    cat_wade_blink, cwb_cx, cwb_cy = make_wading_doll(cat_face_blink, (252, 180, 96, 255), 0.38, 0.78)
+    cat_lift, cl_cx, cl_cy = make_lifted_cat(cat_face_open)
 
     def center_spec(img):
         return img, img.width / 2.0, img.height / 2.0
@@ -535,6 +704,7 @@ def main():
         ('ui/home-bear-wade', 'atlas/ui/home-bear-wade.png', bear_wade, bw_cx, bw_cy),
         ('ui/home-bear-wade-blink', 'atlas/ui/home-bear-wade-blink.png', bear_wade_blink, bwb_cx, bwb_cy),
         ('ui/home-cat-wade', 'atlas/ui/home-cat-wade.png', cat_wade, cw_cx, cw_cy),
+        ('ui/home-cat-wade-blink', 'atlas/ui/home-cat-wade-blink.png', cat_wade_blink, cwb_cx, cwb_cy),
         ('ui/home-cat-lift', 'atlas/ui/home-cat-lift.png', cat_lift, cl_cx, cl_cy),
     ]
 

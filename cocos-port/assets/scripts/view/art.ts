@@ -57,7 +57,7 @@ export class Art implements ArtSource {
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
   'ui/home-logo': { file: 'home-logo', w: 653, h: 256, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
   'ui/home-rail': { file: 'home-rail', w: 672, h: 77, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-cloud': { file: 'home-cloud', w: 294, h: 202, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-cloud': { file: 'home-cloud', w: 294, h: 198, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
   'ui/home-arm-left': { file: 'home-arm-left', w: 145, h: 220, anchorX: 0.7769, anchorY: 0.9341, left: 0, top: 0 },
   'ui/home-arm-right': { file: 'home-arm-right', w: 145, h: 219, anchorX: 0.2163, anchorY: 0.9335, left: 0, top: 0 },
   'ui/home-pond': { file: 'home-pond', w: 778, h: 436, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },

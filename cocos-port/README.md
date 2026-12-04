@@ -136,6 +136,15 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 4. 在微信开发者工具导入处理后的构建目录，选择同一云环境，在 `cloudfunctions/gameAccount` 上执行「上传并部署：云端安装依赖」。仅在获准后部署云函数或上传小游戏；准备脚本不会发送任何内容。
 5. 用两部手机的同一微信账号验证本机旧存档迁移、另一部手机恢复及断网重连；用两个好友账号和一个非好友账号验证好友榜与全服榜。对照同设备改动前后记录复杂关卡和打开好友榜时的 FPS、帧耗时、Draw Call、堆内存，以及开发者工具里的主包体积。主包须小于 4 MB，堆内存预算 18.2 MB；Node 测试不能替代真机测试。
 
+### 无头命令行构建与 `miniprogram-ci` 上传
+
+- **上传私钥环境变量**：`WECHAT_MINIGAME_KEY_PATH`（指向仓库外固定路径 `C:\Users\WHR\.wechat\private.wxf13e2c075af69d2e.key`；严禁将 `.key` 放入仓库，也严禁读取/输出密钥内容，仅以文件路径传参）。
+- **完整构建流程**：清除 `ELECTRON_RUN_AS_NODE` 后使用 `CocosCreator.exe --project <repo>/cocos-port --build "configPath=<repo>/cocos-port/wechatgame-build.json"` 构建（退出码 `36` 为成功），再执行 `node tools/prepare-wechat-cloud.js` 并校验主包 `< 4 MB`。
+- **命令行上传（须先获用户明确指令）**：
+  ```powershell
+  npx --yes miniprogram-ci upload --appid wxf13e2c075af69d2e --pp cocos-port/build/wechatgame --pkp "$env:WECHAT_MINIGAME_KEY_PATH" --project-type miniGame --uv 1.1.1 --ud "版本说明" -r 1 --use-project-config true
+  ```
+
 ## 后续：上架小游戏
 
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包

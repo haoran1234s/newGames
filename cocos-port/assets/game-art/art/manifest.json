@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 473,
+  "count": 474,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -4625,11 +4625,11 @@
     "ui/home-cloud": {
       "file": "atlas/ui/home-cloud.png",
       "w": 294,
-      "h": 202,
+      "h": 198,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": -49.0,
-      "top": -33.667
+      "top": -33.0
     },
     "ui/home-arm-left": {
       "file": "atlas/ui/home-arm-left.png",
@@ -4756,6 +4756,15 @@
       "anchorY": 0.4654,
       "left": -61.0,
       "top": -62.727
+    },
+    "ui/home-cat-wade-blink": {
+      "file": "atlas/ui/home-cat-wade-blink.png",
+      "w": 424,
+      "h": 333,
+      "anchorX": 0.5,
+      "anchorY": 0.4715,
+      "left": -70.667,
+      "top": -58.667
     }
   }
 }
