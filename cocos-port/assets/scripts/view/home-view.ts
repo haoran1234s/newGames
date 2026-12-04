@@ -15,7 +15,7 @@ const LOAD_CLOUD_MINT = '#BFE6DF70';
 const LOAD_CLOUD_LAVENDER = '#CDBCF266';
 const LOAD_PAW_INK = '#F3D9A877';
 const SMALL_TEXT: TextOpts = { size: 14, weight: 800, color: PAL.ink };
-const PERCENT: TextOpts = { size: 19, weight: 800, color: PAL.ink };
+const PERCENT: TextOpts = { size: 21, weight: 800, color: PAL.ink };
 const CTA: TextOpts = { size: 23, weight: 900, color: PAL.paper, outline: PAL.scoreInk };
 const LOAD_CTA: TextOpts = { size: 16, weight: 800, color: PAL.ink };
 const PILL: TextOpts = { size: 13, weight: 800, color: PAL.ink };
@@ -25,11 +25,11 @@ const BEAR = 'ui/menu-bear-normal';
 const LEFT = 'claw/arm-left';
 const RIGHT = 'claw/arm-right';
 const HOME_CAT = 0.94;
-const LOAD_CAT = 0.86;
+const LOAD_CAT = 0.94;
 const NEIGHBOR = 1.08;
-const SMALL_NEIGHBOR = 0.8;
+const SMALL_NEIGHBOR = 0.96;
 const PERCENT_TEXT = Array.from({ length: 101 }, (_, i) => `${i}%`);
-const LOAD_BAR = { x: 72, y: 479, w: DESIGN_W - 144, h: 23 };
+const LOAD_BAR = { x: 63, y: 479, w: DESIGN_W - 126, h: 28 };
 export const HOME_START = { x: 67, y: 501, w: DESIGN_W - 134, h: 67, label: '开始游戏' };
 export const HOME_HANDOFF_TIME = 0.5;
 export const HOME_START_TIME = 0.35;
@@ -110,7 +110,7 @@ export class HomeView {
       ctx.drawStaticGraphics('loading-accents', this.loadingAccents);
       ctx.restore();
     }
-    this.title(lerp(105, 121, p), lerp(0.64, 1, p));
+    this.title(lerp(105, 121, p), lerp(0.74, 1, p));
     this.machine(p, 0);
     const lift = Math.sin(p * Math.PI) * 36;
     const settle = smooth(clamp01(completion / 0.23));
@@ -183,8 +183,8 @@ export class HomeView {
     this.cloud(DESIGN_W, 192, LOAD_CLOUD_LAVENDER);
     this.cloud(0, 638, LOAD_CLOUD_MINT);
     this.cloud(DESIGN_W, 642, LOAD_CLOUD_LAVENDER);
-    this.round(69, 89, 7, 27, 4, LOAD_CLOUD_MINT);
-    this.round(299, 89, 7, 27, 4, LOAD_CLOUD_LAVENDER);
+    this.round(54, 89, 7, 27, 4, LOAD_CLOUD_MINT);
+    this.round(314, 89, 7, 27, 4, LOAD_CLOUD_LAVENDER);
     this.pawPads(90, 164, LOAD_PAW_INK);
     this.pawPads(299, 154, LOAD_PAW_INK);
     this.pawPads(62, 267, LOAD_PAW_INK);
@@ -439,7 +439,7 @@ export class HomeView {
   };
 
   private paw(x: number, y: number): void {
-    this.ctx.beginPath(); this.ctx.arc(x, y, 11, 0, Math.PI * 2);
+    this.ctx.beginPath(); this.ctx.arc(x, y, 13, 0, Math.PI * 2);
     this.paint(PAL.paper, PAL.line, 1.5);
     this.pawPads(x, y, PAL.line);
   }
