@@ -2,7 +2,7 @@
  * 游戏主组件：加载素材 → 驱动玩法核心与表现层 → 处理点击
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
-import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Label, Node, view } from 'cc';
+import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, Node, view } from 'cc';
 import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
 import type { KVStorage, SceneName } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId } from '../core/ranking';
@@ -10,7 +10,7 @@ import type { FriendBoardHost } from '../core/ranking';
 import { CloudSave } from '../core/cloud-save';
 import { WeChatCloudService } from '../core/wechat-cloud';
 import { WeChatFriendBoard } from './wechat-friend-board';
-import { Art } from './art';
+import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
@@ -19,7 +19,8 @@ import {
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
-import { DESIGN_W, DESIGN_H, FONT_FAMILY, hex, PAL } from './theme';
+import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
+import { HomeLoadingState, HomeView } from './home-view';
 import { ShareCards } from './share-card';
 import type { ShareCard } from './share-card';
 
@@ -53,6 +54,33 @@ interface BootUI {
   fail?: (detail?: string, title?: string) => void;
 }
 
+class LoadingScreen {
+  readonly state = new HomeLoadingState();
+  private readonly art = new StartupArt();
+  private readonly ctx: Ctx2D;
+  private readonly artwork: HomeView;
+
+  constructor(private readonly node: Node) {
+    this.ctx = new Ctx2D(node, this.art, DESIGN_W, DESIGN_H, FONT_FAMILY);
+    this.artwork = new HomeView(this.ctx);
+    this.art.load();
+    this.draw(null);
+  }
+
+  draw(renderer: Renderer | null): void {
+    this.ctx.begin();
+    if (renderer) renderer.drawHomeHandoff(this.state, this.artwork);
+    else this.artwork.drawLoading(this.state, 1, 0);
+    this.ctx.end();
+  }
+
+  destroy(): void {
+    this.node.active = false;
+    this.node.destroy();
+    this.art.release();
+  }
+}
+
 @ccclass('GameView')
 export class GameView extends Component {
   private game: ClawGame | null = null;
@@ -69,21 +97,23 @@ export class GameView extends Component {
   private lastSyncedWinDelta: ClawGame['lastWinDelta'] = null;
   private lastSceneForLayout: SceneName = 'menu';
   private lastUnlockForLayout = 1;
+  private loading: LoadingScreen | null = null;
 
   async start(): Promise<void> {
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
-    const loading = !bootUI && sys.platform === sys.Platform.WECHAT_GAME ? this.showLoading() : null;
     try {
+      if (!bootUI && sys.platform === sys.Platform.WECHAT_GAME) this.showLoading();
       bootUI?.progress?.(70, '正在加载游戏素材…');
       const art = new Art();
       await art.load(p => {
         bootUI?.progress?.(70 + p * 28, `正在加载游戏素材 ${Math.round(p * 100)}%`);
+        this.loading?.state.progress(p * 0.92);
       });
+      if (!this.isValid) return;
       const isWeChat = sys.platform === sys.Platform.WECHAT_GAME;
       const bundle = assetManager.getBundle('game-art');
       if (bundle && isWeChat) {
         bootUI?.progress?.(98, '正在加载音效…');
-        if (loading) loading.string = '正在加载音效…';
         this.audio = new WeChatPlayback(this.node, bundle);
         await this.audio.prepare();
       } else if (bundle) {
@@ -140,10 +170,7 @@ export class GameView extends Component {
       ccGame.on(Game.EVENT_SHOW, this.onShow, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
-      if (loading) {
-        loading.node.active = false;
-        loading.node.destroy();
-      }
+      this.loading?.state.finish();
       bootUI?.done?.();
       if (this.cloudSave) {
         this.cloudSave.start();
@@ -155,23 +182,23 @@ export class GameView extends Component {
       console.error('游戏启动失败:', err);
       const detail = err instanceof Error ? err.message : String(err);
       bootUI?.fail?.(detail, '游戏素材加载失败，请点击重试');
-      if (loading) loading.string = '游戏素材加载失败，请重新打开游戏';
+      if (this.loading) {
+        this.loading.state.fail();
+        this.loading.draw(null);
+      }
     }
   }
 
-  private showLoading(): Label {
+  private showLoading(): void {
     const node = new Node('Loading');
     node.layer = this.node.layer;
     this.node.addChild(node);
-    const label = node.addComponent(Label);
-    label.string = '正在加载游戏素材…';
-    label.fontSize = 18;
-    label.lineHeight = 24;
-    label.color = hex(PAL.ink);
-    return label;
+    this.loading = new LoadingScreen(node);
   }
 
   onDestroy(): void {
+    this.loading?.destroy();
+    this.loading = null;
     this.cloudSave?.dispose();
     this.renderer?.rank.clearFriendHost();
     this.shareCards.dispose();
@@ -223,6 +250,7 @@ export class GameView extends Component {
     const wx = (globalThis as { wx?: { getMenuButtonBoundingClientRect?: () => { bottom: number } } }).wx;
     const menuBottom = wx?.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
     const capsuleBottom = menuBottom > 0 && menuBottom < frameHeight ? screenTop + menuBottom / scale : screenTop;
+    this.renderer.setHomeMuteTop(capsuleBottom);
     if (this.mapDrag) {
       this.mapDrag = null;
       this.renderer.endMapDrag();
@@ -284,12 +312,23 @@ export class GameView extends Component {
   }
 
   update(dt: number): void {
+    const raw = Math.min(dt, 0.05);
+    if (this.loading) {
+      if (this.loading.state.tick(raw)) {
+        this.loading.destroy();
+        this.loading = null;
+        this.renderer?.render();
+      } else if (!this.loading.state.failed) {
+        this.loading.draw(this.renderer);
+      }
+      return;
+    }
     const { game, renderer } = this;
     if (!game || !renderer) return;
-    const raw = Math.min(dt, 0.05);
     const logicDt = game.hitStop > 0 ? raw * 0.08 : raw;
     game.hitStop = Math.max(0, game.hitStop - raw);
     game.update(logicDt);
+    renderer.advanceHome(raw);
     if (game.scene === 'win' && game.lastWinDelta && game.lastWinDelta !== this.lastSyncedWinDelta) {
       this.lastSyncedWinDelta = game.lastWinDelta;
       this.syncWinRanking(game.lastWinDelta);
@@ -302,7 +341,7 @@ export class GameView extends Component {
     this.lastSceneForLayout = game.scene;
     renderer.update(raw, logicDt);
     renderer.renderIfNeeded();
-    const frameRate = renderer.isIdle ? 30 : 60;
+    const frameRate = renderer.isIdle || game.scene === 'menu' ? 30 : 60;
     if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
   }
 
@@ -424,7 +463,7 @@ export class GameView extends Component {
   /** 点击：UI 坐标（左下原点）→ 原型坐标（左上原点），优先拦截右上角静音章，再分发场景交互 */
   private onTouch(e: EventTouch): void {
     const { game, renderer } = this;
-    if (!game || !renderer) return;
+    if (this.loading || !game || !renderer) return;
     renderer.invalidate();
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
@@ -442,7 +481,7 @@ export class GameView extends Component {
     };
     switch (game.scene) {
       case 'menu':
-        if (hitBtn('start', BTN.start)) game.goLevels();
+        if (hitBtn('start', BTN.start) && !renderer.beginHomeStart()) game.goLevels();
         break;
       case 'levels': {
         const { mapControls } = renderer;

@@ -32,6 +32,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export const Layers = { Enum: { UI_2D: 0 } };
   export const Mask = { Type: { GRAPHICS_RECT: 0 } };
   export const assetManager = { getBundle: () => null, loadBundle: () => {} };
+  export const resources = {};
   export const input = { on() {}, off() {} };
   export const Input = { EventType: { TOUCH_START: 'ts', TOUCH_MOVE: 'tm', TOUCH_END: 'te', TOUCH_CANCEL: 'tc' } };
   export class EventTouch {}
@@ -67,12 +68,14 @@ const [
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_START_TIME },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
   import('../assets/scripts/view/rank-view.ts'),
   import('../assets/scripts/view/game-view.ts'),
   import('../assets/scripts/view/share-card.ts'),
+  import('../assets/scripts/view/home-view.ts'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -95,6 +98,7 @@ function makeRenderer(
     text: (label: string) => labels.push(label),
     sprite: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
+    drawStaticGraphics: (_key: string) => {},
     setLineDash: (d: number[]) => dashes.push([...d]),
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
@@ -282,6 +286,117 @@ test('main menu shows the current game name', () => {
   const { renderer, labels } = makeRenderer();
   renderer.render();
   assert.ok(labels.includes('团子抓抓乐'));
+});
+
+test('home uses both claw arms, places mute below the capsule and opens the same level map after its visual cue', () => {
+  const { game, renderer, labels, sprites } = makeRenderer();
+  renderer.setHomeMuteTop(48);
+  assert.equal(renderer.muteRect?.y, 56);
+  renderer.render();
+  assert.ok(labels.includes('开始游戏'));
+  assert.ok(sprites.includes('claw/arm-left'));
+  assert.ok(sprites.includes('claw/arm-right'));
+  assert.equal(renderer.beginHomeStart(), true);
+  renderer.advanceHome(HOME_START_TIME * 0.75);
+  assert.equal(game.scene, 'menu');
+  assert.equal(renderer.beginHomeStart(), true);
+  renderer.advanceHome(HOME_START_TIME * 0.25 + 0.001);
+  assert.equal(game.scene, 'levels');
+});
+
+test('home uses distinct cached mute graphics and moves its badge without redrawing its path', t => {
+  const { ctx, renderer } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  renderer.render();
+  renderer.setHomeMuteTop(48);
+  renderer.render();
+  renderer.sfx.toggleMute();
+  renderer.render();
+  const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
+  assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
+  assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 32);
+});
+
+test('loading draws from zero, advances monotonically, and hands off only once at 100%', () => {
+  const { ctx, labels, sprites } = makeRenderer();
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('0%'));
+  assert.ok(sprites.includes('claw/arm-right'));
+  loading.progress(0.6);
+  assert.equal(loading.tick(1), false);
+  loading.progress(0.2);
+  assert.equal(loading.displayed, 0.6);
+  loading.finish();
+  assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
+  assert.equal(loading.handoff, -1);
+  assert.ok(loading.displayed < 1);
+  assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('100%'));
+  assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), false);
+  loading.finish();
+  assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), true);
+});
+
+test('failed loading does not complete or show active progress', () => {
+  const { ctx, labels } = makeRenderer();
+  const loading = new HomeLoadingState();
+  loading.fail();
+  loading.progress(0.7);
+  loading.finish();
+  assert.equal(loading.tick(2), false);
+  assert.equal(loading.target, 0);
+  assert.equal(loading.release, -1);
+  assert.equal(loading.handoff, -1);
+  new HomeView(ctx).drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('游戏素材加载失败，请重新打开游戏'));
+  assert.ok(!labels.some(label => label.endsWith('%')));
+});
+
+test('loading keeps the CTA background when easing finishes before the handoff', t => {
+  const { ctx, labels } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  loading.finish();
+  loading.tick(HOME_RELEASE_TIME);
+  for (let frame = 0; frame < 30; frame++) assert.equal(loading.tick(1 / 60), false);
+  assert.ok(loading.handoff < 1);
+
+  artwork.drawLoading(loading, 12, 8);
+  assert.ok(labels.includes('继续闯关'));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-cta'));
+  assert.equal(loading.tick(1 / 60), true);
+});
+
+test('loading celebrates completion with the full trio before revealing the home machine', t => {
+  const { ctx, labels, sprites } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
+  loading.finish();
+  loading.tick(HOME_RELEASE_TIME);
+  sprites.length = 0;
+  loading.tick(HOME_HANDOFF_TIME * 0.2);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('100%'));
+  assert.ok(sprites.includes('ui/menu-rabbit-normal'));
+  assert.ok(sprites.includes('ui/menu-cat-happy'));
+  assert.ok(sprites.includes('ui/menu-bear-normal'));
+  assert.ok(!sprites.some(name => name.startsWith('claw/')));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-ready-pill'));
+  assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
+  labels.length = 0;
+  loading.tick(HOME_HANDOFF_TIME * 0.3);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
+  assert.ok(labels.includes('开始游戏'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {

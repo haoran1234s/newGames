@@ -33,6 +33,7 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     export class JsonAsset {}
     export class SpriteFrame {}
     export const calls = [];
+    export const resources = {};
     export const assetManager = {
       loadBundle(name, callback) {
         calls.push(name);
