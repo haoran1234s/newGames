@@ -98,6 +98,7 @@ function makeRenderer(
     text: (label: string) => labels.push(label),
     sprite: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
+    drawStaticGraphics: (_key: string) => {},
     setLineDash: (d: number[]) => dashes.push([...d]),
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
@@ -334,6 +335,30 @@ test('failed loading does not complete or show active progress', () => {
   new HomeView(ctx).drawLoading(loading, 1, 0);
   assert.ok(labels.includes('游戏素材加载失败，请重新打开游戏'));
   assert.ok(!labels.some(label => label.endsWith('%')));
+});
+
+test('loading celebrates completion with the full trio before revealing the home machine', t => {
+  const { ctx, labels, sprites } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
+  loading.finish();
+  loading.tick(HOME_HANDOFF_TIME * 0.2);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(labels.includes('100%'));
+  assert.ok(sprites.includes('ui/menu-rabbit-normal'));
+  assert.ok(sprites.includes('ui/menu-cat-happy'));
+  assert.ok(sprites.includes('ui/menu-bear-normal'));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-ready-pill'));
+  assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
+  labels.length = 0;
+  loading.tick(HOME_HANDOFF_TIME * 0.3);
+  artwork.drawLoading(loading, 1, 0);
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
+  assert.ok(labels.includes('开始游戏'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
