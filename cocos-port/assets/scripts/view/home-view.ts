@@ -165,10 +165,14 @@ export class HomeView {
     if (p > 0) {
       const labelsAlpha = smooth(clamp01((p - 0.44) / 0.56));
       if (labelsAlpha > 0) this.menuLabels(level, stars, labelsAlpha);
-      ctx.save();
-      ctx.globalAlpha = p;
-      ctx.text(level > 1 ? '继续闯关' : HOME_START.label, CX, HOME_START.y + HOME_START.h / 2 + 1, CTA);
-      ctx.restore();
+      if (p === 1) {
+        this.cta(0, 1);
+      } else {
+        ctx.save();
+        ctx.globalAlpha = p;
+        ctx.text(level > 1 ? '继续闯关' : HOME_START.label, CX, HOME_START.y + HOME_START.h / 2 + 1, CTA);
+        ctx.restore();
+      }
     }
   }
 

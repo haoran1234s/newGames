@@ -356,6 +356,22 @@ test('failed loading does not complete or show active progress', () => {
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
+test('loading keeps the CTA background when easing finishes before the handoff', t => {
+  const { ctx, labels } = makeRenderer();
+  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
+  const loading = new HomeLoadingState();
+  const artwork = new HomeView(ctx);
+  loading.finish();
+  loading.tick(HOME_RELEASE_TIME);
+  for (let frame = 0; frame < 30; frame++) assert.equal(loading.tick(1 / 60), false);
+  assert.ok(loading.handoff < 1);
+
+  artwork.drawLoading(loading, 12, 8);
+  assert.ok(labels.includes('继续闯关'));
+  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-cta'));
+  assert.equal(loading.tick(1 / 60), true);
+});
+
 test('loading celebrates completion with the full trio before revealing the home machine', t => {
   const { ctx, labels, sprites } = makeRenderer();
   const geometry = t.mock.method(ctx, 'drawStaticGraphics');
