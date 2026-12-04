@@ -6,10 +6,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
 
 const functions = new URL('../cloudfunctions/gameAccount/index.js', import.meta.url);
+const functionPackage = new URL('../cloudfunctions/gameAccount/package.json', import.meta.url);
 const openData = new URL('../wechat/open-data-context/index.js', import.meta.url);
 const prepare = new URL('../tools/prepare-wechat-cloud.js', import.meta.url);
+
+test('微信云客户端初始化已配置的小游戏云环境', () => {
+  const root = globalThis as typeof globalThis & { wx?: object };
+  const previous = root.wx;
+  let env: string | undefined;
+  root.wx = { cloud: { init: (options: { env: string }) => { env = options.env; }, callFunction() {} } };
+  try {
+    assert.ok(WeChatCloudService.create());
+    assert.equal(env, 'cloud1-d4gxtkl4l255705fc');
+  } finally {
+    if (previous === undefined) delete root.wx;
+    else root.wx = previous;
+  }
+});
 
 test('云函数按可信微信账号隔离存档，阻止旧版本覆写，榜单匿名并返回并列及榜外名次', async () => {
   const docs = new Map<string, Record<string, any>>();
@@ -128,6 +144,7 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
     });
     assert.ok(readFileSync(join(project, 'open-data-context/index.js')).equals(readFileSync(openData)));
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/index.js')).equals(readFileSync(functions)));
+    assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/package.json')).equals(readFileSync(functionPackage)));
   } finally {
     rmSync(project, { recursive: true, force: true });
   }

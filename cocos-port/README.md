@@ -130,7 +130,7 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 
 ### 在微信开发者工具中配置
 
-1. 打开小游戏 `wxf13e2c075af69d2e` 的「云开发」，为这个小游戏开通或选择一个云环境。将环境 ID 填入 `assets/scripts/core/wechat-cloud.ts` 的 `CLOUD_ENV_ID`；留空时只使用本地存档和模拟排行榜。
+1. 打开小游戏 `wxf13e2c075af69d2e` 的「云开发」，选择已配置的环境 `cloud1-d4gxtkl4l255705fc`。如需切换环境，修改 `assets/scripts/core/wechat-cloud.ts` 中的 `CLOUD_ENV_ID`；留空时只使用本地存档和模拟排行榜。
 2. 在云数据库创建 `game_accounts`，将权限设为**仅管理员可读写**，创建 `score` 降序索引。由云函数通过微信上下文取当前玩家身份，不向客户端开放数据库权限。
 3. 用 Cocos Creator 3.8.8 构建 `wechatgame`，然后在 `cocos-port/` 执行 `node tools/prepare-wechat-cloud.js`（非默认目录可作为第一个参数传入）。该工具保留生成的 Cocos 分包配置并加入开放数据域、云函数根目录和云函数打包忽略规则。每次重新构建后都需要执行。
 4. 在微信开发者工具导入处理后的构建目录，选择同一云环境，在 `cloudfunctions/gameAccount` 上执行「上传并部署：云端安装依赖」。仅在获准后部署云函数或上传小游戏；准备脚本不会发送任何内容。

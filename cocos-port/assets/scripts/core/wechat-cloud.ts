@@ -1,7 +1,7 @@
 import type { RemoteSave, SaveSnapshot, SaveTransport } from './cloud-save';
 import type { GlobalBoard } from './ranking';
 
-const CLOUD_ENV_ID: string = '';
+const CLOUD_ENV_ID: string = 'cloud1-d4gxtkl4l255705fc';
 
 interface WeChatCloud {
   init(options: { env: string }): void;
