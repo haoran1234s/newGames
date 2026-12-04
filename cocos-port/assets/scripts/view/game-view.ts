@@ -20,7 +20,7 @@ import {
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
-import { HomeLoadingState, HomeView } from './home-view';
+import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS } from './home-view';
 import { ShareCards } from './share-card';
 import type { ShareCard } from './share-card';
 
@@ -55,15 +55,18 @@ interface BootUI {
 }
 
 class LoadingScreen {
-  readonly state = new HomeLoadingState();
+  readonly state: HomeLoadingState;
   private readonly art = new StartupArt();
   private readonly ctx: Ctx2D;
   private readonly artwork: HomeView;
 
-  constructor(private readonly node: Node) {
+  constructor(private readonly node: Node, initialProgress = 0) {
+    this.state = new HomeLoadingState(initialProgress);
     this.ctx = new Ctx2D(node, this.art, DESIGN_W, DESIGN_H, FONT_FAMILY);
     this.artwork = new HomeView(this.ctx);
-    this.art.load();
+    this.art.load(() => {
+      if (this.node.isValid) this.draw(null);
+    });
     this.draw(null);
   }
 
@@ -98,24 +101,52 @@ export class GameView extends Component {
   private lastSceneForLayout: SceneName = 'menu';
   private lastUnlockForLayout = 1;
   private loading: LoadingScreen | null = null;
+  private listenersBound = false;
+  private booting = false;
 
   async start(): Promise<void> {
+    this.bindInputListeners();
+    await this.bootGame();
+  }
+
+  private bindInputListeners(): void {
+    if (this.listenersBound) return;
+    this.listenersBound = true;
+    input.on(Input.EventType.TOUCH_START, this.onTouch, this);
+    input.on(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
+    input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
+    input.on(Input.EventType.TOUCH_CANCEL, this.onTouchCancel, this);
+    ccGame.on(Game.EVENT_HIDE, this.onHide, this);
+    ccGame.on(Game.EVENT_SHOW, this.onShow, this);
+  }
+
+  private async bootGame(): Promise<void> {
+    if (this.booting) return;
+    this.booting = true;
     const bootUI = (globalThis as { __bootUI?: BootUI }).__bootUI;
+    const isWeChat = sys.platform === sys.Platform.WECHAT_GAME;
     try {
-      if (!bootUI && sys.platform === sys.Platform.WECHAT_GAME) this.showLoading();
-      bootUI?.progress?.(70, '正在加载游戏素材…');
+      // 微信小游戏首屏 first-screen.js 推进至 30%，LoadingScreen 从 30% 无缝接力
+      if (!bootUI && isWeChat) {
+        if (this.loading) this.loading.state.reset(0.3);
+        else this.showLoading(0.3);
+      }
+      const startBase = this.loading ? 0.3 : 0;
+      const artSpan = isWeChat ? 0.56 : 0.68;
+      bootUI?.progress?.(68, '正在加载浅滩与团子素材…');
       const art = new Art();
       await art.load(p => {
-        bootUI?.progress?.(70 + p * 28, `正在加载游戏素材 ${Math.round(p * 100)}%`);
-        this.loading?.state.progress(p * 0.92);
+        bootUI?.progress?.(68 + p * 24, `正在装填软糯团子 ${Math.round(p * 100)}%`);
+        this.loading?.state.progress(startBase + p * artSpan);
       });
       if (!this.isValid) return;
-      const isWeChat = sys.platform === sys.Platform.WECHAT_GAME;
       const bundle = assetManager.getBundle('game-art');
       if (bundle && isWeChat) {
-        bootUI?.progress?.(98, '正在加载音效…');
+        bootUI?.progress?.(94, '正在准备音效…');
+        this.loading?.state.progress(0.92);
         this.audio = new WeChatPlayback(this.node, bundle);
         await this.audio.prepare();
+        this.loading?.state.progress(0.98);
       } else if (bundle) {
         // Web 端音效仍用 WebAudio 合成，只后台加载鼓励人声录音（不挡开局）
         this.audio = new WeChatPlayback(this.node, bundle);
@@ -159,15 +190,10 @@ export class GameView extends Component {
       this.lastSceneForLayout = game.scene;
       this.resizeMap();
       void this.submitFriendProgress(game, simFriends).then(() => renderer?.rank.refresh());
+      view.off('canvas-resize', this.resizeMap, this);
       view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
-      input.on(Input.EventType.TOUCH_START, this.onTouch, this);
-      input.on(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
-      input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
-      input.on(Input.EventType.TOUCH_CANCEL, this.onTouchCancel, this);
-      ccGame.on(Game.EVENT_HIDE, this.onHide, this);
-      ccGame.on(Game.EVENT_SHOW, this.onShow, this);
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
       this.loading?.state.finish();
@@ -186,14 +212,16 @@ export class GameView extends Component {
         this.loading.state.fail();
         this.loading.draw(null);
       }
+    } finally {
+      this.booting = false;
     }
   }
 
-  private showLoading(): void {
+  private showLoading(initialProgress = 0): void {
     const node = new Node('Loading');
     node.layer = this.node.layer;
     this.node.addChild(node);
-    this.loading = new LoadingScreen(node);
+    this.loading = new LoadingScreen(node, initialProgress);
   }
 
   onDestroy(): void {
@@ -462,11 +490,18 @@ export class GameView extends Component {
 
   /** 点击：UI 坐标（左下原点）→ 原型坐标（左上原点），优先拦截右上角静音章，再分发场景交互 */
   private onTouch(e: EventTouch): void {
-    const { game, renderer } = this;
-    if (this.loading || !game || !renderer) return;
-    renderer.invalidate();
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
+    // 启动加载失败态：响应「重新加载」按钮原地重新拉取资源
+    if (this.loading) {
+      if (this.loading.state.failed && hitRect(x, y, HOME_RETRY)) {
+        void this.bootGame();
+      }
+      return;
+    }
+    const { game, renderer } = this;
+    if (!game || !renderer) return;
+    renderer.invalidate();
     renderer.sfx.resume();
     const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {
@@ -480,9 +515,33 @@ export class GameView extends Component {
       return true;
     };
     switch (game.scene) {
-      case 'menu':
-        if (hitBtn('start', BTN.start) && !renderer.beginHomeStart()) game.goLevels();
+      case 'menu': {
+        if (hitBtn('start', BTN.start)) {
+          if (!renderer.beginHomeStart()) game.goLevels();
+          break;
+        }
+        const shortcut = HOME_SHORTCUTS.find(item => hitRect(x, y, item.rect));
+        if (shortcut) {
+          if (shortcut.key === 'garden') {
+            if (game.gardenOpen) {
+              hitBtn('home_garden', shortcut.rect);
+              game.goGarden();
+            } else {
+              const r = shortcut.rect;
+              renderer.pressBtn('home_garden', r.x + r.w / 2, r.y + r.h / 2, true);
+              renderer.sfx.play('gardenNo');
+              renderer.onEvent({ type: 'toast', text: '通过第 1 关后开放团子乐园' });
+            }
+          } else if (shortcut.key === 'sign') {
+            hitBtn('home_sign', shortcut.rect);
+            game.goSign();
+          } else if (shortcut.key === 'rank') {
+            hitBtn('home_rank', shortcut.rect);
+            game.goRank('friends');
+          }
+        }
         break;
+      }
       case 'levels': {
         const { mapControls } = renderer;
         // 右上角乐园小屋（盖在地图上方，优先于拖动地图）
@@ -569,7 +628,7 @@ export class GameView extends Component {
         break;
       case 'sign':
         if (game.canSign && hitBtn('signClaim', BTN.signClaim, true)) game.claimSign();
-        else if (hitBtn('signClose', BTN.signClose)) game.goLevels();
+        else if (hitBtn('signClose', BTN.signClose)) game.leaveHubSubscene();
         break;
       case 'piggy':
         if (hitBtn('piggyOpen', BTN.piggyOpen, true)) game.openPiggy();

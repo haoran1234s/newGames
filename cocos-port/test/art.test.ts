@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +13,12 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
     'pond/sticker-star', 'pond/sticker-carnival',
     'pond/tint-creek', 'pond/tint-lotus', 'pond/tint-ice', 'pond/tint-vortex',
     'pond/tint-night', 'pond/tint-pier', 'pond/tint-tide', 'pond/tint-star', 'pond/tint-carnival',
+    'ui/home-logo', 'ui/home-rail', 'ui/home-cloud', 'ui/home-arm-left', 'ui/home-arm-right',
+    'ui/home-pond', 'ui/home-pond-front', 'ui/home-drop-paw',
+    'ui/home-icon-garden', 'ui/home-icon-sign', 'ui/home-icon-rank',
+    'ui/home-rabbit-wade', 'ui/home-rabbit-wade-blink',
+    'ui/home-bear-wade', 'ui/home-bear-wade-blink',
+    'ui/home-cat-wade', 'ui/home-cat-lift',
   ];
   for (const name of required) {
     const entry = manifest.sprites[name];
@@ -25,6 +31,18 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
     assert.equal(meta.importer, 'image');
     assert.equal(meta.userData?.type, 'sprite-frame');
   }
+
+  const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
+  const startupPngs = readdirSync(startupDir).filter(name => name.endsWith('.png'));
+  assert.equal(startupPngs.length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
+  let totalStartupBytes = 0;
+  for (const png of startupPngs) {
+    const pngUrl = new URL(png, startupDir);
+    const metaUrl = new URL(`${png}.meta`, startupDir);
+    assert.ok(existsSync(metaUrl), `缺少启动精灵 meta 文件: ${png}.meta`);
+    totalStartupBytes += statSync(pngUrl).size;
+  }
+  assert.ok(totalStartupBytes < 220 * 1024, `启动精灵总大小须小于 220KB，当前 ${(totalStartupBytes / 1024).toFixed(1)}KB`);
 });
 
 test('art opens the game-art bundle before loading every manifest sprite', async () => {

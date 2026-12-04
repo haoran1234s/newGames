@@ -24,7 +24,7 @@ import type { GardenKit } from './garden-view';
 import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
 import { HomeView, HOME_START, HOME_START_TIME } from './home-view';
-import type { HomeLoadingState } from './home-view';
+import type { HomeLoadingState, HomeMenuBadges } from './home-view';
 import {
   CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
   visibleChaptersForUnlock, mapHeightForChapters, createMapLayout, placeMapMascot,
@@ -653,10 +653,10 @@ export class Renderer implements GardenKit, RankKit {
     this.game.startDaily();
   }
 
-  /** RankKit: 关闭排行榜并返回选关页 */
+  /** RankKit: 关闭排行榜并原路返回进入前的大厅（首页或选关页） */
   leaveRank(): void {
     this.rank.clearFriendHost();
-    this.game.goLevels();
+    this.game.leaveHubSubscene();
   }
 
   private get canRetainFrame(): boolean {
@@ -770,12 +770,16 @@ export class Renderer implements GardenKit, RankKit {
     this.syncMapHeight();
     return chapterAtY(this.mapScroll + this.mapLayout.centerY, this.trackedMapH, this.visibleChapters());
   }
+  private get hasMenuBackdrop(): boolean {
+    const s = this.game.scene;
+    return s === 'menu' || (s === 'sign' && this.game.hubReturnScene === 'menu');
+  }
   private get hasMapBackdrop(): boolean {
     const s = this.game.scene;
-    return s === 'levels' || s === 'sign' || s === 'prep' || s === 'piggy';
+    return s === 'levels' || s === 'prep' || s === 'piggy' || (s === 'sign' && this.game.hubReturnScene !== 'menu');
   }
   get muteRect(): Rect | null {
-    if (this.game.scene === 'menu') return this.homeMute;
+    if (this.hasMenuBackdrop) return this.homeMute;
     return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
   }
   setHomeMuteTop(capsuleBottom: number): void {
@@ -1647,8 +1651,20 @@ export class Renderer implements GardenKit, RankKit {
     return total;
   }
 
+  private homeBadges(): HomeMenuBadges {
+    const { game } = this;
+    return {
+      gardenOpen: game.gardenOpen,
+      gardenDot: game.gardenOpen && (game.gardenCoins > 0 || game.garden.fresh > 0),
+      signDot: game.canSign,
+      rankDot: this.rank.hasRedDot,
+      startScale: this.btnScale('start'),
+      shortcutScale: key => this.btnScale(`home_${key}`),
+    };
+  }
+
   drawHomeHandoff(loading: HomeLoadingState, startup: HomeView): void {
-    startup.drawLoading(loading, this.game.unlock, this.totalHomeStars());
+    startup.drawLoading(loading, this.game.unlock, this.totalHomeStars(), this.homeBadges());
   }
 
   stopRecurringSfx(): void {
@@ -1770,7 +1786,7 @@ export class Renderer implements GardenKit, RankKit {
     const shake = game.shake * (REDUCED ? 0.3 : 1);
     if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
     ctx.spriteAt('bg/paper');
-    if (game.scene === 'menu') this.drawMenu();
+    if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
     else if (game.scene === 'shop') this.drawShop();
@@ -2021,7 +2037,7 @@ export class Renderer implements GardenKit, RankKit {
     if (!r) return;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const s = this.btnScale('mute');
-    if (this.game.scene === 'menu' && s === 1) {
+    if (this.hasMenuBackdrop && s === 1) {
       this.ctx.drawStaticGraphics(this.sfx.muted ? 'home-mute-off' : 'home-mute-on', this.homeMuteGeometry,
         cx - CONFIG.W / 2, cy - CONFIG.H / 2);
       return;
@@ -4236,7 +4252,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawMenu(): void {
-    this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT);
+    this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */

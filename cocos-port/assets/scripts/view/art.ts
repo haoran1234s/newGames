@@ -55,11 +55,18 @@ export class Art implements ArtSource {
 }
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
-  'claw/arm-left': { file: 'arm-left', w: 76, h: 133, anchorX: 0.37, anchorY: 0.808, left: 0, top: 0 },
-  'claw/arm-right': { file: 'arm-right', w: 76, h: 133, anchorX: 0.63, anchorY: 0.808, left: 0, top: 0 },
-  'ui/menu-cat-happy': { file: 'menu-cat-happy', w: 362, h: 348, anchorX: 0.4992, anchorY: 0.4652, left: 0, top: 0 },
-  'ui/menu-rabbit-normal': { file: 'menu-rabbit-normal', w: 212, h: 234, anchorX: 0.4915, anchorY: 0.3872, left: 0, top: 0 },
-  'ui/menu-bear-normal': { file: 'menu-bear-normal', w: 203, h: 186, anchorX: 0.4912, anchorY: 0.4892, left: 0, top: 0 },
+  'ui/home-logo': { file: 'home-logo', w: 653, h: 256, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-rail': { file: 'home-rail', w: 672, h: 77, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-cloud': { file: 'home-cloud', w: 294, h: 202, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-arm-left': { file: 'home-arm-left', w: 145, h: 220, anchorX: 0.7769, anchorY: 0.9341, left: 0, top: 0 },
+  'ui/home-arm-right': { file: 'home-arm-right', w: 145, h: 219, anchorX: 0.2163, anchorY: 0.9335, left: 0, top: 0 },
+  'ui/home-pond': { file: 'home-pond', w: 778, h: 436, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-pond-front': { file: 'home-pond-front', w: 778, h: 241, anchorX: 0.5, anchorY: 0.9046, left: 0, top: 0 },
+  'ui/home-drop-paw': { file: 'home-drop-paw', w: 125, h: 147, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
+  'ui/home-rabbit-wade': { file: 'home-rabbit-wade', w: 250, h: 228, anchorX: 0.5, anchorY: 0.4781, left: 0, top: 0 },
+  'ui/home-bear-wade': { file: 'home-bear-wade', w: 239, h: 178, anchorX: 0.5, anchorY: 0.4663, left: 0, top: 0 },
+  'ui/home-cat-wade': { file: 'home-cat-wade', w: 424, h: 333, anchorX: 0.5, anchorY: 0.4715, left: 0, top: 0 },
+  'ui/home-cat-lift': { file: 'home-cat-lift', w: 366, h: 352, anchorX: 0.5, anchorY: 0.4654, left: 0, top: 0 },
 };
 
 export class StartupArt implements ArtSource {
@@ -67,7 +74,7 @@ export class StartupArt implements ArtSource {
   private readonly frames = new Map<string, SpriteFrame>();
   private active = true;
 
-  load(): void {
+  load(onUpdate?: () => void): void {
     for (const name in STARTUP_SPRITES) {
       const path = `home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`;
       resources.load(path, SpriteFrame, (err, frame) => {
@@ -77,6 +84,7 @@ export class StartupArt implements ArtSource {
           return;
         }
         this.frames.set(name, frame);
+        onUpdate?.();
       });
     }
   }

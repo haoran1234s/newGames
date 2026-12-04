@@ -2301,8 +2301,9 @@ export class ClawGame {
     return out;
   }
 
-  /** 进入乐园：结算离线产出；第一次进来送见面礼 */
+  /** 进入乐园：结算离线产出；第一次进来送见面礼（记录来源页以便原路返回） */
   goGarden(): void {
+    if (this.scene === 'menu' || this.scene === 'levels') this.hubReturnScene = this.scene;
     const rec = this.settled(this.garden);
     const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (): GardenDoll => ({ id: GARDEN.gift.id, tier: 1 }));
     const catchable = this.campaignDolls();
@@ -2652,6 +2653,13 @@ export class ClawGame {
     this.shopAdUsed = this.storage.getItem('tt_shop_ad_day') === this.todayFn();
     this.setScene('shop');
   }
+  /** 大厅子页（乐园 / 签到 / 排行榜）是从首页还是选关大厅打开的，返回时原路回到入口页 */
+  hubReturnScene: 'menu' | 'levels' = 'levels';
+  /** 离开大厅子页并回到进入前的大厅（首页或选关页） */
+  leaveHubSubscene(): void {
+    if (this.hubReturnScene === 'menu') this.goMenu();
+    else this.goLevels();
+  }
   /** 图鉴是从哪里打开的（返回时回到那里） */
   codexFrom: 'levels' | 'garden' = 'levels';
   /** 进入团子图鉴（从乐园进来的，返回时回乐园） */
@@ -2664,14 +2672,18 @@ export class ClawGame {
     if (this.codexFrom === 'garden') this.setScene('garden');
     else this.goLevels();
   }
-  /** 打开每日签到（盖在选关页上的卡片） */
-  goSign(): void { this.setScene('sign'); }
+  /** 打开每日签到（从首页或选关页打开，盖在当前背景上） */
+  goSign(): void {
+    if (this.scene === 'menu' || this.scene === 'levels') this.hubReturnScene = this.scene;
+    this.setScene('sign');
+  }
   /** 打开手账贴纸册 */
   goStickers(): void { this.setScene('stickers'); }
   /** 打开存钱罐（盖在选关页上的卡片） */
   goPiggy(): void { this.setScene('piggy'); }
   /** 打开排行榜（Tab 1 好友 / Tab 2 每日 / Tab 3 周赛） */
   goRank(tab: ClawGame['rankTab'] = 'friends'): void {
+    if (this.scene === 'menu' || this.scene === 'levels') this.hubReturnScene = this.scene;
     if (this.scene === 'play') this.abandonRun();
     this.rankTab = tab;
     this.setScene('rank');

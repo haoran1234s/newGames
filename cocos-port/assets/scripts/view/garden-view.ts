@@ -246,7 +246,7 @@ export class GardenView {
     };
     if (press('gardenBack', this.page === 'map' ? BACK : BACK_MAP)) {
       if (this.selected >= 0) this.selected = -1;
-      else if (this.page === 'map') game.goLevels();
+      else if (this.page === 'map') game.leaveHubSubscene();
       else this.page = 'map';
       return;
     }

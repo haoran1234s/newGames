@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 456,
+  "count": 473,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -4603,6 +4603,159 @@
       "left": -2.0,
       "top": -16.0,
       "refR": 16
+    },
+    "ui/home-logo": {
+      "file": "atlas/ui/home-logo.png",
+      "w": 653,
+      "h": 256,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -108.833,
+      "top": -42.667
+    },
+    "ui/home-rail": {
+      "file": "atlas/ui/home-rail.png",
+      "w": 672,
+      "h": 77,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -112.0,
+      "top": -12.833
+    },
+    "ui/home-cloud": {
+      "file": "atlas/ui/home-cloud.png",
+      "w": 294,
+      "h": 202,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -49.0,
+      "top": -33.667
+    },
+    "ui/home-arm-left": {
+      "file": "atlas/ui/home-arm-left.png",
+      "w": 145,
+      "h": 220,
+      "anchorX": 0.7769,
+      "anchorY": 0.9341,
+      "left": -37.551,
+      "top": -4.833
+    },
+    "ui/home-arm-right": {
+      "file": "atlas/ui/home-arm-right.png",
+      "w": 145,
+      "h": 219,
+      "anchorX": 0.2163,
+      "anchorY": 0.9335,
+      "left": -10.454,
+      "top": -4.857
+    },
+    "ui/home-pond": {
+      "file": "atlas/ui/home-pond.png",
+      "w": 778,
+      "h": 436,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -129.667,
+      "top": -72.667
+    },
+    "ui/home-pond-front": {
+      "file": "atlas/ui/home-pond-front.png",
+      "w": 778,
+      "h": 241,
+      "anchorX": 0.5,
+      "anchorY": 0.9046,
+      "left": -129.667,
+      "top": -7.667
+    },
+    "ui/home-drop-paw": {
+      "file": "atlas/ui/home-drop-paw.png",
+      "w": 125,
+      "h": 147,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.833,
+      "top": -24.5
+    },
+    "ui/home-icon-garden": {
+      "file": "atlas/ui/home-icon-garden.png",
+      "w": 171,
+      "h": 162,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -28.5,
+      "top": -27.0
+    },
+    "ui/home-icon-sign": {
+      "file": "atlas/ui/home-icon-sign.png",
+      "w": 136,
+      "h": 142,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -22.667,
+      "top": -23.667
+    },
+    "ui/home-icon-rank": {
+      "file": "atlas/ui/home-icon-rank.png",
+      "w": 154,
+      "h": 140,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -25.667,
+      "top": -23.333
+    },
+    "ui/home-rabbit-wade": {
+      "file": "atlas/ui/home-rabbit-wade.png",
+      "w": 250,
+      "h": 228,
+      "anchorX": 0.5,
+      "anchorY": 0.4781,
+      "left": -41.667,
+      "top": -39.667
+    },
+    "ui/home-rabbit-wade-blink": {
+      "file": "atlas/ui/home-rabbit-wade-blink.png",
+      "w": 250,
+      "h": 229,
+      "anchorX": 0.5,
+      "anchorY": 0.4782,
+      "left": -41.667,
+      "top": -39.833
+    },
+    "ui/home-bear-wade": {
+      "file": "atlas/ui/home-bear-wade.png",
+      "w": 239,
+      "h": 178,
+      "anchorX": 0.5,
+      "anchorY": 0.4663,
+      "left": -39.833,
+      "top": -31.667
+    },
+    "ui/home-bear-wade-blink": {
+      "file": "atlas/ui/home-bear-wade-blink.png",
+      "w": 239,
+      "h": 178,
+      "anchorX": 0.5,
+      "anchorY": 0.4663,
+      "left": -39.833,
+      "top": -31.667
+    },
+    "ui/home-cat-wade": {
+      "file": "atlas/ui/home-cat-wade.png",
+      "w": 424,
+      "h": 333,
+      "anchorX": 0.5,
+      "anchorY": 0.4715,
+      "left": -70.667,
+      "top": -58.667
+    },
+    "ui/home-cat-lift": {
+      "file": "atlas/ui/home-cat-lift.png",
+      "w": 366,
+      "h": 352,
+      "anchorX": 0.5,
+      "anchorY": 0.4654,
+      "left": -61.0,
+      "top": -62.727
     }
   }
 }

@@ -1,7 +1,8 @@
 'use strict';
 
-const WIDTH = 862;
-const HEIGHT = 1825;
+// 与 Cocos 设计分辨率 375x667 严格保持 2 倍同比例（750x1334），SHOW_ALL 视口切换零跳变
+const WIDTH = 750;
+const HEIGHT = 1334;
 const COVER = 'tuanzi-first-screen.jpg';
 let gl;
 let program;
@@ -32,6 +33,8 @@ function setup(modern) {
       gl_Position = vec4(point, 0.0, 1.0);
     }
   `);
+  // 填充 tuanzi-first-screen.jpg 中的内层白底进度槽（逻辑坐标 x:46..286, y:494..522 -> 2x 坐标 x:92..572, y:988..1044）
+  // 引擎启动阶段推进至 30%，随后无缝移交给 Cocos LoadingScreen(0.30) 继续推进至 100%
   const fragment = shader(gl.FRAGMENT_SHADER, prefix + `
     precision mediump float;
     ${modern ? 'in' : 'varying'} vec2 uv;
@@ -40,12 +43,15 @@ function setup(modern) {
     uniform float progress;
     void main() {
       vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, uv);
-      vec2 p = uv * vec2(862.0, 1825.0);
-      float start = 171.0;
-      float stop = start + 524.0 * progress;
-      float d = length(p - vec2(clamp(p.x, start, stop), 1390.0));
-      float amount = (1.0 - smoothstep(19.0, 20.0, d)) * step(0.001, progress);
-      ${modern ? 'pixel' : 'gl_FragColor'} = mix(art, vec4(1.0, 0.48, 0.54, 1.0), amount);
+      vec2 p = uv * vec2(750.0, 1334.0);
+      float barP = 0.04 + 0.26 * clamp(progress, 0.0, 1.0);
+      float start = 116.0;
+      float stop = start + 432.0 * barP;
+      float d = length(p - vec2(clamp(p.x, start, stop), 1016.0));
+      float mask = (1.0 - smoothstep(20.5, 22.0, d)) * step(0.001, progress);
+      float sheen = (1.0 - smoothstep(6.0, 10.0, abs(p.y - 1004.0))) * step(start - 10.0, p.x) * step(p.x, stop + 10.0);
+      vec3 fillCol = mix(vec3(1.0, 0.478, 0.541), vec3(1.0, 0.72, 0.76), sheen * 0.55);
+      ${modern ? 'pixel' : 'gl_FragColor'} = mix(art, vec4(fillCol, 1.0), mask);
     }
   `);
   if (!vertex || !fragment) {
@@ -103,7 +109,7 @@ function start(alpha, antialias, useWebgl2) {
   const modern = useWebgl2 === 'true' && surface.getContext('webgl2', options);
   window.WebGL2RenderingContext = Boolean(modern);
   gl = modern || surface.getContext('webgl', options);
-  progress = 0;
+  progress = 0.02;
   draw();
   if (!gl || !setup(Boolean(modern))) return Promise.resolve();
   return new Promise(resolve => {

@@ -5,30 +5,22 @@
 
   <title>团子抓抓乐</title>
 
-  <!--http://www.html5rocks.com/en/mobile/mobifying/-->
   <meta name="viewport"
         content="width=device-width,user-scalable=no,initial-scale=1,minimum-scale=1,maximum-scale=1,minimal-ui=true"/>
 
-  <!--https://developer.apple.com/library/safari/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html-->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="format-detection" content="telephone=no">
 
-  <!-- force webkit on 360 -->
   <meta name="renderer" content="webkit"/>
   <meta name="force-rendering" content="webkit"/>
-  <!-- force edge on IE -->
   <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1"/>
   <meta name="msapplication-tap-highlight" content="no">
 
-  <!-- force full screen on some browser -->
   <meta name="full-screen" content="yes"/>
   <meta name="x5-fullscreen" content="true"/>
   <meta name="360-fullscreen" content="true"/>
-
-  <!--fix fireball/issues/3568 -->
-  <!--<meta name="browsermode" content="application">-->
   <meta name="x5-page-mode" content="app">
 
   <link rel="stylesheet" type="text/css" href="<%= cssUrl %>"/>
@@ -36,71 +28,156 @@
   <style>
     html, body {
       height: 100%;
+      margin: 0;
       background-color: #FFF6E9;
     }
+    /* 方案 B · 治愈手账浅滩池塘首屏浮层：与微信首屏及 Cocos 首页共享同一视觉锚点 */
     #boot-overlay {
       position: fixed;
       inset: 0;
       z-index: 9999;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 24px;
-      background: #FFF6E9;
+      background-color: #FFF6E9;
+      background-image:
+        radial-gradient(#EFDCC1 1.1px, transparent 1.1px),
+        radial-gradient(#EFDCC1 1.1px, #FFF6E9 1.1px);
+      background-size: 34px 34px;
+      background-position: 0 0, 17px 17px;
       color: #5A3D31;
       font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
-      transition: opacity 0.25s ease;
+      transition: opacity 0.28s ease;
     }
     #boot-overlay.boot-hide {
       opacity: 0;
       pointer-events: none;
     }
-    .boot-card {
-      width: min(300px, 86vw);
-      padding: 26px 22px 22px;
-      border-radius: 20px;
+    .boot-stage {
+      width: min(375px, 94vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px 12px;
+      box-sizing: border-box;
+      text-align: center;
+    }
+    .boot-plaque-wrap {
+      position: relative;
+      margin-bottom: 12px;
+      transform: rotate(-2deg);
+    }
+    .boot-tape {
+      width: 66px;
+      height: 18px;
+      margin: 0 auto -9px;
+      position: relative;
+      z-index: 2;
+      border-radius: 3px;
+      border: 1.5px solid #D97A88;
+      background: repeating-linear-gradient(
+        -45deg,
+        #FFB8C3,
+        #FFB8C3 6px,
+        #FFFDF7 6px,
+        #FFFDF7 12px
+      );
+    }
+    .boot-plaque {
+      padding: 12px 26px 10px;
+      border-radius: 16px;
       background: #FFFDF7;
       border: 2px solid #6B4A3A;
-      box-shadow: 0 6px 0 rgba(107, 74, 58, 0.22);
-      text-align: center;
-      box-sizing: border-box;
+      box-shadow: 0 4px 0 rgba(107, 74, 58, 0.16);
     }
     .boot-title {
-      margin: 0 0 10px;
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      color: #5A3D31;
+      margin: 0;
+      font-size: 30px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #FFE7A8;
+      -webkit-text-stroke: 5px #6B4A3A;
+      paint-order: stroke fill;
+      text-shadow: 0 3px 0 #6B4A3A;
     }
-    .boot-status {
-      margin: 0 0 14px;
-      font-size: 13px;
-      line-height: 1.5;
-      color: #8A6A5A;
-      word-break: break-word;
+    .boot-scene {
+      width: min(320px, 86vw);
+      height: auto;
+      margin: 2px 0 10px;
+      overflow: visible;
+    }
+    .boot-cloud-bob {
+      animation: bootCloudBob 2.4s ease-in-out infinite;
+      transform-origin: 187.5px 70px;
+    }
+    @keyframes bootCloudBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(5px); }
+    }
+    .boot-tray {
+      width: min(302px, 86vw);
+      height: 44px;
+      padding: 0 12px 0 8px;
+      border-radius: 999px;
+      background: #F6EAD9;
+      border: 1.5px solid #E0CCB3;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-sizing: border-box;
     }
     .boot-track {
-      width: 100%;
-      height: 12px;
+      position: relative;
+      flex: 1;
+      height: 28px;
       border-radius: 999px;
-      background: #F1E6D6;
-      border: 1.5px solid #6B4A3A;
-      overflow: hidden;
+      background: #FFFDF7;
+      border: 2px solid #6B4A3A;
       box-sizing: border-box;
     }
     .boot-bar {
       width: 12%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #FF7A8A, #FFB3C1);
+      background: linear-gradient(180deg, #FF9AA8 0%, #FF7A8A 45%, #FF7A8A 100%);
       transition: width 0.22s ease;
+    }
+    .boot-drop {
+      position: absolute;
+      top: 50%;
+      left: 12%;
+      width: 28px;
+      height: 32px;
+      transform: translate(-50%, -54%);
+      transition: left 0.22s ease;
+      pointer-events: none;
+    }
+    .boot-pct {
+      min-width: 42px;
+      font-size: 15px;
+      font-weight: 900;
+      color: #5A3D31;
+      text-align: right;
+    }
+    .boot-status {
+      margin: 12px 0 0;
+      font-size: 13.5px;
+      font-weight: 800;
+      line-height: 1.5;
+      color: #5A3D31;
+      word-break: break-word;
+    }
+    .boot-legal {
+      margin: 22px 0 0;
+      font-size: 10.5px;
+      color: #8A6A5A;
     }
     .boot-err {
       display: none;
+      width: min(302px, 86vw);
       margin: 12px 0 0;
       padding: 8px 10px;
-      border-radius: 10px;
+      border-radius: 12px;
       background: #FFF1F2;
       border: 1px solid #F3B6BE;
       color: #A62B3E;
@@ -110,17 +187,19 @@
       word-break: break-all;
       max-height: 120px;
       overflow-y: auto;
+      box-sizing: border-box;
     }
     .boot-retry {
       display: none;
       margin: 14px auto 0;
-      padding: 9px 22px;
+      padding: 10px 26px;
       border-radius: 999px;
       border: 2px solid #6B4A3A;
       background: #FF7A8A;
+      box-shadow: 0 3px 0 rgba(107, 74, 58, 0.22);
       color: #4A2E24;
       font-size: 14px;
-      font-weight: 800;
+      font-weight: 900;
       cursor: pointer;
     }
   </style>
@@ -132,16 +211,88 @@
       </div>
     </div>
 
-  <!-- 启动加载与异常兜底浮层：首帧即显示，避免慢网或报错时用户看到纯白/空白屏 -->
+  <!-- 启动加载与异常兜底浮层：首帧即渲染浅滩池塘主题手账画面，零外部图片等待 -->
   <div id="boot-overlay" role="status" aria-live="polite">
-    <div class="boot-card">
-      <h1 class="boot-title">团子抓抓乐</h1>
-      <p id="boot-status" class="boot-status">正在加载游戏引擎…</p>
-      <div id="boot-track" class="boot-track">
-        <div id="boot-bar" class="boot-bar"></div>
+    <div class="boot-stage">
+      <div class="boot-plaque-wrap">
+        <div class="boot-tape"></div>
+        <div class="boot-plaque">
+          <h1 class="boot-title">团子抓抓乐</h1>
+        </div>
       </div>
+
+      <svg class="boot-scene" viewBox="0 0 375 268" aria-hidden="true">
+        <!-- 圆角蜂蜜木滑轨 -->
+        <rect x="20" y="10" width="335" height="24" rx="12" fill="#EAB776" stroke="#6B4A3A" stroke-width="2.5"/>
+        <rect x="30" y="14" width="315" height="6" rx="3" fill="#F8D89E" opacity="0.7"/>
+        <!-- 木盆薄荷浅滩 -->
+        <ellipse cx="187.5" cy="186" rx="164" ry="74" fill="#E8B878" stroke="#6B4A3A" stroke-width="2.6"/>
+        <ellipse cx="187.5" cy="181" rx="148" ry="60" fill="#B6ECE1" stroke="#85B89E" stroke-width="1.5"/>
+        <ellipse cx="187.5" cy="185" rx="32" ry="8" fill="#7AC8B9" opacity="0.45"/>
+        <!-- 泡水白兔与粉熊 -->
+        <g transform="translate(98,178)">
+          <circle cx="0" cy="-6" r="25" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.4"/>
+          <ellipse cx="-9" cy="-32" rx="6.5" ry="14" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.3"/>
+          <ellipse cx="9" cy="-32" rx="6.5" ry="14" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.3"/>
+          <path d="M-10,-9 Q-6,-13 -2,-9 M2,-9 Q6,-13 10,-9" fill="none" stroke="#5A3D31" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M-4,-3 Q0,4 4,-3 Z" fill="#FF8FA3" stroke="#5A3D31" stroke-width="1.6"/>
+          <path d="M-28,10 Q0,18 28,10" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <g transform="translate(277,182)">
+          <circle cx="-15" cy="-22" r="7" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.3"/>
+          <circle cx="15" cy="-22" r="7" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.3"/>
+          <circle cx="0" cy="-5" r="24" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.4"/>
+          <circle cx="-8" cy="-8" r="2.6" fill="#5A3D31"/>
+          <circle cx="8" cy="-8" r="2.6" fill="#5A3D31"/>
+          <path d="M-4,-2 Q0,5 4,-2 Z" fill="#E8647C" stroke="#5A3D31" stroke-width="1.6"/>
+          <path d="M-27,10 Q0,18 27,10" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <!-- 微笑云朵钩爪与被提起的爱心眼橘猫 -->
+        <g class="boot-cloud-bob">
+          <rect x="184" y="32" width="7" height="24" rx="2" fill="#E6DDD0" stroke="#6B4A3A" stroke-width="1.8"/>
+          <g transform="translate(187.5,124)">
+            <polygon points="-24,-22 -14,-38 -2,-25" fill="#F8AD55" stroke="#6B4A3A" stroke-width="2.4" stroke-linejoin="round"/>
+            <polygon points="24,-22 14,-38 2,-25" fill="#F8AD55" stroke="#6B4A3A" stroke-width="2.4" stroke-linejoin="round"/>
+            <circle cx="0" cy="0" r="32" fill="#FBB45C" stroke="#6B4A3A" stroke-width="2.5"/>
+            <ellipse cx="0" cy="10" rx="19" ry="15" fill="#FFF8EC"/>
+            <circle cx="-10" cy="-2" r="5" fill="#FF6B81" stroke="#6B4A3A" stroke-width="1.4"/>
+            <circle cx="10" cy="-2" r="5" fill="#FF6B81" stroke="#6B4A3A" stroke-width="1.4"/>
+            <path d="M-5,7 Q0,12 5,7" fill="none" stroke="#5A3D31" stroke-width="2" stroke-linecap="round"/>
+          </g>
+          <path d="M156,74 L138,96 L154,120" fill="none" stroke="#6B4A3A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M156,74 L138,96 L154,120" fill="none" stroke="#EFE6DA" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M219,74 L237,96 L221,120" fill="none" stroke="#6B4A3A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M219,74 L237,96 L221,120" fill="none" stroke="#EFE6DA" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M148,78 C136,78 134,61 146,58 C149,46 164,44 171,50 C179,40 197,40 204,50 C212,44 226,46 229,58 C241,61 239,78 227,78 Z" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M174,62 Q178,57 182,62 M193,62 Q197,57 201,62 M183,66 Q187.5,71 192,66" fill="none" stroke="#5A3D31" stroke-width="2.1" stroke-linecap="round"/>
+          <ellipse cx="169" cy="66" rx="5" ry="3" fill="#FFB3C1"/>
+          <ellipse cx="206" cy="66" rx="5" ry="3" fill="#FFB3C1"/>
+        </g>
+        <!-- 左下睡莲与右下珍珠贝壳点缀 -->
+        <ellipse cx="64" cy="216" rx="22" ry="13" fill="#9BD49B" stroke="#6B4A3A" stroke-width="2"/>
+        <circle cx="80" cy="214" r="12" fill="#FFB3C1" stroke="#6B4A3A" stroke-width="1.8"/>
+        <circle cx="305" cy="216" r="14" fill="#FFF7EB" stroke="#6B4A3A" stroke-width="2"/>
+      </svg>
+
+      <div id="boot-tray" class="boot-tray">
+        <div id="boot-track" class="boot-track">
+          <div id="boot-bar" class="boot-bar"></div>
+          <svg id="boot-drop" class="boot-drop" viewBox="0 0 32 36" aria-hidden="true">
+            <path d="M16,2 C22,11 28,17 28,23 A12,12 0 1,1 4,23 C4,17 10,11 16,2 Z" fill="#9FE0D4" stroke="#6B4A3A" stroke-width="2.2"/>
+            <ellipse cx="16" cy="24.5" rx="4.2" ry="3.2" fill="#FFB3C1"/>
+            <circle cx="11.5" cy="19.5" r="1.7" fill="#FFB3C1"/>
+            <circle cx="14.5" cy="17.5" r="1.7" fill="#FFB3C1"/>
+            <circle cx="17.7" cy="17.5" r="1.7" fill="#FFB3C1"/>
+            <circle cx="20.6" cy="19.5" r="1.7" fill="#FFB3C1"/>
+          </svg>
+        </div>
+        <span id="boot-pct" class="boot-pct">12%</span>
+      </div>
+
+      <p id="boot-status" class="boot-status">小提示：凑齐三只就能消除</p>
       <div id="boot-err" class="boot-err"></div>
       <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
+      <p class="boot-legal">健康游戏忠告：抵制不良游戏，拒绝盗版游戏</p>
     </div>
   </div>
 
@@ -149,27 +300,35 @@
     (function () {
       var overlay = document.getElementById('boot-overlay');
       var statusEl = document.getElementById('boot-status');
-      var trackEl = document.getElementById('boot-track');
+      var trayEl = document.getElementById('boot-tray');
       var barEl = document.getElementById('boot-bar');
+      var dropEl = document.getElementById('boot-drop');
+      var pctEl = document.getElementById('boot-pct');
       var errEl = document.getElementById('boot-err');
       var retryEl = document.getElementById('boot-retry');
       var finished = false;
       var failed = false;
       var curPct = 12;
 
-      // 假进度缓慢推进，避免引擎下载期间进度条完全静止
+      function applyPct(p) {
+        curPct = Math.max(curPct, Math.min(100, Math.round(p)));
+        barEl.style.width = curPct + '%';
+        if (dropEl) dropEl.style.left = Math.max(8, Math.min(94, curPct)) + '%';
+        if (pctEl) pctEl.textContent = curPct + '%';
+      }
+
+      // 假进度缓慢推进，避免引擎脚本下载期间进度条完全静止
       var creepTimer = setInterval(function () {
         if (finished || failed) return;
-        if (curPct < 68) {
-          curPct += curPct < 40 ? 4 : 2;
-          barEl.style.width = curPct + '%';
+        if (curPct < 66) {
+          applyPct(curPct + (curPct < 38 ? 4 : 2));
         }
-      }, 650);
+      }, 620);
 
       // 超过 15 秒未就绪时提示网络较慢并提供手动刷新按钮（不中断加载）
       var slowTimer = setTimeout(function () {
         if (finished || failed) return;
-        statusEl.textContent = '网络加载较慢，仍在努力加载中…';
+        statusEl.textContent = '网络加载较慢，仍在努力装填团子…';
         retryEl.style.display = 'inline-block';
       }, 15000);
 
@@ -194,7 +353,7 @@
         clearInterval(creepTimer);
         clearTimeout(slowTimer);
         statusEl.textContent = title || '游戏加载失败，请点击下方按钮重试';
-        trackEl.style.display = 'none';
+        if (trayEl) trayEl.style.display = 'none';
         if (detail) {
           errEl.textContent = String(detail).slice(0, 260);
           errEl.style.display = 'block';
@@ -206,14 +365,12 @@
         origConsoleError.apply(console, arguments);
         if (finished || failed) return;
         var text = Array.prototype.map.call(arguments, formatErr).join(' ');
-        // 识别入口脚本与引擎初始化阶段被 catch 后仅打印的致命错误
         if (/Error 16405|Error 16333|WebGL|Unable to resolve|Failed to fetch|Failed to load|TypeError:|SyntaxError:|ReferenceError:/i.test(text)) {
           showFail('游戏启动遇到问题，请刷新或更换浏览器重试', text);
         }
       }
       console.error = wrappedConsoleError;
 
-      // 启动期前置检测 WebGL 能力，不支持时立即给出明确原因
       function hasWebGL() {
         try {
           var c = document.createElement('canvas');
@@ -247,9 +404,7 @@
       window.__bootUI = {
         progress: function (pct, text) {
           if (finished || failed) return;
-          var p = Math.max(curPct, Math.min(100, Math.round(pct)));
-          curPct = p;
-          barEl.style.width = p + '%';
+          applyPct(pct);
           if (text) statusEl.textContent = text;
         },
         done: function () {
@@ -258,11 +413,11 @@
           clearInterval(creepTimer);
           clearTimeout(slowTimer);
           restoreConsole();
-          barEl.style.width = '100%';
+          applyPct(100);
           overlay.classList.add('boot-hide');
           setTimeout(function () {
             if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
-          }, 280);
+          }, 300);
         },
         fail: function (detail, title) {
           showFail(title || '游戏素材加载失败，请点击重试', detail);

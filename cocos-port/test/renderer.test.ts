@@ -68,7 +68,7 @@ const [
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
-  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_START_TIME },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
@@ -288,19 +288,66 @@ test('main menu shows the current game name', () => {
   assert.ok(labels.includes('团子抓抓乐'));
 });
 
-test('home uses both claw arms, places mute below the capsule and opens the same level map after its visual cue', () => {
+test('home draws the pond journal scene with claw arms in front of the cat, places mute below the capsule, and opens levels after its cue', () => {
   const { game, renderer, labels, sprites } = makeRenderer();
   renderer.setHomeMuteTop(48);
   assert.equal(renderer.muteRect?.y, 56);
   renderer.render();
   assert.ok(labels.includes('开始游戏'));
-  assert.ok(sprites.includes('claw/arm-left'));
-  assert.ok(sprites.includes('claw/arm-right'));
+  assert.ok(labels.includes('团子乐园') && labels.includes('每日签到') && labels.includes('排行榜'));
+  assert.ok(sprites.includes('ui/home-logo'));
+  assert.ok(sprites.includes('ui/home-pond'));
+  assert.ok(sprites.includes('ui/home-pond-front'));
+  assert.ok(sprites.includes('ui/home-arm-left'));
+  assert.ok(sprites.includes('ui/home-arm-right'));
+  const catIdx = sprites.indexOf('ui/home-cat-wade');
+  const armIdx = sprites.indexOf('ui/home-arm-left');
+  const frontIdx = sprites.indexOf('ui/home-pond-front');
+  assert.ok(catIdx >= 0 && armIdx > catIdx && frontIdx > catIdx, '云朵爪臂与前景池沿应位于橘猫图层前方，避免穿插到猫背后');
   assert.equal(renderer.beginHomeStart(), true);
   renderer.advanceHome(HOME_START_TIME * 0.75);
   assert.equal(game.scene, 'menu');
   assert.equal(renderer.beginHomeStart(), true);
   renderer.advanceHome(HOME_START_TIME * 0.25 + 0.001);
+  assert.equal(game.scene, 'levels');
+});
+
+test('home shortcuts respect level-1 garden lock, retain menu backdrop for sign modal, and return to menu when closed', () => {
+  const storage = new MemoryStorage();
+  const { game, renderer, labels, sprites } = makeRenderer(storage);
+  assert.equal(HOME_SHORTCUTS.length, 3);
+  assert.equal(game.gardenOpen, false);
+
+  // 从首页打开签到：背景仍保持首页浅滩池塘（不闪切选关页），关闭后原路回到首页
+  game.goSign();
+  assert.equal(game.hubReturnScene, 'menu');
+  assert.equal(renderer.muteRect?.y, 24);
+  sprites.length = 0;
+  labels.length = 0;
+  renderer.render();
+  assert.ok(sprites.includes('ui/home-pond'), '首页打开签到弹窗时应保留首页浅滩背景');
+  assert.ok(labels.includes('每日签到'));
+  game.leaveHubSubscene();
+  assert.equal(game.scene, 'menu');
+
+  // 从首页打开排行榜，返回后原路回首页
+  game.goRank('friends');
+  assert.equal(game.hubReturnScene, 'menu');
+  renderer.leaveRank();
+  assert.equal(game.scene, 'menu');
+
+  // 通关第 1 关开放乐园后，从首页进乐园点返回也原路回首页；从选关页进乐园点返回仍回选关页
+  game.unlock = 2;
+  assert.equal(game.gardenOpen, true);
+  game.goGarden();
+  renderer.garden.touchStart(28, 28, 1);
+  renderer.garden.touchEnd(1);
+  assert.equal(game.scene, 'menu');
+
+  game.goLevels();
+  game.goGarden();
+  renderer.garden.touchStart(28, 28, 1);
+  renderer.garden.touchEnd(1);
   assert.equal(game.scene, 'levels');
 });
 
@@ -318,13 +365,14 @@ test('home uses distinct cached mute graphics and moves its badge without redraw
   assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 32);
 });
 
-test('loading draws from zero, advances monotonically, and hands off only once at 100%', () => {
+test('loading draws from initial progress, advances monotonically, and hands off only once at 100%', () => {
   const { ctx, labels, sprites } = makeRenderer();
   const loading = new HomeLoadingState();
   const artwork = new HomeView(ctx);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('0%'));
-  assert.ok(sprites.includes('claw/arm-right'));
+  assert.ok(sprites.includes('ui/home-arm-right'));
+  assert.ok(sprites.includes('ui/home-drop-paw'));
   loading.progress(0.6);
   assert.equal(loading.tick(1), false);
   loading.progress(0.2);
@@ -341,7 +389,7 @@ test('loading draws from zero, advances monotonically, and hands off only once a
   assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), true);
 });
 
-test('failed loading does not complete or show active progress', () => {
+test('failed loading does not complete, hides percentage, and renders retry CTA', () => {
   const { ctx, labels } = makeRenderer();
   const loading = new HomeLoadingState();
   loading.fail();
@@ -352,51 +400,53 @@ test('failed loading does not complete or show active progress', () => {
   assert.equal(loading.release, -1);
   assert.equal(loading.handoff, -1);
   new HomeView(ctx).drawLoading(loading, 1, 0);
-  assert.ok(labels.includes('游戏素材加载失败，请重新打开游戏'));
+  assert.ok(labels.includes('游戏素材加载失败，请检查网络后重试'));
+  assert.ok(labels.includes(HOME_RETRY.label));
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
-test('loading keeps the CTA background when easing finishes before the handoff', t => {
+test('loading morphs the progress bar smoothly into the home CTA and reveals shortcuts at handoff endpoint', () => {
   const { ctx, labels } = makeRenderer();
-  const geometry = t.mock.method(ctx, 'drawStaticGraphics');
-  const loading = new HomeLoadingState();
+  const loading = new HomeLoadingState(0.3);
+  assert.equal(loading.displayed, 0.3);
   const artwork = new HomeView(ctx);
   loading.finish();
   loading.tick(HOME_RELEASE_TIME);
-  for (let frame = 0; frame < 30; frame++) assert.equal(loading.tick(1 / 60), false);
+  const almostDone = HOME_HANDOFF_TIME - 0.01;
+  assert.equal(loading.tick(almostDone), false);
   assert.ok(loading.handoff < 1);
 
   artwork.drawLoading(loading, 12, 8);
   assert.ok(labels.includes('继续闯关'));
-  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-cta'));
-  assert.equal(loading.tick(1 / 60), true);
+  assert.ok(labels.includes('团子乐园'));
+  assert.ok(labels.includes('已解锁 第 12 关 · ★ 8'));
+  assert.equal(loading.tick(0.02), true);
 });
 
-test('loading celebrates completion with the full trio before revealing the home machine', t => {
+test('loading celebrates completion with the pond trio before settling into the wading menu state', t => {
   const { ctx, labels, sprites } = makeRenderer();
   const geometry = t.mock.method(ctx, 'drawStaticGraphics');
   const loading = new HomeLoadingState();
   const artwork = new HomeView(ctx);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
+  assert.ok(sprites.includes('ui/home-cat-lift'));
   loading.finish();
   loading.tick(HOME_RELEASE_TIME);
   sprites.length = 0;
-  loading.tick(HOME_HANDOFF_TIME * 0.2);
+  loading.tick(HOME_HANDOFF_TIME * 0.15);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('100%'));
-  assert.ok(sprites.includes('ui/menu-rabbit-normal'));
-  assert.ok(sprites.includes('ui/menu-cat-happy'));
-  assert.ok(sprites.includes('ui/menu-bear-normal'));
-  assert.ok(!sprites.some(name => name.startsWith('claw/')));
+  assert.ok(sprites.includes('ui/home-rabbit-wade'));
+  assert.ok(sprites.includes('ui/home-bear-wade'));
   assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
-  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-ready-pill'));
-  assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
   labels.length = 0;
-  loading.tick(HOME_HANDOFF_TIME * 0.3);
+  sprites.length = 0;
+  loading.tick(HOME_HANDOFF_TIME * 0.65);
   artwork.drawLoading(loading, 1, 0);
-  assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'home-machine-front'));
+  assert.ok(sprites.includes('ui/home-cat-wade'));
   assert.ok(labels.includes('开始游戏'));
+  assert.ok(labels.includes('第 1 章 · 新手浅滩开启啦'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
