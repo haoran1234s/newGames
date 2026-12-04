@@ -9,7 +9,11 @@
  */
 import type { DollId, KVStorage, PropId } from './game-core';
 
-export type RankBoardType = 'friends' | 'daily' | 'weekly';
+export type RankBoardType = 'friends' | 'daily' | 'weekly' | 'global';
+export interface GlobalBoard {
+  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean }>;
+  self: { score: number; rank: number } | null;
+}
 export type WeeklyTier = 0 | 1 | 2 | 3 | 4;
 
 export const WEEKLY_TIER_NAMES: readonly string[] = [
@@ -67,6 +71,7 @@ export interface FriendBoardHost {
   submitFriendProgress(levelReached: number, totalStars: number): Promise<void>;
   showBoard(slot: 'tab' | 'win-surpass', rect: { x: number; y: number; w: number; h: number }): void;
   hideBoard(): void;
+  scrollBoard?(dy: number): boolean;
   getSimEntries?(): RankEntry[] | null;
 }
 
@@ -119,6 +124,17 @@ const FRIEND_NEIGHBORS: ReadonlyArray<{ uid: string; name: string; avatarDoll: D
   { uid: 'friend-5', name: '软绵绵羊',   avatarDoll: 'sheep' },
   { uid: 'friend-6', name: '星光火龙果', avatarDoll: 'unicorn' },
 ];
+
+export function simulateGlobalBoard(bestScore: number): GlobalBoard {
+  const rows = FRIEND_NEIGHBORS.map((neighbor, i) => ({
+    name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false,
+  }));
+  rows.push({ name: '我', score: bestScore, rank: 0, isSelf: true });
+  rows.sort((a, b) => b.score - a.score);
+  rows.forEach((entry, i) => { entry.rank = i > 0 && rows[i - 1].score === entry.score ? rows[i - 1].rank : i + 1; });
+  const { score, rank } = rows.find(row => row.isSelf)!;
+  return { rows, self: { score, rank } };
+}
 
 function fnv1a(str: string): number {
   let h = 2166136261;

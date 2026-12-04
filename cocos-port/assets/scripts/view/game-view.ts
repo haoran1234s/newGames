@@ -6,6 +6,10 @@ import { _decorator, assetManager, Component, input, Input, EventTouch, sys, gam
 import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
 import type { KVStorage, SceneName } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId } from '../core/ranking';
+import type { FriendBoardHost } from '../core/ranking';
+import { CloudSave } from '../core/cloud-save';
+import { WeChatCloudService } from '../core/wechat-cloud';
+import { WeChatFriendBoard } from './wechat-friend-board';
 import { Art } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
@@ -54,7 +58,8 @@ export class GameView extends Component {
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
   private ranking: LocalSimRankingProvider | null = null;
-  private friendHost: LocalFriendBoardHost | null = null;
+  private friendHost: FriendBoardHost | null = null;
+  private cloudSave: CloudSave | null = null;
   private audio?: WeChatPlayback;
   private readonly shareCards = new ShareCards();
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
@@ -89,15 +94,30 @@ export class GameView extends Component {
       if (!this.isValid) return;
       const ctx = new Ctx2D(this.node, art, DESIGN_W, DESIGN_H, FONT_FAMILY);
       // sys.localStorage 在 Web 与各小游戏平台均已适配
-      const storage: KVStorage = sys.localStorage;
+      const cloud = isWeChat ? WeChatCloudService.create() : null;
+      let friendHost: FriendBoardHost;
       let renderer: Renderer | null = null;
+      if (cloud) {
+        this.cloudSave = new CloudSave(sys.localStorage, cloud, () => this.canApplyCloudSave(), () => {
+          this.resizeMap();
+          renderer?.invalidate();
+          void this.submitFriendProgress(game, friendHost);
+          void renderer?.rank.refresh();
+        });
+      }
+      const storage: KVStorage = this.cloudSave ?? sys.localStorage;
       const game = new ClawGame({
         storage, emit: e => renderer?.onEvent(e), intro: true,
         share: title => this.shareCards.share(this.currentShareCard(title)),
       });
       const ranking = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
-      const friendHost = new LocalFriendBoardHost(storage);
+      const simFriends = new LocalFriendBoardHost(storage);
+      friendHost = (cloud ? WeChatFriendBoard.create(this.node, simFriends) : null) ?? simFriends;
       renderer = new Renderer(ctx, game, storage, this.audio, isWeChat, ranking, friendHost);
+      if (cloud) renderer.rank.loadGlobal = async () => {
+        await this.cloudSave?.sync();
+        return cloud.getGlobalRank();
+      };
       renderer.garden.onPlay = () => this.enterLevel(Math.max(0, game.unlock - 1));
       this.game = game;
       this.renderer = renderer;
@@ -108,8 +128,7 @@ export class GameView extends Component {
       this.lastUnlockForLayout = game.unlock;
       this.lastSceneForLayout = game.scene;
       this.resizeMap();
-      const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
-      void friendHost.submitFriendProgress(game.unlock, totalStars).then(() => renderer?.rank.refresh()).catch(() => {});
+      void this.submitFriendProgress(game, simFriends).then(() => renderer?.rank.refresh());
       view.on('canvas-resize', this.resizeMap, this);
       // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
       Object.assign(globalThis, { __game: game, __view: this });
@@ -126,6 +145,12 @@ export class GameView extends Component {
         loading.node.destroy();
       }
       bootUI?.done?.();
+      if (this.cloudSave) {
+        this.cloudSave.start();
+        void this.cloudSave.sync().then(() => {
+          if (this.isValid && friendHost.mode !== 'local-sim') return this.submitFriendProgress(game, friendHost);
+        });
+      }
     } catch (err) {
       console.error('游戏启动失败:', err);
       const detail = err instanceof Error ? err.message : String(err);
@@ -147,6 +172,8 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.cloudSave?.dispose();
+    this.renderer?.rank.clearFriendHost();
     this.shareCards.dispose();
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();
@@ -214,24 +241,36 @@ export class GameView extends Component {
       this.renderer?.endMapDrag();
     }
     this.rankDrag = null;
+    this.renderer?.rank.clearFriendHost();
     this.renderer?.garden.touchCancel();
     this.game?.pause();
     this.renderer?.sfx.suspend();
     this.audio?.stop();
+    void this.cloudSave?.sync();
   }
 
   private onShow(): void {
     this.renderer?.sfx.resume();
     this.renderer?.invalidate();
+    void this.cloudSave?.sync();
+  }
+
+  private canApplyCloudSave(): boolean {
+    const scene = this.game?.scene;
+    return scene === 'menu' || scene === 'levels' || scene === 'rank' || scene === 'win' || scene === 'fail';
+  }
+
+  private submitFriendProgress(game: ClawGame, host: FriendBoardHost): Promise<void> {
+    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+    return host.submitFriendProgress(game.unlock, totalStars).catch(() => {});
   }
 
   private syncWinRanking(delta: NonNullable<ClawGame['lastWinDelta']>): void {
     const { game, renderer, ranking, friendHost } = this;
     if (!game || !renderer) return;
-    const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
     const tasks: Promise<void>[] = [];
     if (friendHost) {
-      tasks.push(friendHost.submitFriendProgress(game.unlock, totalStars));
+      tasks.push(this.submitFriendProgress(game, friendHost));
     }
     if (ranking) {
       if (delta.daily) {
@@ -259,6 +298,7 @@ export class GameView extends Component {
     if (game.scene === 'levels' && (this.lastSceneForLayout !== 'levels' || game.unlock !== this.lastUnlockForLayout)) {
       this.resizeMap();
     }
+    if (this.lastSceneForLayout !== game.scene && this.canApplyCloudSave()) this.cloudSave?.schedule();
     this.lastSceneForLayout = game.scene;
     renderer.update(raw, logicDt);
     renderer.renderIfNeeded();
