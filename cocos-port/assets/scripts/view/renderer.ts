@@ -8,7 +8,7 @@ import type { Ctx2D, TextOpts } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
   CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
-  STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, MemoryStorage, slotX, stashX,
+  STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, SHAKE_MAX, MemoryStorage, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider } from '../core/ranking';
@@ -588,6 +588,8 @@ export class Renderer implements GardenKit, RankKit {
   private cheerAcc = 0;
   /** 暗流水纹的累计位移 */
   private flowX = 0;
+  /** 平滑震屏正弦相位（按真实时间推进，震屏归零时重置） */
+  private shakePhase = 0;
   /** 待二次确认的道具与剩余确认时间（防误触：第一下只选中，再点一下才使用） */
   private propArm: { id: PropId; t: number } | null = null;
   /** 贴纸册待二次确认的金币兑换贴纸（防手滑误花 80 金币） */
@@ -1169,6 +1171,7 @@ export class Renderer implements GardenKit, RankKit {
     this.feverBeatAcc = 0; this.feverBeatN = 0; this.feverStarAcc = 0;
     this.cheerAcc = 0;
     this.flowX = 0;
+    this.shakePhase = 0;
     this.propArm = null;
   }
 
@@ -1420,7 +1423,7 @@ export class Renderer implements GardenKit, RankKit {
         else this.stampPraise(this.pickPraise(m));
         if (m.mult >= 3 && !REDUCED) this.comboFlashT = 0.14;
         g.hitStop = Math.max(g.hitStop, 0.07);
-        g.shake = Math.max(g.shake, 3 + m.mult);
+        g.addShake(Math.min(10.5, 4.8 + m.mult * 1.1));
         buzz(30);
       }
     });
@@ -1618,6 +1621,7 @@ export class Renderer implements GardenKit, RankKit {
       this.toast.life -= raw;
       if (this.toast.life <= 0) this.toast = null;
     }
+    this.shakePhase = g.shake > 0 ? this.shakePhase + raw * 38 : 0;
   }
 
   beginHomeStart(): boolean {
@@ -1783,8 +1787,13 @@ export class Renderer implements GardenKit, RankKit {
   private drawFrame(): void {
     const { ctx, game } = this;
     ctx.save();
-    const shake = game.shake * (REDUCED ? 0.3 : 1);
-    if (shake > 0) ctx.translate(rand(-0.5, 0.5) * shake, rand(-0.5, 0.5) * shake);
+    if (game.shake > 0) {
+      // Trauma 平方曲线 + 互质双频正弦：轻击微震、重击爆发，无每帧随机白噪抖动
+      const trauma = clamp01(game.shake / SHAKE_MAX);
+      const amp = 8 * trauma * trauma * (REDUCED ? 0.3 : 1);
+      const ph = this.shakePhase + 0.45;
+      ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
+    }
     ctx.spriteAt('bg/paper');
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();

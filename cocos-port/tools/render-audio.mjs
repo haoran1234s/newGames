@@ -4,6 +4,7 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { soundFile, soundVariants } from '../assets/scripts/view/audio-catalog.ts';
+import { normalizeAudioFile } from './normalize-audio.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = join(root, 'assets/game-art/audio');
@@ -74,15 +75,20 @@ async function renderEffects() {
       return (${pcm.toString()})(await ctx.startRendering());
     };
   })()`);
+  const skipNorm = process.argv.includes('--no-normalize');
   let count = 0;
+  let normalized = 0;
   for (const name of effects) {
     for (const arg of soundVariants[name] ?? [0]) {
       const dest = join(sfx, soundFile(name, arg) + '.mp3');
       encode(await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`), 32000, '64k', dest);
+      if (!skipNorm && normalizeAudioFile(dest, 'sfx', { rate: 32000, kbps: '64k', channels: 2 }).changed) {
+        ++normalized;
+      }
       ++count;
     }
   }
   const fileCount = readdirSync(sfx).filter(file => file.endsWith('.mp3')).length;
   if (fileCount !== count) throw new Error(`Expected ${count} effects, found ${fileCount}`);
-  console.log(`Rendered ${effects.length} sounds (${count} MP3s).`);
+  console.log(`Rendered ${effects.length} sounds (${count} MP3s, normalized ${normalized}).`);
 }

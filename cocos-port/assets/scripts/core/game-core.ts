@@ -1513,6 +1513,9 @@ function localToday(): string {
 
 /* ================================ 游戏 ================================ */
 
+/** 屏幕震动 Trauma 上限（与炸弹满档对齐，表现层按 trauma² 平方曲线映射位移） */
+export const SHAKE_MAX = 14;
+
 export interface GameOptions {
   random?: Rng;
   storage?: KVStorage;
@@ -4146,7 +4149,7 @@ export class ClawGame {
         placeBand(obstacles, [P.y1 - 44, P.y1 - 22]);
       }
       this.sfx('shuffle');
-      this.shake = Math.max(this.shake, 3);
+      this.addShake(4.5);
     } else if (id === 'undo') {
       this.stashFront();
     } else if (id === 'wand' && plan) {
@@ -4173,7 +4176,7 @@ export class ClawGame {
       this.items = this.items.filter(x => x.state !== 'gone');
       // 冰面 Boss：清障锤顺带敲碎冰块
       this.items.filter(it => it.state === 'pond' && it.frozen).forEach(it => this.breakIce(it));
-      this.shake = Math.max(this.shake, 10);
+      this.addShake(11.5);
       this.hitStop = Math.max(this.hitStop, 0.08);
       this.buzz(40);
       this.sfx('hammer');
@@ -4603,7 +4606,7 @@ export class ClawGame {
     this.emit({ type: 'text', style: 'boom', x: bubble.x, y: bubble.y - 22, text: '啵～' });
     this.sfx('boing');
     this.buzz(20);
-    this.shake = Math.max(this.shake, 3);
+    this.addShake(4.5);
   }
 
   /** 磁铁团子被钩住：把池里离它最近的几只同款吸到浅水区（跳过冰封与荷叶遮挡；漩涡关吸到外圈 12 点钟位） */
@@ -4684,7 +4687,7 @@ export class ClawGame {
         }
       }
     });
-    this.shake = 14;
+    this.addShake(SHAKE_MAX);
     this.sfx('explode', Math.round(puffer.x));
   }
 
@@ -4847,18 +4850,24 @@ export class ClawGame {
   }
 
   /* ------------------------------ 主循环 ------------------------------ */
+  /** 叠加屏幕震动 Trauma（封顶 SHAKE_MAX，供核心事件与表现层消除共用） */
+  addShake(amount: number): void {
+    if (!(amount > 0)) return;
+    this.shake = Math.min(SHAKE_MAX, this.shake + amount);
+  }
+
   /** 按真实帧间隔推进：处理顿帧缩放后调用 update */
   step(rawDt: number): void {
     const raw = Math.min(rawDt, 0.05);
     const dt = this.hitStop > 0 ? raw * 0.08 : raw;
     this.hitStop = Math.max(0, this.hitStop - raw);
-    this.update(dt);
+    this.update(dt, raw);
   }
 
-  /** 逻辑更新（dt 已含顿帧缩放） */
-  update(dt: number): void {
+  /** 逻辑更新（dt 已含顿帧缩放；rawDt 为未缩放真实帧间隔，用于顿帧时仍平滑衰减震屏） */
+  update(dt: number, rawDt = dt): void {
     this.pondT += dt;
-    this.shake = Math.max(0, this.shake - dt * 30);
+    this.shake = Math.max(0, this.shake - rawDt * 26);
     this.slipBanner = Math.max(0, this.slipBanner - dt);
     // 暂停或开局说明弹框开着：逻辑整体冻结
     if (this.scene !== 'play' || this.paused || this.intro) return;
@@ -5024,7 +5033,7 @@ export class ClawGame {
           this.sfx('grab');
           const liftWeight = (it ? it.liftWeight : 1) + (claw.buddy ? claw.buddy.liftWeight * CONFIG.honeyWeight : 0);
           this.buzz(Math.min(35, Math.round(10 + liftWeight * 10)));
-          this.shake = Math.max(this.shake, Math.min(6, 3 + liftWeight));
+          this.addShake(Math.min(7.5, 4.2 + liftWeight * 1.1));
         }
         break;
       }

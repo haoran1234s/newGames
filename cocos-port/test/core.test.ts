@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   ClawGame, PondItem, MemoryStorage, seededRandom, CONFIG, LEVELS, DOLL_IDS, ITEMS, MODS, MOD_IDS,
   PROPS, PROP_IDS, SIGN_REWARDS, BOOSTS, ECONOMY, STICKERS_PER_PAGE, STICKER_STARS, stashX,
-  CHAPTER_LEVELS, CHAPTER_ROSTERS, INITIAL_LEVEL_COUNT, rosterOf, newDollsOf, minColorDiff, COLOR_DIFF_MIN,
+  CHAPTER_LEVELS, CHAPTER_ROSTERS, INITIAL_LEVEL_COUNT, SHAKE_MAX, rosterOf, newDollsOf, minColorDiff, COLOR_DIFF_MIN,
   type GameEvent, type ItemId, type ModId,
 } from '../assets/scripts/core/game-core.ts';
 
@@ -1938,4 +1938,31 @@ test('失败页进准备卡再返回：保留连胜与复活机会；常驻商�
   setDay('2026-12-02');
   g.openShop();
   assert.equal(g.shopAdUsed, false, '次日刷新免费广告次数');
+});
+
+test('屏幕震动 Trauma：可累加封顶，且顿帧期间仍按真实时间衰减', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  g.addShake(4.5);
+  assert.equal(g.shake, 4.5);
+  g.addShake(6);
+  assert.equal(g.shake, 10.5, '连续触发应累加而非简单覆盖');
+  g.addShake(20);
+  assert.equal(g.shake, SHAKE_MAX, '超过上限应封顶在 SHAKE_MAX');
+
+  // 顿帧期间 step 推进：逻辑时间缩至 8%，但震屏应按真实帧间隔 rawDt 衰减
+  g.hitStop = 0.1;
+  const before = g.shake;
+  g.step(0.05);
+  const dropped = before - g.shake;
+  assert.ok(Math.abs(dropped - 0.05 * 26) < 1e-6, `顿帧期应按 rawDt 衰减（实际下降 ${dropped}）`);
+
+  // 传入显式 rawDt 给 update（模拟 GameView 主循环调用）
+  const before2 = g.shake;
+  g.update(0.05 * 0.08, 0.05);
+  assert.ok(Math.abs((before2 - g.shake) - 0.05 * 26) < 1e-6, 'update 第二参数 rawDt 应控制真实衰减');
+
+  // 推进足够时长后彻底归零，不留残余
+  pump(g, 0.6);
+  assert.equal(g.shake, 0);
 });

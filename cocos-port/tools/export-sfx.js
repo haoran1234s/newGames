@@ -97,6 +97,7 @@ async function exportPraise(lame, { soundFile, soundVariants }) {
         return [Array.from(buf.getChannelData(0)), Array.from(buf.getChannelData(1))];
       };
     })()`);
+    const exportedFiles = [];
     for (const name of TARGET_SOUNDS) {
       for (const arg of soundVariants[name] ?? [0]) {
         const [l, r] = await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`);
@@ -105,11 +106,14 @@ async function exportPraise(lame, { soundFile, soundVariants }) {
         const n = Math.min(l.length, Math.max(1, last + 1 + Math.round(RATE * 0.015)));
         const toPcm = ch => Int16Array.from(ch.slice(0, n), v => Math.round(Math.max(-1, Math.min(1, v)) * 32767));
         const file = `${soundFile(name, arg)}.mp3`;
+        const dest = path.join(SFX_OUT, file);
         const mp3 = encodeMp3(lame, toPcm(l), toPcm(r));
-        fs.writeFileSync(path.join(SFX_OUT, file), mp3);
+        fs.writeFileSync(dest, mp3);
+        exportedFiles.push(dest);
         console.log(`  sfx/${file}  ${(n / RATE).toFixed(2)}s  ${(mp3.length / 1024).toFixed(1)}KB`);
       }
     }
+    return exportedFiles;
   } finally {
     page.close();
   }
@@ -119,23 +123,44 @@ async function exportPraise(lame, { soundFile, soundVariants }) {
 function exportVoices() {
   fs.mkdirSync(VOICE_OUT, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-'));
-  VOICES.forEach(([key, text]) => {
-    const out = path.join(tmp, `${key}.mp3`);
-    const r = spawnSync('python', ['-m', 'edge_tts', '--voice', VOICE, '--pitch=+20Hz', '--rate=+8%',
-      '--text', text, '--write-media', out], { encoding: 'utf-8' });
-    if (r.status !== 0) { console.error(`  ✗ voice/${key}.mp3 生成失败：${(r.stderr ?? '').trim().split('\n').pop()}`); return; }
-    fs.copyFileSync(out, path.join(VOICE_OUT, `${key}.mp3`));
-    console.log(`  voice/${key}.mp3  ${(fs.statSync(out).size / 1024).toFixed(1)}KB`);
-  });
-  fs.rmSync(tmp, { recursive: true, force: true });
+  const exportedFiles = [];
+  try {
+    VOICES.forEach(([key, text]) => {
+      const out = path.join(tmp, `${key}.mp3`);
+      const r = spawnSync('python', ['-m', 'edge_tts', '--voice', VOICE, '--pitch=+20Hz', '--rate=+8%',
+        '--text', text, '--write-media', out], { encoding: 'utf-8' });
+      if (r.status !== 0) { console.error(`  ✗ voice/${key}.mp3 生成失败：${(r.stderr ?? '').trim().split('\n').pop()}`); return; }
+      const dest = path.join(VOICE_OUT, `${key}.mp3`);
+      fs.copyFileSync(out, dest);
+      exportedFiles.push(dest);
+      console.log(`  voice/${key}.mp3  ${(fs.statSync(out).size / 1024).toFixed(1)}KB`);
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return exportedFiles;
+}
+
+/** 未传 --no-normalize 时，按分级标准自动归一化刚导出的文件（优先 ffmpeg，无则自动回退 WebAudio+lamejs） */
+async function maybeNormalize(sfxFiles, voiceFiles) {
+  if (process.argv.includes('--no-normalize')) return;
+  const { normalizeBatch } = await import('./normalize-audio.mjs');
+  const tasks = [
+    ...sfxFiles.map(filePath => ({ filePath, tier: 'sfx', opts: { rate: RATE, kbps: `${KBPS}k`, channels: 2 } })),
+    ...voiceFiles.map(filePath => ({ filePath, tier: 'voice', opts: { rate: RATE, kbps: `${KBPS}k` } })),
+  ];
+  const res = await normalizeBatch(tasks);
+  console.log(`响度标准化完成（${res.backend}）：调整 ${res.changed}/${res.total} 个文件`);
 }
 
 (async () => {
   console.log('导出夸奖音效…');
-  await exportPraise(loadLame(), loadCatalog());
+  const sfxFiles = await exportPraise(loadLame(), loadCatalog());
+  let voiceFiles = [];
   if (!process.argv.includes('--no-voice')) {
     console.log('生成鼓励人声…');
-    exportVoices();
+    voiceFiles = exportVoices();
   }
+  await maybeNormalize(sfxFiles, voiceFiles);
   console.log('✓ 完成');
 })().catch(err => { console.error(err); process.exit(1); });

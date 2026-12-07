@@ -11,6 +11,13 @@ const VOICE_VOL = 0.6;
 const MAX_VOICES = 6;
 const FALLBACK_VOICES = 3;
 const PRELOAD_WORKERS = 4;
+/** 允许播速微扰的高频非定音高音效（排除五声音阶消除、倒计时升调、夸奖与人声） */
+export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
+  'tap', 'splash', 'clamp', 'grab', 'reel',
+  'iceClink', 'iceBreak', 'iceKick', 'lotusFlip', 'boing', 'gardenNo', 'honey',
+]);
+/** 播速微扰幅度（±3.5%，去机械重复感且不改变音色辨识度） */
+export const PITCH_JITTER = 0.035;
 
 interface WeChatAudio {
   createWebAudioContext?(): WeChatContext;
@@ -40,6 +47,8 @@ export class WeChatPlayback implements ClipPlayback {
   private muted = false;
   private destroyed = false;
   private resuming = false;
+  /** 上一次播速微扰的符号位（交替正负半区，避免连发落在同一侧） */
+  private lastPitchSign = 1;
 
   constructor(private readonly node: Node, private readonly bundle: AssetManager.Bundle,
     private readonly wx = (globalThis as { wx?: WeChatAudio }).wx) {}
@@ -107,17 +116,25 @@ export class WeChatPlayback implements ClipPlayback {
     if (muted) this.stop();
   }
 
+  /** 为高频非定音高音效生成轻微播速偏移；定音阶音效与人声恒返回 1 */
+  private nextPitchRate(name: SoundName): number {
+    if (!PITCH_VARIED_SFX.has(name)) return 1;
+    this.lastPitchSign = -this.lastPitchSign;
+    const mag = (0.35 + Math.random() * 0.65) * PITCH_JITTER;
+    return 1 + this.lastPitchSign * mag;
+  }
+
   playEffect(name: SoundName, arg: number): void {
-    this.playKey(soundFile(name, arg), 1, false);
+    this.playKey(soundFile(name, arg), 1, false, this.nextPitchRate(name));
   }
 
   /** 播放鼓励人声（audio/voice/<key>.mp3，独占打断上一句人声） */
   playVoice(key: string): void {
-    this.playKey(`voice/${key}`, VOICE_VOL, true);
+    this.playKey(`voice/${key}`, VOICE_VOL, true, 1);
   }
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲，其次 AudioSource 兜底 */
-  private playKey(key: string, volume: number, exclusiveVoice: boolean): void {
+  private playKey(key: string, volume: number, exclusiveVoice: boolean, playbackRate = 1): void {
     if (this.muted || this.destroyed) return;
     const buffer = this.buffers.get(key);
     const context = this.context;
@@ -132,6 +149,11 @@ export class WeChatPlayback implements ClipPlayback {
       }
       const source = context.createBufferSource();
       source.buffer = buffer;
+      // 小游戏 WebAudio 能力探测：仅存在数值型 playbackRate 时施加播速微扰，避免旧基础库报错
+      const rateParam = (source as unknown as { playbackRate?: { value?: unknown } }).playbackRate;
+      if (playbackRate !== 1 && rateParam && typeof rateParam.value === 'number') {
+        rateParam.value = playbackRate;
+      }
       // 小游戏 WebAudio 是否支持 GainNode 不确定：只有人声降音量时才尝试接增益节点
       const gainCtx = context as unknown as { createGain?: () => GainNode };
       const gain = volume < 1 && typeof gainCtx.createGain === 'function' ? gainCtx.createGain() : null;

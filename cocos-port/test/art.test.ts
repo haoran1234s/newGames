@@ -93,3 +93,24 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     hook.deregister();
   }
 });
+
+test('全部 474 张清单精灵满足真实尺寸、真透明通道与图集上限门禁', async () => {
+  const { auditManifest, analyzeScreenshotPng, diffPngBuffers } = await import('../tools/check-sprites.mjs');
+  const report = auditManifest();
+  assert.ok(report.total >= 474, `清单精灵数应不少于 474（实际 ${report.total}）`);
+  assert.equal(
+    report.failed.length,
+    0,
+    `存在未通过素材门禁的精灵：${report.failed.slice(0, 5).map(f => `${f.name}(${f.problems.join(',')})`).join('；')}`,
+  );
+
+  // 同时校验截图分析与像素差分工具（用两张真实精灵做同图零差异 / 异图非零差异验证）
+  const catBuf = readFileSync(new URL('../assets/game-art/art/atlas/dolls/cat-normal.png', import.meta.url));
+  const rabbitBuf = readFileSync(new URL('../assets/game-art/art/atlas/dolls/rabbit-normal.png', import.meta.url));
+  const scan = analyzeScreenshotPng(catBuf);
+  assert.equal(scan.nonBlank, true, '有效 PNG 不应误判为空白');
+  const same = diffPngBuffers(catBuf, catBuf);
+  assert.equal(same.diffRatio, 0, '相同 PNG 像素差异率应为 0');
+  const diff = diffPngBuffers(catBuf, rabbitBuf);
+  assert.ok(diff.diffRatio > 0, '不同 PNG 应检出差异');
+});

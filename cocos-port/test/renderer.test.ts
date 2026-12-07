@@ -1722,3 +1722,94 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
 
   assert.equal(report.mock.callCount(), 0);
 });
+
+test('表现层震屏采用确定性 Trauma 平方正弦曲线，归零后无偏移残留', () => {
+  const prePaperTranslates: [number, number][] = [];
+  let sawPaper = false;
+  const ctx = new Proxy({
+    begin: () => { sawPaper = false; prePaperTranslates.length = 0; },
+    end: () => {},
+    spriteAt: (name: string) => { if (name === 'bg/paper') sawPaper = true; },
+    translate: (x: number, y: number) => { if (!sawPaper) prePaperTranslates.push([x, y]); },
+  }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as Ctx2D;
+  const storage = new MemoryStorage();
+  const game = new ClawGame({ storage, random: seededRandom(1) });
+  const ranking = new LocalSimRankingProvider(storage, () => game.dailyRec.day);
+  const friendHost = new LocalFriendBoardHost(storage);
+  const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
+  game.startLevel(0);
+
+  // 轻震 vs 满震：按 trauma² 平方曲线，满震振幅远大于轻震，且同一状态下连续渲染确定一致（非每帧随机白噪）
+  game.addShake(4.5);
+  renderer.render();
+  assert.equal(prePaperTranslates.length, 1, '有震动时背景绘制前应施加一次画面偏移');
+  const lightFirst = prePaperTranslates[0];
+  renderer.render();
+  assert.deepEqual(prePaperTranslates[0], lightFirst, '未推进时间时同一相位应输出确定性偏移而非随机抖动');
+
+  game.shake = 14;
+  renderer.render();
+  assert.equal(prePaperTranslates.length, 1);
+  const heavyFirst = prePaperTranslates[0];
+  const lightMag = Math.hypot(lightFirst[0], lightFirst[1]);
+  const heavyMag = Math.hypot(heavyFirst[0], heavyFirst[1]);
+  assert.ok(heavyMag > lightMag * 6, `满震振幅(${heavyMag.toFixed(2)})应按平方曲线远大于轻震(${lightMag.toFixed(2)})`);
+
+  // 推进时间并衰减归零：背景绘制前不再施加任何画面位移
+  for (let i = 0; i < 40; i++) {
+    game.step(1 / 60);
+    renderer.update(1 / 60, 1 / 60);
+  }
+  assert.equal(game.shake, 0);
+  renderer.render();
+  assert.equal(prePaperTranslates.length, 0, '震屏归零后背景前不应再施加任何画面位移');
+});
+
+test('GameView.advanceTime 与 renderGameToText：支持冻结确定性步进并输出各场景语义按钮', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '5');
+  storage.setItem('tt_coins', '200');
+  const { game, renderer } = makeRenderer(storage);
+  const view = new GameView();
+  Object.assign(view as unknown as Record<string, unknown>, { game, renderer });
+
+  // 菜单场景：暴露开始按钮与三个首页快捷入口
+  game.goMenu();
+  const menuSnap = JSON.parse(view.renderGameToText());
+  assert.equal(menuSnap.scene, 'menu');
+  assert.equal(menuSnap.coordSystem, '375x667 top-left origin');
+  assert.ok(menuSnap.buttons.start && menuSnap.buttons.home_sign && menuSnap.buttons.home_rank);
+
+  // 选关场景：暴露继续闯关、每日挑战与 5 个底栏入口
+  game.goLevels();
+  const lvSnap = JSON.parse(view.renderGameToText());
+  assert.equal(lvSnap.scene, 'levels');
+  assert.ok(lvSnap.buttons.hubPlay && lvSnap.buttons.hubDaily && lvSnap.buttons.tab_shop && lvSnap.buttons.tab_sign);
+
+  // 局前准备卡：暴露 3 项加成与开始/返回按钮
+  game.openPrep(1);
+  const prepSnap = JSON.parse(view.renderGameToText());
+  assert.equal(prepSnap.scene, 'prep');
+  assert.ok(prepSnap.buttons.prepStart && prepSnap.buttons.prepClose && prepSnap.buttons.boost_time);
+
+  // 对局中：测试冻结后 update 不再推进时间，由 advanceTime 按固定 1/60s 精确推进
+  game.startLevel(0);
+  const t0 = game.timeLeft;
+  view.setTestFrozen(true);
+  view.update(0.05);
+  assert.equal(game.timeLeft, t0, 'setTestFrozen(true) 期间实时 update 不得推进游戏时间');
+  const playSnap = JSON.parse(view.advanceTime(1000));
+  assert.equal(playSnap.scene, 'play');
+  assert.ok(Math.abs(t0 - playSnap.timeLeft - 1.0) < 0.05, `advanceTime(1000) 应精确推进约 1 秒（剩余 ${playSnap.timeLeft}）`);
+  assert.ok(playSnap.buttons.pause && playSnap.buttons.pondTap && playSnap.buttons.prop_wand);
+
+  // 暂停卡片：只暴露暂停三钮而非放钩区
+  game.pause();
+  const pauseSnap = JSON.parse(view.renderGameToText());
+  assert.equal(pauseSnap.paused, true);
+  assert.ok(pauseSnap.buttons.pauseResume && pauseSnap.buttons.pauseRetry && pauseSnap.buttons.pauseLevels);
+  assert.equal(pauseSnap.buttons.pondTap, undefined);
+  view.setTestFrozen(false);
+});

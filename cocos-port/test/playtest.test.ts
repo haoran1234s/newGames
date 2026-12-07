@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readPlay, summarize } from '../tools/playtest.js';
+import { readPlay, summarize, resolveButtonPoint } from '../tools/playtest.js';
 
 const doll = (typeId: string, y: number, x = 150) => ({
   state: 'pond', typeId, type: { kind: 'doll' }, x, y, r: 18,
@@ -47,4 +47,16 @@ test('pass rates cover all eight levels and exclude browser errors from played r
   assert.deepEqual(levels[0], { level: 1, wins: 1, losses: 1, errors: 1, played: 2, passRate: 0.5 });
   assert.equal(levels[1].passRate, null);
   assert.equal(levels[7].passRate, 1);
+});
+
+test('resolveButtonPoint 优先读取语义按钮中心，缺失时回退给定设计坐标', () => {
+  const snap = {
+    scene: 'menu',
+    buttons: {
+      start: { x: 80, y: 420, w: 215, h: 64, cx: 187.5, cy: 452 },
+    },
+  };
+  assert.deepEqual(resolveButtonPoint(snap, 'start', { x: 1, y: 2 }), { x: 187.5, y: 452 });
+  assert.deepEqual(resolveButtonPoint(snap, 'missing', { x: 123, y: 554 }), { x: 123, y: 554 });
+  assert.deepEqual(resolveButtonPoint(null, 'start', { x: 187.5, y: 457 }), { x: 187.5, y: 457 });
 });

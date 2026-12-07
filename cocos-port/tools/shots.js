@@ -3,7 +3,8 @@
  * 用法：先构建（node tools/build.js），再起静态服务：
  *       python -m http.server 8323 --directory build/web-mobile
  *       node tools/shots.js
- * 输出：tools/shots/*.png
+ *       node tools/shots.js --baseline tools/shots-baseline --max-diff 0.02
+ * 输出：tools/shots/*.png（优先使用 window.advanceTime 确定性步进，并校验非白屏与页面无报错）
  */
 'use strict';
 const fs = require('fs');
@@ -12,6 +13,16 @@ const { openPage, sleep } = require('../../claw-machine-demo/test/cdp');
 
 const URL = process.env.SHOT_URL ?? 'http://127.0.0.1:8323/';
 const OUT = path.join(__dirname, 'shots');
+const ARGS = process.argv.slice(2);
+const readArg = (flag) => {
+  const idx = ARGS.indexOf(flag);
+  if (idx >= 0 && ARGS[idx + 1]) return ARGS[idx + 1];
+  const eq = ARGS.find(a => a.startsWith(`${flag}=`));
+  return eq ? eq.slice(flag.length + 1) : null;
+};
+const BASELINE_DIR = readArg('--baseline') ? path.resolve(readArg('--baseline')) : null;
+const MAX_DIFF = Number(readArg('--max-diff') ?? '0.02');
+const FORCE_SLEEP = ARGS.includes('--no-advance');
 
 /** 在页面里往槽位放团子（PondItem 构造函数从现有物品上取） */
 const PUT = `const PI = __game.items[0].constructor;
@@ -189,8 +200,11 @@ const SCENES = [
 ];
 
 (async () => {
+  const { analyzeScreenshotPng, diffPngBuffers } = await import('./check-sprites.mjs');
   fs.mkdirSync(OUT, { recursive: true });
   const page = await openPage(URL);
+  let failures = 0;
+  let hasAdvance = false;
   try {
     // 等引擎启动、素材加载完成
     // 线上首次加载可能较慢（国内访问 GitHub Pages），最多等 60 秒
@@ -198,21 +212,77 @@ const SCENES = [
       if (await page.evaluate('!!globalThis.__game')) break;
       await sleep(250);
     }
+    hasAdvance = !FORCE_SLEEP && await page.evaluate('typeof globalThis.advanceTime === "function"');
+    await page.evaluate(`(() => {
+      globalThis.__shotErrors = [];
+      window.addEventListener('error', e => globalThis.__shotErrors.push(String(e.message || e.error || 'error')));
+      window.addEventListener('unhandledrejection', e => globalThis.__shotErrors.push(String(e.reason || 'rejection')));
+      if (${JSON.stringify(hasAdvance)} && typeof globalThis.setTestFrozen === 'function') globalThis.setTestFrozen(true);
+    })()`);
+    console.log(`截图推进模式：${hasAdvance ? 'advanceTime 确定性步进' : '实时 sleep 回退'}`);
+
     for (const sc of SCENES) {
       if (sc.islandOnly && !(await page.evaluate('typeof __game.gardenZone === "function"'))) continue;
       try {
-        await page.evaluate(`(() => { ${sc.setup} })()`);
+        await page.evaluate(`(() => { globalThis.__shotErrors.length = 0; ${sc.setup} })()`);
       } catch (e) {
         console.error(`✗ ${sc.name} setup 报错:`, e.message);
+        failures++;
         continue;
       }
-      await sleep(sc.wait);
+      if (hasAdvance) {
+        await page.evaluate(`globalThis.advanceTime(${sc.wait})`);
+        // 等 2 个渲染帧让 WebGL 交换链将最新画面提交到屏幕缓冲（期间 testFrozen 锁定逻辑时间不漂移）
+        await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      } else {
+        await sleep(sc.wait);
+      }
       const shot = await page.send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(OUT, `${sc.name}.png`), Buffer.from(shot.result.data, 'base64'));
+      const pngBuf = Buffer.from(shot.result.data, 'base64');
+      fs.writeFileSync(path.join(OUT, `${sc.name}.png`), pngBuf);
+
       const dc = await page.evaluate('globalThis.cc?.director?.root?.device?.numDrawCalls ?? -1');
-      console.log(`✓ ${sc.name}.png  draw calls: ${dc}`);
+      const errs = await page.evaluate('globalThis.__shotErrors.splice(0)');
+      const scan = analyzeScreenshotPng(pngBuf);
+      const tags = [`draw calls: ${dc}`];
+      let sceneFailed = false;
+      if (!scan.nonBlank) {
+        tags.push(`空白/纯色告警(lumaRange=${scan.lumaRange}, colors=${scan.colorBuckets})`);
+        sceneFailed = true;
+      }
+      if (errs.length) {
+        tags.push(`页面报错(${errs.length}): ${errs[0]}`);
+        sceneFailed = true;
+      }
+      if (BASELINE_DIR) {
+        const baseFile = path.join(BASELINE_DIR, `${sc.name}.png`);
+        if (fs.existsSync(baseFile)) {
+          const diff = diffPngBuffers(pngBuf, fs.readFileSync(baseFile));
+          const pct = (diff.diffRatio * 100).toFixed(2) + '%';
+          tags.push(`diff: ${pct}`);
+          if (diff.sizeMismatch || diff.diffRatio > MAX_DIFF) {
+            tags.push(`超出阈值 ${(MAX_DIFF * 100).toFixed(2)}%`);
+            sceneFailed = true;
+          }
+        } else {
+          tags.push('无基线');
+        }
+      }
+      if (sceneFailed) {
+        failures++;
+        console.error(`✗ ${sc.name}.png  ${tags.join(' | ')}`);
+      } else {
+        console.log(`✓ ${sc.name}.png  ${tags.join(' | ')}`);
+      }
     }
   } finally {
+    if (hasAdvance) {
+      try { await page.evaluate('globalThis.setTestFrozen?.(false)'); } catch { /* 忽略关闭态 */ }
+    }
     page.close();
+  }
+  if (failures > 0) {
+    console.error(`\n❌ 截图回归失败 ${failures} 项`);
+    process.exit(1);
   }
 })().catch(e => { console.error(e); process.exit(1); });

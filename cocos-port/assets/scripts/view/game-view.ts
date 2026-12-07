@@ -47,6 +47,27 @@ interface MapDrag {
   caught: boolean;
 }
 
+/** 供自动化测试与 AI 调试器定位点击的语义按钮矩形（设计坐标系 375×667，左上角为原点） */
+export interface SemanticButton {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  label?: string;
+}
+
+const semBtn = (r: Rect, label?: string): SemanticButton => ({
+  x: Number(r.x.toFixed(1)),
+  y: Number(r.y.toFixed(1)),
+  w: Number(r.w.toFixed(1)),
+  h: Number(r.h.toFixed(1)),
+  cx: Number((r.x + r.w / 2).toFixed(1)),
+  cy: Number((r.y + r.h / 2).toFixed(1)),
+  ...(label ? { label } : {}),
+});
+
 /** 启动页浮层控制器接口（由 web-mobile 模板注入，其他平台可省略） */
 interface BootUI {
   progress?: (pct: number, text?: string) => void;
@@ -103,6 +124,8 @@ export class GameView extends Component {
   private loading: LoadingScreen | null = null;
   private listenersBound = false;
   private booting = false;
+  /** 自动化截图/步进测试期间冻结实时 RAF，由 advanceTime 确定性推进 */
+  private testFrozen = false;
 
   async start(): Promise<void> {
     this.bindInputListeners();
@@ -192,8 +215,16 @@ export class GameView extends Component {
       void this.submitFriendProgress(game, simFriends).then(() => renderer?.rank.refresh());
       view.off('canvas-resize', this.resizeMap, this);
       view.on('canvas-resize', this.resizeMap, this);
-      // 截图 / 调试用：挂到页面全局（window.__game / window.__view）
-      Object.assign(globalThis, { __game: game, __view: this });
+      // 仅在非微信小游戏平台挂载自动化测试与调试句柄，避免生产小游戏包暴露全局态入口
+      if (!isWeChat) {
+        Object.assign(globalThis, {
+          __game: game,
+          __view: this,
+          advanceTime: (ms: number) => this.advanceTime(ms),
+          render_game_to_text: () => this.renderGameToText(),
+          setTestFrozen: (frozen: boolean) => this.setTestFrozen(frozen),
+        });
+      }
       // 先完成首帧绘制再淡出启动浮层，避免切换瞬间出现空白帧
       renderer.render();
       this.loading?.state.finish();
@@ -340,13 +371,18 @@ export class GameView extends Component {
   }
 
   update(dt: number): void {
-    const raw = Math.min(dt, 0.05);
+    if (this.testFrozen) return;
+    this.stepFrame(Math.min(dt, 0.05), true);
+  }
+
+  /** 单帧推进主循环（供实时 update 与确定性 advanceTime 共用） */
+  private stepFrame(raw: number, renderNow: boolean): void {
     if (this.loading) {
       if (this.loading.state.tick(raw)) {
         this.loading.destroy();
         this.loading = null;
-        this.renderer?.render();
-      } else if (!this.loading.state.failed) {
+        if (renderNow) this.renderer?.render();
+      } else if (!this.loading.state.failed && renderNow) {
         this.loading.draw(this.renderer);
       }
       return;
@@ -355,7 +391,7 @@ export class GameView extends Component {
     if (!game || !renderer) return;
     const logicDt = game.hitStop > 0 ? raw * 0.08 : raw;
     game.hitStop = Math.max(0, game.hitStop - raw);
-    game.update(logicDt);
+    game.update(logicDt, raw);
     renderer.advanceHome(raw);
     if (game.scene === 'win' && game.lastWinDelta && game.lastWinDelta !== this.lastSyncedWinDelta) {
       this.lastSyncedWinDelta = game.lastWinDelta;
@@ -368,9 +404,165 @@ export class GameView extends Component {
     if (this.lastSceneForLayout !== game.scene && this.canApplyCloudSave()) this.cloudSave?.schedule();
     this.lastSceneForLayout = game.scene;
     renderer.update(raw, logicDt);
-    renderer.renderIfNeeded();
-    const frameRate = renderer.isIdle || game.scene === 'menu' ? 30 : 60;
-    if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
+    if (renderNow) {
+      renderer.renderIfNeeded();
+      const frameRate = renderer.isIdle || game.scene === 'menu' ? 30 : 60;
+      if (ccGame.frameRate !== frameRate) ccGame.frameRate = frameRate;
+    }
+  }
+
+  /** 冻结/恢复实时帧循环（供自动化截图在确定性步进间隙防止时钟漂移） */
+  setTestFrozen(frozen: boolean): void {
+    this.testFrozen = frozen;
+  }
+
+  /** 按固定 1/60s 步长确定性推进 ms 毫秒并立即重绘，返回最新语义态 JSON */
+  advanceTime(ms: number): string {
+    const clamped = Math.max(0, Number.isFinite(ms) ? ms : 0);
+    const step = 1 / 60;
+    const steps = clamped > 0 ? Math.max(1, Math.round(clamped / (1000 / 60))) : 0;
+    for (let i = 0; i < steps; i++) this.stepFrame(step, false);
+    if (this.loading) {
+      if (!this.loading.state.failed) this.loading.draw(this.renderer);
+    } else if (this.renderer) {
+      this.renderer.invalidate();
+      this.renderer.render();
+    }
+    return this.renderGameToText();
+  }
+
+  /** 输出当前对局与当前场景全部可点按钮的紧凑 JSON（供试玩/回归脚本按语义定位） */
+  renderGameToText(): string {
+    const { game, renderer } = this;
+    if (!game || !renderer) {
+      return JSON.stringify({
+        coordSystem: '375x667 top-left origin',
+        scene: this.loading ? 'loading' : 'boot',
+        buttons: this.loading?.state.failed ? { retry: semBtn(HOME_RETRY, '重新加载') } : {},
+      });
+    }
+    const buttons: Record<string, SemanticButton> = {};
+    if (renderer.muteRect) buttons.mute = semBtn(renderer.muteRect, '静音');
+
+    switch (game.scene) {
+      case 'menu':
+        buttons.start = semBtn(BTN.start, BTN.start.label);
+        for (const item of HOME_SHORTCUTS) buttons[`home_${item.key}`] = semBtn(item.rect, item.key);
+        break;
+      case 'levels': {
+        const mc = renderer.mapControls;
+        buttons.hubPlay = semBtn(mc.play, BTN.hubPlay.label);
+        buttons.hubDaily = semBtn(mc.daily, BTN.hubDaily.label);
+        buttons.hubBack = semBtn(mc.back, '返回');
+        buttons.rankBtn = semBtn(mc.rank, '排行榜');
+        buttons.gardenHouse = semBtn(renderer.garden.house, '团子乐园');
+        if (renderer.showMapCurBtn) buttons.mapCur = semBtn(mc.current, '回到当前关');
+        HUB_TABS.forEach((tab, i) => {
+          if (mc.tabs[i]) buttons[`tab_${tab.key}`] = semBtn(mc.tabs[i], tab.label);
+        });
+        break;
+      }
+      case 'prep':
+        BOOST_IDS.forEach((id, i) => { buttons[`boost_${id}`] = semBtn(PREP_BOOST(i), id); });
+        buttons.prepStart = semBtn(BTN.prepStart, BTN.prepStart.label);
+        buttons.prepClose = semBtn(BTN.prepClose, BTN.prepClose.label);
+        break;
+      case 'play':
+        if (game.paused) {
+          buttons.pauseResume = semBtn(BTN.pauseResume, BTN.pauseResume.label);
+          buttons.pauseRetry = semBtn(BTN.pauseRetry, BTN.pauseRetry.label);
+          buttons.pauseLevels = semBtn(BTN.pauseLevels, BTN.pauseLevels.label);
+        } else if (game.intro) {
+          buttons.introStart = semBtn(renderer.introLayout().btn, '开始');
+        } else {
+          if (game.clearT <= 0) buttons.pause = semBtn(PAUSE_HIT, '暂停');
+          buttons.pondTap = semBtn({ x: 0, y: 96, w: DESIGN_W, h: CONFIG.pond.y1 - 96 }, '放钩区域');
+          PROP_IDS.forEach((id, i) => { buttons[`prop_${id}`] = semBtn(PROP_BTN(i), id); });
+          if (game.stash.some(Boolean)) {
+            game.stash.forEach((it, i) => {
+              if (it) buttons[`stash_${i}`] = semBtn(STASH_SLOT(i), it.typeId);
+            });
+          }
+        }
+        break;
+      case 'win':
+        buttons.next = semBtn(BTN.next, BTN.next.label);
+        buttons.retry = semBtn(BTN.retry, BTN.retry.label);
+        buttons.winShare = semBtn(BTN.winShare, BTN.winShare.label);
+        if (!game.daily) buttons.winMenu = semBtn(BTN.winMenu, BTN.winMenu.label);
+        break;
+      case 'fail':
+        if (game.rescueProp()) buttons.rescueWand = semBtn(BTN.rescueWand, BTN.rescueWand.label);
+        if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, BTN.revive.label);
+        buttons.failRetry = semBtn(BTN.failRetry, BTN.failRetry.label);
+        buttons.failMenu = semBtn(BTN.failMenu, BTN.failMenu.label);
+        buttons.failShare = semBtn(BTN.failShare, BTN.failShare.label);
+        break;
+      case 'shop': {
+        const count = game.shopOffers.length;
+        game.shopOffers.forEach((_, i) => { buttons[`shop_${i}`] = semBtn(SHOP_CARD(i, count), `商品${i + 1}`); });
+        if (!game.shopAdUsed) buttons.shopAd = semBtn(BTN.shopAd, BTN.shopAd.label);
+        buttons.shopStart = semBtn(BTN.shopStart, BTN.shopStart.label);
+        break;
+      }
+      case 'codex':
+        buttons.codexBack = semBtn(BACK_BTN, '返回');
+        buttons.codexPrev = semBtn(PAGE_BTN(-1), '上一页');
+        buttons.codexNext = semBtn(PAGE_BTN(1), '下一页');
+        break;
+      case 'sign':
+        if (game.canSign) buttons.signClaim = semBtn(BTN.signClaim, BTN.signClaim.label);
+        buttons.signClose = semBtn(BTN.signClose, BTN.signClose.label);
+        break;
+      case 'piggy':
+        buttons.piggyOpen = semBtn(BTN.piggyOpen, BTN.piggyOpen.label);
+        buttons.piggyClose = semBtn(BTN.piggyClose, BTN.piggyClose.label);
+        break;
+      case 'stickers':
+        for (let i = 0; i < STICKERS_PER_PAGE; i++) buttons[`sticker_${i}`] = semBtn(STICKER_CELL(i), `贴纸${i + 1}`);
+        buttons.stickerPrev = semBtn(PAGE_BTN(-1), '上一页');
+        buttons.stickerNext = semBtn(PAGE_BTN(1), '下一页');
+        buttons.stickerClaim = semBtn(BTN.stickerClaim, BTN.stickerClaim.label);
+        buttons.stickerBack = semBtn(BTN.stickerBack, BTN.stickerBack.label);
+        buttons.stickerTopBack = semBtn(BACK_BTN, '返回');
+        break;
+    }
+
+    return JSON.stringify({
+      coordSystem: '375x667 top-left origin',
+      scene: game.scene,
+      level: game.levelIdx + 1,
+      levelLabel: game.levelLabel,
+      daily: game.daily,
+      paused: game.paused,
+      intro: game.intro,
+      panelReady: renderer.panelReady,
+      timeLeft: Number(game.timeLeft.toFixed(2)),
+      hooksLeft: game.isHookLimited ? game.hooksLeft : null,
+      score: game.score,
+      groupsDone: game.groupsDone,
+      combo: game.combo,
+      maxCombo: game.maxCombo,
+      feverT: Number(game.feverT.toFixed(2)),
+      crisisT: Number(game.crisisT.toFixed(2)),
+      clearT: Number(game.clearT.toFixed(2)),
+      hitStop: Number(game.hitStop.toFixed(3)),
+      shake: Number(game.shake.toFixed(2)),
+      coins: game.coins,
+      unlock: game.unlock,
+      winStars: game.winStars,
+      failReason: game.failReason,
+      claws: game.claws.map(c => ({
+        state: c.state,
+        x: Math.round(c.x),
+        y: Math.round(c.y),
+        grabbed: c.grabbed?.typeId ?? null,
+      })),
+      tray: game.tray.map(it => it?.typeId ?? null),
+      stash: game.stash.map(it => it?.typeId ?? null),
+      pondCount: game.items.filter(it => it.state === 'pond').length,
+      buttons,
+    });
   }
 
   /** 开新关（同时清空上一关残留特效） */

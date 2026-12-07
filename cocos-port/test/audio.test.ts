@@ -28,7 +28,7 @@ const hook = registerHooks({
     return { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }) };
   },
 });
-const { WeChatPlayback } = await import('../assets/scripts/view/audio-playback.ts').finally(() => hook.deregister());
+const { WeChatPlayback, PITCH_VARIED_SFX, PITCH_JITTER } = await import('../assets/scripts/view/audio-playback.ts').finally(() => hook.deregister());
 
 function setupPlayback(native: boolean, failingFile?: string) {
   const files = ['tap', 'grab', 'tick-2'];
@@ -225,4 +225,116 @@ test('新增 6 个机制音效已在 audio.ts 注册并导出有效 MP3 文件',
       || (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33);
     assert.ok(isMp3, `${name}.mp3 应为合法 MP3 文件头`);
   }
+});
+
+test('高频非定音高音效施加 ±3.5% 交替播速微扰，定音阶音效与人声保持原速 1.0', async () => {
+  const rates: number[] = [];
+  const node = { isValid: true, addComponent: () => ({ isValid: true, playOneShot() {}, destroy() {} }) };
+  const bundle = {
+    getDirWithPath: () => [],
+    load(_p: string, _t: unknown, cb: (err: null, clip: { duration: number }) => void) { cb(null, { duration: 0.2 }); },
+  };
+  const context = {
+    state: 'running',
+    destination: {},
+    createBufferSource() {
+      const rate = { value: 1 };
+      return {
+        buffer: null,
+        playbackRate: rate,
+        onended: null,
+        connect() {},
+        disconnect() {},
+        start() { rates.push(rate.value); },
+        stop() {},
+      };
+    },
+    decodeAudioData(_d: ArrayBuffer, resolve: (b: object) => void) { resolve({}); },
+  };
+  const wx = {
+    createWebAudioContext: () => context,
+    getFileSystemManager: () => ({ readFile() {} }),
+  } as unknown as ConstructorParameters<typeof WeChatPlayback>[2];
+  const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle, wx);
+  await playback.prepare([]);
+  const buffers = (playback as unknown as { buffers: Map<string, object> }).buffers;
+  for (const key of ['tap', 'grab', 'reel-1', 'eliminate-1', 'tick-2', 'praise-1', 'voice/great']) {
+    buffers.set(key, {});
+  }
+
+  // 白名单高频音效：播速在 [1 - PITCH_JITTER, 1 + PITCH_JITTER] 内，且连续两次正负交替
+  assert.ok(PITCH_VARIED_SFX.has('tap') && PITCH_VARIED_SFX.has('reel'));
+  assert.ok(!PITCH_VARIED_SFX.has('eliminate') && !PITCH_VARIED_SFX.has('tick') && !PITCH_VARIED_SFX.has('praise'));
+  playback.playEffect('tap', 0);
+  playback.playEffect('tap', 0);
+  playback.playEffect('reel', 1);
+  assert.equal(rates.length, 3);
+  for (const r of rates) {
+    assert.notEqual(r, 1, '白名单音效播速应偏离 1.0');
+    assert.ok(Math.abs(r - 1) <= PITCH_JITTER + 1e-9, `播速偏移超出 ±${PITCH_JITTER}: ${r}`);
+  }
+  assert.ok((rates[0] - 1) * (rates[1] - 1) < 0, '连续两次白名单音效播速应正负交替，避免重复落到同侧');
+  assert.ok((rates[1] - 1) * (rates[2] - 1) < 0);
+
+  // 定音阶音效与人声：必须保持严格 1.0
+  rates.length = 0;
+  playback.playEffect('eliminate', 1);
+  playback.playEffect('tick', 2);
+  playback.playEffect('praise', 1);
+  playback.playVoice('great');
+  assert.deepEqual(rates, [1, 1, 1, 1], '音阶消除、倒计时升调、夸奖盖章与人声不得改播速');
+  playback.destroy();
+});
+
+test('离线响度解析与分级判定：长音按 LUFS 校正，短脉冲仅压超标真峰值', async () => {
+  const { parseMetrics, evaluateAudio, computeBs1770, AUDIO_TIERS } = await import('../tools/normalize-audio.mjs');
+  assert.ok(AUDIO_TIERS.voice.targetLufs > AUDIO_TIERS.sfx.targetLufs);
+  assert.ok(AUDIO_TIERS.sfx.targetLufs > AUDIO_TIERS.bgm.targetLufs);
+
+  // ITU-R BS.1770-4 纯 JS 测量校验：1 kHz 0 dBFS 双声道正弦波标准响度应接近 -0.691 + 10*log10(0.5+0.5) ≈ -0.7 LUFS（单声道 -3.0 LUFS）
+  const sr = 48000;
+  const mono = new Float32Array(sr);
+  for (let i = 0; i < sr; i++) mono[i] = Math.sin((2 * Math.PI * 1000 * i) / sr);
+  const monoRes = computeBs1770([mono], sr);
+  assert.ok(Math.abs((monoRes.integratedLufs ?? 0) - (-3.0)) <= 0.4, `1kHz 0dBFS 单声道应约 -3.0 LUFS（实测 ${monoRes.integratedLufs}）`);
+  assert.ok(Math.abs((monoRes.truePeakDbtp ?? -99) - 0) <= 0.15, `1kHz 0dBFS 真峰值应约 0 dBTP（实测 ${monoRes.truePeakDbtp}）`);
+
+  // 偏响的长人声：应告警偏响与真峰值超标，并给出负增益
+  const voiceSample = parseMetrics(`
+    Duration: 00:00:00.82, start: 0.000000, bitrate: 64 kb/s
+    [Parsed_ebur128_0] Summary:
+      Integrated loudness:
+        I:         -11.4 LUFS
+      True peak:
+        Peak:       -0.4 dBFS
+    mean_volume: -14.2 dB
+    max_volume: -0.6 dB
+  `);
+  assert.equal(voiceSample.integratedLufs, -11.4);
+  assert.equal(voiceSample.truePeakDbtp, -0.4);
+  const voiceEval = evaluateAudio(voiceSample, 'voice');
+  assert.equal(voiceEval.isShort, false);
+  assert.ok(voiceEval.issues.some((s: string) => s.includes('真峰值超标')));
+  assert.ok(voiceEval.issues.some((s: string) => s.includes('偏响')));
+  assert.ok(voiceEval.gainDb < -4);
+
+  // 极短脉冲音效（如 0.05s 棘轮音，ebur128 积分门控为 -70 LUFS）：绝不能按 -70 LUFS 暴力拉高
+  const shortSample = parseMetrics(`
+    Duration: 00:00:00.05, start: 0.000000, bitrate: 64 kb/s
+    [Parsed_ebur128_0] Summary:
+      Integrated loudness:
+        I:         -70.0 LUFS
+      True peak:
+        Peak:       -6.5 dBFS
+  `);
+  const shortEval = evaluateAudio(shortSample, 'sfx');
+  assert.equal(shortEval.isShort, true);
+  assert.deepEqual(shortEval.issues, []);
+  assert.equal(shortEval.gainDb, 0, '短脉冲真峰值未超标时不得拉高增益');
+
+  // 极短脉冲真峰值超标时：只把峰值压回上限
+  const hotShort = evaluateAudio({ durationSec: 0.12, integratedLufs: -70, truePeakDbtp: -0.5, meanDb: -12, maxDb: -0.5 }, 'sfx');
+  assert.equal(hotShort.isShort, true);
+  assert.ok(hotShort.issues.some((s: string) => s.includes('真峰值超标')));
+  assert.equal(hotShort.gainDb, -1.5);
 });

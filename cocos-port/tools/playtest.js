@@ -68,6 +68,15 @@ function summarize(attempts) {
   });
 }
 
+/** 优先从 render_game_to_text() 语义按钮取点击中心，旧版本构建缺失时回退给定设计坐标 */
+function resolveButtonPoint(snapshot, key, fallback) {
+  const btn = snapshot && snapshot.buttons && snapshot.buttons[key];
+  if (btn && Number.isFinite(btn.cx) && Number.isFinite(btn.cy)) {
+    return { x: btn.cx, y: btn.cy };
+  }
+  return fallback;
+}
+
 async function run() {
   const { values } = parseArgs({ options: {
     url: { type: 'string', default: 'http://127.0.0.1:8323/' },
@@ -101,6 +110,11 @@ async function run() {
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
+  const readSnap = () => page.evaluate('typeof globalThis.render_game_to_text === "function" ? JSON.parse(globalThis.render_game_to_text()) : null');
+  const tapButton = async (key, fallback) => {
+    const pt = resolveButtonPoint(await readSnap(), key, fallback);
+    await tap(pt.x, pt.y);
+  };
   const screenshot = async file => {
     const shot = await page.send('Page.captureScreenshot', { format: 'png' });
     await fs.writeFile(path.join(out, file), Buffer.from(shot.result.data, 'base64'));
@@ -122,25 +136,26 @@ async function run() {
           await page.evaluate(`localStorage.clear(); localStorage.setItem('tt_unlock', '${level}'); globalThis.__playtestPreviousPage = true`);
           await page.send('Page.reload');
           await waitFor(booted, '重载新存档');
-          await tap(187.5, 457);
+          await tapButton('start', { x: 187.5, y: 457 });
           await waitFor("__game.scene === 'levels'", '进入选关');
-          await tap(123, 554);
+          await tapButton('hubPlay', { x: 123, y: 554 });
           if (level > 1) {
             await waitFor(`__game.scene === 'prep' && __game.prepIdx + 1 === ${level}`, '进入准备卡');
-            await tap(187.5, 443);
+            await tapButton('prepStart', { x: 187.5, y: 443 });
           }
           const start = await until(read, s => s.scene === 'play' && s.level === level && s.intro,
             5_000, '进入目标关卡');
           if (attempt === 1) row.introScreenshot = await screenshot(`level-${level}-intro.png`);
           const { x, y, w, h } = start.intro;
-          await tap(x + w / 2, y + h / 2);
+          await tapButton('introStart', { x: x + w / 2, y: y + h / 2 });
           await until(read, s => s.scene === 'play' && !s.intro, 5_000, '关闭开局说明');
+          const dropPt = resolveButtonPoint(await readSnap(), 'pondTap', { x: 187.5, y: 400 });
           const end = await until(async () => {
             const s = await read();
             if (s.paused || !['play', 'win', 'fail'].includes(s.scene) || s.level !== level) {
               throw new Error(`游戏意外暂停或离开关卡：${JSON.stringify(s)}`);
             }
-            if (s.drop) { await tap(187.5, 400); row.taps++; }
+            if (s.drop) { await tap(dropPt.x, dropPt.y); row.taps++; }
             return s;
           }, s => s.scene !== 'play', 180_000, '等待游戏结算');
           // Let the result panel's entrance animation finish before capturing it.
@@ -171,4 +186,4 @@ async function run() {
 }
 
 if (require.main === module) run().catch(error => { console.error(error); process.exitCode = 1; });
-module.exports = { readPlay, summarize };
+module.exports = { readPlay, summarize, resolveButtonPoint };
