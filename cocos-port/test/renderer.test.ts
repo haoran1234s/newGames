@@ -26,6 +26,8 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class SpriteFrame {}
   export class ImageAsset {}
   export class Texture2D {}
+  export class Rect {}
+  export class Size {}
   export class JsonAsset {}
   export class AudioClip {}
   export class AudioSource {}
@@ -96,6 +98,7 @@ function makeRenderer(
     begin: () => frames.push('begin'),
     end: () => frames.push('end'),
     text: (label: string) => labels.push(label),
+    drawTextBatch: (runs: { text: string }[]) => labels.push(...runs.map(run => run.text)),
     sprite: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
     drawStaticGraphics: (_key: string) => {},
@@ -1046,6 +1049,7 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   const popupBatches: string[] = [];
   const buttons: { icon: string; cached: boolean }[] = [];
   let cached = false;
+  const textBatch = t.mock.method(ctx, 'drawTextBatch');
   t.mock.method(renderer, 'drawRoundBtn', (_rect, icon) => {
     buttons.push({ icon, cached });
   });
@@ -1060,6 +1064,9 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   assert.equal(popupBatches.length, 1);
   assert.match(popupBatches[0], /^prop-popup-/);
   assert.deepEqual(buttons, [{ icon: 'pause', cached: true }]);
+  assert.equal(textBatch.mock.callCount(), 1);
+  assert.equal(textBatch.mock.calls[0].arguments[0].length, 5);
+  assert.equal(textBatch.mock.calls[0].arguments[0][4].text, '使用');
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

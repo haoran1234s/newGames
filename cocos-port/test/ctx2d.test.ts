@@ -78,6 +78,10 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Mask { static Type = { GRAPHICS_RECT: 0 }; type = 0; }
   export const Layers = { Enum: { UI_2D: 0 } };
   export class SpriteFrame {}
+  export class Texture2D {}
+  export class Rect {}
+  export class Size {}
+  export const view = { getScaleX: () => 1 };
   export const dynamicAtlasManager = {
     atlasCount: 0,
     resets: 0,

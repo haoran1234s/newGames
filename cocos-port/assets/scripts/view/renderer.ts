@@ -4,7 +4,7 @@
  *  - 卡片、按钮、HUD、槽位、四件套道具、静音章、粒子、飞珠、夸奖印章：通过 Ctx2D 绘制
  *  - 特效状态由核心事件驱动，且做了数量上限与 prefers-reduced-motion 降级
  */
-import type { Ctx2D, TextOpts } from './ctx2d';
+import type { Ctx2D, TextOpts, TextRun } from './ctx2d';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
   CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
@@ -256,7 +256,7 @@ export const PROP_POPUP_REWARD = '看广告领 1 个';
 interface PropPopup {
   id: PropId;
   empty: boolean;
-  stockLabel: string;
+  text: readonly TextRun[];
   geometryKey: string;
 }
 
@@ -732,7 +732,17 @@ export class Renderer implements GardenKit, RankKit {
 
   openPropPopup(id: PropId, count: number): void {
     const empty = count <= 0;
-    this.pendingProp = { id, empty, stockLabel: `剩余 ${Math.max(0, count)} 个`, geometryKey: this.propPopupGeometryKey(id, empty) };
+    const { panel, cancel, confirm } = PROP_POPUP;
+    const { name, desc } = PROPS[id];
+    const cx = CONFIG.W / 2;
+    this.pendingProp = { id, empty, geometryKey: this.propPopupGeometryKey(id, empty), text: [
+      { text: name, x: cx, y: panel.y + 97, options: PROP_POPUP_TITLE },
+      { text: desc, x: cx, y: panel.y + 123, options: PROP_POPUP_DESC },
+      { text: `剩余 ${Math.max(0, count)} 个`, x: cx, y: panel.y + 147, options: empty ? PROP_POPUP_EMPTY : PROP_POPUP_STOCK },
+      { text: '取消', x: cancel.x + cancel.w / 2, y: cancel.y + cancel.h / 2 + 1, options: PROP_POPUP_CANCEL },
+      { text: empty ? PROP_POPUP_REWARD : PROP_POPUP_USE, x: confirm.x + confirm.w / 2 + (empty ? 11 : 0),
+        y: confirm.y + confirm.h / 2 + 1, options: PROP_POPUP_ACTION },
+    ] };
     this.invalidate();
   }
 
@@ -3509,17 +3519,11 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawPropPopup(popup: Readonly<PropPopup>): void {
     const { ctx } = this;
-    const { panel, cancel, confirm } = PROP_POPUP;
-    const { name, desc } = PROPS[popup.id];
-    const cx = CONFIG.W / 2;
     ctx.drawStaticGraphics(popup.geometryKey, this.drawPropPopupGeometry);
-    ctx.text(name, cx, panel.y + 97, PROP_POPUP_TITLE);
-    ctx.text(desc, cx, panel.y + 123, PROP_POPUP_DESC);
-    ctx.text(popup.stockLabel, cx, panel.y + 147, popup.empty ? PROP_POPUP_EMPTY : PROP_POPUP_STOCK);
-    ctx.text('取消', cancel.x + cancel.w / 2, cancel.y + cancel.h / 2 + 1, PROP_POPUP_CANCEL);
-    ctx.text(popup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE, confirm.x + confirm.w / 2 + (popup.empty ? 11 : 0),
-      confirm.y + confirm.h / 2 + 1, PROP_POPUP_ACTION);
+    ctx.drawTextBatch(popup.text);
   }
+
+  releaseTextBatch(): void { this.ctx.releaseTextBatch(); }
 
   private drawToast(): void {
     const { ctx, toast } = this;

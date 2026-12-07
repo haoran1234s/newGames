@@ -260,6 +260,7 @@ export class GameView extends Component {
     this.loading = null;
     this.cloudSave?.dispose();
     this.renderer?.rank.clearFriendHost();
+    this.renderer?.releaseTextBatch();
     this.shareCards.dispose();
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();

@@ -10,7 +10,7 @@
  *
  * 不支持：渐变（原型里的渐变都已导出为精灵）、clip（改用 pushClip 矩形遮罩）
  */
-import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, SpriteFrame, dynamicAtlasManager } from 'cc';
+import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, SpriteFrame, Texture2D, Rect, Size, view, dynamicAtlasManager } from 'cc';
 
 /** manifest.json 中单个素材的描述 */
 export interface SpriteMeta {
@@ -46,6 +46,10 @@ interface SubPath { pts: number[]; closed: boolean }
 export interface TextOpts {
   size?: number; weight?: number; color?: string;
   align?: 'left' | 'center' | 'right'; outline?: string | null;
+}
+
+export interface TextRun {
+  text: string; x: number; y: number; options: TextOpts;
 }
 
 /** 精灵参数 */
@@ -135,13 +139,17 @@ export class Ctx2D {
   private activeGfx: Graphics | null = null;
   private readonly staticGeometry = new WeakMap<Graphics, string>();
   private readonly transformedGraphics = new WeakSet<Graphics>();
+  private textAtlas?: {
+    runs: readonly TextRun[]; scale: number; alpha: number;
+    texture: Texture2D; entries: { frame: SpriteFrame; w: number; h: number }[];
+  };
 
   private gfxPool: Pool<Graphics>;
   private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
   private labelPool: Pool<{ l: Label; ut: UITransform }>;
   private clipPool: Pool<{ n: Node; ut: UITransform }>;
 
-  constructor(root: Node, art: ArtSource, W: number, H: number, fontFamily = 'sans-serif') {
+  constructor(root: Node, art: ArtSource, W: number, H: number, private readonly fontFamily = 'sans-serif') {
     this.root = root;
     this.art = art;
     this.W = W; this.H = H;
@@ -669,12 +677,20 @@ export class Ctx2D {
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
     const text = str == null ? '' : String(str);
     if (!text) return;
+    this.activeGfx = null;
+    const { l, ut } = this.labelPool.take();
+    this.styleLabel(l, ut, text, o, this.st.alpha);
+    this.save();
+    this.translate(x, y);
+    this.placeNode(l.node);
+    this.restore();
+    this.attach(l.node);
+  }
+
+  private styleLabel(l: Label, ut: UITransform, text: string, o: TextOpts, alpha: number): void {
     const { size = 14, weight = 700, color = '#000000', align = 'center', outline = null } = o;
     const fontSize = Math.max(9, Math.round(size));
     const lineHeight = Math.ceil(fontSize * 1.32);
-    this.activeGfx = null;
-    const { l, ut } = this.labelPool.take();
-    if (l.cacheMode !== Label.CacheMode.BITMAP) l.cacheMode = Label.CacheMode.BITMAP;
     if (l.string !== text) l.string = text;
     if (l.fontSize !== fontSize) l.fontSize = fontSize;
     if (l.lineHeight !== lineHeight) l.lineHeight = lineHeight;
@@ -688,25 +704,97 @@ export class Ctx2D {
         : Label.HorizontalAlign.CENTER;
     if (l.horizontalAlign !== hAlign) l.horizontalAlign = hAlign;
     if (l.verticalAlign !== Label.VerticalAlign.CENTER) l.verticalAlign = Label.VerticalAlign.CENTER;
-    const tc = ccColor(color, this.st.alpha);
+    const tc = ccColor(color, alpha);
     if (!l.color.equals(tc)) l.color = tc;
     if (outline) {
       if (!l.enableOutline) l.enableOutline = true;
       // 原型描边宽度为 max(3, size·0.28)，以字形边缘为中心，外露一半
       const ow = Math.max(3, fontSize * 0.28) / 2;
       if (l.outlineWidth !== ow) l.outlineWidth = ow;
-      const oc = ccColor(outline, this.st.alpha);
+      const oc = ccColor(outline, alpha);
       if (!l.outlineColor.equals(oc)) l.outlineColor = oc;
     } else if (l.enableOutline) {
       l.enableOutline = false;
     }
     const ax = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
     if (ut.anchorX !== ax || ut.anchorY !== 0.5) ut.setAnchorPoint(ax, 0.5);
-    this.save();
-    this.translate(x, y);
-    this.placeNode(l.node);
-    this.restore();
-    this.attach(l.node);
+  }
+
+  /** 同一组静态文字复用 TTF 画布字形，在微信禁用全局动态图集时仍按同一纹理合批。 */
+  drawTextBatch(runs: readonly TextRun[]): void {
+    const scale = view.getScaleX(), alpha = this.st.alpha;
+    if (this.textAtlas?.runs !== runs || this.textAtlas.scale !== scale || this.textAtlas.alpha !== alpha) {
+      this.releaseTextBatch();
+      this.textAtlas = this.createTextAtlas(runs, scale, alpha);
+    }
+    const atlas = this.textAtlas;
+    if (!atlas) {
+      for (const { text, x, y, options } of runs) this.text(text, x, y, options);
+      return;
+    }
+    this.activeGfx = null;
+    runs.forEach(({ x, y, options }, i) => {
+      const { frame, w, h } = atlas.entries[i];
+      const { s, ut } = this.spritePool.take();
+      if (s.spriteFrame !== frame) s.spriteFrame = frame;
+      ut.setContentSize(w, h);
+      ut.setAnchorPoint(options.align === 'left' ? 0 : options.align === 'right' ? 1 : 0.5, 0.5);
+      if (!s.color.equals(Color.WHITE)) s.color = Color.WHITE;
+      this.save();
+      this.translate(x, y);
+      this.placeNode(s.node);
+      this.restore();
+      this.attach(s.node);
+    });
+  }
+
+  private createTextAtlas(runs: readonly TextRun[], scale: number, alpha: number): Ctx2D['textAtlas'] {
+    if (typeof document === 'undefined' || !runs.length) return;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const sources = runs.map(({ text, options }) => {
+      const node = new Node('textBatchSource');
+      const ut = node.addComponent(UITransform);
+      const label = node.addComponent(Label);
+      label.fontFamily = this.fontFamily;
+      label.overflow = Label.Overflow.NONE;
+      this.styleLabel(label, ut, text, options, alpha);
+      label.updateRenderData(true);
+      return { node, canvas: label.assemblerData?.canvas, w: ut.width, h: ut.height };
+    });
+    try {
+      if (sources.some(source => !source.canvas?.width || !source.canvas.height)) return;
+      canvas.width = Math.max(...sources.map(source => source.canvas!.width)) + 2;
+      canvas.height = sources.reduce((height, source) => height + source.canvas!.height + 2, 0);
+      let y = 1;
+      const rects = sources.map(({ canvas: source }) => {
+        context.drawImage(source!, 1, y);
+        const rect = new Rect(1, y, source!.width, source!.height);
+        y += source!.height + 2;
+        return rect;
+      });
+      const texture = new Texture2D();
+      texture.reset({ width: canvas.width, height: canvas.height });
+      texture.uploadData(canvas);
+      const entries = sources.map(({ w, h }, i) => {
+        const frame = new SpriteFrame();
+        const rect = rects[i];
+        frame.reset({ texture, rect, originalSize: new Size(rect.width, rect.height) });
+        frame.packable = false;
+        return { frame, w, h };
+      });
+      return { runs, scale, alpha, texture, entries };
+    } finally {
+      for (const { node } of sources) node.destroy();
+    }
+  }
+
+  releaseTextBatch(): void {
+    if (!this.textAtlas) return;
+    for (const { frame } of this.textAtlas.entries) frame.destroy();
+    this.textAtlas.texture.destroy();
+    this.textAtlas = undefined;
   }
 
   /* ============================== 裁剪 ============================== */
