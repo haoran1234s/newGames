@@ -1041,6 +1041,27 @@ test('道具弹框：仅确认才使用或补充；满槽救场仍直接触发',
   assert.equal(game.crisisT, 0);
 });
 
+test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => {
+  const { ctx, renderer, tapRect } = makePropView();
+  const popupBatches: string[] = [];
+  const buttons: { icon: string; cached: boolean }[] = [];
+  let cached = false;
+  t.mock.method(renderer, 'drawRoundBtn', (_rect, icon) => {
+    buttons.push({ icon, cached });
+  });
+  t.mock.method(ctx, 'drawStaticGraphics', (key: string, draw: () => void) => {
+    popupBatches.push(key);
+    cached = true;
+    draw();
+    cached = false;
+  });
+  tapRect(PROP_BTN(0));
+  renderer.render();
+  assert.equal(popupBatches.length, 1);
+  assert.match(popupBatches[0], /^prop-popup-/);
+  assert.deepEqual(buttons, [{ icon: 'pause', cached: true }]);
+});
+
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');

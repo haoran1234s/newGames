@@ -266,8 +266,6 @@ const PROP_POPUP_STOCK: TextOpts = { size: 12, weight: 800, color: PAL.ink };
 const PROP_POPUP_EMPTY: TextOpts = { size: 12, weight: 800, color: PAL.ink2 };
 const PROP_POPUP_CANCEL: TextOpts = { size: 14, weight: 800, color: PAL.ink };
 const PROP_POPUP_ACTION: TextOpts = { size: 16, weight: 800, color: PAL.btnInk };
-const PROP_POPUP_GOLD_SPARKLE = { scale: 0.56 };
-const PROP_POPUP_CORAL_SPARKLE = { scale: 0.45 };
 /** 「挪一挪」暂存区第 i 格的点击矩形（与槽位格同尺寸） */
 export const STASH_SLOT = (i: number): Rect => ({ x: stashX(i) - 20, y: CONFIG.stashY - 21, w: 40, h: 42 });
 /** 暂存区整块托盘矩形（有暂存团子时拦截其范围内点击，防点到空格误放钩） */
@@ -1921,12 +1919,12 @@ export class Renderer implements GardenKit, RankKit {
       this.texts.forEach(t => this.drawFloatText(t));
     }
     // 对局进行中 HUD 里是暂停圆章（开局说明弹框开着、过关收尾时不显示）；其余时候是静音章
+    const propPopup = this.propPopup;
     if (game.scene === 'play' && !game.paused) {
-      if (game.clearT <= 0 && !game.intro) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
+      if (game.clearT <= 0 && !game.intro && !propPopup) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
     } else {
       this.drawMuteButton();
     }
-    const propPopup = this.propPopup;
     if (propPopup) this.drawPropPopup(propPopup);
     if (this.toast) this.drawToast();
     if (this.sceneFadeT > 0 && !REDUCED) {
@@ -3471,6 +3469,7 @@ export class Renderer implements GardenKit, RankKit {
     const { panel: { x, y, w, h }, cancel, confirm } = PROP_POPUP;
     const { screenTop, screenBottom } = this.mapLayout;
     const cx = CONFIG.W / 2;
+    this.drawRoundBtn(PAUSE_BTN, 'pause');
     ctx.fillStyle = 'rgba(74,46,36,0.27)';
     const radius = 23;
     const centerTop = y + radius, centerBottom = y + h - radius;
@@ -3488,6 +3487,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.line; ctx.stroke();
     this.card(cx - 26, y + 24, 52, 52, 17, PAL.warmGlow, 3);
     this.iconProp(id, cx, y + 50, 21, PAL.ink);
+    this.propPopupSparkle(cx - 46, y + 48, 3, PAL.gold);
+    this.propPopupSparkle(cx + 45, y + 62, 2.5, PAL.coral);
     ctx.roundRect(cx - 45, y + 136, 90, 22, 11);
     ctx.fillStyle = empty ? PAL.track : PAL.mint; ctx.fill();
     this.card(cancel.x, cancel.y, cancel.w, cancel.h, cancel.h / 2);
@@ -3497,18 +3498,21 @@ export class Renderer implements GardenKit, RankKit {
     if (empty) this.iconTv(confirm.x + 23, confirm.y + confirm.h / 2, 9, PAL.btnInk);
   };
 
+  private propPopupSparkle(x: number, y: number, r: number, color: string): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y);
+    ctx.quadraticCurveTo(x, y, x, y - r); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+  }
+
   private drawPropPopup(popup: Readonly<PropPopup>): void {
     const { ctx } = this;
     const { panel, cancel, confirm } = PROP_POPUP;
     const { name, desc } = PROPS[popup.id];
     const cx = CONFIG.W / 2;
     ctx.drawStaticGraphics(popup.geometryKey, this.drawPropPopupGeometry);
-    ctx.save(); ctx.translate(cx - 46, panel.y + 48);
-    ctx.sprite('fx/sparkle-gold', PROP_POPUP_GOLD_SPARKLE);
-    ctx.restore();
-    ctx.save(); ctx.translate(cx + 45, panel.y + 62);
-    ctx.sprite('fx/sparkle-coral', PROP_POPUP_CORAL_SPARKLE);
-    ctx.restore();
     ctx.text(name, cx, panel.y + 97, PROP_POPUP_TITLE);
     ctx.text(desc, cx, panel.y + 123, PROP_POPUP_DESC);
     ctx.text(popup.stockLabel, cx, panel.y + 147, popup.empty ? PROP_POPUP_EMPTY : PROP_POPUP_STOCK);
@@ -4336,9 +4340,9 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */
-  drawRoundBtn(r: Rect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key: string): void {
+  drawRoundBtn(r: Rect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key?: string): void {
     const { ctx } = this;
-    const s = this.btnScale(key);
+    const s = key === undefined ? 1 : this.btnScale(key);
     ctx.save();
     ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
     ctx.scale(s, s);
