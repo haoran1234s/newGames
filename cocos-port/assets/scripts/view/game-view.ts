@@ -14,7 +14,7 @@ import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
+  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
   STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL,
 } from './renderer';
 import type { Rect } from './renderer';
@@ -330,6 +330,7 @@ export class GameView extends Component {
     this.rankDrag = null;
     this.renderer?.rank.clearFriendHost();
     this.renderer?.garden.touchCancel();
+    this.renderer?.closePropPopup();
     this.game?.pause();
     this.renderer?.sfx.suspend();
     this.audio?.stop();
@@ -474,6 +475,10 @@ export class GameView extends Component {
           buttons.pauseLevels = semBtn(BTN.pauseLevels, BTN.pauseLevels.label);
         } else if (game.intro) {
           buttons.introStart = semBtn(renderer.introLayout().btn, '开始');
+        } else if (renderer.propPopup) {
+          buttons.propPopupClose = semBtn(PROP_POPUP.close, '关闭');
+          buttons.propPopupCancel = semBtn(PROP_POPUP.cancel, '取消');
+          buttons.propPopupConfirm = semBtn(PROP_POPUP.confirm, renderer.propPopup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE);
         } else {
           if (game.clearT <= 0) buttons.pause = semBtn(PAUSE_HIT, '暂停');
           buttons.pondTap = semBtn({ x: 0, y: 96, w: DESIGN_W, h: CONFIG.pond.y1 - 96 }, '放钩区域');
@@ -875,46 +880,52 @@ export class GameView extends Component {
           if (hitBtn('introStart', renderer.introLayout().btn)) game.beginPlay();
           break;
         }
+        const popup = renderer.propPopup;
+        if (popup) {
+          if (hitBtn('propPopupConfirm', PROP_POPUP.confirm, true)) {
+            renderer.closePropPopup();
+            if (popup.empty) game.adReward(popup.id);
+            else game.useProp(popup.id);
+          } else if (hitBtn('propPopupCancel', PROP_POPUP.cancel) || hitBtn('propPopupClose', PROP_POPUP.close)
+            || !hitRect(x, y, PROP_POPUP.panel)) {
+            renderer.closePropPopup();
+          }
+          break;
+        }
         // HUD 里的暂停圆章（过关收尾时不显示，也不拦截点击）
         if (game.clearT <= 0 && hitRect(x, y, PAUSE_HIT)) {
-          renderer.disarmProp();
           if (game.pause()) hitBtn('pause', PAUSE_BTN);
           break;
         }
         // 暂存区有团子时：整块托盘都拦截点击，避免点到暂存空格/边框误放钩
         if (game.stash.some(Boolean) && hitRect(x, y, STASH_BOX)) {
-          renderer.disarmProp();
           const stashIdx = game.stash.findIndex((it, i) => !!it && hitRect(x, y, STASH_SLOT(i)));
           if (stashIdx >= 0) game.unstash(stashIdx);
           break;
         }
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
-          // 点在道具栏以外：取消待确认的道具；只有点在 HUD 以下、池塘底以上的有效操作区才放钩，防误触
-          renderer.disarmProp();
+          // 只有点在 HUD 以下、池塘底以上的有效操作区才放钩，防误触
           if (y >= 96 && y <= CONFIG.pond.y1 && x >= 0 && x <= DESIGN_W) {
             // 双钩关：点左半屏放左钩、右半屏放右钩；真正放出钩子才播半屏闪光
             if (game.tap(x)) renderer.ruleView.onTwinTap(x);
           }
           break;
         }
+        if (game.clearT > 0) break;
         const id = PROP_IDS[propIdx];
         const b = PROP_BTN(propIdx);
-        const empty = (game.props[id] ?? 0) <= 0;
-        // 防误触：道具栏正好在放钩时拇指常点的位置，所以第一下只选中，2.5 秒内再点同一个才真正使用 / 领取。
-        // 两种情况不用确认：危机时刻（正催着用救场道具）；这个道具此刻用不了（useProp 只给提示，不消耗）
-        const direct = game.crisisT > 0 || (!empty && !game.propReady(id));
-        const arming = !direct && renderer.armedProp !== id;
-        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, !arming);
-        if (arming) {
-          renderer.armProp(id);
-          break;
+        const count = game.props[id] ?? 0;
+        const crisis = game.crisisT > 0;
+        const canOpen = !crisis && (count <= 0 || game.propReady(id));
+        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, canOpen);
+        if (canOpen) {
+          renderer.openPropPopup(id, count);
+        } else if (count <= 0 && crisis && ClawGame.isRescueProp(id)) {
+          game.adReward(id);
+        } else {
+          game.useProp(id);
         }
-        renderer.disarmProp();
-        // 危机时刻只有魔法棒和挪一挪能救场：其它道具即使数量为 0 也不弹广告领取，交给 useProp 给出提示
-        const crisisLocked = game.crisisT > 0 && !ClawGame.isRescueProp(id);
-        if (empty && !crisisLocked) game.adReward(id);
-        else game.useProp(id);
         break;
       }
       case 'win': {

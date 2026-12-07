@@ -156,8 +156,7 @@ interface IntroRow { icon: IntroIcon; head: string; text: string }
 const INTRO_ROW_H = 44;
 /** 迷雾颜色 */
 const FOG_COLOR = '#EEF1F6';
-/** 道具防误触：第一下选中后，多少秒内再点一次才算确认 */
-const PROP_ARM_TIME = 2.5;
+const STICKER_ARM_TIME = 2.5;
 /** 订单关 HUD：第 i 张订单小票的左边缘 x */
 const ORDER_CHIP_X = (i: number) => 82 + i * 62;
 /**
@@ -244,6 +243,31 @@ export interface Button { x: number; y: number; w: number; h: number; label: str
 export interface Rect { x: number; y: number; w: number; h: number }
 /** 第 i 个局内道具按钮矩形（5 件套横向等距排布） */
 export const PROP_BTN = (i: number): Rect => ({ x: 10 + i * 72, y: 610, w: 67, h: 36 });
+const PROP_POPUP_PANEL: Rect = { x: 37, y: 349, w: 301, h: 233 };
+export const PROP_POPUP = {
+  panel: PROP_POPUP_PANEL,
+  close: { x: 289, y: 354, w: 44, h: 44 },
+  cancel: { x: 55, y: 520, w: 87, h: 43 },
+  confirm: { x: 154, y: 520, w: 166, h: 43 },
+} as const;
+export const PROP_POPUP_USE = '使用';
+export const PROP_POPUP_REWARD = '看广告领 1 个';
+
+interface PropPopup {
+  id: PropId;
+  empty: boolean;
+  stockLabel: string;
+  geometryKey: string;
+}
+
+const PROP_POPUP_TITLE: TextOpts = { size: 24, weight: 800, color: PAL.ink };
+const PROP_POPUP_DESC: TextOpts = { size: 14, weight: 600, color: PAL.ink2 };
+const PROP_POPUP_STOCK: TextOpts = { size: 12, weight: 800, color: PAL.ink };
+const PROP_POPUP_EMPTY: TextOpts = { size: 12, weight: 800, color: PAL.ink2 };
+const PROP_POPUP_CANCEL: TextOpts = { size: 14, weight: 800, color: PAL.ink };
+const PROP_POPUP_ACTION: TextOpts = { size: 16, weight: 800, color: PAL.btnInk };
+const PROP_POPUP_GOLD_SPARKLE = { scale: 0.56 };
+const PROP_POPUP_CORAL_SPARKLE = { scale: 0.45 };
 /** 「挪一挪」暂存区第 i 格的点击矩形（与槽位格同尺寸） */
 export const STASH_SLOT = (i: number): Rect => ({ x: stashX(i) - 20, y: CONFIG.stashY - 21, w: 40, h: 42 });
 /** 暂存区整块托盘矩形（有暂存团子时拦截其范围内点击，防点到空格误放钩） */
@@ -590,8 +614,7 @@ export class Renderer implements GardenKit, RankKit {
   private flowX = 0;
   /** 平滑震屏正弦相位（按真实时间推进，震屏归零时重置） */
   private shakePhase = 0;
-  /** 待二次确认的道具与剩余确认时间（防误触：第一下只选中，再点一下才使用） */
-  private propArm: { id: PropId; t: number } | null = null;
+  private pendingProp: PropPopup | null = null;
   /** 贴纸册待二次确认的金币兑换贴纸（防手滑误花 80 金币） */
   private stickerArm: { id: number; t: number } | null = null;
   private mapLayout = DEFAULT_MAP_LAYOUT;
@@ -703,17 +726,32 @@ export class Renderer implements GardenKit, RankKit {
     this.burst(cx, cy, [PAL.butter, PAL.coral, '#FFFFFF'], REDUCED ? 3 : 6, 'star');
   }
 
-  /** 当前待二次确认的道具（没有则为 null） */
-  get armedProp(): PropId | null { return this.propArm?.id ?? null; }
-  /** 选中一个道具，等玩家再点一次确认 */
-  armProp(id: PropId): void { this.propArm = { id, t: PROP_ARM_TIME }; }
-  /** 取消待确认的道具 */
-  disarmProp(): void { this.propArm = null; }
+  get propPopup(): Readonly<PropPopup> | null {
+    const g = this.game;
+    return g.scene === 'play' && !g.paused && !g.intro && g.crisisT <= 0 && g.clearT <= 0
+      ? this.pendingProp : null;
+  }
+
+  openPropPopup(id: PropId, count: number): void {
+    const empty = count <= 0;
+    this.pendingProp = { id, empty, stockLabel: `剩余 ${Math.max(0, count)} 个`, geometryKey: this.propPopupGeometryKey(id, empty) };
+    this.invalidate();
+  }
+
+  closePropPopup(): void {
+    if (!this.pendingProp) return;
+    this.pendingProp = null;
+    this.invalidate();
+  }
+
+  private propPopupGeometryKey(id: PropId, empty: boolean): string {
+    return `prop-popup-${id}-${empty}-${this.mapLayout.screenTop}-${this.mapLayout.screenBottom}`;
+  }
 
   /** 当前待二次确认的贴纸 ID（没有则为 null） */
   get armedSticker(): number | null { return this.stickerArm?.id ?? null; }
   /** 选中一张待金币兑换的贴纸，等玩家 2.5 秒内再点一次确认 */
-  armSticker(id: number): void { this.stickerArm = { id, t: PROP_ARM_TIME }; }
+  armSticker(id: number): void { this.stickerArm = { id, t: STICKER_ARM_TIME }; }
   /** 取消待确认的贴纸 */
   disarmSticker(): void { this.stickerArm = null; }
 
@@ -794,6 +832,10 @@ export class Renderer implements GardenKit, RankKit {
     this.trackedMapH = nextH;
     const shift = this.mapLayout.focusY - layout.focusY;
     this.mapLayout = layout;
+    if (this.pendingProp) {
+      const { id, empty } = this.pendingProp;
+      this.pendingProp.geometryKey = this.propPopupGeometryKey(id, empty);
+    }
     this.mapControls = mapControlsFor(layout);
     this.garden.setHouseOffset(layout.topOffset);
     this.mapScroll = this.clampMapScroll(this.mapScroll + shift + delta);
@@ -1172,7 +1214,7 @@ export class Renderer implements GardenKit, RankKit {
     this.cheerAcc = 0;
     this.flowX = 0;
     this.shakePhase = 0;
-    this.propArm = null;
+    this.closePropPopup();
   }
 
   private fxOf(it: PondItem): ItemFx {
@@ -1237,6 +1279,7 @@ export class Renderer implements GardenKit, RankKit {
 
   /* ============================== 更新 ============================== */
   update(raw: number, logicDt: number): void {
+    if (this.pendingProp && !this.propPopup) this.closePropPopup();
     if (this.isIdle) return;
     this.invalidate();
     const g = this.game;
@@ -1338,11 +1381,6 @@ export class Renderer implements GardenKit, RankKit {
       });
     }
 
-    // 待确认的道具：超时、离开对局、暂停、进入危机时刻或过关收尾都自动取消
-    if (this.propArm) {
-      this.propArm.t -= raw;
-      if (this.propArm.t <= 0 || g.scene !== 'play' || g.paused || g.intro || g.crisisT > 0 || g.clearT > 0) this.propArm = null;
-    }
     if (this.stickerArm) {
       this.stickerArm.t -= raw;
       if (this.stickerArm.t <= 0 || g.scene !== 'stickers') this.stickerArm = null;
@@ -1888,6 +1926,8 @@ export class Renderer implements GardenKit, RankKit {
     } else {
       this.drawMuteButton();
     }
+    const propPopup = this.propPopup;
+    if (propPopup) this.drawPropPopup(propPopup);
     if (this.toast) this.drawToast();
     if (this.sceneFadeT > 0 && !REDUCED) {
       ctx.save();
@@ -3347,18 +3387,17 @@ export class Renderer implements GardenKit, RankKit {
     const inv = game.props;
     const filled = game.tray.filter(Boolean).length;
     const danger = filled >= 5 && game.scene === 'play';
+    const selectedId = this.propPopup?.id;
     const items = PROP_IDS.map((id, i) => {
       const b = PROP_BTN(i);
       const cnt = inv[id] ?? 0;
       const activePower = id === 'power' && game.powerLeft > 0;
-      const disabled = !activePower && !game.propReady(id);
-      // 待二次确认的道具：按钮抬起、换黄底、描珊瑚色边
-      const armed = this.propArm?.id === id;
-      return { id, i, b, cnt, activePower, disabled, armed, lift: armed ? -3 : 0, sc: this.btnScale(`prop_${id}`) };
+      const disabled = !activePower && (cnt > 0 || game.crisisT > 0) && !game.propReady(id);
+      return { id, i, b, cnt, activePower, disabled, selected: selectedId === id, sc: this.btnScale(`prop_${id}`) };
     });
 
     // 1) 纯矢量层：脉冲引导环 + 按钮底卡 + 图标 + 右上角角标圆底
-    items.forEach(({ id, i, b, cnt, activePower, disabled, armed, lift, sc }) => {
+    items.forEach(({ id, i, b, cnt, activePower, disabled, selected, sc }) => {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       // 脉冲环两种情况：槽快满时提示救场道具；道具引导时提示本关介绍的道具
       const teaching = game.teachT > 0 && game.teachProp === id && game.scene === 'play';
@@ -3375,34 +3414,39 @@ export class Renderer implements GardenKit, RankKit {
         ctx.restore();
       }
       ctx.save();
-      ctx.translate(cx, cy + lift);
+      ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
       if (disabled) ctx.globalAlpha = 0.5;
-      this.card(b.x, b.y, b.w, b.h, 12, armed || activePower ? PAL.butter : PAL.paper, armed ? 5 : 2);
-      if (armed || activePower) {
+      this.card(b.x, b.y, b.w, b.h, 12, activePower ? PAL.butter : PAL.paper, 2);
+      if (selected || activePower) {
         ctx.roundRect(b.x, b.y, b.w, b.h, 12);
-        ctx.lineWidth = armed ? 2.6 : 2; ctx.strokeStyle = armed ? PAL.coral : PAL.goldDeep; ctx.stroke();
+        ctx.lineWidth = selected ? 2.4 : 2; ctx.strokeStyle = selected ? PAL.coral : PAL.goldDeep; ctx.stroke();
       }
       this.iconProp(id, b.x + 14, b.y + b.h / 2, 7, PAL.ink);
       ctx.restore();
 
-      const bx = b.x + b.w - 4, by = b.y + 3 + lift;
+      const bx = b.x + b.w - 4, by = b.y + 3;
       ctx.save();
       ctx.translate(bx, by);
       ctx.scale(sc, sc);
       ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, 7);
       ctx.fillStyle = cnt > 0 ? PAL.coral : PAL.butter; ctx.fill();
       ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
-      if (cnt <= 0) this.iconTv(0, 0.5, 4.5, PAL.ink);
+      if (cnt <= 0) {
+        ctx.beginPath();
+        ctx.moveTo(-3.3, 0); ctx.lineTo(3.3, 0);
+        ctx.moveTo(0, -3.3); ctx.lineTo(0, 3.3);
+        ctx.lineCap = 'round'; ctx.lineWidth = 1.8; ctx.strokeStyle = PAL.ink; ctx.stroke();
+      }
       ctx.restore();
     });
 
     // 2) 纯文字层：道具名称（强力抓生效时显式标出剩余次数）与角标数字连续绘制
-    items.forEach(({ id, b, cnt, activePower, disabled, lift, sc }) => {
+    items.forEach(({ id, b, cnt, activePower, disabled, sc }) => {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       ctx.save();
-      ctx.translate(cx, cy + lift);
+      ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
       if (disabled) ctx.globalAlpha = 0.5;
@@ -3410,7 +3454,7 @@ export class Renderer implements GardenKit, RankKit {
       ctx.restore();
 
       if (cnt > 0) {
-        const bx = b.x + b.w - 4, by = b.y + 3 + lift;
+        const bx = b.x + b.w - 4, by = b.y + 3;
         ctx.save();
         ctx.translate(bx, by);
         ctx.scale(sc, sc);
@@ -3419,31 +3463,58 @@ export class Renderer implements GardenKit, RankKit {
       }
     });
 
-    // 3) 待确认气泡：奶白手账纸底 + 珊瑚描边，第一行说明作用，第二行珊瑚强调再点确认
-    const armedItem = items.find(it => it.armed);
-    if (armedItem && this.propArm) {
-      const { id, b, cnt } = armedItem;
-      const desc = `${PROPS[id].name}：${PROPS[id].desc}`;
-      const text = cnt > 0 ? '再点一次使用' : '再点一次看广告领取';
-      const w = Math.max(textW(desc, 10.5), textW(text, 11)) + 24, h = 38;
-      const cx = b.x + b.w / 2;
-      const x = clamp(cx - w / 2, 8, CONFIG.W - 8 - w), y = b.y - 49;
-      const pop = REDUCED ? 1 : 1 + spring(PROP_ARM_TIME - this.propArm.t, 0.2);
-      ctx.save();
-      ctx.globalAlpha = clamp01(this.propArm.t / 0.4);
-      ctx.translate(cx, y + h); ctx.scale(pop, pop); ctx.translate(-cx, -(y + h));
-      this.card(x, y, w, h, 11, PAL.paper, 3);
-      ctx.roundRect(x, y, w, h, 11);
-      ctx.lineWidth = 2; ctx.strokeStyle = PAL.coral; ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx - 5, y + h - 1); ctx.lineTo(cx + 5, y + h - 1); ctx.lineTo(cx, y + h + 5);
-      ctx.closePath();
-      ctx.fillStyle = PAL.paper; ctx.fill();
-      ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.coral; ctx.stroke();
-      this.label(desc, x + w / 2, y + 12, { size: 10.5, weight: 700, color: PAL.ink });
-      this.label(text, x + w / 2, y + 27, { size: 11, weight: 800, color: PAL.coral });
-      ctx.restore();
-    }
+  }
+
+  private readonly drawPropPopupGeometry = (): void => {
+    const { id, empty } = this.pendingProp!;
+    const { ctx } = this;
+    const { panel: { x, y, w, h }, cancel, confirm } = PROP_POPUP;
+    const { screenTop, screenBottom } = this.mapLayout;
+    const cx = CONFIG.W / 2;
+    ctx.fillStyle = 'rgba(74,46,36,0.27)';
+    const radius = 23;
+    const centerTop = y + radius, centerBottom = y + h - radius;
+    ctx.fillRect(0, screenTop, CONFIG.W, centerTop - screenTop);
+    ctx.fillRect(0, centerTop, x + 1, centerBottom - centerTop);
+    ctx.fillRect(x + w - 1, centerTop, CONFIG.W - x - w + 1, centerBottom - centerTop);
+    ctx.fillRect(0, centerBottom, CONFIG.W, 597 - centerBottom);
+    if (screenBottom > 661) ctx.fillRect(0, 661, CONFIG.W, screenBottom - 661);
+    this.card(x, y, w, h, radius, PAL.paper, 6);
+    this.washiTape(cx, y + 1, 88, 18, -0.04, empty ? PAL.mintDeep : PAL.butter);
+    this.card(297, 362, 28, 28, 14, PAL.cream, 2);
+    ctx.beginPath();
+    ctx.moveTo(307, 372); ctx.lineTo(315, 380);
+    ctx.moveTo(315, 372); ctx.lineTo(307, 380);
+    ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.line; ctx.stroke();
+    this.card(cx - 26, y + 24, 52, 52, 17, PAL.warmGlow, 3);
+    this.iconProp(id, cx, y + 50, 21, PAL.ink);
+    ctx.roundRect(cx - 45, y + 136, 90, 22, 11);
+    ctx.fillStyle = empty ? PAL.track : PAL.mint; ctx.fill();
+    this.card(cancel.x, cancel.y, cancel.w, cancel.h, cancel.h / 2);
+    this.card(confirm.x, confirm.y, confirm.w, confirm.h, confirm.h / 2, PAL.coral);
+    ctx.roundRect(confirm.x + 12, confirm.y + 6, confirm.w - 24, 12, 6);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fill();
+    if (empty) this.iconTv(confirm.x + 23, confirm.y + confirm.h / 2, 9, PAL.btnInk);
+  };
+
+  private drawPropPopup(popup: Readonly<PropPopup>): void {
+    const { ctx } = this;
+    const { panel, cancel, confirm } = PROP_POPUP;
+    const { name, desc } = PROPS[popup.id];
+    const cx = CONFIG.W / 2;
+    ctx.drawStaticGraphics(popup.geometryKey, this.drawPropPopupGeometry);
+    ctx.save(); ctx.translate(cx - 46, panel.y + 48);
+    ctx.sprite('fx/sparkle-gold', PROP_POPUP_GOLD_SPARKLE);
+    ctx.restore();
+    ctx.save(); ctx.translate(cx + 45, panel.y + 62);
+    ctx.sprite('fx/sparkle-coral', PROP_POPUP_CORAL_SPARKLE);
+    ctx.restore();
+    ctx.text(name, cx, panel.y + 97, PROP_POPUP_TITLE);
+    ctx.text(desc, cx, panel.y + 123, PROP_POPUP_DESC);
+    ctx.text(popup.stockLabel, cx, panel.y + 147, popup.empty ? PROP_POPUP_EMPTY : PROP_POPUP_STOCK);
+    ctx.text('取消', cancel.x + cancel.w / 2, cancel.y + cancel.h / 2 + 1, PROP_POPUP_CANCEL);
+    ctx.text(popup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE, confirm.x + confirm.w / 2 + (popup.empty ? 11 : 0),
+      confirm.y + confirm.h / 2 + 1, PROP_POPUP_ACTION);
   }
 
   private drawToast(): void {
