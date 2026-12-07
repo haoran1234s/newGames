@@ -26,6 +26,8 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class SpriteFrame {}
   export class ImageAsset {}
   export class Texture2D {}
+  export class Rect {}
+  export class Size {}
   export class JsonAsset {}
   export class AudioClip {}
   export class AudioSource {}
@@ -63,7 +65,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -96,6 +98,7 @@ function makeRenderer(
     begin: () => frames.push('begin'),
     end: () => frames.push('end'),
     text: (label: string) => labels.push(label),
+    drawTextBatch: (runs: { text: string }[]) => labels.push(...runs.map(run => run.text)),
     sprite: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
     drawStaticGraphics: (_key: string) => {},
@@ -951,6 +954,119 @@ test('rank lists batch row cards, avatars, and rank labels within the clip', asy
     assert.ok(rows > 1, tab);
     assert.deepEqual(order, ['card', 'avatar', 'rank'].flatMap(layer => Array(rows).fill(layer)), tab);
   }
+});
+
+function makePropView() {
+  const scene = makeRenderer();
+  const { game, renderer } = scene;
+  game.forceMod = null;
+  game.startLevel(4);
+  const view = new GameView() as unknown as {
+    game: ClawGame;
+    renderer: InstanceType<typeof Renderer>;
+    update(dt: number): void;
+    renderGameToText(): string;
+    onTouch(e: { getID(): number; getUILocation(): { x: number; y: number } }): void;
+  };
+  view.game = game;
+  view.renderer = renderer;
+  const tap = (x: number, y: number) => view.onTouch({
+    getID: () => 1,
+    getUILocation: () => ({ x, y: CONFIG.H - y }),
+  });
+  const tapRect = (r: { x: number; y: number; w: number; h: number }) => tap(r.x + r.w / 2, r.y + r.h / 2);
+  return { ...scene, view, tap, tapRect };
+}
+
+test('道具弹框：计时和摆爪继续，取消和点遮罩不消耗，也不放钩', () => {
+  const { game, renderer, view, tap, tapRect, labels } = makePropView();
+  const count = game.props.power;
+  tapRect(PROP_BTN(0));
+  assert.equal(renderer.propPopup?.id, 'power');
+  assert.equal(game.props.power, count);
+  renderer.render();
+  assert.ok(labels.includes('强力抓') && labels.includes(`剩余 ${count} 个`) && labels.includes('使用'));
+  const { buttons } = JSON.parse(view.renderGameToText());
+  assert.equal(buttons.propPopupConfirm.label, '使用');
+  assert.equal(buttons.pondTap, undefined);
+
+  const time = game.timeLeft, x = game.claw.x;
+  for (let i = 0; i < 55; i++) view.update(0.05);
+  assert.ok(game.timeLeft < time - 2.5);
+  assert.notEqual(game.claw.x, x);
+  assert.equal(renderer.propPopup?.id, 'power');
+  tap(187, 300);
+  assert.equal(renderer.propPopup, null);
+  assert.equal(game.claw.state, 'SWING');
+  tap(187, 300);
+  assert.equal(game.claw.state, 'DROP');
+  for (const button of [PROP_POPUP.cancel, PROP_POPUP.close, PROP_BTN(0)]) {
+    tapRect(PROP_BTN(0));
+    tapRect(button);
+    assert.equal(renderer.propPopup, null);
+    assert.equal(game.props.power, count);
+  }
+});
+
+test('道具弹框：仅确认才使用或补充；满槽救场仍直接触发', () => {
+  const { game, renderer, view, tapRect, labels } = makePropView();
+  game.props = { ...game.props, power: 0 };
+  tapRect(PROP_BTN(0));
+  assert.equal(renderer.propPopup?.empty, true);
+  renderer.render();
+  assert.ok(labels.includes('剩余 0 个') && labels.includes('看广告领 1 个'));
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.propPopupConfirm.label, '看广告领 1 个');
+  tapRect(PROP_POPUP.confirm);
+  assert.equal(renderer.propPopup, null);
+  assert.equal(game.props.power, 1);
+  assert.equal(game.powerLeft, 0);
+
+  tapRect(PROP_BTN(0));
+  tapRect(PROP_POPUP.confirm);
+  assert.equal(renderer.propPopup, null);
+  assert.equal(game.props.power, 0);
+  assert.equal(game.powerLeft, CONFIG.powerHooks);
+
+  tapRect(PROP_BTN(1));
+  assert.equal(renderer.propPopup?.id, 'shuffle');
+  const trayDoll = new PondItem('cat', 0, 0, 20);
+  trayDoll.state = 'tray';
+  game.tray[0] = trayDoll;
+  game.items.push(trayDoll);
+  game.crisisT = CONFIG.crisisTime;
+  view.update(0.016);
+  assert.equal(renderer.propPopup, null);
+  const undo = game.props.undo;
+  tapRect(PROP_BTN(2));
+  assert.equal(renderer.propPopup, null);
+  assert.equal(game.props.undo, undo - 1);
+  assert.equal(game.stash[0], trayDoll);
+  assert.equal(game.crisisT, 0);
+});
+
+test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => {
+  const { ctx, renderer, tapRect } = makePropView();
+  const popupBatches: string[] = [];
+  const buttons: { icon: string; cached: boolean }[] = [];
+  let cached = false;
+  const textBatch = t.mock.method(ctx, 'drawTextBatch');
+  t.mock.method(renderer, 'drawRoundBtn', (_rect, icon) => {
+    buttons.push({ icon, cached });
+  });
+  t.mock.method(ctx, 'drawStaticGraphics', (key: string, draw: () => void) => {
+    popupBatches.push(key);
+    cached = true;
+    draw();
+    cached = false;
+  });
+  tapRect(PROP_BTN(0));
+  renderer.render();
+  assert.equal(popupBatches.length, 1);
+  assert.match(popupBatches[0], /^prop-popup-/);
+  assert.deepEqual(buttons, [{ icon: 'pause', cached: true }]);
+  assert.equal(textBatch.mock.callCount(), 1);
+  assert.equal(textBatch.mock.calls[0].arguments[0].length, 5);
+  assert.equal(textBatch.mock.calls[0].arguments[0][4].text, '使用');
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

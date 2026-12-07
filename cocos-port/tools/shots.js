@@ -94,11 +94,11 @@ const SCENES = [
       __game.forceMod = 'tide'; __view.startLevel(8); __game.beginPlay(); __game.modT = 7.2;` },
   { name: '19-mod-school', wait: 5000, setup: `
       __game.forceMod = 'school'; __view.startLevel(8); __game.beginPlay(); __game.forceMod = undefined;` },
-  { name: '20-prop-armed', wait: 500, setup: `
+  { name: '20-prop-popup', wait: 500, setup: `
       localStorage.setItem('tt_props2', JSON.stringify({ power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 }));
       __view.startLevel(4); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat');
-      __view.renderer.armProp('wand');` },
+      __view.renderer.openPropPopup('wand', __game.props.wand);` },
   { name: '21-pause', wait: 700, setup: `
       __view.startLevel(5); __game.beginPlay(); ${PUT}
       put(0, 'cat'); put(1, 'cat'); __game.score = 300; __game.timeLeft = 38;

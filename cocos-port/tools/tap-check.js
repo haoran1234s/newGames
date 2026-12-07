@@ -94,30 +94,34 @@ const VW = 390, VH = 844;
     check(await ev('__game.intro') === false, '点「开始」关掉弹框开打');
     await sleep(200);
     check(await ev('__game.timeLeft') < introTime, '点「开始」后才开始计时');
-    // 道具防误触：第一下只选中，再点一下才使用；选中后点别处会取消并照常放钩
+    // 道具弹框：仅「使用」才扣库存，点遮罩不穿透放钩
     const wandBefore = await ev('__game.props.wand');
     await tapButton('prop_wand', [259, 628]);
-    check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.armedProp') === 'wand',
-      '点一下魔法棒只是选中，不消耗');
+    check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.propPopup?.id') === 'wand',
+      '点一下魔法棒打开弹框，不消耗');
     check(await ev('__game.claw.state') === 'SWING', '点在道具按钮上不会放钩');
+    await tapButton('propPopupCancel', [98.5, 541.5]);
     await tap(187, 566);
     check(await ev('__game.claw.state') === 'SWING', '点在池塘下方的槽位一带不会放钩');
     await tapButton('prop_wand', [259, 628]);
+    await tap(187, 300);
+    check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.propPopup') === null,
+      '点遮罩关闭弹框，魔法棒没被用掉');
+    check(await ev('__game.claw.state') === 'SWING', '点遮罩不会放钩');
     await tapButton('pondTap', [187, 400]);
-    check(await ev('__game.props.wand') === wandBefore && await ev('__view.renderer.armedProp') === null,
-      '选中后点别处：取消选中，魔法棒没被用掉');
     check(['DROP', 'CLOSE', 'RISE'].includes(await ev('__game.claw.state')), '点屏幕放钩');
     for (let g = 0; g < 40 && (await ev('__game.claw.state')) !== 'SWING'; g++) await sleep(100);
     await tapButton('prop_power', [43, 628]);
-    check(await ev('__game.powerLeft') === 0, '点一下强力抓只是选中，不生效');
-    await sleep(2400);
-    check(await ev('__view.renderer.armedProp') === null, '2.5 秒没确认，选中自动取消');
-    await tapButton('prop_power', [43, 628]);
-    await tapButton('prop_power', [43, 628]);
-    check(await ev('__game.powerLeft') === 3, '连点两下强力抓才生效（powerLeft === 3）');
+    check(await ev('__game.powerLeft') === 0, '点一下强力抓打开弹框，不生效');
+    const timeWithPopup = await ev('__game.timeLeft');
+    await sleep(2800);
+    check(await ev('__view.renderer.propPopup?.id') === 'power' && await ev('__game.timeLeft') < timeWithPopup,
+      '弹框不会自动关闭，对局继续计时');
+    await tapButton('propPopupConfirm', [237, 541.5]);
+    check(await ev('__game.powerLeft') === 3, '点「使用」才生效（powerLeft === 3）');
     await tapButton('prop_wand', [259, 628]);
-    await tapButton('prop_wand', [259, 628]);
-    check(await ev('__game.props.wand') === wandBefore - 1, '连点两下魔法棒才使用');
+    await tapButton('propPopupConfirm', [237, 541.5]);
+    check(await ev('__game.props.wand') === wandBefore - 1, '点「使用」才消耗魔法棒');
     // 多放几钩，确认会有团子入槽
     for (let i = 0; i < 6 && (await ev('__game.tray.filter(Boolean).length + __game.groupsDone')) === 0; i++) {
       for (let g = 0; g < 40 && (await ev('__game.claw.state')) !== 'SWING'; g++) await sleep(100);
@@ -128,7 +132,7 @@ const VW = 390, VH = 844;
     const progress = await ev('__game.tray.filter(Boolean).length + __game.groupsDone');
     check(progress > 0, `团子成功入槽（槽位 + 已消除组数 = ${progress}）`);
 
-    // 挪一挪：槽里放 2 只，点两下挪到暂存区，再点暂存区放回
+    // 挪一挪：槽里放 2 只，确认使用后挪到暂存区，再点暂存区放回
     await ev(`(() => {
       const g = __game; g.items.filter(it => it.state === 'tray').forEach(it => { it.state = 'gone'; });
       g.tray = g.tray.map(() => null);
@@ -138,9 +142,9 @@ const VW = 390, VH = 844;
     })()`);
     for (let g = 0; g < 40 && (await ev('__game.claw.state')) !== 'SWING'; g++) await sleep(100);
     await tapButton('prop_undo', [187, 628]);
-    await tapButton('prop_undo', [187, 628]);
+    await tapButton('propPopupConfirm', [237, 541.5]);
     check(await ev('__game.stash.filter(Boolean).length') === 2 && await ev('__game.tray.filter(Boolean).length') === 0,
-      '连点两下挪一挪：槽里的 2 只挪到暂存区');
+      '确认使用挪一挪：槽里的 2 只挪到暂存区');
     await tapButton('stash_0', [141, 488]);
     check(await ev('__game.stash.filter(Boolean).length') === 1 && await ev('__game.tray.filter(Boolean).length') === 1,
       '点暂存区的团子放回槽里');
