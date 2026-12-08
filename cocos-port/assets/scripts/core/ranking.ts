@@ -12,7 +12,7 @@ import type { DollId, KVStorage, PropId } from './game-core';
 export type RankBoardType = 'friends' | 'daily' | 'weekly' | 'global';
 export interface GlobalBoard {
   rows: Array<{ name: string; score: number; rank: number; isSelf: boolean }>;
-  self: { score: number; rank: number } | null;
+  self: { score: number; rank: number; name?: string } | null;
 }
 export type WeeklyTier = 0 | 1 | 2 | 3 | 4;
 
@@ -125,11 +125,18 @@ const FRIEND_NEIGHBORS: ReadonlyArray<{ uid: string; name: string; avatarDoll: D
   { uid: 'friend-6', name: '星光火龙果', avatarDoll: 'unicorn' },
 ];
 
-export function simulateGlobalBoard(bestScore: number): GlobalBoard {
+export function randomProfileName(previous?: string, random = Math.random): string {
+  const styles = ['软糯的', '奶呼呼的', '甜滋滋的', '迷路的', '追月亮的', '冒泡的', '爱发呆的', '裹着云朵的'];
+  const flavors = ['抹茶', NPC_NAMES[1], '豆沙', NPC_NAMES[4], '蜂蜜', '海盐芝士', '蜜桃', NPC_NAMES[5]];
+  const names = styles.flatMap(style => flavors.map(flavor => `${style}${flavor}团子`)).filter(name => name !== previous);
+  return names[Math.floor(random() * names.length)];
+}
+
+export function simulateGlobalBoard(bestScore: number, selfName = '我'): GlobalBoard {
   const rows = FRIEND_NEIGHBORS.map((neighbor, i) => ({
     name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false,
   }));
-  rows.push({ name: '我', score: bestScore, rank: 0, isSelf: true });
+  rows.push({ name: selfName, score: bestScore, rank: 0, isSelf: true });
   rows.sort((a, b) => b.score - a.score);
   rows.forEach((entry, i) => { entry.rank = i > 0 && rows[i - 1].score === entry.score ? rows[i - 1].rank : i + 1; });
   const { score, rank } = rows.find(row => row.isSelf)!;
@@ -232,6 +239,8 @@ export class LocalFriendBoardHost implements FriendBoardHost {
     this.selfName = selfName;
     this.selfDoll = selfDoll;
   }
+
+  setSelfName(name: string): void { this.selfName = name; }
 
   private loadProgress(): StoredFriendProgress {
     try {
@@ -425,6 +434,8 @@ export class LocalSimRankingProvider implements RankingProvider {
     this.selfName = selfName;
     this.selfDoll = selfDoll;
   }
+
+  setSelfName(name: string): void { this.selfName = name; }
 
   private loadStore(): RankStoreV1 {
     const empty: RankStoreV1 = { tier: 0, crowns: 0, daily: {}, weekly: {} };

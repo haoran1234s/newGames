@@ -52,7 +52,7 @@ export class WeChatFriendBoard implements FriendBoardHost {
 
   async submitFriendProgress(levelReached: number, totalStars: number): Promise<void> {
     await this.sim.submitFriendProgress(levelReached, totalStars);
-    if (this.board) this.send({ type: 'simulation', rows: this.simulationRows() });
+    this.refreshSimulation();
     const level = Math.min(1_000_000, Math.max(1, Math.floor(levelReached)));
     const stars = Math.min(3_000_000, Math.max(0, Math.floor(totalStars)));
     const score = level * 3_000_001 + stars;
@@ -72,6 +72,10 @@ export class WeChatFriendBoard implements FriendBoardHost {
       if (this.board) this.send({ type: 'refresh' });
     }).catch(() => {}).finally(() => { this.submitting = undefined; });
     await this.submitting;
+  }
+
+  refreshSimulation(): void {
+    if (this.board) this.send({ type: 'simulation', rows: this.simulationRows() });
   }
 
   showBoard(slot: 'tab' | 'win-surpass', rect: RankRect): void {
@@ -121,7 +125,8 @@ export class WeChatFriendBoard implements FriendBoardHost {
 
   private simulationRows() {
     return this.sim.getSimEntries().map(entry => ({
-      nickname: entry.isSelf ? '我' : entry.name, level: entry.score, stars: entry.subScore ?? 0,
+      nickname: entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name,
+      level: entry.score, stars: entry.subScore ?? 0,
     }));
   }
 

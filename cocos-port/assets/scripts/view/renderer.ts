@@ -5,6 +5,8 @@
  *  - 特效状态由核心事件驱动，且做了数量上限与 prefers-reduced-motion 降级
  */
 import type { Ctx2D, TextOpts, TextRun } from './ctx2d';
+import type { SpriteFrame } from 'cc';
+import type { PlayerProfile } from '../core/wechat-cloud';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
   CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
@@ -239,6 +241,13 @@ interface ScreenFlash { color: string; life: number; maxLife: number; alpha: num
 
 /** 按钮（坐标与原型一致，点击判定共用） */
 export interface Button { x: number; y: number; w: number; h: number; label: string; icon?: 'tv' }
+export const PROFILE_BTN = {
+  home: { x: 12, y: 24, w: 102, h: 34, label: '我的信息' },
+  close: { x: 289, y: 181, w: 34, h: 34, label: '×' },
+  edit: { x: 66, y: 364, w: 116, h: 42, label: '改名' },
+  random: { x: 193, y: 364, w: 116, h: 42, label: '随机换一个' },
+  wechat: { x: 66, y: 419, w: 243, h: 42, label: '使用微信头像昵称' },
+} satisfies Record<string, Button>;
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
 /** 第 i 个局内道具按钮矩形（5 件套横向等距排布） */
@@ -639,6 +648,15 @@ export class Renderer implements GardenKit, RankKit {
   private homeStartT = -1;
   private homePoolTrimmed = false;
   private homeMute: Rect = MUTE_BTN('menu')!;
+  profile: PlayerProfile | null = null;
+  profileOpen = false;
+  profileBusy = false;
+  profileWeChat = false;
+  profileAvatar: SpriteFrame | null = null;
+
+  get profileHomeButton(): Button {
+    return { ...PROFILE_BTN.home, y: this.homeMute.y };
+  }
 
   constructor(
     private readonly ctx: Ctx2D,
@@ -1937,6 +1955,7 @@ export class Renderer implements GardenKit, RankKit {
       this.drawMuteButton();
     }
     if (propPopup) this.drawPropPopup(propPopup);
+    if (game.scene === 'menu' && this.profileOpen && this.profile) this.drawProfile(this.profile);
     if (this.toast) this.drawToast();
     if (this.sceneFadeT > 0 && !REDUCED) {
       ctx.save();
@@ -4342,6 +4361,31 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawMenu(): void {
     this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
+    if (this.profile) this.drawButton(this.profileHomeButton, false, 'profileHome');
+  }
+
+  private drawProfile(profile: PlayerProfile): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha *= 0.52;
+    ctx.fillStyle = PAL.ink;
+    this.fillSceneBounds();
+    ctx.restore();
+    const cx = CONFIG.W / 2;
+    this.card(39, 171, 297, this.profileWeChat ? 311 : 260, 24);
+    this.drawButton(PROFILE_BTN.close, false, 'profileClose');
+    this.label('我的信息', cx, 201, { size: 22, weight: 800 });
+    this.card(cx - 37, 227, 74, 74, 19, PAL.mint, 1.8);
+    ctx.save();
+    ctx.translate(cx, 264);
+    if (this.profileAvatar) ctx.spriteFrame(this.profileAvatar, 56, 56);
+    else this.drawDoll({ typeId: 'cat', r: 23, blink: 1 }, 'happy', 'dolls');
+    ctx.restore();
+    this.label(profile.nickname, cx, 327, { size: 19, weight: 800 });
+    if (this.profileBusy) this.label('正在连接…', cx, 350, { size: 11, weight: 700, color: PAL.ink2 });
+    this.drawButton(PROFILE_BTN.edit, true, 'profileEdit');
+    this.drawButton(PROFILE_BTN.random, false, 'profileRandom');
+    if (this.profileWeChat) this.drawButton(PROFILE_BTN.wechat, false, 'profileWx');
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */

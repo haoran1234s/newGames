@@ -65,7 +65,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -124,6 +124,39 @@ function makeRenderer(
 class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
+
+test('我的信息在 Web 可改名并同步反映到模拟好友榜', async () => {
+  const { game, renderer, ranking, friendHost, labels } = makeRenderer();
+  const view = new GameView() as unknown as {
+    game: ClawGame; renderer: InstanceType<typeof Renderer>;
+    ranking: RankingProvider; simFriends: FriendBoardHost; friendHost: FriendBoardHost;
+    onTouch(e: { getUILocation(): { x: number; y: number } }): void;
+    renderGameToText(): string;
+  };
+  Object.assign(view, { game, renderer, ranking, simFriends: friendHost, friendHost });
+  const tap = ({ x, y, w, h }: typeof PROFILE_BTN.home) =>
+    view.onTouch({ getUILocation: () => ({ x: x + w / 2, y: CONFIG.H - y - h / 2 }) });
+  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, nameSource: 'random' };
+  tap(PROFILE_BTN.home);
+  renderer.render();
+  assert.ok(labels.includes('我的信息') && labels.includes('软糯的抹茶团子'));
+  assert.ok(!JSON.parse(view.renderGameToText()).buttons.start);
+  const name = '今晚追月亮的海盐芝士团子';
+  const originalPrompt = globalThis.prompt;
+  try {
+    globalThis.prompt = () => name;
+    tap(PROFILE_BTN.edit);
+  } finally { globalThis.prompt = originalPrompt; }
+  assert.equal(renderer.profile.nickname, name);
+  tap(PROFILE_BTN.close);
+  assert.equal(renderer.profileOpen, false);
+  await friendHost.submitFriendProgress(100, 300);
+  game.goRank('friends');
+  await renderer.rank.refresh();
+  labels.length = 0;
+  renderer.rank.render();
+  assert.ok(labels.includes(`${name}（我）`));
+});
 
 test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {
   const storage = new MemoryStorage();

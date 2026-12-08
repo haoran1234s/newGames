@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
+import { normalizeProfileName, WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
 
 const functions = new URL('../cloudfunctions/gameAccount/index.js', import.meta.url);
 const functionPackage = new URL('../cloudfunctions/gameAccount/package.json', import.meta.url);
+const functionConfig = new URL('../cloudfunctions/gameAccount/config.json', import.meta.url);
 const openData = new URL('../wechat/open-data-context/index.js', import.meta.url);
 const prepare = new URL('../tools/prepare-wechat-cloud.js', import.meta.url);
 
@@ -27,20 +28,25 @@ test('微信云客户端初始化已配置的小游戏云环境', () => {
   }
 });
 
-test('云函数按可信微信账号隔离存档，阻止旧版本覆写，榜单匿名并返回并列及榜外名次', async () => {
-  const docs = new Map<string, Record<string, any>>();
+function mockGameAccount() {
+  const accounts = new Map<string, Record<string, any>>();
+  const profiles = new Map<string, Record<string, any>>();
   let openid = 'a';
+  let moderation = 'pass';
+  const checks: any[] = [];
   const db = {
-    command: { gt: (n: number) => ({ gt: n }), set: (v: object) => v },
+    command: { gt: (n: number) => ({ gt: n }), in: (values: string[]) => ({ in: values }), set: (v: object) => v },
+    serverDate: () => new Date(),
     collection(name: string) {
-      assert.equal(name, 'game_accounts');
+      assert.ok(name === 'game_accounts' || name === 'users');
+      const docs = name === 'game_accounts' ? accounts : profiles;
       return {
         where(filters: Record<string, any>) {
           let limit = Infinity;
           let sorted = false;
           let fields: string[] | undefined;
           const matching = () => [...docs.values()].filter(doc => Object.entries(filters).every(([key, value]) =>
-            typeof value === 'object' ? doc[key] > value.gt : doc[key] === value,
+            typeof value === 'object' ? (value.in?.includes(doc[key]) ?? doc[key] > value.gt) : doc[key] === value,
           ));
           return {
             limit(n: number) { limit = n; return this; },
@@ -66,12 +72,27 @@ test('云函数按可信微信账号隔离存档，阻止旧版本覆写，榜�
       };
     },
   };
-  const sdk = { init() {}, database: () => db, getWXContext: () => ({ OPENID: openid }) };
+  const sdk = {
+    init() {}, database: () => db, getWXContext: () => ({ OPENID: openid }),
+    openapi: { wxa: { game: { contentSpam: { msgSecCheck(input: any) {
+      checks.push(input);
+      if (moderation === 'unavailable') throw new Error('offline');
+      return moderation === 'error' ? { errCode: 40001 } : { errCode: 0, result: { suggest: moderation } };
+    } } } } },
+  };
   const exports: { main?: (event: any) => Promise<any> } = {};
   runInNewContext(readFileSync(functions, 'utf8'), {
-    exports, Buffer, require: (name: string) => name === 'node:crypto' ? { createHash } : sdk,
+    exports, Buffer, require: (name: string) => name === 'node:crypto' ? { createHash, randomInt } : sdk,
   });
-  const call = exports.main!;
+  return {
+    call: exports.main!, checks, profiles,
+    setUser(id: string) { openid = id; },
+    setModeration(value: string) { moderation = value; },
+  };
+}
+
+test('云函数按可信微信账号隔离存档，阻止旧版本覆写，榜单匿名并返回并列及榜外名次', async () => {
+  const { call, setUser } = mockGameAccount();
   const write = (revision: number, score: string) => call({
     action: 'writeSave', revision, snapshot: { modified: 1, values: { tt_cloud_best_score: score, tt_coins: '123' } },
   });
@@ -81,19 +102,77 @@ test('云函数按可信微信账号隔离存档，阻止旧版本覆写，榜�
   assert.equal((await write(1, '9')).written, true);
   assert.equal((await write(1, '20')).written, false);
   await assert.rejects(write(2, '1e99'), /Invalid score/);
-  openid = 'b';
+  setUser('b');
   assert.equal((await call({ action: 'readSave', openid: 'a' })).snapshot, null);
   for (let i = 0; i < 21; i++) {
-    openid = String(i);
+    setUser(String(i));
     await write(0, '200');
   }
-  openid = 'a';
+  setUser('a');
   const board = await call({ action: 'getGlobalRank' });
   assert.equal(board.rows.length, 20);
   assert.ok(board.rows.every((row: any) => row.rank === 1 && !row.isSelf && !('_id' in row) && !('snapshot' in row)));
   assert.equal(board.self.rank, 22);
   assert.equal(board.self.score, 9);
   assert.equal((await call({ action: 'readSave' })).snapshot.values.tt_coins, '123');
+});
+
+test('微信云资料首次并发登录只创建一次，不向客户端公开账号标识', async () => {
+  const { call, profiles, setUser } = mockGameAccount();
+  const login = () => call({ action: 'login', openid: 'forged' });
+  const [first, concurrent] = await Promise.all([login(), login()]);
+  assert.equal(first.profile.nickname, concurrent.profile.nickname);
+  assert.match(first.profile.nickname, /的.+团子$/u);
+  assert.ok(Array.from(first.profile.nickname).length <= 12);
+  assert.deepEqual(Object.keys(first.profile).sort(), ['avatar', 'nameSource', 'nickname']);
+  assert.equal(profiles.size, 1);
+  const [id, dbProfile] = [...profiles.entries()][0];
+  assert.equal(id, createHash('sha256').update('a').digest('hex').slice(0, 32));
+  assert.ok(dbProfile.createdAt && dbProfile.updatedAt);
+  setUser('b');
+  await login();
+  assert.equal(profiles.size, 2);
+});
+
+test('改名验证、内容审核与微信资料降级；成功更新显示在真实全服榜', async () => {
+  const { call, setModeration, checks } = mockGameAccount();
+  const current = async () => (await call({ action: 'login' })).profile;
+  const update = (nickname: unknown, nameSource = 'custom', avatar?: string) => call({
+    action: 'updateProfile', nameSource, nickname, avatar, openid: 'forged',
+  });
+  for (const invalid of ['', ' \n ', '大\u202E团', '团'.repeat(13), 12]) {
+    assert.equal(normalizeProfileName(invalid), null);
+    assert.equal((await update(invalid)).error, 'INVALID_NAME');
+  }
+  assert.equal((await update('微信用户', 'wechat')).error, 'WECHAT_PLACEHOLDER');
+  assert.equal(checks.length, 0);
+  const original = await current();
+  for (const [moderation, error] of [['risky', 'NAME_REJECTED'], ['review', 'NAME_REJECTED'],
+    ['unavailable', 'MODERATION_UNAVAILABLE'], ['error', 'MODERATION_UNAVAILABLE']]) {
+    setModeration(moderation);
+    assert.equal((await update('蓝莓松饼')).error, error);
+    assert.equal((await current()).nickname, original.nickname);
+  }
+  setModeration('pass');
+  const custom = '今晚追月亮的海盐芝士团子';
+  assert.equal(normalizeProfileName(`  ${custom}  `), custom);
+  assert.equal((await update(`  ${custom}  `)).profile.nickname, custom);
+  assert.equal(checks.at(-1).openid, 'a');
+  assert.equal(checks.at(-1).version, 2);
+  assert.equal(checks.at(-1).scene, 1);
+  assert.equal(checks.at(-1).content, custom);
+  assert.equal((await current()).nickname, custom);
+  await call({ action: 'writeSave', revision: 0, snapshot: { modified: 1, values: { tt_cloud_best_score: '500' } } });
+  const board = await call({ action: 'getGlobalRank' });
+  assert.equal(board.rows[0].name, custom);
+  assert.equal(board.self.name, custom);
+  assert.equal((await update('微信团子', 'wechat', 'https://thirdwx.qlogo.cn.evil/avatar')).profile.avatar, null);
+  const avatar = 'https://thirdwx.qlogo.cn/avatar/132';
+  assert.equal((await update('微信团子', 'wechat', avatar)).profile.avatar, avatar);
+  const random = (await update(undefined, 'random')).profile;
+  assert.match(random.nickname, /的.+团子$/u);
+  assert.equal(random.avatar, avatar);
+  assert.notEqual((await update(undefined, 'random')).profile.nickname, random.nickname);
 });
 
 test('好友数据只在开放数据域读取；滑动只绘制可见行，关闭后忽略迟到回调', () => {
@@ -145,6 +224,7 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
     assert.ok(readFileSync(join(project, 'open-data-context/index.js')).equals(readFileSync(openData)));
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/index.js')).equals(readFileSync(functions)));
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/package.json')).equals(readFileSync(functionPackage)));
+    assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/config.json')).equals(readFileSync(functionConfig)));
   } finally {
     rmSync(project, { recursive: true, force: true });
   }

@@ -9,13 +9,33 @@ import {
   type PropId,
 } from '../assets/scripts/core/game-core.ts';
 import {
-  LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId,
+  LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, randomProfileName, simulateGlobalBoard,
   type RankEntry,
 } from '../assets/scripts/core/ranking.ts';
 
 const FRAME = 1 / 60;
 const pump = (g: ClawGame, sec: number) =>
   Array.from({ length: Math.ceil(sec / FRAME) }).forEach(() => g.step(FRAME));
+
+test('随机团子名沿用模拟榜甜品风格，换名后各模拟榜刷新本人名字', async () => {
+  const name = randomProfileName(undefined, () => 0);
+  assert.equal(name, '软糯的抹茶团子');
+  assert.notEqual(randomProfileName(name, () => 0), name);
+  assert.ok(Array.from(randomProfileName(undefined, () => 0.9999)).length <= 12);
+  const storage = new MemoryStorage();
+  const friends = new LocalFriendBoardHost(storage);
+  const now = new Date(2026, 11, 2, 12).getTime();
+  const daily = new LocalSimRankingProvider(storage, () => '2026-12-02', () => now);
+  await friends.submitFriendProgress(11, 25);
+  await daily.submitDailyScore('2026-12-02', 2000, 18, 'time', true);
+  await daily.addWeeklyPoints(isoWeekId('2026-12-02'), 10, 'level');
+  daily.setSelfName(name);
+  friends.setSelfName(name);
+  assert.equal(friends.getSimEntries().find(e => e.isSelf)?.name, name);
+  assert.equal((await daily.getDailyBoard('2026-12-02')).find(e => e.isSelf)?.name, name);
+  assert.equal((await daily.getWeeklyLeague(isoWeekId('2026-12-02'))).entries.find(e => e.isSelf)?.name, name);
+  assert.equal(simulateGlobalBoard(20, name).rows.find(e => e.isSelf)?.name, name);
+});
 
 /* ===================== 1. 日榜 noProp 覆盖防伪与同分排序 ===================== */
 

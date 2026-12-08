@@ -624,13 +624,17 @@ export class Ctx2D {
     const meta = this.art.meta(name);
     const frame = this.art.frame(name);
     if (!meta || !frame) return;
+    const k = (opts.scale ?? 1) / this.art.scale;
+    this.spriteFrame(frame, meta.w * k, meta.h * k, meta.anchorX, meta.anchorY);
+  }
+
+  spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5): void {
     this.activeGfx = null;
     const { s, ut } = this.spritePool.take();
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
     const n = s.node;
-    const k = (opts.scale ?? 1) / this.art.scale;
-    ut.setContentSize(meta.w * k, meta.h * k);
-    ut.setAnchorPoint(meta.anchorX, meta.anchorY);
+    ut.setContentSize(width, height);
+    ut.setAnchorPoint(anchorX, anchorY);
     this.placeNode(n);
     const sc = ccColor('#FFFFFF', this.st.alpha);
     if (!s.color.equals(sc)) s.color = sc;
