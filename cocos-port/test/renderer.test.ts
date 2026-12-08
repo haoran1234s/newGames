@@ -65,7 +65,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, BTN, CHAPTER_PALETTE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -125,19 +125,45 @@ class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
 
-test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {
+test('the map renders three ticket states, leaving side room for the boat and hitting the ticket edges', () => {
   const storage = new MemoryStorage();
-  storage.setItem('tt_unlock', '4');
-  const { game, renderer } = makeRenderer(storage);
+  storage.setItem('tt_unlock', '13');
+  storage.setItem('tt_stars', '{"10":3,"11":2}');
+  const { ctx, game, renderer, labels, sprites, dashes } = makeRenderer(storage);
   renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
   game.goLevels();
-  renderer.focusLevel(3);
-  const label = t.mock.method(renderer, 'label');
+  renderer.update(0.6, 0.6);
+  renderer.focusLevel(12);
+  const fills: string[] = [];
+  const strokes: string[] = [];
+  const rounded: number[][] = [];
+  const curves: number[][] = [];
+  ctx.fill = () => { fills.push(ctx.fillStyle); };
+  ctx.stroke = () => { strokes.push(ctx.strokeStyle); };
+  ctx.roundRect = (...args) => { rounded.push(args); };
+  ctx.bezierCurveTo = (...args) => { curves.push(args); };
   renderer.render();
-  const bubble = label.mock.calls.find(call => call.arguments[0] === '冲鸭！');
-  assert.ok(bubble, 'the mascot should still be displayed');
-  const locked = renderer.nodeOnScreen(4);
-  assert.ok(bubble.arguments[1] - 34 > locked.x + locked.r, 'the full callout clears the locked badge');
+  const passed = renderer.nodeOnScreen(11), current = renderer.nodeOnScreen(12), locked = renderer.nodeOnScreen(13);
+  assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
+  assert.ok(current.w > passed.w && passed.w > locked.w);
+  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 11, 'tap the portrait stub');
+  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 12);
+  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 13, 'locked tickets still route to the unlock hint');
+  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'boat and route are not tappable');
+  assert.ok(['12', '13', '14', '当前关', '订单 4 组'].every(text => labels.includes(text)));
+  assert.ok(!labels.includes('1100 分') && !labels.includes('寻宝 2 个') && !labels.includes('冲鸭！'));
+  assert.ok(sprites.includes('dolls/rabbit-happy'), 'passed level draws a chapter roster portrait');
+  assert.ok(sprites.includes('dolls/sheep-happy'), 'current level draws the chapter mascot portrait');
+  assert.ok(sprites.includes('dolls/cat-happy') && fills.includes('#F3B0B3'), 'cat and boat hull are drawn');
+  assert.ok(fills.includes('#FFF1C3'), 'the current ticket is highlighted');
+  assert.ok(!sprites.some(name => name.startsWith('pond/sticker-')), 'no scatter stickers in the map');
+  assert.ok(strokes.includes('#FFE3E7') && dashes.some(d => d[0] === 3 && d[1] === 6), 'pink ribbon and stitched route');
+  assert.ok(dashes.some(d => d[0] === 3 && d[1] === 4), 'locked ticket has a dashed outline');
+  const lockX = -locked.w / 4;
+  assert.ok(rounded.some(([x, y, w, h, r]) => x + w / 2 === lockX && y < 0 && y + h > 0 && w > h && r < h / 3),
+    'the lock has a distinct, wide rectangular body');
+  assert.ok(curves.some(([x1, y1, x2, y2, x, y]) => x1 < lockX && x === x2 && x2 > lockX && y1 === y2 && y1 < y && y < -2),
+    'an arched shackle rises visibly above the body');
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
@@ -850,7 +876,7 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
 });
 
-test('选关页含 hard 困难关标牌、10 章主题及 hitLevelAt 无限关命中无异常', t => {
+test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt 无限关命中无异常', t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');
@@ -858,15 +884,17 @@ test('选关页含 hard 困难关标牌、10 章主题及 hitLevelAt 无限关�
   game.goLevels();
   renderer.update(0.6, 0.6);
 
-  // 逐章聚焦 0..9 章含 hard 关（idx = ch*10 + 4），验证 10 章主题及困难关标牌都能无错渲染
+  // 逐章将困难关设为当前关，目标仅在当前票面绘制
   for (let ch = 1; ch < 10; ch++) {
     labels.length = 0;
+    game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
     assert.ok(labels.some(l => l.startsWith('困难 · ')), `第 ${ch + 1} 章应渲染困难关标牌`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中
+  game.unlock = 115;
   renderer.focusLevel(114, false);
   renderer.render();
   const node115 = renderer.nodeOnScreen(114);
@@ -1852,7 +1880,7 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
 
   assert.equal(POND_THEMES.length, 10, '应包含全部 10 大章节的池塘主题');
   assert.equal(CHAPTER_PALETTE.length, 10);
-  assert.equal(CHAPTER_PALETTE[5].deco, 'night', '第 6 章萤火夜潭的地图装饰应为 night（新月+萤火），而非旧版 wave');
+  assert.equal(POND_THEMES[5].sticker, 'pond/sticker-night', '第 6 章池塘仍使用新月与萤火贴纸');
   for (const theme of POND_THEMES) {
     assert.ok(manifest.sprites[theme.sticker], `池塘主题贴纸 ${theme.sticker} 必须在 manifest 中注册`);
     if (theme.tint) {
@@ -1860,10 +1888,6 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
     }
   }
   assert.equal(POND_THEMES[0].tint, null, '第 1 章池塘应复用原生 pond/frame，零额外水体过绘');
-  for (const spriteName of Object.values(MAP_DECO_SPRITE)) {
-    assert.ok(manifest.sprites[spriteName], `地图装饰贴纸 ${spriteName} 必须在 manifest 中注册`);
-  }
-
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '100');
   const { game, renderer, sprites } = makeRenderer(storage);
