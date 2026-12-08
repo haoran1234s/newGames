@@ -1369,27 +1369,29 @@ export class Renderer implements GardenKit, RankKit {
     this.pauseT += raw;
     const prevT = this.sceneT;
     this.sceneT += raw;
-    if (g.scene === 'win' && !this.winSkipped && !REDUCED) {
-      if (prevT < WIN_CARD_AT && this.sceneT >= WIN_CARD_AT) {
+    if (g.scene === 'win' && !this.winSkipped) {
+      if (!REDUCED && prevT < WIN_CARD_AT && this.sceneT >= WIN_CARD_AT) {
         this.addRing(CONFIG.W / 2, 280, 94, PAL.gold, 4);
         this.burst(CONFIG.W / 2, 280, [PAL.gold, PAL.coral, PAL.paper], 14, 'star');
       }
-      if (prevT < WIN_CONFETTI_AT && this.sceneT >= WIN_CONFETTI_AT) {
+      if (!REDUCED && prevT < WIN_CONFETTI_AT && this.sceneT >= WIN_CONFETTI_AT) {
         this.spray(28, 432, -1.35, -0.76, 270, 490, CONFETTI, 22, 'rect', 360);
         this.spray(CONFIG.W - 28, 432, -2.38, -1.79, 270, 490, CONFETTI, 22, 'rect', 360);
       }
       WIN_STAR_TIMES.slice(0, g.winStars).forEach((th, k) => {
         if (prevT < th && this.sceneT >= th) {
-          const [dx, sy] = WIN_STARS[k];
-          const sx = CONFIG.W / 2 + dx;
           this.sfx.play('starPop', k);
-          this.addRing(sx, sy, k === 1 ? 56 : 44, PAL.gold, 4);
-          this.burst(sx, sy, [PAL.gold, PAL.coral, '#FFFFFF'], 14, 'star');
-          if (k === 2) {
-            this.addRing(sx, sy, 86, PAL.goldDeep, 5);
-            this.flashStars.push({ x: sx, y: sy, maxR: 52, color: '#FFF4C2', life: 0.26, maxLife: 0.26 });
+          if (!REDUCED) {
+            const [dx, sy] = WIN_STARS[k];
+            const sx = CONFIG.W / 2 + dx;
+            this.addRing(sx, sy, k === 1 ? 56 : 44, PAL.gold, 4);
+            this.burst(sx, sy, [PAL.gold, PAL.coral, '#FFFFFF'], 14, 'star');
+            if (k === 2) {
+              this.addRing(sx, sy, 86, PAL.goldDeep, 5);
+              this.flashStars.push({ x: sx, y: sy, maxR: 52, color: '#FFF4C2', life: 0.26, maxLife: 0.26 });
+            }
+            this.panelKickT = 0;
           }
-          this.panelKickT = 0;
           buzz(12);
         }
       });

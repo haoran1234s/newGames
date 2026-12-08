@@ -47,13 +47,18 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'cc') return { url: mockCocos, shortCircuit: true };
-    if (specifier.startsWith('.') && !specifier.endsWith('.ts')) {
+    if (specifier === './ease' && context.parentURL?.endsWith('/renderer.ts?reduced-motion')) {
+      const ease = new URL('./ease.ts', context.parentURL);
+      const source = `export * from ${JSON.stringify(ease.href)}; export const REDUCED = true;`;
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
+    }
+    if (specifier.startsWith('.') && !specifier.split('?')[0].endsWith('.ts')) {
       return nextResolve(specifier + '.ts', context);
     }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
-    if (url.startsWith('file:') && url.includes('/assets/scripts/view/') && url.endsWith('.ts')) {
+    if (url.startsWith('file:') && url.includes('/assets/scripts/view/') && new URL(url).pathname.endsWith('.ts')) {
       const raw = readFileSync(new URL(url), 'utf8').replace(/@ccclass\([^)]*\)\s*/g, '');
       return {
         format: 'module',
@@ -71,6 +76,7 @@ const [
   { GameView },
   { ShareCards },
   { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
+  { Renderer: ReducedMotionRenderer },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
@@ -78,6 +84,7 @@ const [
   import('../assets/scripts/view/game-view.ts'),
   import('../assets/scripts/view/share-card.ts'),
   import('../assets/scripts/view/home-view.ts'),
+  import('../assets/scripts/view/renderer.ts?reduced-motion'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -88,6 +95,7 @@ function makeRenderer(
     ranking?: RankingProvider;
     friendHost?: FriendBoardHost;
     wireEvents?: boolean;
+    rendererType?: typeof Renderer;
   },
 ) {
   const labels: string[] = [];
@@ -116,7 +124,8 @@ function makeRenderer(
   });
   const ranking = opts?.ranking ?? new LocalSimRankingProvider(storage, opts?.today ?? (() => game.dailyRec.day), opts?.now);
   const friendHost = opts?.friendHost ?? new LocalFriendBoardHost(storage);
-  const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
+  const RendererType = opts?.rendererType ?? Renderer;
+  const renderer = new RendererType(ctx, game, storage, undefined, false, ranking, friendHost);
   rendererRef = renderer;
   return { ctx, game, renderer, ranking, friendHost, labels, frames, dashes, sprites };
 }
@@ -1194,6 +1203,31 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(labels.includes(String(settledCoins)));
   assert.ok(labels.includes('下一关'));
   assert.equal(game.coins, settledCoins);
+});
+
+test('减少动态效果时立刻展示结算，仍为每颗获得的星播放音效', t => {
+  const { game, renderer, labels } = makeRenderer(undefined, { rendererType: ReducedMotionRenderer });
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  const burst = t.mock.method(renderer, 'burst', () => {});
+  game.startLevel(0);
+  game.groupsDone = game.level.goal.n;
+  game.checkGoal();
+  for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+  assert.equal(game.scene, 'win');
+  assert.equal(game.winStars, 3);
+
+  renderer.update(0.1, 0.1);
+  renderer.render();
+  assert.ok(labels.includes('闯关成功'));
+  assert.ok(labels.includes('下一关'));
+  const stars = () => play.mock.calls.filter(c => c.arguments[0] === 'starPop').map(c => c.arguments[1]);
+  assert.deepEqual(stars(), []);
+  renderer.update(0.9, 0.9);
+  assert.deepEqual(stars(), [0]);
+  renderer.update(0.4, 0.4);
+  renderer.update(1, 1);
+  assert.deepEqual(stars(), [0, 1, 2]);
+  assert.equal(burst.mock.callCount(), 0);
 });
 
 test('过关空白处点击跳到最后一帧，下一关按钮不必等动画', t => {
