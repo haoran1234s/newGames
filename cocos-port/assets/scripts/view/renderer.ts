@@ -1291,6 +1291,7 @@ export class Renderer implements GardenKit, RankKit {
     if (this.isIdle) return;
     this.invalidate();
     const g = this.game;
+    const playFeedback = !g.paused && (g.scene === 'play' || g.scene === 'win' || g.scene === 'fail');
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
       this.prevScene = g.scene;
@@ -1438,7 +1439,7 @@ export class Renderer implements GardenKit, RankKit {
       if (!m.done && m.t >= MERGE_T) {
         m.done = true;
         const pan = ((m.cx / CONFIG.W) * 2 - 1) * 0.55;
-        this.sfx.play('eliminate', m.mult + (m.fever ? 2 : 0), pan);   // 狂热中整体升两阶
+        if (playFeedback) this.sfx.play('eliminate', m.mult + (m.fever ? 2 : 0), pan);   // 狂热中整体升两阶
         this.flashStars.push({ x: m.cx, y: m.cy, maxR: 32 + m.mult * 4, color: '#FFFFFF', life: 0.22, maxLife: 0.22 });
         this.addRing(m.cx, m.cy, 48 + m.mult * 8, PAL.coral, 4);
         this.addRing(m.cx, m.cy, 34 + m.mult * 6, PAL.gold, 3);
@@ -1450,7 +1451,7 @@ export class Renderer implements GardenKit, RankKit {
         if (m.golden) {   // 金光团子：额外一圈金环与金星
           this.addRing(m.cx, m.cy, 70, PAL.gold, 5);
           this.burst(m.cx, m.cy, [PAL.gold, PAL.butter, '#FFFFFF'], 12, 'star', 300);
-          this.sfx.play('coin');
+          if (playFeedback) this.sfx.play('coin');
         }
 
         // 3 颗流光星珠飞向顶部进度条
@@ -1470,7 +1471,7 @@ export class Renderer implements GardenKit, RankKit {
         if (m.mult >= 3 && !REDUCED) this.comboFlashT = 0.14;
         g.hitStop = Math.max(g.hitStop, 0.07);
         g.addShake(Math.min(10.5, 4.8 + m.mult * 1.1));
-        buzz(30);
+        if (playFeedback) buzz(30);
       }
     });
     this.merges = this.merges.filter(m => !m.done);
@@ -1484,7 +1485,7 @@ export class Renderer implements GardenKit, RankKit {
         if (o.quiet) {
           this.scoreBumpT = 0;
         } else {
-          this.sfx.play('progressHit', o.idx);
+          if (playFeedback) this.sfx.play('progressHit', o.idx);
           this.barPulseT = 0;
           this.barSweepT = 0;
           this.barShine = 1;
@@ -1569,8 +1570,8 @@ export class Renderer implements GardenKit, RankKit {
       if (!this.praise.stamped && this.praise.t >= 0.13) {
         this.praise.stamped = true;
         const { sound, voice, small } = this.praise;
-        if (sound) this.sfx.play(sound.name, sound.arg ?? 0);
-        if (voice) this.sfx.voice(voice);
+        if (sound && playFeedback) this.sfx.play(sound.name, sound.arg ?? 0);
+        if (voice && playFeedback) this.sfx.voice(voice);
         if (!REDUCED && !small) {
           this.spray(CONFIG.W / 2 - 62, 168, Math.PI * 0.65, Math.PI * 1.35, 50, 120, [PAL.gold, PAL.coral, '#FFFFFF'], 3, 'star', 220);
           this.spray(CONFIG.W / 2 + 62, 168, -Math.PI * 0.35, Math.PI * 0.35, 50, 120, [PAL.gold, PAL.coral, '#FFFFFF'], 3, 'star', 220);

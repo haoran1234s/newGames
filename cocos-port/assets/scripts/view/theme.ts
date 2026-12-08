@@ -56,9 +56,9 @@ export const PRAISE_TIERS: PraiseTier[] = [
     bg: PAL.berry, tilt: 0.05, sound: { name: 'praise', arg: 4 }, dur: 1.1 },
   { minCombo: 3, labels: ['绝绝子！', '太强了！'], en: ['EXCELLENT!', 'FANTASTIC!'], voice: ['excellent', 'fantastic'],
     bg: PAL.gold, tilt: -0.04, sound: { name: 'praise', arg: 3 }, dur: 1.05 },
-  { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: ['great', 'wonderful'],
+  { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: [],
     bg: PAL.butter, tilt: 0.04, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
-  { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: ['good', 'nice', 'cool'],
+  { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: [],
     bg: PAL.paper, tilt: 0.03, sound: { name: 'praise', arg: 1 }, small: true, dur: 0.75 },
 ];
 

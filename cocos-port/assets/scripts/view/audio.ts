@@ -24,10 +24,12 @@ export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' |
 export const PRAISE_CLIP_TIERS = 5;
 
 export interface ClipPlayback {
-  playEffect(name: SoundName, arg: number): void;
+  playEffect(name: SoundName, arg: number, pan?: number): void;
   /** 播放鼓励人声（audio/voice/<key>.mp3） */
   playVoice(key: string): void;
-  resume(): void;
+  resume(userGesture?: boolean): Promise<void>;
+  suspend(): void;
+  show(): void;
   setMuted(muted: boolean): void;
 }
 
@@ -63,7 +65,7 @@ interface NoiseOpts {
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
 /** 同一帧高频碰撞/连发类音效的节流冷却（毫秒），避免叠加破音 */
-const THROTTLED_SFX = new Set<SoundName>(['iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo', 'lotusFlip']);
+const THROTTLED_SFX = new Set<SoundName>(['tap', 'deposit', 'poke', 'iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo', 'lotusFlip']);
 const SFX_COOLDOWN_MS = 40;
 let buzzMuted = false;
 let lastBuzzAt = 0;
@@ -73,9 +75,11 @@ export class Sfx {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private readonly synthSources = new Map<AudioScheduledSourceNode, () => void>();
   private readonly lastPlayed = new Map<SoundName, number>();
   private storage?: KVStorage;
   private clips?: ClipPlayback;
+  private hidden = false;
   muted = false;
 
   constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
@@ -102,10 +106,13 @@ export class Sfx {
         this.master = master;
       }
     } catch {
+      void this.ac?.close?.().catch(() => {});
       this.ac = null;
       this.master = null;
     }
   }
+
+  get hasSynth(): boolean { return this.master !== null; }
 
   /** 读取静音状态（优先传入 storage，兜底 globalThis.localStorage） */
   private readMuted(): boolean {
@@ -137,18 +144,28 @@ export class Sfx {
   }
 
   /** 浏览器要求用户交互后才能出声：在首次点击或切回前台时调用 */
-  resume(): void {
+  resume(): Promise<void> | undefined {
     this.resumeSynth();
-    this.clips?.resume();
+    return this.clips?.resume();
+  }
+
+  show(): void {
+    this.hidden = false;
+    this.resumeSynth();
+    this.clips?.show();
   }
 
   /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
   suspend(): void {
+    this.hidden = true;
+    this.stopSynthSources();
     if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
+    this.clips?.suspend();
   }
 
   /** 组件销毁时释放 WebAudio 资源 */
   destroy(): void {
+    this.stopSynthSources();
     if (this.ac) {
       void this.ac.close().catch(() => {});
       this.ac = null;
@@ -160,6 +177,28 @@ export class Sfx {
   private resumeSynth(): void {
     const st = this.ac?.state as string | undefined;
     if (st === 'suspended' || st === 'interrupted') void this.ac?.resume().catch(() => {});
+  }
+
+  private scheduleSynthSource(source: AudioScheduledSourceNode, now: number, dur: number, ...nodes: AudioNode[]): void {
+    let tail: AudioNode = source;
+    for (const node of nodes) tail = tail.connect(node);
+    const release = () => {
+      this.synthSources.delete(source);
+      source.onended = null;
+      source.disconnect();
+      for (const node of nodes) if (node !== this.master) node.disconnect();
+    };
+    source.onended = release;
+    source.start(now);
+    source.stop(now + dur + 0.02);
+    this.synthSources.set(source, release);
+  }
+
+  private stopSynthSources(): void {
+    for (const [source, release] of this.synthSources) {
+      source.stop();
+      release();
+    }
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -200,12 +239,10 @@ export class Sfx {
       const flt = ac.createBiquadFilter();
       flt.type = o.filterType;
       flt.frequency.setValueAtTime(o.filterFreq ?? 1800, now);
-      osc.connect(flt).connect(gain).connect(dest);
+      this.scheduleSynthSource(osc, now, dur, flt, gain, dest);
     } else {
-      osc.connect(gain).connect(dest);
+      this.scheduleSynthSource(osc, now, dur, gain, dest);
     }
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
   }
 
   /** 合成滤波白噪声（水花、碎石、礼花、气浪） */
@@ -238,9 +275,7 @@ export class Sfx {
     gain.gain.linearRampToValueAtTime(o.vol ?? 0.12, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-    src.connect(flt).connect(gain).connect(dest);
-    src.start(now);
-    src.stop(now + dur + 0.02);
+    this.scheduleSynthSource(src, now, dur, flt, gain, dest);
   }
 
   /** 暖木马林巴 + 可选水晶风铃高音泛音 */
@@ -258,19 +293,19 @@ export class Sfx {
 
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
   voice(key: string): void {
-    if (!this.muted) this.clips?.playVoice(key);
+    if (!this.muted && !this.hidden) this.clips?.playVoice(key);
   }
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
-    if (this.muted) return;
+    if (this.muted || this.hidden) return;
     if (THROTTLED_SFX.has(name)) {
       const now = Date.now();
       if (now - (this.lastPlayed.get(name) ?? 0) < SFX_COOLDOWN_MS) return;
       this.lastPlayed.set(name, now);
     }
     if (!this.ac || !this.master) {
-      this.clips?.playEffect(name, arg);
+      this.clips?.playEffect(name, arg, pan);
       return;
     }
     this.resumeSynth();
