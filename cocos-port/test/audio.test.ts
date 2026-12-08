@@ -401,6 +401,79 @@ test('没有网页合成上下文时，Sfx 通过录音回退并节流重复点�
   playback.destroy();
 });
 
+test('Web 切后台时在挂起前停止并断开正在播放和待播放的合成音源', t => {
+  const param = () => ({
+    value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {},
+  });
+  const node = () => ({ connect<T>(target: T) { return target; }, disconnect() {} });
+  const sources: Source[] = [];
+  class Source {
+    onended: (() => void) | null = null;
+    frequency = param();
+    startAt = -1;
+    stopAt = -1;
+    connected = false;
+    connect<T>(target: T): T { this.connected = true; return target; }
+    disconnect() { this.connected = false; }
+    start(at: number) { this.startAt = at; }
+    stop(at = 0) { this.stopAt = at; }
+  }
+  class SynthContext {
+    static instance: SynthContext;
+    state = 'running';
+    currentTime = 0;
+    sampleRate = 32000;
+    destination = node();
+    audibleAtSuspend: Source[] = [];
+    constructor() { SynthContext.instance = this; }
+    createGain() { return { ...node(), gain: param() }; }
+    createDynamicsCompressor() {
+      return { ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() };
+    }
+    createBiquadFilter() { return { ...node(), Q: param(), frequency: param() }; }
+    createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
+    createOscillator() { const source = new Source(); sources.push(source); return source; }
+    createBufferSource() { return this.createOscillator(); }
+    async suspend() {
+      this.audibleAtSuspend = sources.filter(source => source.connected || source.stopAt > this.currentTime);
+      this.state = 'suspended';
+    }
+    async resume() { this.state = 'running'; }
+    async close() { this.state = 'closed'; }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+  Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: SynthContext });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'AudioContext', original);
+    else Reflect.deleteProperty(globalThis, 'AudioContext');
+  });
+  const sfx = new Sfx(new MemoryStorage());
+  t.after(() => sfx.destroy());
+  const context = SynthContext.instance;
+  sfx.play('drop');
+  sfx.play('pairHint');
+  const oldSources = sources.slice();
+  assert.equal(oldSources.length, 4);
+  context.currentTime = 0.07;
+  assert.ok(oldSources.some(source => source.startAt > context.currentTime));
+
+  sfx.suspend();
+  assert.equal(context.audibleAtSuspend.length, 0, '冻结时间前必须停止两种音源并断开连接');
+  sfx.play('drop');
+  assert.equal(sources.length, 4);
+  sfx.show();
+  assert.equal(context.state, 'running');
+  assert.ok(oldSources.every(source => !source.connected && source.stopAt <= context.currentTime));
+  sfx.play('drop');
+  assert.equal(sources.length, 6, '恢复后只播放新触发的音效');
+  const completed = sources[4];
+  context.currentTime = completed.stopAt;
+  completed.onended?.();
+  assert.equal(completed.connected, false);
+  sfx.suspend();
+  assert.equal(completed.stopAt, context.currentTime, '自然结束的音源不再需要停止');
+});
+
 test('首屏音频等待有上限，首批完成后才加载人声且不重复加载', async () => {
   const loads: string[] = [];
   let finishInitial!: () => void;

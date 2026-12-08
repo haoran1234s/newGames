@@ -75,6 +75,7 @@ export class Sfx {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private readonly synthSources = new Map<AudioScheduledSourceNode, () => void>();
   private readonly lastPlayed = new Map<SoundName, number>();
   private storage?: KVStorage;
   private clips?: ClipPlayback;
@@ -157,12 +158,14 @@ export class Sfx {
   /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
   suspend(): void {
     this.hidden = true;
+    this.stopSynthSources();
     if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
     this.clips?.suspend();
   }
 
   /** 组件销毁时释放 WebAudio 资源 */
   destroy(): void {
+    this.stopSynthSources();
     if (this.ac) {
       void this.ac.close().catch(() => {});
       this.ac = null;
@@ -174,6 +177,28 @@ export class Sfx {
   private resumeSynth(): void {
     const st = this.ac?.state as string | undefined;
     if (st === 'suspended' || st === 'interrupted') void this.ac?.resume().catch(() => {});
+  }
+
+  private scheduleSynthSource(source: AudioScheduledSourceNode, now: number, dur: number, ...nodes: AudioNode[]): void {
+    let tail: AudioNode = source;
+    for (const node of nodes) tail = tail.connect(node);
+    const release = () => {
+      this.synthSources.delete(source);
+      source.onended = null;
+      source.disconnect();
+      for (const node of nodes) if (node !== this.master) node.disconnect();
+    };
+    source.onended = release;
+    source.start(now);
+    source.stop(now + dur + 0.02);
+    this.synthSources.set(source, release);
+  }
+
+  private stopSynthSources(): void {
+    for (const [source, release] of this.synthSources) {
+      source.stop();
+      release();
+    }
   }
 
   /** 绑定节点到立体声声像（不支持 StereoPanner 时直连母带） */
@@ -214,12 +239,10 @@ export class Sfx {
       const flt = ac.createBiquadFilter();
       flt.type = o.filterType;
       flt.frequency.setValueAtTime(o.filterFreq ?? 1800, now);
-      osc.connect(flt).connect(gain).connect(dest);
+      this.scheduleSynthSource(osc, now, dur, flt, gain, dest);
     } else {
-      osc.connect(gain).connect(dest);
+      this.scheduleSynthSource(osc, now, dur, gain, dest);
     }
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
   }
 
   /** 合成滤波白噪声（水花、碎石、礼花、气浪） */
@@ -252,9 +275,7 @@ export class Sfx {
     gain.gain.linearRampToValueAtTime(o.vol ?? 0.12, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-    src.connect(flt).connect(gain).connect(dest);
-    src.start(now);
-    src.stop(now + dur + 0.02);
+    this.scheduleSynthSource(src, now, dur, flt, gain, dest);
   }
 
   /** 暖木马林巴 + 可选水晶风铃高音泛音 */
