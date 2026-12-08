@@ -482,3 +482,13 @@ test('离线响度解析与分级判定：长音按 LUFS 校正，短脉冲仅�
   assert.equal(evaluateAudio({ ...nearSilent, truePeakDbtp: -20 }, 'sfx', 'twinPair.mp3').belowCriticalFloor, false);
   assert.equal(evaluateAudio(nearSilent, 'sfx', 'reel-1.mp3').belowCriticalFloor, false);
 });
+
+test('偏轻的关键短音按真峰值补足增益，普通短音保持原音量', async () => {
+  const { evaluateAudio } = await import('../tools/normalize-audio.mjs');
+  const metrics = { durationSec: 0.1, integratedLufs: -70, truePeakDbtp: -44, meanDb: -55, maxDb: -44 };
+  const critical = evaluateAudio(metrics, 'sfx', 'twinPair.mp3');
+  assert.equal(critical.isShort, true);
+  assert.equal(critical.needsApply, true);
+  assert.ok(metrics.truePeakDbtp + critical.gainDb >= -24, `建议增益 ${critical.gainDb} dB 未补足关键音效下限`);
+  assert.equal(evaluateAudio(metrics, 'sfx', 'reel-1.mp3').gainDb, 0);
+});

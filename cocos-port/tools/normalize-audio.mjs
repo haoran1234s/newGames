@@ -23,7 +23,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const AUDIO_ROOT = join(ROOT, 'assets/game-art/audio');
 const require = createRequire(import.meta.url);
 
-/** 分级响度契约：短于 shortSec 的极短脉冲音效不做 EBU R128 积分提增益，仅做真峰值上限保护 */
+/** 分级响度契约：短于 shortSec 的极短脉冲音效按真峰值而非 EBU R128 积分响度调整 */
 export const AUDIO_TIERS = {
   voice: {
     dir: 'voice',
@@ -245,8 +245,12 @@ export function evaluateAudio(metrics, tierName, fileName = '') {
     }
     gainDb = Math.max(-18, Math.min(tier.maxGainDb, tier.targetLufs - metrics.integratedLufs));
   } else if (metrics.truePeakDbtp !== null && metrics.truePeakDbtp > tier.maxTruePeak) {
-    // 极短脉冲音效不做积分提增益，仅把超标真峰值压回上限内
+    // 极短脉冲音效不按积分响度调增益
     gainDb = tier.maxTruePeak - metrics.truePeakDbtp;
+  }
+  if (belowCriticalFloor && Number.isFinite(metrics.truePeakDbtp)) {
+    const targetPeak = Math.min(minPeak + 1, tier.maxTruePeak); // 为 MP3 重编码留 1 dB 余量
+    gainDb = Math.max(gainDb, targetPeak - metrics.truePeakDbtp);
   }
 
   const needsApply = issues.length > 0 || Math.abs(gainDb) >= 0.8;
