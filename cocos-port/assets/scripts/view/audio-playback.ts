@@ -11,6 +11,19 @@ const VOICE_VOL = 0.6;
 const MAX_VOICES = 6;
 const FALLBACK_VOICES = 3;
 const PRELOAD_WORKERS = 4;
+const LOAD_TIMEOUT_MS = 2500;
+const BOOT_AUDIO_BUDGET_MS = 500;
+const FIRST_SOUNDS = new Set([
+  'tap', 'drop', 'splash', 'clamp', 'grab', 'miss', 'deposit', 'slip', 'gardenNo',
+  'pairHint-0', 'eliminate-1', 'praise-1', 'reel-1', 'crisis', 'clear', 'win', 'fail',
+]);
+const PRIMARY_SFX = new Set<SoundName>([
+  'drop', 'clamp', 'grab', 'miss', 'deposit', 'slip', 'eliminate', 'pairHint', 'explode',
+  'rescue', 'power', 'shuffle', 'wand', 'hammer', 'stash', 'unstash', 'twinPair',
+]);
+const CRITICAL_SFX = new Set<SoundName>([
+  'crisis', 'tick', 'clear', 'win', 'fail', 'starPop', 'beltWarn', 'vortexWarn',
+]);
 /** 允许播速微扰的高频非定音高音效（排除五声音阶消除、倒计时升调、夸奖与人声） */
 export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
   'tap', 'splash', 'clamp', 'grab', 'reel',
@@ -28,87 +41,218 @@ interface WeChatAudio {
       fail(error: unknown): void;
     }): void;
   };
+  setInnerAudioOption?(options: { obeyMuteSwitch: boolean }): void;
+  onAudioInterruptionBegin?(listener: () => void): void;
+  offAudioInterruptionBegin?(listener: () => void): void;
+  onAudioInterruptionEnd?(listener: () => void): void;
+  offAudioInterruptionEnd?(listener: () => void): void;
 }
 
 type WeChatContext = Pick<AudioContext, 'state' | 'destination' | 'createBufferSource'> & {
   decodeAudioData(data: ArrayBuffer, success: (buffer: AudioBuffer) => void, fail: (error: unknown) => void): void;
   resume?(): void | Promise<void>;
+  suspend?(): void | Promise<void>;
   close?(): void | Promise<void>;
+  createGain?(): GainNode;
+  createStereoPanner?(): StereoPannerNode;
 };
+
+interface AudioEntry { uuid: string; path: string; name: string }
+interface Playing {
+  priority: number;
+  stop(): void;
+  slot?: AudioSource;
+  freeAt?: number;
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([promise, new Promise<undefined>(resolve => { timer = setTimeout(resolve, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class WeChatPlayback implements ClipPlayback {
   private context?: WeChatContext;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly clips = new Map<string, AudioClip>();
-  private readonly voices = new Set<AudioBufferSourceNode>();
-  /** 当前正在播放的鼓励人声节点（独占通道：新人声到来时先打断旧人声，避免两句人声重叠） */
-  private activeVoice: AudioBufferSourceNode | null = null;
-  private readonly fallback: { source: AudioSource; freeAt: number }[] = [];
+  private readonly pendingLoads = new Map<string, Promise<void>>();
+  private readonly playing = new Set<Playing>();
+  private activeVoice?: Playing;
+  private readonly fallback: AudioSource[] = [];
   private muted = false;
   private destroyed = false;
-  private resuming = false;
+  private initialized = false;
+  private hidden = false;
+  private interrupted = false;
+  private unlocked = false;
+  private generation = 0;
+  private resuming?: Promise<void>;
+  private suspending?: Promise<void>;
+  private fs?: ReturnType<NonNullable<WeChatAudio['getFileSystemManager']>>;
   /** 上一次播速微扰的符号位（交替正负半区，避免连发落在同一侧） */
   private lastPitchSign = 1;
 
   constructor(private readonly node: Node, private readonly bundle: AssetManager.Bundle,
     private readonly wx = (globalThis as { wx?: WeChatAudio }).wx) {}
 
-  /** 预加载音频；dirs 默认音效 + 人声（Web 端只预加载人声，音效走合成） */
-  async prepare(dirs: readonly string[] = [SFX_DIR, VOICE_DIR]): Promise<void> {
-    const entries = dirs.flatMap(dir => this.bundle.getDirWithPath(dir, AudioClip)
+  private list(dirs: readonly string[]): AudioEntry[] {
+    return dirs.flatMap(dir => this.bundle.getDirWithPath(dir, AudioClip)
       .map(({ uuid, path }) => ({ uuid, path, name: (dir === VOICE_DIR ? 'voice/' : '') + path.slice(dir.length + 1) })));
-    let fs: ReturnType<NonNullable<WeChatAudio['getFileSystemManager']>> | undefined;
+  }
+
+  private init(): void {
+    if (this.initialized || this.destroyed) return;
+    this.initialized = true;
     try {
-      fs = this.wx?.getFileSystemManager?.();
-      if (fs) this.context = this.wx?.createWebAudioContext?.();
+      this.wx?.setInnerAudioOption?.({ obeyMuteSwitch: true });
+    } catch (error) {
+      console.warn('小游戏音频设置失败:', error);
+    }
+    try {
+      this.wx?.onAudioInterruptionBegin?.(this.onInterruptionBegin);
+      this.wx?.onAudioInterruptionEnd?.(this.onInterruptionEnd);
+      this.fs = this.wx?.getFileSystemManager?.();
+      const context = this.fs && this.wx?.createWebAudioContext?.();
+      if (context) {
+        const state = String(context.state);
+        if (state === 'running' || ((state === 'suspended' || state === 'interrupted') && context.resume)) {
+          this.context = context;
+        } else {
+          void Promise.resolve(context.close?.()).catch(() => {});
+        }
+      }
+      if (this.hidden || this.interrupted) this.suspendOutput();
     } catch (error) {
       console.warn('小游戏音频初始化失败:', error);
     }
-    const context = this.context;
+  }
+
+  async prepare(dirs: readonly string[] = [SFX_DIR, VOICE_DIR]): Promise<void> {
+    this.init();
+    await this.preload(this.list(dirs));
+  }
+
+  async prepareForBoot(): Promise<void> {
+    this.init();
+    const entries = this.list([SFX_DIR, VOICE_DIR]);
+    const essential = entries.filter(entry => FIRST_SOUNDS.has(entry.name));
+    const remaining = entries.filter(entry => !FIRST_SOUNDS.has(entry.name));
+    const ready = this.preload(essential);
+    void ready.then(() => this.preload(remaining)).catch(error => console.warn('后台音频准备失败:', error));
+    await withTimeout(ready, BOOT_AUDIO_BUDGET_MS);
+  }
+
+  private async preload(entries: readonly AudioEntry[]): Promise<void> {
     let next = 0;
     await Promise.all(Array.from({ length: PRELOAD_WORKERS }, async () => {
       while (!this.destroyed && next < entries.length) {
-        const { uuid, path, name } = entries[next++];
-        if (context && fs) {
-          try {
-            const file = assetManager.utils.getUrlWithUuid(uuid, { isNative: true, nativeExt: '.mp3' });
-            const local = fs;
-            const data = await new Promise<ArrayBuffer>((resolve, reject) => {
-              local.readFile({ filePath: file, success: ({ data }) => resolve(data), fail: reject });
-            });
-            if (this.destroyed) return;
-            const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
-              context.decodeAudioData(data, resolve, reject);
-            });
-            if (!this.destroyed) this.buffers.set(name, buffer);
-            continue;
-          } catch (error) {
-            if (this.destroyed) return;
-            console.warn('小游戏音频解码失败:', path, error);
-          }
+        const entry = entries[next++];
+        if (this.buffers.has(entry.name) || this.clips.has(entry.name)) continue;
+        let load = this.pendingLoads.get(entry.name);
+        if (!load) {
+          load = this.loadEntry(entry).catch(error => console.warn('音效加载失败:', entry.path, error))
+            .finally(() => this.pendingLoads.delete(entry.name));
+          this.pendingLoads.set(entry.name, load);
         }
-        await new Promise<void>(resolve => {
-          this.bundle.load(path, AudioClip, (error, clip) => {
-            if (error) console.warn('音效加载失败:', path, error);
-            else if (!this.destroyed) this.clips.set(name, clip);
-            resolve();
-          });
-        });
+        await load;
       }
     }));
-    if (this.destroyed || !this.node.isValid || !this.clips.size) return;
-    for (let i = 0; i < FALLBACK_VOICES; i++) {
+  }
+
+  private async loadEntry({ uuid, path, name }: AudioEntry): Promise<void> {
+    const { context, fs } = this;
+    if (context && fs) {
+      try {
+        const filePath = assetManager.utils.getUrlWithUuid(uuid, { isNative: true, nativeExt: '.mp3' });
+        const data = await withTimeout(new Promise<ArrayBuffer>((resolve, reject) => {
+          fs.readFile({ filePath, success: ({ data }) => resolve(data), fail: reject });
+        }), LOAD_TIMEOUT_MS);
+        if (this.destroyed) return;
+        if (!data) throw new Error('读取超时');
+        const buffer = await withTimeout(new Promise<AudioBuffer>((resolve, reject) => {
+          context.decodeAudioData(data, resolve, reject);
+        }), LOAD_TIMEOUT_MS);
+        if (this.destroyed) return;
+        if (!buffer) throw new Error('解码超时');
+        this.buffers.set(name, buffer);
+        return;
+      } catch (error) {
+        if (this.destroyed) return;
+        console.warn('小游戏音频解码失败:', path, error);
+      }
+    }
+    const clip = await withTimeout(new Promise<AudioClip>((resolve, reject) => {
+      this.bundle.load(path, AudioClip, (error, asset) => error ? reject(error) : resolve(asset));
+    }), LOAD_TIMEOUT_MS);
+    if (this.destroyed || !this.node.isValid) return;
+    if (!clip) throw new Error('加载超时');
+    while (this.fallback.length < FALLBACK_VOICES) {
       const source = this.node.addComponent(AudioSource);
       source.playOnAwake = false;
-      this.fallback.push({ source, freeAt: 0 });
+      this.fallback.push(source);
+    }
+    clip.addRef?.();
+    this.clips.set(name, clip);
+  }
+
+  async resume(userGesture = true): Promise<void> {
+    if (userGesture) this.unlocked = true;
+    if (this.destroyed || this.hidden || this.interrupted || !this.unlocked) return;
+    const context = this.context;
+    if (!context?.resume || (!this.suspending && String(context.state) === 'running')) return;
+    if (this.resuming) return this.resuming;
+    const generation = this.generation;
+    const pending = (async () => {
+      if (this.suspending) await this.suspending;
+      if (generation !== this.generation || String(context.state) === 'running') return;
+      await context.resume?.();
+    })().catch(error => console.warn('小游戏音频恢复失败:', error));
+    this.resuming = pending;
+    try {
+      await pending;
+    } finally {
+      if (this.resuming === pending) this.resuming = undefined;
     }
   }
 
-  resume(): void {
-    const state = this.context?.state as string | undefined;
-    if ((state !== 'suspended' && state !== 'interrupted') || !this.context?.resume || this.resuming) return;
-    this.resuming = true;
-    void Promise.resolve(this.context.resume()).catch(() => {}).finally(() => { this.resuming = false; });
+  show(): void {
+    this.hidden = false;
+    void this.resume(false);
+  }
+
+  suspend(): void {
+    this.hidden = true;
+    this.suspendOutput();
+  }
+
+  private readonly onInterruptionBegin = (): void => {
+    this.interrupted = true;
+    this.suspendOutput();
+  };
+
+  private readonly onInterruptionEnd = (): void => {
+    this.interrupted = false;
+    void this.resume(false);
+  };
+
+  private suspendOutput(): void {
+    this.generation++;
+    this.stop();
+    const resume = this.resuming;
+    this.resuming = undefined;
+    const context = this.context;
+    if (!context?.suspend || this.suspending) return;
+    const pending = (async () => {
+      if (resume) await resume;
+      if (!this.destroyed && String(context.state) === 'running') await context.suspend?.();
+    })().catch(error => console.warn('小游戏音频挂起失败:', error));
+    this.suspending = pending;
+    void pending.finally(() => {
+      if (this.suspending === pending) this.suspending = undefined;
+    });
   }
 
   setMuted(muted: boolean): void {
@@ -124,103 +268,116 @@ export class WeChatPlayback implements ClipPlayback {
     return 1 + this.lastPitchSign * mag;
   }
 
-  playEffect(name: SoundName, arg: number): void {
-    this.playKey(soundFile(name, arg), 1, false, this.nextPitchRate(name));
+  playEffect(name: SoundName, arg: number, pan = 0): void {
+    const priority = CRITICAL_SFX.has(name) ? 3 : PRIMARY_SFX.has(name) ? 2 : 1;
+    this.playKey(soundFile(name, arg), 1, priority, this.nextPitchRate(name), pan);
   }
 
   /** 播放鼓励人声（audio/voice/<key>.mp3，独占打断上一句人声） */
   playVoice(key: string): void {
-    this.playKey(`voice/${key}`, VOICE_VOL, true, 1);
+    this.playKey(`voice/${key}`, VOICE_VOL, 4);
   }
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲，其次 AudioSource 兜底 */
-  private playKey(key: string, volume: number, exclusiveVoice: boolean, playbackRate = 1): void {
-    if (this.muted || this.destroyed) return;
+  private playKey(key: string, volume: number, priority: number, playbackRate = 1, pan = 0): void {
+    if (this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || this.resuming || (this.wx && !this.unlocked)) return;
     const buffer = this.buffers.get(key);
     const context = this.context;
-    if (buffer && context) {
-      if (exclusiveVoice && this.activeVoice) {
-        this.stopVoice(this.activeVoice);
-        this.activeVoice = null;
-      }
-      if (this.voices.size >= MAX_VOICES) {
-        const oldest = this.voices.values().next().value;
-        if (oldest) this.stopVoice(oldest);
-      }
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      // 小游戏 WebAudio 能力探测：仅存在数值型 playbackRate 时施加播速微扰，避免旧基础库报错
-      const rateParam = (source as unknown as { playbackRate?: { value?: unknown } }).playbackRate;
-      if (playbackRate !== 1 && rateParam && typeof rateParam.value === 'number') {
-        rateParam.value = playbackRate;
-      }
-      // 小游戏 WebAudio 是否支持 GainNode 不确定：只有人声降音量时才尝试接增益节点
-      const gainCtx = context as unknown as { createGain?: () => GainNode };
-      const gain = volume < 1 && typeof gainCtx.createGain === 'function' ? gainCtx.createGain() : null;
-      if (gain) {
-        gain.gain.value = volume;
-        source.connect(gain).connect(context.destination);
-      } else {
-        source.connect(context.destination);
-      }
-      source.onended = () => {
-        if (this.activeVoice === source) this.activeVoice = null;
-        this.voices.delete(source);
-        source.disconnect();
-      };
-      this.voices.add(source);
-      if (exclusiveVoice) this.activeVoice = source;
-      source.start(0);
-      return;
-    }
     const clip = this.clips.get(key);
-    if (!clip) return;
+    const native = buffer && context && String(context.state) === 'running';
+    if (!native && !clip) return;
+    const exclusiveVoice = priority === 4;
+    if (exclusiveVoice && this.activeVoice) this.finish(this.activeVoice, true);
     const now = Date.now();
-    if (exclusiveVoice) {
-      const slot = this.fallback[0];
-      if (!slot) return;
-      slot.freeAt = now + 1000 * (clip.duration || 0.2);
-      const src = slot.source;
-      if (typeof src.stop === 'function' && typeof src.play === 'function') {
-        src.stop();
-        src.clip = clip;
-        src.volume = volume;
-        src.play();
-      } else {
-        src.playOneShot(clip, volume);
-      }
-      return;
+    for (const voice of this.playing) {
+      if (voice.freeAt !== undefined && voice.freeAt <= now) this.finish(voice, true);
     }
-    const voice = this.fallback.find(v => v.freeAt <= now);
-    if (!voice) return;
-    voice.freeAt = now + 1000 * (clip.duration || 0.2);
-    voice.source.playOneShot(clip, volume);
+    let slot = native ? undefined : this.fallback.find(s => ![...this.playing].some(v => v.slot === s));
+    if (this.playing.size >= MAX_VOICES || (!native && !slot)) {
+      const victim = [...this.playing].reduce<Playing | undefined>((best, v) => {
+        if (v.priority > priority || (!native && !slot && (!v.slot || v.priority === priority))) return best;
+        return !best || v.priority < best.priority ? v : best;
+      }, undefined);
+      if (!victim) return;
+      slot ??= victim.slot;
+      this.finish(victim, true);
+    }
+    if (native) {
+      const source = context.createBufferSource();
+      const route: AudioNode[] = [source];
+      const voice: Playing = { priority, stop: () => {
+        source.onended = null;
+        try { source.stop(); } finally { for (const node of route) node.disconnect(); }
+      } };
+      try {
+        source.buffer = buffer;
+        const rate = source.playbackRate;
+        if (playbackRate !== 1 && typeof rate?.value === 'number') rate.value = playbackRate;
+        if (pan && context.createStereoPanner) {
+          const panner = context.createStereoPanner();
+          panner.pan.value = Math.max(-0.65, Math.min(0.65, pan));
+          route.push(panner);
+        }
+        if (volume < 1 && context.createGain) {
+          const gain = context.createGain();
+          gain.gain.value = volume;
+          route.push(gain);
+        }
+        route.forEach((node, i) => node.connect(route[i + 1] ?? context.destination));
+        source.onended = () => {
+          this.finish(voice, false);
+          for (const node of route) node.disconnect();
+        };
+        this.track(voice, exclusiveVoice);
+        source.start(0);
+      } catch (error) {
+        this.finish(voice, true);
+        console.warn('小游戏音效播放失败:', error);
+      }
+    } else if (slot && clip) {
+      const source = slot;
+      const voice: Playing = {
+        priority, slot: source, freeAt: now + 1000 * (clip.duration || 0.2),
+        stop: () => { if (source.isValid) source.stop(); },
+      };
+      try {
+        source.clip = clip;
+        source.volume = volume;
+        this.track(voice, exclusiveVoice);
+        source.play();
+      } catch (error) {
+        this.finish(voice, true);
+        console.warn('音效降级播放失败:', error);
+      }
+    }
+  }
+
+  private track(voice: Playing, exclusive: boolean): void {
+    this.playing.add(voice);
+    if (exclusive) this.activeVoice = voice;
+  }
+
+  private finish(voice: Playing, stop: boolean): void {
+    if (this.activeVoice === voice) this.activeVoice = undefined;
+    this.playing.delete(voice);
+    try { if (stop) voice.stop(); } catch { /* 播放源已结束 */ }
   }
 
   stop(): void {
-    this.activeVoice = null;
-    for (const voice of this.voices) this.stopVoice(voice);
-    for (const slot of this.fallback) {
-      if (slot.source.isValid && typeof slot.source.stop === 'function') slot.source.stop();
-      slot.freeAt = 0;
-    }
-  }
-
-  private stopVoice(source: AudioBufferSourceNode): void {
-    if (this.activeVoice === source) this.activeVoice = null;
-    this.voices.delete(source);
-    source.onended = null;
-    source.stop();
-    source.disconnect();
+    for (const voice of this.playing) this.finish(voice, true);
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.generation++;
     this.stop();
+    this.wx?.offAudioInterruptionBegin?.(this.onInterruptionBegin);
+    this.wx?.offAudioInterruptionEnd?.(this.onInterruptionEnd);
     void Promise.resolve(this.context?.close?.()).catch(() => {});
     this.buffers.clear();
-    for (const { source } of this.fallback) if (source.isValid) source.destroy();
+    for (const source of this.fallback) if (source.isValid) source.destroy();
     this.fallback.length = 0;
+    for (const clip of this.clips.values()) clip.decRef?.();
     this.clips.clear();
   }
 }

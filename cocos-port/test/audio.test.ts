@@ -14,7 +14,10 @@ const mock = 'data:text/javascript,' + encodeURIComponent(`
   export class AudioSource {
     events = [];
     isValid = true;
+    active = false;
     playOneShot(clip) { this.events.push(clip.path); }
+    play() { this.active = true; this.events.push(this.clip.path); }
+    stop() { this.active = false; }
     destroy() { this.isValid = false; }
   }
 `);
@@ -32,7 +35,7 @@ const { WeChatPlayback, PITCH_VARIED_SFX, PITCH_JITTER } = await import('../asse
 
 function setupPlayback(native: boolean, failingFile?: string) {
   const files = ['tap', 'grab', 'tick-2'];
-  const sources: { events: string[] }[] = [];
+  const sources: { events: string[]; active: boolean }[] = [];
   const loads: string[] = [];
   const reads: string[] = [];
   const decodes: number[] = [];
@@ -95,7 +98,7 @@ test('WeChat predecodes each SFX once, reuses the buffers and caps playback at s
   await playback.prepare();
   sfx.play('grab');
   assert.equal(voices.length, 0);
-  sfx.resume();
+  await sfx.resume();
   assert.equal(context.state, 'running');
   sfx.toggleMute();
   for (let i = 0; i < 6; i++) sfx.play('tick', 2);
@@ -115,6 +118,7 @@ test('WeChat predecodes each SFX once, reuses the buffers and caps playback at s
 test('WeChat falls back only for the failed decode and caches the Cocos clip before play', async () => {
   const { playback, loads, voices, sources } = setupPlayback(true, 'grab');
   await playback.prepare();
+  await playback.resume();
   playback.playEffect('grab', 0);
   playback.playEffect('tick', 2);
   assert.deepEqual(loads, ['audio/sfx/grab']);
@@ -127,6 +131,7 @@ test('WeChat falls back only for the failed decode and caches the Cocos clip bef
 test('without native Web Audio, WeChat preloads Cocos clips and reuses three AudioSources', async () => {
   const { playback, loads, reads, sources } = setupPlayback(false);
   await playback.prepare();
+  await playback.resume();
   for (let i = 0; i < 4; i++) playback.playEffect('tick', 2);
   assert.deepEqual(loads.sort(), ['audio/sfx/grab', 'audio/sfx/tap', 'audio/sfx/tick-2']);
   assert.deepEqual(reads, []);
@@ -156,7 +161,11 @@ test('鼓励人声只加载 audio/voice，缓存键加 voice/ 前缀，不和同
   const played: { path: string; vol: number }[] = [];
   const node = {
     isValid: true,
-    addComponent: () => ({ isValid: true, playOneShot(clip: { path: string }, vol: number) { played.push({ path: clip.path, vol }); }, destroy() {} }),
+    addComponent: () => ({
+      isValid: true, clip: { path: '' }, volume: 0,
+      play() { played.push({ path: this.clip.path, vol: this.volume }); },
+      stop() {}, destroy() {},
+    }),
   };
   const all = ['audio/sfx/shiny', 'audio/voice/shiny', 'audio/voice/great'];
   const bundle = {
@@ -168,6 +177,7 @@ test('鼓励人声只加载 audio/voice，缓存键加 voice/ 前缀，不和同
   };
   const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle, {} as never);
   await playback.prepare(['audio/voice']);
+  await playback.resume();
   assert.deepEqual(loads.sort(), ['audio/voice/great', 'audio/voice/shiny']);
   const sfx = new Sfx(new MemoryStorage(), playback, true);
   sfx.voice('shiny');
@@ -184,7 +194,7 @@ test('鼓励人声独占打断与 iOS interrupted 恢复', async () => {
   await playback.prepare();
   // 模拟 iOS 来电中断后恢复
   (context as { state: string }).state = 'interrupted';
-  playback.resume();
+  await playback.resume();
   assert.equal(context.state, 'running', 'interrupted 状态应可恢复为 running');
   // 塞入两条解码后的人声缓冲测试独占打断
   (playback as unknown as { buffers: Map<string, object> }).buffers.set('voice/great', {});
@@ -203,7 +213,7 @@ test('夸奖印章用到的盖章音与人声都有录音文件', () => {
   // theme.ts 依赖 cc，这里直接从源码里取 voice 与 sound 配置
   const src = readFileSync(new URL('../assets/scripts/view/theme.ts', import.meta.url), 'utf8');
   const voices = [...src.matchAll(/voice: \[([^\]]*)\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(v => v[1]));
-  assert.ok(voices.length >= 19);
+  assert.equal(voices.length, 14, '只为三连及以上和特殊时刻配人声');
   voices.forEach(v => assert.ok(existsSync(new URL(`../assets/game-art/audio/voice/${v}.mp3`, import.meta.url)), `voice/${v}`));
   const sounds = [...src.matchAll(/sound: \{ name: '([a-zA-Z]+)'(?:, arg: (\d))? \}/g)].map(m => soundFile(m[1] as SoundName, Number(m[2] ?? 0)));
   assert.ok(sounds.includes('praise-5') && sounds.includes('praisePhew'));
@@ -257,6 +267,7 @@ test('高频非定音高音效施加 ±3.5% 交替播速微扰，定音阶音效
   } as unknown as ConstructorParameters<typeof WeChatPlayback>[2];
   const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle, wx);
   await playback.prepare([]);
+  await playback.resume();
   const buffers = (playback as unknown as { buffers: Map<string, object> }).buffers;
   for (const key of ['tap', 'grab', 'reel-1', 'eliminate-1', 'tick-2', 'praise-1', 'voice/great']) {
     buffers.set(key, {});
@@ -283,6 +294,134 @@ test('高频非定音高音效施加 ±3.5% 交替播速微扰，定音阶音效
   playback.playEffect('praise', 1);
   playback.playVoice('great');
   assert.deepEqual(rates, [1, 1, 1, 1], '音阶消除、倒计时升调、夸奖盖章与人声不得改播速');
+  playback.destroy();
+});
+
+test('音效只抢占同级或更低优先级，跨 WebAudio 与 AudioSource 只保留一句人声', async () => {
+  const { playback, voices, sources } = setupPlayback(true, 'grab');
+  await playback.prepare();
+  await playback.resume();
+  const { buffers, clips } = playback as unknown as { buffers: Map<string, object>; clips: Map<string, object> };
+  buffers.set('voice/great', {});
+  clips.set('voice/nice', { path: 'voice/nice', duration: 1 });
+  playback.playVoice('great');
+  for (let i = 0; i < 5; i++) playback.playEffect('tick', 2);
+  playback.playEffect('tap', 0);
+  assert.equal(voices.length, 6, '低优先级点按不能打断危机倒计时或人声');
+  playback.playVoice('nice');
+  assert.equal(voices[0].stopped, true);
+  assert.equal(sources[0].active, true);
+  playback.playVoice('great');
+  assert.equal(sources[0].active, false);
+  playback.stop();
+
+  for (let i = 0; i < 4; i++) playback.playEffect('tap', 0);
+  playback.playEffect('grab', 0);
+  playback.playVoice('nice');
+  playback.playEffect('tick', 2);
+  assert.equal(voices[7].stopped, true, '满额时优先回收最早的点按音');
+  playback.setMuted(true);
+  assert.ok(sources.every(s => !s.active));
+  assert.ok(voices.every(v => v.stopped));
+  playback.destroy();
+});
+
+test('小游戏首次手势前、中断与异步恢复期间不发声，不追播，且解绑中断事件', async () => {
+  const files = new Map(['tap', 'drop'].map(key => [key, { uuid: key, path: 'audio/sfx/' + key }]));
+  let begins: (() => void) | undefined, ends: (() => void) | undefined;
+  let unlock: (() => void) | undefined;
+  let muteOption: boolean | undefined;
+  let played = 0;
+  let suspended = 0;
+  let stereoPan = { value: 0 };
+  const context = {
+    state: 'suspended', destination: {},
+    resume() { return new Promise<void>(resolve => { unlock = () => { this.state = 'running'; resolve(); }; }); },
+    suspend() { this.state = 'suspended'; suspended++; },
+    decodeAudioData(_data: ArrayBuffer, ok: (b: object) => void) { ok({}); },
+    createBufferSource() { return { start() { played++; }, stop() {}, connect() {}, disconnect() {} }; },
+    createStereoPanner() { stereoPan = { value: 0 }; return { pan: stereoPan, connect() {}, disconnect() {} }; },
+  };
+  const wx = {
+    createWebAudioContext: () => context,
+    getFileSystemManager: () => ({ readFile(o: { success: (res: { data: ArrayBuffer }) => void }) {
+      o.success({ data: new ArrayBuffer(1) });
+    } }),
+    setInnerAudioOption(o: { obeyMuteSwitch: boolean }) { muteOption = o.obeyMuteSwitch; },
+    onAudioInterruptionBegin(fn: () => void) { begins = fn; },
+    onAudioInterruptionEnd(fn: () => void) { ends = fn; },
+    offAudioInterruptionBegin(fn: () => void) { if (begins === fn) begins = undefined; },
+    offAudioInterruptionEnd(fn: () => void) { if (ends === fn) ends = undefined; },
+  };
+  const bundle = { getDirWithPath: (dir: string) => dir.endsWith('sfx') ? [...files.values()] : [] };
+  const playback = new WeChatPlayback({ isValid: true } as Node, bundle as unknown as AssetManager.Bundle,
+    wx as unknown as ConstructorParameters<typeof WeChatPlayback>[2]);
+  await playback.prepare();
+  assert.equal(muteOption, true);
+  playback.show();
+  assert.equal(unlock, undefined);
+  const firstResume = playback.resume();
+  playback.playEffect('tap', 0);
+  assert.equal(played, 0);
+  unlock!();
+  await firstResume;
+  playback.playEffect('tap', 0);
+  assert.equal(played, 1);
+  begins!();
+  playback.playEffect('tap', 0);
+  playback.suspend();
+  ends!();
+  assert.equal(suspended, 1);
+  assert.equal(played, 1);
+  playback.show();
+  const recovered = playback.resume(false);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  playback.playEffect('tap', 0);
+  assert.equal(played, 1);
+  unlock!();
+  await recovered;
+  assert.equal(played, 1, '恢复时不补播之前跳过的音效');
+  playback.playEffect('drop', 0, -0.5);
+  assert.equal(played, 2);
+  assert.equal(stereoPan.value, -0.5);
+  playback.destroy();
+  assert.equal(begins, undefined);
+  assert.equal(ends, undefined);
+});
+
+test('没有网页合成上下文时，Sfx 通过录音回退并节流重复点按', async () => {
+  const { playback, sources } = setupPlayback(false);
+  await playback.prepare();
+  const sfx = new Sfx(new MemoryStorage(), playback);
+  assert.equal(sfx.hasSynth, false);
+  await sfx.resume();
+  sfx.play('tap');
+  sfx.play('tap');
+  assert.deepEqual(sources.flatMap(s => s.events), ['audio/sfx/tap']);
+  playback.destroy();
+});
+
+test('首屏音频等待有上限，首批完成后才加载人声且不重复加载', async () => {
+  const loads: string[] = [];
+  let finishInitial!: () => void;
+  const paths = ['audio/sfx/tap', 'audio/voice/great'];
+  const bundle = {
+    getDirWithPath: (dir: string) => paths.filter(p => p.startsWith(dir + '/')).map(path => ({ uuid: path, path })),
+    load(path: string, _type: unknown, cb: (err: null, clip: { duration: number }) => void) {
+      loads.push(path);
+      if (path.endsWith('/tap')) finishInitial = () => cb(null, { duration: 1 });
+      else cb(null, { duration: 1 });
+    },
+  };
+  const node = { isValid: true, addComponent: (Ctor: new () => unknown) => new Ctor() };
+  const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle);
+  await playback.prepareForBoot();
+  assert.deepEqual(loads, ['audio/sfx/tap']);
+  finishInitial();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(loads, paths);
+  await playback.prepare();
+  assert.deepEqual(loads, paths);
   playback.destroy();
 });
 
@@ -337,4 +476,9 @@ test('离线响度解析与分级判定：长音按 LUFS 校正，短脉冲仅�
   assert.equal(hotShort.isShort, true);
   assert.ok(hotShort.issues.some((s: string) => s.includes('真峰值超标')));
   assert.equal(hotShort.gainDb, -1.5);
+
+  const nearSilent = { durationSec: 0.4, integratedLufs: -70, truePeakDbtp: -44, meanDb: -70, maxDb: -44 };
+  assert.equal(evaluateAudio(nearSilent, 'sfx', 'twinPair.mp3').belowCriticalFloor, true);
+  assert.equal(evaluateAudio({ ...nearSilent, truePeakDbtp: -20 }, 'sfx', 'twinPair.mp3').belowCriticalFloor, false);
+  assert.equal(evaluateAudio(nearSilent, 'sfx', 'reel-1.mp3').belowCriticalFloor, false);
 });

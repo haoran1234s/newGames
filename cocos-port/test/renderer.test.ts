@@ -140,7 +140,7 @@ test('the map mascot leaves the level 5 badge and goal clear when level 4 is cur
   assert.ok(bubble.arguments[1] - 34 > locked.x + locked.r, 'the full callout clears the locked badge');
 });
 
-test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () => {
+test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '4');
   const { game, renderer, labels } = makeRenderer(storage);
@@ -148,12 +148,55 @@ test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () =>
   renderer.render();
   assert.ok(labels.includes('第 5 关解锁'));
   const tapPlay = () => renderer.rank.onTap(DAILY_PLAY_BTN.x + 2, DAILY_PLAY_BTN.y + 2);
+  const audio = t.mock.method(renderer.sfx, 'play');
   tapPlay();
   assert.equal(game.scene, 'rank');
+  assert.deepEqual(audio.mock.calls.map(call => call.arguments[0]), ['gardenNo']);
   storage.setItem('tt_unlock', '5');
   tapPlay();
   assert.equal(game.scene, 'play');
   assert.equal(game.daily, true);
+});
+
+test('地图只在点到锁关节点时播放拒绝音，空白不响', t => {
+  const { game, renderer } = makeRenderer();
+  game.goLevels();
+  const view = new GameView() as unknown as {
+    game: ClawGame; renderer: InstanceType<typeof Renderer>; tapMapLevel(x: number, y: number): void;
+  };
+  view.game = game;
+  view.renderer = renderer;
+  const sound = t.mock.method(renderer.sfx, 'play');
+  const locked = renderer.nodeOnScreen(game.unlock);
+  view.tapMapLevel(locked.x, locked.y);
+  view.tapMapLevel(0, locked.y);
+  assert.deepEqual(sound.mock.calls.map(call => call.arguments[0]), ['gardenNo']);
+});
+
+test('结算前的消除、命中与盖章在暂停时不发声，普通单消保留盖章音但无人声', t => {
+  const { game, renderer } = makeRenderer();
+  const effect = t.mock.method(renderer.sfx, 'play');
+  const voice = t.mock.method(renderer.sfx, 'voice');
+  game.startLevel(4);
+  const merge = (mult: number) => renderer.onEvent({
+    type: 'merge', pts: [], cx: 180, cy: 520, mult, first: false,
+  });
+  const animate = () => { for (let i = 0; i < 25; i++) renderer.update(0.05, 0.05); };
+  merge(3);
+  assert.equal(game.pause(), true);
+  animate();
+  assert.equal(effect.mock.calls.length, 0);
+  assert.equal(voice.mock.calls.length, 0);
+  game.resume();
+  animate();
+  assert.equal(effect.mock.calls.length, 0, '恢复不补播已跳过的反馈');
+  merge(1);
+  animate();
+  assert.ok(effect.mock.calls.some(call => call.arguments[0] === 'praise'));
+  assert.equal(voice.mock.calls.length, 0);
+  merge(3);
+  animate();
+  assert.equal(voice.mock.calls.length, 1);
 });
 
 test('首次双规则关在两条规则都见过后仍显示联动提示', () => {

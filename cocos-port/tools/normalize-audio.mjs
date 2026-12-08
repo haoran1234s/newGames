@@ -15,7 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
@@ -213,8 +213,14 @@ export function measureAudio(filePath) {
   return parseMetrics(res.stderr || '');
 }
 
+const CRITICAL_SFX_MIN_PEAK = {
+  'drop.mp3': -32, 'clamp.mp3': -30, 'grab.mp3': -24, 'eliminate-1.mp3': -24,
+  'crisis.mp3': -24, 'clear.mp3': -24, 'win.mp3': -24, 'fail.mp3': -24,
+  'twinPair.mp3': -24, 'praiseClutch.mp3': -24,
+};
+
 /** 判断某文件是否满足对应分级契约，返回问题清单与建议增益 */
-export function evaluateAudio(metrics, tierName) {
+export function evaluateAudio(metrics, tierName, fileName = '') {
   const tier = AUDIO_TIERS[tierName];
   if (!tier) throw new Error(`未知音频分级: ${tierName}`);
   const issues = [];
@@ -225,6 +231,9 @@ export function evaluateAudio(metrics, tierName) {
   if (metrics.truePeakDbtp !== null && metrics.truePeakDbtp > tier.maxTruePeak + 0.3) {
     issues.push(`真峰值超标(${metrics.truePeakDbtp.toFixed(1)} > ${tier.maxTruePeak} dBTP)`);
   }
+  const minPeak = tierName === 'sfx' ? CRITICAL_SFX_MIN_PEAK[fileName] : undefined;
+  const belowCriticalFloor = minPeak !== undefined && (metrics.truePeakDbtp === null || metrics.truePeakDbtp < minPeak);
+  if (belowCriticalFloor) issues.push(`关键音效真峰值低于 ${minPeak} dBTP`);
 
   let gainDb = 0;
   if (!isShort && metrics.integratedLufs !== null) {
@@ -241,7 +250,7 @@ export function evaluateAudio(metrics, tierName) {
   }
 
   const needsApply = issues.length > 0 || Math.abs(gainDb) >= 0.8;
-  return { isShort, issues, gainDb: Number(gainDb.toFixed(2)), needsApply };
+  return { isShort, issues, gainDb: Number(gainDb.toFixed(2)), needsApply, belowCriticalFloor };
 }
 
 /** 按分级标准对单个 MP3 原地线性增益 + 真峰值限幅（ffmpeg 路径，临时文件原子替换） */
@@ -249,7 +258,7 @@ export function normalizeAudioFile(filePath, tierName, opts = {}) {
   const tier = AUDIO_TIERS[tierName];
   if (!tier) throw new Error(`未知音频分级: ${tierName}`);
   const before = measureAudio(filePath);
-  const verdict = evaluateAudio(before, tierName);
+  const verdict = evaluateAudio(before, tierName, basename(filePath));
   if (!verdict.needsApply && !opts.force) {
     return { changed: false, before, after: before, verdict };
   }
@@ -352,7 +361,7 @@ async function withWebAudioSession(fn) {
     const normalize = async (filePath, tierName, opts = {}) => {
       const tier = AUDIO_TIERS[tierName];
       const before = await measure(filePath);
-      const verdict = evaluateAudio(before, tierName);
+      const verdict = evaluateAudio(before, tierName, basename(filePath));
       if (!verdict.needsApply && !opts.force) {
         return { changed: false, before, after: before, verdict };
       }
@@ -424,7 +433,7 @@ async function auditTierWith(tierName, measureFn, audioRoot = AUDIO_ROOT) {
   for (const name of names) {
     const filePath = join(dir, name);
     const metrics = await measureFn(filePath);
-    const verdict = evaluateAudio(metrics, tierName);
+    const verdict = evaluateAudio(metrics, tierName, name);
     files.push({ name, filePath, metrics, verdict });
   }
   return { tier: tierName, dir, missing: false, files };
@@ -522,6 +531,7 @@ async function runCli() {
     } else {
       printReport(reports, backend);
     }
+    if (reports.some(rep => rep.files.some(file => file.verdict.belowCriticalFloor))) process.exitCode = 1;
   };
 
   if (useFfmpeg) {
