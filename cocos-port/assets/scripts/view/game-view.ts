@@ -701,6 +701,7 @@ export class GameView extends Component {
     if (!game || !renderer) return;
     renderer.invalidate();
     renderer.sfx.resume();
+    if (game.scene === 'win') renderer.skipWinAnimation();
     const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {
       renderer.sfx.toggleMute();
@@ -930,7 +931,6 @@ export class GameView extends Component {
         break;
       }
       case 'win': {
-        if (!renderer.panelReady) break;
         // 每日挑战过关后回选关页（不进关后小卖部）
         if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
         else if (hitBtn('retry', BTN.retry)) this.restart();

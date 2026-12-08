@@ -678,6 +678,7 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     labels.length = 0;
     (game as unknown as { endWin(): void }).endWin();
     renderer.update(0.5, 0.5);
+    renderer.skipWinAnimation();
     renderer.render();
     assert.ok(labels.some(l => l.startsWith('剩余钩数 ')), '限钩胜利面板应按剩余钩数展示星级门槛');
   }
@@ -1147,6 +1148,88 @@ test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN�
   assert.ok((league.entries.find(e => e.isSelf)?.score ?? 0) >= 15, '过关后必须自动累计周赛积分');
 });
 
+test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复结算', t => {
+  const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  game.startLevel(0);
+  game.groupsDone = game.level.goal.n;
+  game.checkGoal();
+  for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+  assert.equal(game.scene, 'win');
+  assert.equal(game.winStars, 3);
+  const settledCoins = game.coins;
+  const drawAfter = (dt: number) => {
+    labels.length = 0;
+    sprites.length = 0;
+    renderer.update(dt, dt);
+    renderer.render();
+  };
+  const stars = () => play.mock.calls.filter(c => c.arguments[0] === 'starPop').map(c => c.arguments[1]);
+
+  drawAfter(0.2);
+  assert.ok(labels.includes('通关邮戳'));
+  assert.ok(!labels.includes('闯关成功'));
+  assert.ok(!labels.includes('本关得分'));
+  assert.deepEqual(stars(), []);
+
+  drawAfter(0.35);
+  assert.ok(labels.includes('闯关成功'));
+  assert.ok(!labels.includes('首次通关'));
+  const beforeDolls = sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length;
+  drawAfter(0.25);
+  assert.equal(sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length, beforeDolls + 3);
+
+  drawAfter(0.2);
+  assert.deepEqual(stars(), [0]);
+  drawAfter(0.4);
+  assert.deepEqual(stars(), [0, 1, 2]);
+  assert.ok(!labels.includes('本关得分'));
+  drawAfter(0.25);
+  assert.ok(labels.includes('本关得分'));
+  assert.ok(labels.includes('首次通关'));
+  assert.ok(!labels.includes(String(game.winScore)), '得分必须逐步增长');
+
+  drawAfter(0.65);
+  assert.ok(labels.includes(String(game.winScore)));
+  assert.ok(labels.includes(String(settledCoins)));
+  assert.ok(labels.includes('下一关'));
+  assert.equal(game.coins, settledCoins);
+});
+
+test('过关空白处点击跳到最后一帧，下一关按钮不必等动画', t => {
+  for (const firstTap of ['background', 'next'] as const) {
+    const { game, renderer, labels } = makeRenderer();
+    const play = t.mock.method(renderer.sfx, 'play', () => {});
+    game.startLevel(0);
+    game.groupsDone = game.level.goal.n;
+    game.checkGoal();
+    for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+    assert.equal(game.scene, 'win');
+    const view = new GameView() as unknown as {
+      game: ClawGame;
+      renderer: Renderer;
+      onTouch(e: { getUILocation(): { x: number; y: number } }): void;
+    };
+    view.game = game;
+    view.renderer = renderer;
+    const tap = (x: number, y: number) => view.onTouch({ getUILocation: () => ({ x, y: CONFIG.H - y }) });
+    const tapNext = () => tap(BTN.next.x + BTN.next.w / 2, BTN.next.y + BTN.next.h / 2);
+
+    if (firstTap === 'background') {
+      tap(8, 300);
+      renderer.update(0.016, 0.016);
+      renderer.render();
+      assert.equal(game.scene, 'win');
+      assert.ok(labels.includes(String(game.winScore)));
+      assert.ok(labels.includes('下一关'));
+      renderer.update(2.3, 2.3);
+      assert.ok(!play.mock.calls.some(c => c.arguments[0] === 'starPop'), '跳过不应叠播三声落星');
+    }
+    tapNext();
+    assert.equal(game.scene, 'shop');
+  }
+});
+
 test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 drawWinSurpass', async t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
@@ -1163,6 +1246,7 @@ test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 
 
   labels.length = 0;
   renderer.update(0.8, 0.8);
+  renderer.skipWinAnimation();
   renderer.render();
   assert.ok(labels.some(l => l.includes('百关纪念邮戳')), '百关首通结算页必须展示百关纪念邮戳');
   assert.equal(friendHost.activeSlot?.slot, 'win-surpass', '结算页必须挂载 win-surpass 好友超越槽位');
