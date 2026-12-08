@@ -326,6 +326,30 @@ test('音效只抢占同级或更低优先级，跨 WebAudio 与 AudioSource 只
   playback.destroy();
 });
 
+test('AudioClip 使用 Creator 的 getDuration 保留仍在播放的人声槽位', async t => {
+  const { playback, sources } = setupPlayback(false);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  const { clips } = playback as unknown as { clips: Map<string, object> };
+  clips.set('voice/fever', { path: 'voice/fever', getDuration: () => 1.776 });
+  let now = 10_000;
+  t.mock.method(Date, 'now', () => now);
+  playback.playVoice('fever');
+  playback.playEffect('tick', 2);
+  playback.playEffect('tick', 2);
+  assert.deepEqual(sources.map(source => source.active), [true, true, true]);
+
+  now += 229;
+  playback.playEffect('tap', 0);
+  assert.deepEqual(sources[0].events, ['voice/fever'], '低优先级点按不能抢占仍在播放的人声');
+  assert.ok(sources.every(source => !source.events.includes('audio/sfx/tap')));
+
+  now = 11_776;
+  playback.playEffect('tap', 0);
+  assert.deepEqual(sources[0].events, ['voice/fever', 'audio/sfx/tap'], '人声结束后回收槽位');
+});
+
 test('小游戏首次手势前、中断与异步恢复期间不发声，不追播，且解绑中断事件', async () => {
   const files = new Map(['tap', 'drop'].map(key => [key, { uuid: key, path: 'audio/sfx/' + key }]));
   let begins: (() => void) | undefined, ends: (() => void) | undefined;

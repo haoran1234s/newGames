@@ -336,8 +336,11 @@ export class WeChatPlayback implements ClipPlayback {
       }
     } else if (slot && clip) {
       const source = slot;
+      const duration = [clip.getDuration?.(), clip.duration].find(
+        seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0,
+      ) ?? 0.2;
       const voice: Playing = {
-        priority, slot: source, freeAt: now + 1000 * (clip.duration || 0.2),
+        priority, slot: source, freeAt: now + 1000 * duration,
         stop: () => { if (source.isValid) source.stop(); },
       };
       try {
