@@ -47,13 +47,18 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'cc') return { url: mockCocos, shortCircuit: true };
-    if (specifier.startsWith('.') && !specifier.endsWith('.ts')) {
+    if (specifier === './ease' && context.parentURL?.endsWith('/renderer.ts?reduced-motion')) {
+      const ease = new URL('./ease.ts', context.parentURL);
+      const source = `export * from ${JSON.stringify(ease.href)}; export const REDUCED = true;`;
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
+    }
+    if (specifier.startsWith('.') && !specifier.split('?')[0].endsWith('.ts')) {
       return nextResolve(specifier + '.ts', context);
     }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
-    if (url.startsWith('file:') && url.includes('/assets/scripts/view/') && url.endsWith('.ts')) {
+    if (url.startsWith('file:') && url.includes('/assets/scripts/view/') && new URL(url).pathname.endsWith('.ts')) {
       const raw = readFileSync(new URL(url), 'utf8').replace(/@ccclass\([^)]*\)\s*/g, '');
       return {
         format: 'module',
@@ -65,12 +70,13 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
   { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
+  { Renderer: ReducedMotionRenderer },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
@@ -78,6 +84,7 @@ const [
   import('../assets/scripts/view/game-view.ts'),
   import('../assets/scripts/view/share-card.ts'),
   import('../assets/scripts/view/home-view.ts'),
+  import('../assets/scripts/view/renderer.ts?reduced-motion'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -88,6 +95,7 @@ function makeRenderer(
     ranking?: RankingProvider;
     friendHost?: FriendBoardHost;
     wireEvents?: boolean;
+    rendererType?: typeof Renderer;
   },
 ) {
   const labels: string[] = [];
@@ -116,7 +124,8 @@ function makeRenderer(
   });
   const ranking = opts?.ranking ?? new LocalSimRankingProvider(storage, opts?.today ?? (() => game.dailyRec.day), opts?.now);
   const friendHost = opts?.friendHost ?? new LocalFriendBoardHost(storage);
-  const renderer = new Renderer(ctx, game, storage, undefined, false, ranking, friendHost);
+  const RendererType = opts?.rendererType ?? Renderer;
+  const renderer = new RendererType(ctx, game, storage, undefined, false, ranking, friendHost);
   rendererRef = renderer;
   return { ctx, game, renderer, ranking, friendHost, labels, frames, dashes, sprites };
 }
@@ -183,19 +192,45 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
 });
 
-test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {
+test('the map renders three ticket states, leaving side room for the boat and hitting the ticket edges', () => {
   const storage = new MemoryStorage();
-  storage.setItem('tt_unlock', '4');
-  const { game, renderer } = makeRenderer(storage);
+  storage.setItem('tt_unlock', '13');
+  storage.setItem('tt_stars', '{"10":3,"11":2}');
+  const { ctx, game, renderer, labels, sprites, dashes } = makeRenderer(storage);
   renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
   game.goLevels();
-  renderer.focusLevel(3);
-  const label = t.mock.method(renderer, 'label');
+  renderer.update(0.6, 0.6);
+  renderer.focusLevel(12);
+  const fills: string[] = [];
+  const strokes: string[] = [];
+  const rounded: number[][] = [];
+  const curves: number[][] = [];
+  ctx.fill = () => { fills.push(ctx.fillStyle); };
+  ctx.stroke = () => { strokes.push(ctx.strokeStyle); };
+  ctx.roundRect = (...args) => { rounded.push(args); };
+  ctx.bezierCurveTo = (...args) => { curves.push(args); };
   renderer.render();
-  const bubble = label.mock.calls.find(call => call.arguments[0] === '冲鸭！');
-  assert.ok(bubble, 'the mascot should still be displayed');
-  const locked = renderer.nodeOnScreen(4);
-  assert.ok(bubble.arguments[1] - 34 > locked.x + locked.r, 'the full callout clears the locked badge');
+  const passed = renderer.nodeOnScreen(11), current = renderer.nodeOnScreen(12), locked = renderer.nodeOnScreen(13);
+  assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
+  assert.ok(current.w > passed.w && passed.w > locked.w);
+  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 11, 'tap the portrait stub');
+  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 12);
+  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 13, 'locked tickets still route to the unlock hint');
+  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'boat and route are not tappable');
+  assert.ok(['12', '13', '14', '当前关', '订单 4 组'].every(text => labels.includes(text)));
+  assert.ok(!labels.includes('1100 分') && !labels.includes('寻宝 2 个') && !labels.includes('冲鸭！'));
+  assert.ok(sprites.includes('dolls/rabbit-happy'), 'passed level draws a chapter roster portrait');
+  assert.ok(sprites.includes('dolls/sheep-happy'), 'current level draws the chapter mascot portrait');
+  assert.ok(sprites.includes('dolls/cat-happy') && fills.includes('#F3B0B3'), 'cat and boat hull are drawn');
+  assert.ok(fills.includes('#FFF1C3'), 'the current ticket is highlighted');
+  assert.ok(!sprites.some(name => name.startsWith('pond/sticker-')), 'no scatter stickers in the map');
+  assert.ok(strokes.includes('#FFE3E7') && dashes.some(d => d[0] === 3 && d[1] === 6), 'pink ribbon and stitched route');
+  assert.ok(dashes.some(d => d[0] === 3 && d[1] === 4), 'locked ticket has a dashed outline');
+  const lockX = -locked.w / 4;
+  assert.ok(rounded.some(([x, y, w, h, r]) => x + w / 2 === lockX && y < 0 && y + h > 0 && w > h && r < h / 3),
+    'the lock has a distinct, wide rectangular body');
+  assert.ok(curves.some(([x1, y1, x2, y2, x, y]) => x1 < lockX && x === x2 && x2 > lockX && y1 === y2 && y1 < y && y < -2),
+    'an arched shackle rises visibly above the body');
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
@@ -807,8 +842,10 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     labels.length = 0;
     (game as unknown as { endWin(): void }).endWin();
     renderer.update(0.5, 0.5);
+    renderer.skipWinAnimation();
     renderer.render();
-    assert.ok(labels.some(l => l.startsWith('剩余钩数 ')), '限钩胜利面板应按剩余钩数展示星级门槛');
+    assert.ok(labels.includes('闯关成功'));
+    assert.ok(!labels.some(l => l.startsWith('剩余钩数 ')), '限钩结算不再展示星级门槛');
   }
 
   // 2) 寻宝关 (idx=13) + 荷叶 (idx=20, 29) + 双胞胎 (idx=25) + 漩涡 (idx=40, 49) + 变脸 (idx=51)
@@ -908,7 +945,7 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
 });
 
-test('选关页含 hard 困难关标牌、10 章主题及 hitLevelAt 无限关命中无异常', t => {
+test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt 无限关命中无异常', t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');
@@ -916,15 +953,17 @@ test('选关页含 hard 困难关标牌、10 章主题及 hitLevelAt 无限关�
   game.goLevels();
   renderer.update(0.6, 0.6);
 
-  // 逐章聚焦 0..9 章含 hard 关（idx = ch*10 + 4），验证 10 章主题及困难关标牌都能无错渲染
+  // 逐章将困难关设为当前关，目标仅在当前票面绘制
   for (let ch = 1; ch < 10; ch++) {
     labels.length = 0;
+    game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
     assert.ok(labels.some(l => l.startsWith('困难 · ')), `第 ${ch + 1} 章应渲染困难关标牌`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中
+  game.unlock = 115;
   renderer.focusLevel(114, false);
   renderer.render();
   const node115 = renderer.nodeOnScreen(114);
@@ -1276,6 +1315,120 @@ test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN�
   assert.ok((league.entries.find(e => e.isSelf)?.score ?? 0) >= 15, '过关后必须自动累计周赛积分');
 });
 
+test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复结算', t => {
+  const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  game.startLevel(0);
+  game.groupsDone = game.level.goal.n;
+  game.checkGoal();
+  for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+  assert.equal(game.scene, 'win');
+  assert.equal(game.winStars, 3);
+  const settledCoins = game.coins;
+  game.winPiggy = 7;
+  game.lastCatch = [{ id: 'cat', tier: 1 }, { id: 'cat', tier: 1 }];
+  const drawAfter = (dt: number) => {
+    labels.length = 0;
+    sprites.length = 0;
+    renderer.update(dt, dt);
+    renderer.render();
+  };
+  const stars = () => play.mock.calls.filter(c => c.arguments[0] === 'starPop').map(c => c.arguments[1]);
+
+  drawAfter(0.2);
+  assert.ok(labels.includes('通关邮戳'));
+  assert.ok(!labels.includes('闯关成功'));
+  assert.ok(!labels.includes('本关得分'));
+  assert.ok(labels.some(l => l.startsWith('目标')));
+  assert.deepEqual(stars(), []);
+
+  drawAfter(0.35);
+  assert.ok(labels.includes('闯关成功'));
+  assert.ok(!labels.includes('首次通关'));
+  assert.ok(!labels.some(l => /^(目标|分数 )|^秒$/.test(l)), '团子入场前应淡出关内 HUD');
+  const beforeDolls = sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length;
+  drawAfter(0.25);
+  assert.equal(sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length, beforeDolls + 3);
+
+  drawAfter(0.2);
+  assert.deepEqual(stars(), [0]);
+  drawAfter(0.4);
+  assert.deepEqual(stars(), [0, 1, 2]);
+  assert.ok(!labels.includes('本关得分'));
+  assert.ok(!labels.includes('+7'));
+  drawAfter(0.25);
+  assert.ok(!labels.includes('本关得分'));
+  assert.ok(labels.includes('首次通关'));
+  assert.ok(labels.includes('+7') && labels.includes('+2'), '存钱罐与带回的团子只显示数量');
+  assert.ok(!labels.includes(String(game.winScore)), '得分必须逐步增长');
+
+  drawAfter(0.65);
+  assert.ok(labels.includes(String(game.winScore)));
+  assert.ok(labels.includes(`+${game.winCoins}`));
+  assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
+  assert.ok(labels.includes('下一关'));
+  assert.equal(game.coins, settledCoins);
+});
+
+test('减少动态效果时立刻展示结算，仍为每颗获得的星播放音效', t => {
+  const { game, renderer, labels } = makeRenderer(undefined, { rendererType: ReducedMotionRenderer });
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  const burst = t.mock.method(renderer, 'burst', () => {});
+  game.startLevel(0);
+  game.groupsDone = game.level.goal.n;
+  game.checkGoal();
+  for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+  assert.equal(game.scene, 'win');
+  assert.equal(game.winStars, 3);
+
+  renderer.update(0.1, 0.1);
+  renderer.render();
+  assert.ok(labels.includes('闯关成功'));
+  assert.ok(labels.includes('下一关'));
+  const stars = () => play.mock.calls.filter(c => c.arguments[0] === 'starPop').map(c => c.arguments[1]);
+  assert.deepEqual(stars(), []);
+  renderer.update(0.9, 0.9);
+  assert.deepEqual(stars(), [0]);
+  renderer.update(0.4, 0.4);
+  renderer.update(1, 1);
+  assert.deepEqual(stars(), [0, 1, 2]);
+  assert.equal(burst.mock.callCount(), 0);
+});
+
+test('过关空白处点击跳到最后一帧，下一关按钮不必等动画', t => {
+  for (const firstTap of ['background', 'next'] as const) {
+    const { game, renderer, labels } = makeRenderer();
+    const play = t.mock.method(renderer.sfx, 'play', () => {});
+    game.startLevel(0);
+    game.groupsDone = game.level.goal.n;
+    game.checkGoal();
+    for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+    assert.equal(game.scene, 'win');
+    const view = new GameView() as unknown as {
+      game: ClawGame;
+      renderer: Renderer;
+      onTouch(e: { getUILocation(): { x: number; y: number } }): void;
+    };
+    view.game = game;
+    view.renderer = renderer;
+    const tap = (x: number, y: number) => view.onTouch({ getUILocation: () => ({ x, y: CONFIG.H - y }) });
+    const tapNext = () => tap(BTN.next.x + BTN.next.w / 2, BTN.next.y + BTN.next.h / 2);
+
+    if (firstTap === 'background') {
+      tap(8, 300);
+      renderer.update(0.016, 0.016);
+      renderer.render();
+      assert.equal(game.scene, 'win');
+      assert.ok(labels.includes(String(game.winScore)));
+      assert.ok(labels.includes('下一关'));
+      renderer.update(2.3, 2.3);
+      assert.ok(!play.mock.calls.some(c => c.arguments[0] === 'starPop'), '跳过不应叠播三声落星');
+    }
+    tapNext();
+    assert.equal(game.scene, 'shop');
+  }
+});
+
 test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 drawWinSurpass', async t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
@@ -1292,8 +1445,11 @@ test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 
 
   labels.length = 0;
   renderer.update(0.8, 0.8);
+  renderer.skipWinAnimation();
   renderer.render();
   assert.ok(labels.some(l => l.includes('百关纪念邮戳')), '百关首通结算页必须展示百关纪念邮戳');
+  assert.ok(labels.includes(`+${game.winBossBonus?.coins}`));
+  assert.ok(labels.includes(`×${game.winBossBonus?.propCount}`));
   assert.equal(friendHost.activeSlot?.slot, 'win-surpass', '结算页必须挂载 win-surpass 好友超越槽位');
   assert.ok(labels.some(l => l.includes('超越 @') || l.includes('已超过 @')), '一期结算页应渲染好友超越便签条');
   assert.equal(report.mock.callCount(), 0);
@@ -1910,7 +2066,7 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
 
   assert.equal(POND_THEMES.length, 10, '应包含全部 10 大章节的池塘主题');
   assert.equal(CHAPTER_PALETTE.length, 10);
-  assert.equal(CHAPTER_PALETTE[5].deco, 'night', '第 6 章萤火夜潭的地图装饰应为 night（新月+萤火），而非旧版 wave');
+  assert.equal(POND_THEMES[5].sticker, 'pond/sticker-night', '第 6 章池塘仍使用新月与萤火贴纸');
   for (const theme of POND_THEMES) {
     assert.ok(manifest.sprites[theme.sticker], `池塘主题贴纸 ${theme.sticker} 必须在 manifest 中注册`);
     if (theme.tint) {
@@ -1918,10 +2074,6 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
     }
   }
   assert.equal(POND_THEMES[0].tint, null, '第 1 章池塘应复用原生 pond/frame，零额外水体过绘');
-  for (const spriteName of Object.values(MAP_DECO_SPRITE)) {
-    assert.ok(manifest.sprites[spriteName], `地图装饰贴纸 ${spriteName} 必须在 manifest 中注册`);
-  }
-
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '100');
   const { game, renderer, sprites } = makeRenderer(storage);

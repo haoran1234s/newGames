@@ -960,6 +960,7 @@ export class GameView extends Component {
     if (!game || !renderer) return;
     renderer.invalidate();
     void renderer.sfx.resume();
+    if (game.scene === 'win') renderer.skipWinAnimation();
     if (game.scene === 'menu' && renderer.profileOpen) {
       if (renderer.profileAvatarPicker) {
         if (hitRect(x, y, PROFILE_BTN.pickerBack)) {
@@ -1219,7 +1220,6 @@ export class GameView extends Component {
         break;
       }
       case 'win': {
-        if (!renderer.panelReady) break;
         // 每日挑战过关后回选关页（不进关后小卖部）
         if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
         else if (hitBtn('retry', BTN.retry)) this.restart();
