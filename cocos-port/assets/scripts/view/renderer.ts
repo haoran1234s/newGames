@@ -1291,7 +1291,7 @@ export class Renderer implements GardenKit, RankKit {
     if (this.isIdle) return;
     this.invalidate();
     const g = this.game;
-    const playFeedback = g.scene === 'play' && !g.paused;
+    const playFeedback = !g.paused && (g.scene === 'play' || g.scene === 'win' || g.scene === 'fail');
     if (g.scene !== this.prevScene) {
       const from = this.prevScene;
       this.prevScene = g.scene;

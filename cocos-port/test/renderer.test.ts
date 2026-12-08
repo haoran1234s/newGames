@@ -199,6 +199,34 @@ test('结算前的消除、命中与盖章在暂停时不发声，普通单消�
   assert.equal(voice.mock.calls.length, 1);
 });
 
+test('最后一钩消除但未达成目标：进入失败结算后仍播放消除反馈', t => {
+  const { game, renderer } = makeRenderer(undefined, { wireEvents: true });
+  game.startLevel(6);
+  game.intro = false;
+  assert.equal(game.isHookLimited, true);
+  game.hooksLeft = 0;
+  const [first, second, last] = game.items.filter(it => it.typeId === 'cat');
+  [first, second].forEach((it, i) => {
+    it.state = 'tray';
+    game.tray[i] = it;
+  });
+  last.state = 'hooked';
+  Object.assign(game.claw, { state: 'RISE', grabbed: last, y: 300 });
+  const effect = t.mock.method(renderer.sfx, 'play');
+  const sounds = () => effect.mock.calls.map(call => call.arguments[0]);
+  for (let i = 0; i < 120 && game.scene === 'play'; i++) {
+    game.update(1 / 60);
+    renderer.update(1 / 60, 1 / 60);
+  }
+  assert.equal(game.groupsDone, 1);
+  assert.equal(game.scene, 'fail');
+  assert.equal(game.failReason, 'hooks');
+  assert.equal(game.paused, false);
+  assert.ok(!sounds().includes('eliminate'), '结算开始早于消除动画的声音');
+  for (let i = 0; i < 60; i++) renderer.update(1 / 60, 1 / 60);
+  assert.equal(sounds().filter(name => name === 'eliminate').length, 1);
+});
+
 test('首次双规则关在两条规则都见过后仍显示联动提示', () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_rules_seen', JSON.stringify(['ice', 'night']));
