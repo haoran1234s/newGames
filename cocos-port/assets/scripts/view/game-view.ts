@@ -41,7 +41,7 @@ interface WeChatProfileInput {
   offKeyboardConfirm(listener: KeyboardListener): void;
   onKeyboardComplete(listener: KeyboardListener): void;
   offKeyboardComplete(listener: KeyboardListener): void;
-  createUserInfoButton?(options: { type: 'text'; text: string; style: Record<string, number | string> }): WeChatProfileButton;
+  createUserInfoButton?(options: { type: 'text'; text: string; withCredentials: boolean; style: Record<string, number | string> }): WeChatProfileButton;
 }
 const wxProfileInput = () => (globalThis as { wx?: Partial<WeChatProfileInput> }).wx;
 
@@ -551,7 +551,7 @@ export class GameView extends Component {
     const r = PROFILE_BTN.wechat;
     try {
       const button = wx.createUserInfoButton({
-          type: 'text', text: r.label, style: {
+        type: 'text', text: r.label, withCredentials: false, style: {
           left: (width - DESIGN_W * scale) / 2 + r.x * scale, top: (height - DESIGN_H * scale) / 2 + r.y * scale,
           width: r.w * scale, height: r.h * scale, color: '#00000000', backgroundColor: '#00000000',
         },
