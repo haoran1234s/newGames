@@ -1,6 +1,6 @@
 'use strict';
 
-const { cpSync, readFileSync, writeFileSync } = require('node:fs');
+const { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { resolve, join } = require('node:path');
 
 const source = resolve(__dirname, '..');
@@ -14,6 +14,12 @@ const gameFile = join(minigame, 'game.json');
 const game = read(gameFile);
 
 cpSync(join(source, 'wechat/open-data-context'), join(minigame, 'open-data-context'), { recursive: true });
+const dolls = join(source, 'assets/game-art/art/atlas/dolls');
+const avatars = join(minigame, 'open-data-context/avatars');
+mkdirSync(avatars, { recursive: true });
+for (const file of readdirSync(dolls)) {
+  if (file.endsWith('-normal.png')) cpSync(join(dolls, file), join(avatars, file));
+}
 cpSync(join(source, 'cloudfunctions'), join(project, 'cloudfunctions'), { recursive: true });
 game.openDataContext = 'open-data-context';
 config.cloudfunctionRoot = 'cloudfunctions/';

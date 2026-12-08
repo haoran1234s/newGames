@@ -244,10 +244,15 @@ export interface Button { x: number; y: number; w: number; h: number; label: str
 export const PROFILE_BTN = {
   home: { x: 12, y: 24, w: 102, h: 34, label: '我的信息' },
   close: { x: 289, y: 181, w: 34, h: 34, label: '×' },
+  avatar: { x: 235, y: 250, w: 86, h: 30, label: '换头像' },
+  pickerBack: { x: 284, y: 91, w: 50, h: 30, label: '返回' },
   edit: { x: 66, y: 364, w: 116, h: 42, label: '改名' },
   random: { x: 193, y: 364, w: 116, h: 42, label: '随机换一个' },
   wechat: { x: 66, y: 419, w: 243, h: 42, label: '使用微信头像昵称' },
 } satisfies Record<string, Button>;
+export const profileAvatarCell = (index: number): Rect => ({
+  x: 36 + index % 6 * 51, y: 167 + Math.floor(index / 6) * 56, w: 47, h: 51,
+});
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
 /** 第 i 个局内道具按钮矩形（5 件套横向等距排布） */
@@ -650,12 +655,17 @@ export class Renderer implements GardenKit, RankKit {
   private homeMute: Rect = MUTE_BTN('menu')!;
   profile: PlayerProfile | null = null;
   profileOpen = false;
+  profileAvatarPicker = false;
   profileBusy = false;
   profileWeChat = false;
   profileAvatar: SpriteFrame | null = null;
 
   get profileHomeButton(): Button {
     return { ...PROFILE_BTN.home, y: this.homeMute.y };
+  }
+
+  isProfileAvatarUnlocked(id: DollId): boolean {
+    return id === this.profile?.avatarId || this.game.shinyUnlocked(id);
   }
 
   constructor(
@@ -4372,6 +4382,27 @@ export class Renderer implements GardenKit, RankKit {
     this.fillSceneBounds();
     ctx.restore();
     const cx = CONFIG.W / 2;
+    if (this.profileAvatarPicker) {
+      this.card(25, 80, 325, 501, 22);
+      this.drawButton(PROFILE_BTN.pickerBack, false);
+      this.label('更换头像', cx, 108, { size: 22, weight: 800 });
+      this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 139, { size: 12, weight: 700, color: PAL.ink2 });
+      DOLL_IDS.forEach((id, i) => {
+        const r = profileAvatarCell(i);
+        const unlocked = this.isProfileAvatarUnlocked(id);
+        const selected = !profile.avatar && profile.avatarId === id;
+        this.card(r.x, r.y, r.w, r.h, 9, selected ? PAL.butter : unlocked ? PAL.mint : '#E9E6E2', selected ? 2 : 1);
+        ctx.save();
+        ctx.translate(r.x + r.w / 2, r.y + 21);
+        if (!unlocked) ctx.globalAlpha *= 0.32;
+        this.drawDollSprite({ typeId: id, r: 13, blink: 1 }, unlocked ? 'happy' : 'normal', 'dolls');
+        ctx.restore();
+        this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 41,
+          { size: 8, weight: 800, color: unlocked ? PAL.ink : PAL.ink2 });
+      });
+      if (this.profileBusy) this.label('正在保存…', cx, 567, { size: 11, weight: 700, color: PAL.ink2 });
+      return;
+    }
     this.card(39, 171, 297, this.profileWeChat ? 311 : 260, 24);
     this.drawButton(PROFILE_BTN.close, false, 'profileClose');
     this.label('我的信息', cx, 201, { size: 22, weight: 800 });
@@ -4379,8 +4410,9 @@ export class Renderer implements GardenKit, RankKit {
     ctx.save();
     ctx.translate(cx, 264);
     if (this.profileAvatar) ctx.spriteFrame(this.profileAvatar, 56, 56);
-    else this.drawDoll({ typeId: 'cat', r: 23, blink: 1 }, 'happy', 'dolls');
+    else this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
     ctx.restore();
+    this.drawButton(PROFILE_BTN.avatar, false);
     this.label(profile.nickname, cx, 327, { size: 19, weight: 800 });
     if (this.profileBusy) this.label('正在连接…', cx, 350, { size: 11, weight: 700, color: PAL.ink2 });
     this.drawButton(PROFILE_BTN.edit, true, 'profileEdit');

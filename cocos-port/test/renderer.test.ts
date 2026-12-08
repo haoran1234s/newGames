@@ -65,7 +65,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, MAP_DECO_SPRITE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -125,8 +125,10 @@ class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
 
-test('我的信息在 Web 可改名并同步反映到模拟好友榜', async () => {
-  const { game, renderer, ranking, friendHost, labels } = makeRenderer();
+test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模拟好友榜', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_garden', JSON.stringify({ best: { shiba: 2, strawberry: 3 } }));
+  const { game, renderer, ranking, friendHost, labels } = makeRenderer(storage);
   const view = new GameView() as unknown as {
     game: ClawGame; renderer: InstanceType<typeof Renderer>;
     ranking: RankingProvider; simFriends: FriendBoardHost; friendHost: FriendBoardHost;
@@ -134,9 +136,9 @@ test('我的信息在 Web 可改名并同步反映到模拟好友榜', async () 
     renderGameToText(): string;
   };
   Object.assign(view, { game, renderer, ranking, simFriends: friendHost, friendHost });
-  const tap = ({ x, y, w, h }: typeof PROFILE_BTN.home) =>
+  const tap = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
     view.onTouch({ getUILocation: () => ({ x: x + w / 2, y: CONFIG.H - y - h / 2 }) });
-  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, nameSource: 'random' };
+  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, avatarId: 'cat', nameSource: 'random' };
   tap(PROFILE_BTN.home);
   renderer.render();
   assert.ok(labels.includes('我的信息') && labels.includes('软糯的抹茶团子'));
@@ -148,6 +150,20 @@ test('我的信息在 Web 可改名并同步反映到模拟好友榜', async () 
     tap(PROFILE_BTN.edit);
   } finally { globalThis.prompt = originalPrompt; }
   assert.equal(renderer.profile.nickname, name);
+  tap(PROFILE_BTN.avatar);
+  renderer.render();
+  assert.ok(labels.includes('更换头像') && labels.includes('未解锁') && labels.includes('使用中'));
+  const { buttons } = JSON.parse(view.renderGameToText());
+  assert.ok(buttons.avatar_strawberry);
+  assert.ok(!buttons.avatar_shiba);
+  tap(profileAvatarCell(DOLL_IDS.indexOf('shiba')));
+  assert.equal(renderer.profile.avatarId, 'cat');
+  tap(buttons.avatar_strawberry);
+  assert.equal(renderer.profile.avatarId, 'strawberry');
+  assert.equal(renderer.profileAvatarPicker, false);
+  const drawDoll = t.mock.method(renderer, 'drawDoll');
+  renderer.render();
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[0]?.r === 23));
   tap(PROFILE_BTN.close);
   assert.equal(renderer.profileOpen, false);
   await friendHost.submitFriendProgress(100, 300);
@@ -156,6 +172,7 @@ test('我的信息在 Web 可改名并同步反映到模拟好友榜', async () 
   labels.length = 0;
   renderer.rank.render();
   assert.ok(labels.includes(`${name}（我）`));
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
 });
 
 test('the map mascot leaves the level 5 badge and goal clear when level 4 is current', t => {

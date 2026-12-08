@@ -7,7 +7,8 @@
  *  - 结算页超越条：drawWinSurpass(y) 通过 FriendBoardHost.showBoard('win-surpass', rect) 绘制「已超过 @XX！」或「再过 N 关超越 @XX」
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { CONFIG, DAILY_UNLOCK_LEVEL, MODS, PROPS } from '../core/game-core';
+import type { SpriteFrame } from 'cc';
+import { CONFIG, DAILY_UNLOCK_LEVEL, DOLL_IDS, MODS, PROPS } from '../core/game-core';
 import type { ClawGame, DollId, LevelGoal, ModId } from '../core/game-core';
 import { WEEKLY_TIER_NAMES, isoWeekId, simulateGlobalBoard } from '../core/ranking';
 import type {
@@ -139,6 +140,8 @@ export class RankView {
   private simGlobal: GlobalBoard;
   private globalLoading = false;
   private selfName = '我';
+  private selfDoll: DollId = 'cat';
+  private selfAvatarFrame: SpriteFrame | null = null;
 
   constructor(
     ctx: Ctx2D,
@@ -199,12 +202,15 @@ export class RankView {
     this.scroll = 0;
   }
 
-  setSelfName(name: string): void {
-    if (name === this.selfName) return;
+  setSelfProfile(name: string, doll: DollId): void {
+    if (name === this.selfName && doll === this.selfDoll) return;
     this.selfName = name;
-    this.simGlobal = simulateGlobalBoard(this.simGlobal.self?.score ?? 0, name);
+    this.selfDoll = doll;
+    this.simGlobal = simulateGlobalBoard(this.simGlobal.self?.score ?? 0, name, doll);
     void this.refresh();
   }
+
+  setSelfAvatarFrame(frame: SpriteFrame | null): void { this.selfAvatarFrame = frame; }
 
   update(raw: number): void {
     this.t += raw;
@@ -255,7 +261,7 @@ export class RankView {
 
   private async refreshGlobal(): Promise<void> {
     const score = Math.max(this.game.bestClearScore, this.game.dailyRec.best || 0);
-    if (score !== this.simGlobal.self?.score) this.simGlobal = simulateGlobalBoard(score, this.selfName);
+    if (score !== this.simGlobal.self?.score) this.simGlobal = simulateGlobalBoard(score, this.selfName, this.selfDoll);
     this.kit.invalidate();
     if (!this.loadGlobal || this.globalLoading) return;
     this.globalLoading = true;
@@ -716,15 +722,28 @@ export class RankView {
     }
     for (let i = start; i < end; i++) {
       const row = board.rows[i];
+      const id = row.isSelf ? this.selfDoll : row.avatarId;
+      ctx.save();
+      ctx.translate(rect.x + 63, rect.y + i * step - this.scroll + 21);
+      this.drawRowAvatar(id && DOLL_IDS.includes(id) ? id : 'cat', row.isSelf, 12, i * 0.4);
+      ctx.restore();
+    }
+    for (let i = start; i < end; i++) {
+      const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
       kit.label(`#${row.rank}`, rect.x + 28, y + 21, { size: 13, weight: 800 });
-      const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 150, 13);
-      kit.label(name.text, rect.x + 66, y + 21, { size: name.size, weight: 800, align: 'left' });
+      const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13);
+      kit.label(name.text, rect.x + 83, y + 21, { size: name.size, weight: 800, align: 'left' });
       kit.label(String(row.score), rect.x + rect.w - 15, y + 21, { size: 13, weight: 800, align: 'right' });
     }
     this.drawListFade(rect);
     ctx.popClip();
     kit.label(this.globalBoard ? '全服前 20 · 同分并列' : '模拟排名 · 不计入全服榜', W / 2, 626, { size: 10.5, color: PAL.ink2 });
+  }
+
+  private drawRowAvatar(id: DollId, isSelf: boolean, radius: number, blinkOffset: number): void {
+    if (isSelf && this.selfAvatarFrame) this.ctx.spriteFrame(this.selfAvatarFrame, radius * 2, radius * 2, 0.5, 0.5);
+    else this.kit.drawDoll({ typeId: id, r: radius, blink: this.t + blinkOffset }, isSelf ? 'happy' : 'normal', 'dolls');
   }
 
   private drawListRows(
@@ -763,7 +782,7 @@ export class RankView {
     forEachVisible((entry, i, _y, cy) => {
       ctx.save();
       ctx.translate(x + avatarX, cy);
-      kit.drawDoll({ typeId: entry.avatarDoll, r: avatarRadius, blink: this.t + i * blinkStep }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      this.drawRowAvatar(entry.avatarDoll, entry.isSelf, avatarRadius, i * blinkStep);
       ctx.restore();
     });
     forEachVisible((entry, i, y, cy) => {

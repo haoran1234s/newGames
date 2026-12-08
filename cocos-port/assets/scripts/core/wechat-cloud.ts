@@ -1,13 +1,15 @@
 import type { RemoteSave, SaveSnapshot, SaveTransport } from './cloud-save';
 import type { GlobalBoard } from './ranking';
+import type { DollId } from './game-core';
 
 const CLOUD_ENV_ID: string = 'cloud1-d4gxtkl4l255705fc';
 export const PROFILE_NAME_LIMIT = 12;
 export type ProfileNameSource = 'random' | 'custom' | 'wechat';
-export interface PlayerProfile { nickname: string; avatar: string | null; nameSource: ProfileNameSource }
+export interface PlayerProfile { nickname: string; avatar: string | null; avatarId: DollId; nameSource: ProfileNameSource }
 export type ProfileUpdate =
   | { nameSource: 'random' }
-  | { nameSource: 'custom' | 'wechat'; nickname: string; avatar?: string };
+  | { nameSource: 'custom' | 'wechat'; nickname: string; avatar?: string }
+  | { avatarId: DollId };
 
 export function normalizeProfileName(input: unknown): string | null {
   if (typeof input !== 'string' || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(input)) return null;
@@ -24,7 +26,8 @@ export function parsePlayerProfile(input: unknown): PlayerProfile {
   const avatar = typeof profile.avatar === 'string' && profile.avatar.length <= 512
     && /^https:\/\/(?:thirdwx\.qlogo\.cn|wx\.qlogo\.cn)\/[^\s]+$/i.test(profile.avatar)
     ? profile.avatar : null;
-  return { nickname, avatar, nameSource: profile.nameSource! };
+  const avatarId = typeof profile.avatarId === 'string' ? profile.avatarId : 'cat';
+  return { nickname, avatar, avatarId, nameSource: profile.nameSource! };
 }
 
 interface WeChatCloud {

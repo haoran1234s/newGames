@@ -11,7 +11,7 @@ import type { DollId, KVStorage, PropId } from './game-core';
 
 export type RankBoardType = 'friends' | 'daily' | 'weekly' | 'global';
 export interface GlobalBoard {
-  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean }>;
+  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean; avatarId?: DollId }>;
   self: { score: number; rank: number; name?: string } | null;
 }
 export type WeeklyTier = 0 | 1 | 2 | 3 | 4;
@@ -125,18 +125,22 @@ const FRIEND_NEIGHBORS: ReadonlyArray<{ uid: string; name: string; avatarDoll: D
   { uid: 'friend-6', name: '星光火龙果', avatarDoll: 'unicorn' },
 ];
 
+const PROFILE_NAME_PARTS = [
+  ['星光', '酥酥', '奶盖', '焦糖', '软绵绵', '柴犬', '暖呼呼的', '迷路的', '追月亮的', '今晚追月亮的'],
+  ['火龙果', '草莓', '波波', '羊', '丸子', '海盐芝士', '小熊', '云朵', '蘑菇', '汽水'],
+];
+
 export function randomProfileName(previous?: string, random = Math.random): string {
-  const styles = ['软糯的', '奶呼呼的', '甜滋滋的', '迷路的', '追月亮的', '冒泡的', '爱发呆的', '裹着云朵的'];
-  const flavors = ['抹茶', NPC_NAMES[1], '豆沙', NPC_NAMES[4], '蜂蜜', '海盐芝士', '蜜桃', NPC_NAMES[5]];
-  const names = styles.flatMap(style => flavors.map(flavor => `${style}${flavor}团子`)).filter(name => name !== previous);
+  const [prefixes, subjects] = PROFILE_NAME_PARTS;
+  const names = prefixes.flatMap(prefix => subjects.map(subject => prefix + subject)).filter(name => name !== previous);
   return names[Math.floor(random() * names.length)];
 }
 
-export function simulateGlobalBoard(bestScore: number, selfName = '我'): GlobalBoard {
+export function simulateGlobalBoard(bestScore: number, selfName = '我', avatarId: DollId = 'cat'): GlobalBoard {
   const rows = FRIEND_NEIGHBORS.map((neighbor, i) => ({
-    name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false,
+    name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false, avatarId: neighbor.avatarDoll,
   }));
-  rows.push({ name: selfName, score: bestScore, rank: 0, isSelf: true });
+  rows.push({ name: selfName, score: bestScore, rank: 0, isSelf: true, avatarId });
   rows.sort((a, b) => b.score - a.score);
   rows.forEach((entry, i) => { entry.rank = i > 0 && rows[i - 1].score === entry.score ? rows[i - 1].rank : i + 1; });
   const { score, rank } = rows.find(row => row.isSelf)!;
@@ -240,7 +244,7 @@ export class LocalFriendBoardHost implements FriendBoardHost {
     this.selfDoll = selfDoll;
   }
 
-  setSelfName(name: string): void { this.selfName = name; }
+  setSelfProfile(name: string, doll: DollId): void { this.selfName = name; this.selfDoll = doll; }
 
   private loadProgress(): StoredFriendProgress {
     try {
@@ -435,7 +439,7 @@ export class LocalSimRankingProvider implements RankingProvider {
     this.selfDoll = selfDoll;
   }
 
-  setSelfName(name: string): void { this.selfName = name; }
+  setSelfProfile(name: string, doll: DollId): void { this.selfName = name; this.selfDoll = doll; }
 
   private loadStore(): RankStoreV1 {
     const empty: RankStoreV1 = { tier: 0, crowns: 0, daily: {}, weekly: {} };

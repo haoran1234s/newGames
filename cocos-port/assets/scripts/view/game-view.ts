@@ -3,7 +3,7 @@
  * 主循环与原型一致：顿帧期间逻辑时间放慢到 8%，视觉层按真实时间推进
  */
 import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, ImageAsset, Node, SpriteFrame, Texture2D, view } from 'cc';
-import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE } from '../core/game-core';
+import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE, DOLL_IDS } from '../core/game-core';
 import type { KVStorage, SceneName } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId, randomProfileName } from '../core/ranking';
 import type { FriendBoardHost } from '../core/ranking';
@@ -16,7 +16,7 @@ import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
-  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN,
+  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
@@ -243,7 +243,8 @@ export class GameView extends Component {
       this.simFriends = simFriends;
       this.profileCloud = cloud;
       renderer.profileWeChat = isWeChat;
-      let profile: PlayerProfile = { nickname: randomProfileName(), avatar: null, nameSource: 'random' };
+      let profile: PlayerProfile = { nickname: randomProfileName(), avatar: null, nameSource: 'random',
+        avatarId: DOLL_IDS[Math.floor(Math.random() * DOLL_IDS.length)] };
       if (!isWeChat) {
         try { profile = parsePlayerProfile(JSON.parse(sys.localStorage.getItem(LOCAL_PROFILE_KEY) ?? 'null')); }
         catch { this.storeLocalProfile(profile); }
@@ -406,12 +407,13 @@ export class GameView extends Component {
   private applyProfile(profile: PlayerProfile): void {
     const renderer = this.renderer;
     if (!renderer) return;
+    if (!DOLL_IDS.includes(profile.avatarId)) profile = { ...profile, avatarId: 'cat' };
     const avatarChanged = renderer.profile?.avatar !== profile.avatar;
     renderer.profile = profile;
-    this.ranking?.setSelfName(profile.nickname);
-    this.simFriends?.setSelfName(profile.nickname);
+    this.ranking?.setSelfProfile(profile.nickname, profile.avatarId);
+    this.simFriends?.setSelfProfile(profile.nickname, profile.avatarId);
     if (this.friendHost instanceof WeChatFriendBoard) this.friendHost.refreshSimulation();
-    renderer.rank.setSelfName(profile.nickname);
+    renderer.rank.setSelfProfile(profile.nickname, profile.avatarId);
     renderer.invalidate();
     if (avatarChanged) this.loadProfileAvatar();
   }
@@ -419,6 +421,7 @@ export class GameView extends Component {
   private releaseProfileAvatar(): void {
     this.renderer?.profileAvatar?.destroy();
     if (this.renderer) this.renderer.profileAvatar = null;
+    this.renderer?.rank.setSelfAvatarFrame(null);
     this.avatarTexture?.destroy();
     this.avatarTexture = undefined;
   }
@@ -436,6 +439,7 @@ export class GameView extends Component {
       frame.texture = texture;
       this.avatarTexture = texture;
       renderer.profileAvatar = frame;
+      renderer.rank.setSelfAvatarFrame(frame);
       renderer.invalidate();
     });
   }
@@ -466,19 +470,22 @@ export class GameView extends Component {
     renderer.invalidate();
     try {
       let profile: PlayerProfile;
+      const choosingAvatar = 'avatarId' in update;
       if (renderer.profileWeChat) {
         if (!this.profileCloud) throw new Error('CLOUD_UNAVAILABLE');
+        if (choosingAvatar) await this.cloudSave?.sync();
         profile = await this.profileCloud.updateProfile(update);
         this.profileSynced = true;
       } else {
-        profile = update.nameSource === 'random'
+        profile = choosingAvatar ? { ...current, avatarId: update.avatarId, avatar: null } : update.nameSource === 'random'
           ? { ...current, nickname: randomProfileName(current.nickname), nameSource: 'random' }
           : { ...current, nickname: update.nickname, nameSource: 'custom' };
         this.storeLocalProfile(profile);
       }
       if (this.isValid && renderer === this.renderer) {
         this.applyProfile(profile);
-        renderer.showToast('昵称已更新');
+        if (choosingAvatar) renderer.profileAvatarPicker = false;
+        renderer.showToast(choosingAvatar ? '头像已更新' : '昵称已更新');
       }
     } catch (error) {
       if (!this.isValid) return;
@@ -487,6 +494,7 @@ export class GameView extends Component {
         : code === 'NAME_REJECTED' ? '昵称未通过审核，请换一个'
           : code === 'WECHAT_PLACEHOLDER' ? '微信未提供真实昵称，请手动输入'
             : code === 'MODERATION_UNAVAILABLE' ? '昵称审核暂不可用，原昵称未修改'
+              : code === 'AVATAR_LOCKED' ? '头像尚未解锁或乐园进度未同步，请稍后再试'
               : '资料保存失败，请稍后再试');
     } finally {
       renderer.profileBusy = false;
@@ -542,7 +550,8 @@ export class GameView extends Component {
 
   private syncProfileButton(): void {
     this.destroyProfileButton();
-    if (this.hidden || this.closeProfileKeyboard || !this.renderer?.profileOpen || !this.renderer.profileWeChat) return;
+    if (this.hidden || this.closeProfileKeyboard || !this.renderer?.profileOpen
+        || this.renderer.profileAvatarPicker || !this.renderer.profileWeChat) return;
     const wx = wxProfileInput();
     if (!wx?.createUserInfoButton) return;
     const scale = view.getScaleY() / view.getDevicePixelRatio();
@@ -570,6 +579,7 @@ export class GameView extends Component {
   private closeProfile(): void {
     if (this.renderer) {
       this.renderer.profileOpen = false;
+      this.renderer.profileAvatarPicker = false;
       this.renderer.invalidate();
     }
     this.closeProfileKeyboard?.();
@@ -677,10 +687,18 @@ export class GameView extends Component {
       case 'menu':
         if (renderer.profileOpen) {
           delete buttons.mute;
+          if (renderer.profileAvatarPicker) {
+            buttons.profileAvatarBack = semBtn(PROFILE_BTN.pickerBack, PROFILE_BTN.pickerBack.label);
+            if (!renderer.profileBusy) DOLL_IDS.forEach((id, i) => {
+              if (renderer.isProfileAvatarUnlocked(id)) buttons[`avatar_${id}`] = semBtn(profileAvatarCell(i));
+            });
+            break;
+          }
           buttons.profileClose = semBtn(PROFILE_BTN.close, '关闭');
           if (!renderer.profileBusy) {
             buttons.profileEdit = semBtn(PROFILE_BTN.edit, PROFILE_BTN.edit.label);
             buttons.profileRandom = semBtn(PROFILE_BTN.random, PROFILE_BTN.random.label);
+            buttons.profileAvatar = semBtn(PROFILE_BTN.avatar, PROFILE_BTN.avatar.label);
             if (renderer.profileWeChat) buttons.profileWx = semBtn(PROFILE_BTN.wechat, PROFILE_BTN.wechat.label);
           }
           break;
@@ -941,12 +959,24 @@ export class GameView extends Component {
     renderer.invalidate();
     void renderer.sfx.resume();
     if (game.scene === 'menu' && renderer.profileOpen) {
-      if (hitRect(x, y, PROFILE_BTN.close) || x < 39 || x > 336 || y < 171 || y > (renderer.profileWeChat ? 482 : 431)) {
+      if (renderer.profileAvatarPicker) {
+        if (hitRect(x, y, PROFILE_BTN.pickerBack)) {
+          renderer.profileAvatarPicker = false;
+          this.syncProfileButton();
+        } else if (!renderer.profileBusy) {
+          const id = DOLL_IDS.find((_, i) => hitRect(x, y, profileAvatarCell(i)));
+          if (id && renderer.isProfileAvatarUnlocked(id)) void this.saveProfile({ avatarId: id });
+          else if (id) renderer.showToast('在乐园把这款团子合成到 3 级后解锁');
+        }
+      } else if (hitRect(x, y, PROFILE_BTN.close) || x < 39 || x > 336 || y < 171 || y > (renderer.profileWeChat ? 482 : 431)) {
         this.closeProfile();
       } else if (!renderer.profileBusy) {
         if (hitRect(x, y, PROFILE_BTN.edit)) this.editProfileName();
         else if (hitRect(x, y, PROFILE_BTN.random)) void this.saveProfile({ nameSource: 'random' });
-        else if (renderer.profileWeChat && !this.profileButton && hitRect(x, y, PROFILE_BTN.wechat)) {
+        else if (hitRect(x, y, PROFILE_BTN.avatar)) {
+          renderer.profileAvatarPicker = true;
+          this.destroyProfileButton();
+        } else if (renderer.profileWeChat && !this.profileButton && hitRect(x, y, PROFILE_BTN.wechat)) {
           renderer.showToast('当前无法获取微信头像昵称，可手动改名');
         }
       }

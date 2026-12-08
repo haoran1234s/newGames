@@ -14,6 +14,21 @@ let live = false;
 let scroll = 0;
 let shown = false;
 let request = 0;
+const avatars = new Map();
+
+function simulationAvatar(id) {
+  if (typeof id !== 'string' || !/^[a-z]+[0-9]?$/.test(id) || typeof wx.createImage !== 'function') return;
+  if (!avatars.has(id)) {
+    const image = wx.createImage();
+    avatars.set(id, null);
+    image.onload = () => {
+      avatars.set(id, image);
+      if (shown && !live) draw();
+    };
+    image.src = `open-data-context/avatars/${id}-normal.png`;
+  }
+  return avatars.get(id);
+}
 
 function draw() {
   const { width, height } = canvas;
@@ -30,7 +45,7 @@ function draw() {
   const first = Math.floor(scroll / STEP);
   const end = Math.min(rows.length, Math.ceil((scroll + height - top) / STEP));
   for (let i = first; i < end; i++) {
-    const { nickname, level, stars } = rows[i];
+    const { nickname, level, stars, avatarId } = rows[i];
     const y = top + i * STEP - scroll;
     ctx.fillStyle = i % 2 ? '#FFF6E9' : '#F0F9ED';
     ctx.fillRect(0, y, width, ROW);
@@ -38,8 +53,10 @@ function draw() {
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(String(i + 1), 23, y + ROW / 2);
+    const avatar = !live && simulationAvatar(avatarId);
+    if (avatar) ctx.drawImage(avatar, 45, y + (ROW - 30) / 2, 30, 30);
     ctx.textAlign = 'left';
-    ctx.fillText(nickname, 47, y + ROW / 2, 132);
+    ctx.fillText(nickname, avatar ? 80 : 47, y + ROW / 2, avatar ? 113 : 132);
     ctx.textAlign = 'right';
     ctx.font = '14px sans-serif';
     ctx.fillText(`第 ${level} 关 · ★ ${stars}`, width - 12, y + ROW / 2, 115);

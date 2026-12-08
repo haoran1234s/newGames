@@ -11,18 +11,26 @@ const accounts = db.collection('game_accounts');
 const MAX_SCORE = 1_000_000_000;
 const TOP_LIMIT = 20;
 const NAME_LIMIT = 12;
-const NAME_STYLES = ['软糯的', '奶呼呼的', '甜滋滋的', '迷路的', '追月亮的', '冒泡的', '爱发呆的', '裹着云朵的'];
-const NAME_FLAVORS = ['抹茶', '草莓布丁', '豆沙', '芋泥波波', '蜂蜜', '海盐芝士', '蜜桃', '焦糖曲奇'];
+const PROFILE_NAME_PARTS = [
+  ['星光', '酥酥', '奶盖', '焦糖', '软绵绵', '柴犬', '暖呼呼的', '迷路的', '追月亮的', '今晚追月亮的'],
+  ['火龙果', '草莓', '波波', '羊', '丸子', '海盐芝士', '小熊', '云朵', '蘑菇', '汽水'],
+];
+const DOLL_IDS = [
+  'cat', 'rabbit', 'bear', 'strawberry', 'shiba', 'unicorn', 'sheep', 'mouse', 'blueberry', 'cheese', 'pig', 'potato',
+  'avocado', 'octopus', 'corn', 'chocolate', 'tomato', 'watermelon', 'onion', 'carrot', 'cucumber', 'eggplant', 'donut',
+  'cookie', 'pineapple', 'pomegranate', 'tangyuan', 'matcha', 'persimmon', 'mushroom', 'durian', 'melon', 'lotus',
+  'pumpkin', 'broccoli', 'kiwi', 'octopus2', 'chestnut', 'coconut',
+];
 const users = () => db.collection('users');
 
 function randomName(previous) {
-  const names = NAME_STYLES.flatMap(style => NAME_FLAVORS.map(flavor => `${style}${flavor}团子`))
-    .filter(name => name !== previous);
+  const [prefixes, subjects] = PROFILE_NAME_PARTS;
+  const names = prefixes.flatMap(prefix => subjects.map(subject => prefix + subject)).filter(name => name !== previous);
   return names[randomInt(names.length)];
 }
 
-function publicProfile({ nickname, avatar, nameSource }) {
-  return { nickname, avatar, nameSource };
+function publicProfile({ _id, nickname, avatar, avatarId, nameSource }) {
+  return { nickname, avatar, avatarId: avatarId ?? DOLL_IDS[parseInt(_id.slice(0, 8), 16) % DOLL_IDS.length], nameSource };
 }
 
 async function findProfile(id) {
@@ -34,7 +42,8 @@ async function login(id) {
   const existing = await findProfile(id);
   if (existing) return publicProfile(existing);
   const now = db.serverDate();
-  const data = { _id: id, nickname: randomName(), avatar: null, nameSource: 'random', createdAt: now, updatedAt: now };
+  const data = { _id: id, nickname: randomName(), avatar: null, avatarId: DOLL_IDS[randomInt(DOLL_IDS.length)],
+    nameSource: 'random', createdAt: now, updatedAt: now };
   try {
     await users().add({ data });
     return publicProfile(data);
@@ -46,6 +55,18 @@ async function login(id) {
 }
 
 async function updateProfile(id, openid, event) {
+  if ('avatarId' in event) {
+    const { avatarId } = event;
+    if (!DOLL_IDS.includes(avatarId)) return { error: 'INVALID_AVATAR' };
+    const account = await find(id, { snapshot: true });
+    let best;
+    try { best = JSON.parse(account?.snapshot?.values?.tt_garden ?? 'null')?.best; } catch { /* 旧存档没有可用图鉴 */ }
+    const current = await login(id);
+    if (avatarId !== current.avatarId && best && typeof best === 'object' && !Array.isArray(best)
+        && (!Number.isInteger(best[avatarId]) || best[avatarId] < 3)) return { error: 'AVATAR_LOCKED' };
+    await users().where({ _id: id }).update({ data: { avatarId, avatar: null, updatedAt: db.serverDate() } });
+    return { profile: publicProfile(await findProfile(id)) };
+  }
   const { nameSource } = event;
   if (nameSource !== 'random' && nameSource !== 'custom' && nameSource !== 'wechat') {
     return { error: 'INVALID_NAME' };
@@ -76,10 +97,10 @@ async function updateProfile(id, openid, event) {
   }
   const current = await login(id);
   if (nameSource === 'random') nickname = randomName(current.nickname);
-  if (nameSource !== 'wechat') avatar = current.avatar;
-  const profile = { nickname, avatar, nameSource };
-  await users().where({ _id: id }).update({ data: { ...profile, updatedAt: db.serverDate() } });
-  return { profile };
+  await users().where({ _id: id }).update({ data: {
+    nickname, nameSource, ...(nameSource === 'wechat' ? { avatar } : {}), updatedAt: db.serverDate(),
+  } });
+  return { profile: publicProfile(await findProfile(id)) };
 }
 
 async function find(id, fields) {
@@ -132,19 +153,21 @@ async function getGlobalRank(id) {
   const profiles = new Map();
   try {
     const { data: names } = await users().where({ _id: commands.in(ids) }).limit(ids.length)
-      .field({ _id: true, nickname: true }).get();
-    for (const { _id, nickname } of names) if (nickname) profiles.set(_id, nickname);
+      .field({ _id: true, nickname: true, avatarId: true }).get();
+    for (const profile of names) if (profile.nickname) profiles.set(profile._id, publicProfile(profile));
   } catch { /* 旧版云环境未建立用户集合时仍可读榜单 */ }
   let rank = 1;
   const rows = data.map((entry, i) => {
     if (i > 0 && entry.score !== data[i - 1].score) rank = i + 1;
     const isSelf = entry._id === id;
-    return { name: profiles.get(entry._id) ?? (isSelf ? '我' : `玩家 ${entry._id.slice(0, 6).toUpperCase()}`), score: entry.score, rank, isSelf };
+    const profile = profiles.get(entry._id);
+    return { name: profile?.nickname ?? (isSelf ? '我' : `玩家 ${entry._id.slice(0, 6).toUpperCase()}`),
+      score: entry.score, rank, isSelf, ...(profile ? { avatarId: profile.avatarId } : {}) };
   });
   if (!account?.score) return { rows, self: null };
   const selfRow = rows.find(row => row.isSelf && row.score === account.score);
   const selfRank = selfRow?.rank ?? ((await accounts.where({ score: commands.gt(account.score) }).count()).total + 1);
-  return { rows, self: { score: account.score, rank: selfRank, ...(profiles.has(id) ? { name: profiles.get(id) } : {}) } };
+  return { rows, self: { score: account.score, rank: selfRank, ...(profiles.has(id) ? { name: profiles.get(id).nickname } : {}) } };
 }
 
 exports.main = async (event) => {
