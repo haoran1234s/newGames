@@ -138,7 +138,7 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   Object.assign(view, { game, renderer, ranking, simFriends: friendHost, friendHost });
   const tap = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
     view.onTouch({ getUILocation: () => ({ x: x + w / 2, y: CONFIG.H - y - h / 2 }) });
-  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, avatarId: 'cat', nameSource: 'random' };
+  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, avatarId: 'cat', starterAvatarId: 'cat', nameSource: 'random' };
   tap(PROFILE_BTN.home);
   renderer.render();
   assert.ok(labels.includes('我的信息') && labels.includes('软糯的抹茶团子'));
@@ -161,6 +161,14 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   tap(buttons.avatar_strawberry);
   assert.equal(renderer.profile.avatarId, 'strawberry');
   assert.equal(renderer.profileAvatarPicker, false);
+  assert.equal(game.gardenBest('cat'), 0);
+  tap(PROFILE_BTN.avatar);
+  const starterButton = JSON.parse(view.renderGameToText()).buttons.avatar_cat;
+  assert.ok(starterButton, '初始头像未达到 3 级也应可以换回');
+  tap(starterButton);
+  assert.equal(renderer.profile.avatarId, 'cat');
+  tap(PROFILE_BTN.avatar);
+  tap(buttons.avatar_strawberry);
   const drawDoll = t.mock.method(renderer, 'drawDoll');
   renderer.render();
   assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[0]?.r === 23));

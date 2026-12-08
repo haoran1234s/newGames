@@ -29,8 +29,9 @@ function randomName(previous) {
   return names[randomInt(names.length)];
 }
 
-function publicProfile({ _id, nickname, avatar, avatarId, nameSource }) {
-  return { nickname, avatar, avatarId: avatarId ?? DOLL_IDS[parseInt(_id.slice(0, 8), 16) % DOLL_IDS.length], nameSource };
+function publicProfile({ _id, nickname, avatar, avatarId, starterAvatarId, nameSource }) {
+  avatarId ??= DOLL_IDS[parseInt(_id.slice(0, 8), 16) % DOLL_IDS.length];
+  return { nickname, avatar, avatarId, starterAvatarId: starterAvatarId ?? avatarId, nameSource };
 }
 
 async function findProfile(id) {
@@ -42,7 +43,9 @@ async function login(id) {
   const existing = await findProfile(id);
   if (existing) return publicProfile(existing);
   const now = db.serverDate();
-  const data = { _id: id, nickname: randomName(), avatar: null, avatarId: DOLL_IDS[randomInt(DOLL_IDS.length)],
+  const nickname = randomName();
+  const starterAvatarId = DOLL_IDS[randomInt(DOLL_IDS.length)];
+  const data = { _id: id, nickname, avatar: null, avatarId: starterAvatarId, starterAvatarId,
     nameSource: 'random', createdAt: now, updatedAt: now };
   try {
     await users().add({ data });
@@ -62,9 +65,11 @@ async function updateProfile(id, openid, event) {
     let best;
     try { best = JSON.parse(account?.snapshot?.values?.tt_garden ?? 'null')?.best; } catch { /* 旧存档没有可用图鉴 */ }
     const current = await login(id);
-    if (avatarId !== current.avatarId && best && typeof best === 'object' && !Array.isArray(best)
+    if (avatarId !== current.starterAvatarId && avatarId !== current.avatarId && best && typeof best === 'object' && !Array.isArray(best)
         && (!Number.isInteger(best[avatarId]) || best[avatarId] < 3)) return { error: 'AVATAR_LOCKED' };
-    await users().where({ _id: id }).update({ data: { avatarId, avatar: null, updatedAt: db.serverDate() } });
+    await users().where({ _id: id }).update({ data: {
+      avatarId, starterAvatarId: current.starterAvatarId, avatar: null, updatedAt: db.serverDate(),
+    } });
     return { profile: publicProfile(await findProfile(id)) };
   }
   const { nameSource } = event;

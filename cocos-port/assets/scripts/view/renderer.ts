@@ -665,7 +665,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   isProfileAvatarUnlocked(id: DollId): boolean {
-    return id === this.profile?.avatarId || this.game.shinyUnlocked(id);
+    return id === this.profile?.starterAvatarId || id === this.profile?.avatarId || this.game.shinyUnlocked(id);
   }
 
   constructor(

@@ -243,8 +243,9 @@ export class GameView extends Component {
       this.simFriends = simFriends;
       this.profileCloud = cloud;
       renderer.profileWeChat = isWeChat;
+      const starterAvatarId = DOLL_IDS[Math.floor(Math.random() * DOLL_IDS.length)];
       let profile: PlayerProfile = { nickname: randomProfileName(), avatar: null, nameSource: 'random',
-        avatarId: DOLL_IDS[Math.floor(Math.random() * DOLL_IDS.length)] };
+        avatarId: starterAvatarId, starterAvatarId };
       if (!isWeChat) {
         try { profile = parsePlayerProfile(JSON.parse(sys.localStorage.getItem(LOCAL_PROFILE_KEY) ?? 'null')); }
         catch { this.storeLocalProfile(profile); }
@@ -408,6 +409,7 @@ export class GameView extends Component {
     const renderer = this.renderer;
     if (!renderer) return;
     if (!DOLL_IDS.includes(profile.avatarId)) profile = { ...profile, avatarId: 'cat' };
+    if (!DOLL_IDS.includes(profile.starterAvatarId)) profile = { ...profile, starterAvatarId: profile.avatarId };
     const avatarChanged = renderer.profile?.avatar !== profile.avatar;
     renderer.profile = profile;
     this.ranking?.setSelfProfile(profile.nickname, profile.avatarId);

@@ -5,7 +5,13 @@ import type { DollId } from './game-core';
 const CLOUD_ENV_ID: string = 'cloud1-d4gxtkl4l255705fc';
 export const PROFILE_NAME_LIMIT = 12;
 export type ProfileNameSource = 'random' | 'custom' | 'wechat';
-export interface PlayerProfile { nickname: string; avatar: string | null; avatarId: DollId; nameSource: ProfileNameSource }
+export interface PlayerProfile {
+  nickname: string;
+  avatar: string | null;
+  avatarId: DollId;
+  starterAvatarId: DollId;
+  nameSource: ProfileNameSource;
+}
 export type ProfileUpdate =
   | { nameSource: 'random' }
   | { nameSource: 'custom' | 'wechat'; nickname: string; avatar?: string }
@@ -27,7 +33,8 @@ export function parsePlayerProfile(input: unknown): PlayerProfile {
     && /^https:\/\/(?:thirdwx\.qlogo\.cn|wx\.qlogo\.cn)\/[^\s]+$/i.test(profile.avatar)
     ? profile.avatar : null;
   const avatarId = typeof profile.avatarId === 'string' ? profile.avatarId : 'cat';
-  return { nickname, avatar, avatarId, nameSource: profile.nameSource! };
+  const starterAvatarId = typeof profile.starterAvatarId === 'string' ? profile.starterAvatarId : avatarId;
+  return { nickname, avatar, avatarId, starterAvatarId, nameSource: profile.nameSource! };
 }
 
 interface WeChatCloud {

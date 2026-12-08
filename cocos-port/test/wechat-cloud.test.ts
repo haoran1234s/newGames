@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { normalizeProfileName, WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
+import { normalizeProfileName, parsePlayerProfile, WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
 import { DOLL_IDS } from '../assets/scripts/core/game-core.ts';
 import { randomProfileName } from '../assets/scripts/core/ranking.ts';
 
@@ -125,13 +125,16 @@ test('微信云资料首次并发登录只创建一次，不向客户端公开�
   const [first, concurrent] = await Promise.all([login(), login()]);
   assert.equal(first.profile.nickname, concurrent.profile.nickname);
   assert.equal(first.profile.avatarId, concurrent.profile.avatarId);
+  assert.equal(first.profile.starterAvatarId, first.profile.avatarId);
+  assert.equal(concurrent.profile.starterAvatarId, first.profile.starterAvatarId);
   assert.ok(DOLL_IDS.includes(first.profile.avatarId));
   assert.ok(Array.from(first.profile.nickname).length <= 12);
-  assert.deepEqual(Object.keys(first.profile).sort(), ['avatar', 'avatarId', 'nameSource', 'nickname']);
+  assert.deepEqual(Object.keys(first.profile).sort(), ['avatar', 'avatarId', 'nameSource', 'nickname', 'starterAvatarId']);
   assert.equal(profiles.size, 1);
   const [id, dbProfile] = [...profiles.entries()][0];
   assert.equal(id, createHash('sha256').update('a').digest('hex').slice(0, 32));
   assert.ok(dbProfile.createdAt && dbProfile.updatedAt);
+  assert.equal(dbProfile.starterAvatarId, first.profile.avatarId);
   setUser('b');
   await login();
   assert.equal(profiles.size, 2);
@@ -172,6 +175,21 @@ test('云头像只接受有效团子，有云端乐园图鉴时须解锁 3 级',
   assert.equal(profile.nickname, original.nickname);
   assert.equal(checks.length, 1, '单独修改头像无需重新审核昵称');
   assert.equal((await call({ action: 'getGlobalRank' })).rows[0].avatarId, 'strawberry');
+  assert.equal(profile.starterAvatarId, original.avatarId);
+  assert.equal((await select(original.avatarId)).profile.avatarId, original.avatarId, '初始头像不受乐园等级限制');
+  assert.equal((await select('shiba')).error, 'AVATAR_LOCKED');
+});
+
+test('旧资料没有初始头像字段时保留现有头像作为初始头像', async () => {
+  const { call, profiles } = mockGameAccount(() => 0);
+  await call({ action: 'login' });
+  const [legacy] = profiles.values();
+  delete legacy.starterAvatarId;
+  legacy.avatarId = 'rabbit';
+  assert.equal(parsePlayerProfile(legacy).starterAvatarId, 'rabbit');
+  assert.equal((await call({ action: 'login' })).profile.starterAvatarId, 'rabbit');
+  assert.equal((await call({ action: 'updateProfile', avatarId: 'sheep', starterAvatarId: 'cat' })).profile.starterAvatarId, 'rabbit');
+  assert.equal(legacy.starterAvatarId, 'rabbit');
 });
 
 test('改名验证、内容审核与微信资料降级；成功更新显示在真实全服榜', async () => {
