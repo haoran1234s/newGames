@@ -43,6 +43,9 @@ function encode(data, rate, kbps, dest) {
   if (result.error || result.status !== 0) throw result.error ?? new Error(result.stderr);
 }
 
+const onlyArg = process.argv.find(arg => arg.startsWith('--only='));
+const selected = onlyArg ? new Set(onlyArg.slice('--only='.length).split(',')) : null;
+
 const page = await openPage('about:blank', { port: 9337 });
 try {
   await renderEffects();
@@ -78,17 +81,26 @@ async function renderEffects() {
   const skipNorm = process.argv.includes('--no-normalize');
   let count = 0;
   let normalized = 0;
+  const rendered = new Set();
   for (const name of effects) {
     for (const arg of soundVariants[name] ?? [0]) {
-      const dest = join(sfx, soundFile(name, arg) + '.mp3');
+      const file = soundFile(name, arg);
+      if (selected && !selected.has(file)) continue;
+      const dest = join(sfx, file + '.mp3');
       encode(await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`), 32000, '64k', dest);
       if (!skipNorm && normalizeAudioFile(dest, 'sfx', { rate: 32000, kbps: '64k', channels: 2 }).changed) {
         ++normalized;
       }
       ++count;
+      rendered.add(file);
     }
   }
   const fileCount = readdirSync(sfx).filter(file => file.endsWith('.mp3')).length;
-  if (fileCount !== count) throw new Error(`Expected ${count} effects, found ${fileCount}`);
-  console.log(`Rendered ${effects.length} sounds (${count} MP3s, normalized ${normalized}).`);
+  if (selected) {
+    const missing = [...selected].filter(file => !rendered.has(file));
+    if (missing.length) throw new Error(`Unknown effect files: ${missing.join(', ')}`);
+  } else if (fileCount !== count) {
+    throw new Error(`Expected ${count} effects, found ${fileCount}`);
+  }
+  console.log(`Rendered ${count} MP3s (normalized ${normalized}).`);
 }

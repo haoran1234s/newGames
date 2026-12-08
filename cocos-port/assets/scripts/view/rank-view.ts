@@ -446,6 +446,7 @@ export class RankView {
       if (hit(x, y, DAILY_PLAY_BTN)) {
         if (!game.dailyUnlocked) {
           kit.pressBtn('dailyPlay', DAILY_PLAY_BTN.x + DAILY_PLAY_BTN.w / 2, DAILY_PLAY_BTN.y + DAILY_PLAY_BTN.h / 2, true);
+          kit.sfx.play('gardenNo');
           kit.showToast(`打到第 ${DAILY_UNLOCK_LEVEL} 关就能参加每日挑战`);
           return true;
         }

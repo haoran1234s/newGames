@@ -553,7 +553,7 @@ test('满槽失败可用魔法棒救场，超时失败不可用魔法棒', () =>
 });
 
 test('过关经济与小卖部：奖励金币、3 条不重复报价、购买与余额校验', () => {
-  const { g } = makeGame(12);
+  const { g, events } = makeGame(12);
   g.startLevel(0);
   g.timeLeft = 40;
   const coinsBefore = g.coins;
@@ -572,7 +572,9 @@ test('过关经济与小卖部：奖励金币、3 条不重复报价、购买与
   assert.equal(g.buyOffer(0), false, '已购报价不能重复购买');
 
   g.coins = 0;
+  const eventCount = events.length;
   assert.equal(g.buyOffer(1), false, '金币不足时购买失败');
+  assert.ok(events.slice(eventCount).some(e => e.type === 'sfx' && e.name === 'gardenNo'));
 });
 
 test('100 关全量校验（富余 >= 2 组、锯齿波节奏）与第 9/20/100 关试跑', () => {
@@ -1393,6 +1395,7 @@ test('局前准备卡：勾选加成扣金币、加时与多放万能团子，�
   g.openPrep(idx);
   assert.equal(g.togglePrepBoost('time'), false, '金币不够');
   assert.ok(events.some(e => e.type === 'toast' && e.text.includes('金币不够')));
+  assert.ok(events.some(e => e.type === 'sfx' && e.name === 'gardenNo'));
   g.confirmPrep();
   assert.equal(g.level.time, ref.level.time);
 });

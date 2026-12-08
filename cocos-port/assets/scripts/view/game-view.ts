@@ -124,6 +124,7 @@ export class GameView extends Component {
   private loading: LoadingScreen | null = null;
   private listenersBound = false;
   private booting = false;
+  private hidden = false;
   /** 自动化截图/步进测试期间冻结实时 RAF，由 advanceTime 确定性推进 */
   private testFrozen = false;
 
@@ -164,16 +165,16 @@ export class GameView extends Component {
       });
       if (!this.isValid) return;
       const bundle = assetManager.getBundle('game-art');
-      if (bundle && isWeChat) {
-        bootUI?.progress?.(94, '正在准备音效…');
-        this.loading?.state.progress(0.92);
+      if (bundle) {
+        this.audio?.destroy();
         this.audio = new WeChatPlayback(this.node, bundle);
-        await this.audio.prepare();
-        this.loading?.state.progress(0.98);
-      } else if (bundle) {
-        // Web 端音效仍用 WebAudio 合成，只后台加载鼓励人声录音（不挡开局）
-        this.audio = new WeChatPlayback(this.node, bundle);
-        void this.audio.prepare([VOICE_DIR]);
+        if (this.hidden) this.audio.suspend();
+        if (isWeChat) {
+          bootUI?.progress?.(94, '正在准备音效…');
+          this.loading?.state.progress(0.92);
+          await this.audio.prepareForBoot().catch(error => console.warn('首屏音频准备失败:', error));
+          this.loading?.state.progress(0.98);
+        }
       }
       if (!this.isValid) return;
       const ctx = new Ctx2D(this.node, art, DESIGN_W, DESIGN_H, FONT_FAMILY);
@@ -198,6 +199,11 @@ export class GameView extends Component {
       const simFriends = new LocalFriendBoardHost(storage);
       friendHost = (cloud ? WeChatFriendBoard.create(this.node, simFriends) : null) ?? simFriends;
       renderer = new Renderer(ctx, game, storage, this.audio, isWeChat, ranking, friendHost);
+      if (!isWeChat) {
+        void this.audio?.prepare(renderer.sfx.hasSynth ? [VOICE_DIR] : undefined)
+          .catch(error => console.warn('后台音频准备失败:', error));
+      }
+      if (this.hidden) renderer.sfx.suspend();
       if (cloud) renderer.rank.loadGlobal = async () => {
         await this.cloudSave?.sync();
         return cloud.getGlobalRank();
@@ -324,6 +330,7 @@ export class GameView extends Component {
 
   /** 切到后台（来电、切应用、小游戏被挂起）时自动暂停并取消进行中的拖拽，回来先看到暂停卡片再继续 */
   private onHide(): void {
+    this.hidden = true;
     if (this.mapDrag) {
       this.mapDrag = null;
       this.renderer?.endMapDrag();
@@ -333,13 +340,15 @@ export class GameView extends Component {
     this.renderer?.garden.touchCancel();
     this.renderer?.closePropPopup();
     this.game?.pause();
-    this.renderer?.sfx.suspend();
-    this.audio?.stop();
+    if (this.renderer) this.renderer.sfx.suspend();
+    else this.audio?.suspend();
     void this.cloudSave?.sync();
   }
 
   private onShow(): void {
-    this.renderer?.sfx.resume();
+    this.hidden = false;
+    if (this.renderer) this.renderer.sfx.show();
+    else this.audio?.show();
     this.renderer?.invalidate();
     void this.cloudSave?.sync();
   }
@@ -678,6 +687,7 @@ export class GameView extends Component {
     const idx = renderer.hitLevelAt(x, y);
     if (idx < 0) return;
     if (idx >= game.unlock) {
+      renderer.sfx.play('gardenNo');
       renderer.onEvent({ type: 'toast', text: `通关第 ${idx} 关后解锁` });
       return;
     }
@@ -700,7 +710,7 @@ export class GameView extends Component {
     const { game, renderer } = this;
     if (!game || !renderer) return;
     renderer.invalidate();
-    renderer.sfx.resume();
+    void renderer.sfx.resume();
     if (game.scene === 'win') renderer.skipWinAnimation();
     const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {

@@ -15,8 +15,8 @@ Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 | `assets/scripts/view/garden-view.ts` | 团子小岛：主题园区、设施、公寓、7×4 合成工坊与订单、选关页小木屋徽章 |
 | `assets/scripts/view/ease.ts` | 缓动与随机小工具（renderer 与 garden-view 共用） |
 | `assets/scripts/view/game-view.ts` | 主循环（顿帧）+ 点击分发 + 切后台自动暂停 |
-| `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符）；小游戏上没有 WebAudio 时改播录音 |
-| `assets/scripts/view/audio-playback.ts` | 录音播放：微信上预加载 `game-art/audio/sfx` + `audio/voice`；Web 端音效走合成，只加载鼓励人声 |
+| `assets/scripts/view/audio.ts` | 音效表 + WebAudio 合成（与原型同一套音符）；微信小游戏播离线录音 |
+| `assets/scripts/view/audio-playback.ts` | 首屏限时准备常用音效，其余后台加载；Web 优先合成音效，不支持合成时回退录音 |
 | `assets/game-art/art/` | 由原型绘制函数导出的素材：`atlas/`（自动图集，构建后合成 1 张）+ `screen/`（背景、池框两张大图）；微信小游戏中为分包 |
 | `assets/game-art/audio/` | `sfx/`：`tools/render-audio.mjs` 渲染的全部合成音效；`voice/`：`tools/export-sfx.js` 生成的英文鼓励人声（Good ~ Unbelievable） |
 | `test/core.test.ts` | 玩法核心单元测试（88 项） |
@@ -148,6 +148,6 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 ## 后续：上架小游戏
 
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包
-- 微信小游戏在素材分包加载后预解码 `game-art/audio/sfx/` 的音效，失败时使用预加载的 Cocos AudioClip；Web 保留原有实时合成音效。
-- 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。音效直接离线渲染 `audio.ts` 的合成图。
+- 微信小游戏在素材分包加载后优先解码常用音效，最多额外等待 500ms；其余音效和人声在后台准备。单条无法解码时加载 Cocos AudioClip。恢复过程中跳过旧音效，不补播。
+- 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。可加 `--only=twinPair,praiseClutch` 只渲染指定录音。运行 `node tools/normalize-audio.mjs --check` 审计响度；关键音效峰值低于下限会返回非零退出码。
 - 待接入：激励视频（复活、滑落挽回）、`wx.vibrateShort` 震动、分享、抖音侧边栏复访

@@ -2622,6 +2622,7 @@ export class ClawGame {
     if (this.scene !== 'prep') return false;
     const on = !this.prepPicks[id];
     if (on && this.prepCost() + BOOSTS[id].price > this.coins) {
+      this.sfx('gardenNo');
       this.emit({ type: 'toast', text: '金币不够啦' });
       return false;
     }
@@ -4204,6 +4205,7 @@ export class ClawGame {
     const offer = this.shopOffers[i];
     if (!offer || offer.sold) return false;
     if (this.coins < offer.price) {
+      this.sfx('gardenNo');
       this.emit({ type: 'toast', text: '金币不够啦' });
       return false;
     }
