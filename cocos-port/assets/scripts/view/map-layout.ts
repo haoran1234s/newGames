@@ -29,23 +29,6 @@ export function calcMapHeight(unlock: number): number {
   return mapHeightForChapters(visibleChaptersForUnlock(unlock));
 }
 
-interface Bounds { left: number; right: number; top: number; bottom: number }
-
-export function placeMapMascot(x: number, y: number, r: number, width: number, obstacles: readonly Bounds[]) {
-  const towardCenter = x < width / 2 ? 1 : -1;
-  const side = towardCenter * (r + 48);
-  for (const [dx, dy] of [[0, 0], [side, 0], [-side, 0], [side, 40], [-side, 40]]) {
-    const cx = x + dx, cy = y - r - 28 + dy;
-    const left = cx - 34, right = cx + 34;
-    const top = cy - 60, bottom = cy + 25;
-    if (left < 4 || right > width - 4) continue;
-    if (!obstacles.some(o => left < o.right && right > o.left && top < o.bottom && bottom > o.top)) {
-      return { x: cx, y: cy };
-    }
-  }
-  return null;
-}
-
 export function createMapLayout(
   designHeight: number, mapHeight: number,
   screenTop = 0, screenBottom = designHeight,
