@@ -689,7 +689,8 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     renderer.update(0.5, 0.5);
     renderer.skipWinAnimation();
     renderer.render();
-    assert.ok(labels.some(l => l.startsWith('剩余钩数 ')), '限钩胜利面板应按剩余钩数展示星级门槛');
+    assert.ok(labels.includes('闯关成功'));
+    assert.ok(!labels.some(l => l.startsWith('剩余钩数 ')), '限钩结算不再展示星级门槛');
   }
 
   // 2) 寻宝关 (idx=13) + 荷叶 (idx=20, 29) + 双胞胎 (idx=25) + 漩涡 (idx=40, 49) + 变脸 (idx=51)
@@ -1167,6 +1168,8 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.equal(game.scene, 'win');
   assert.equal(game.winStars, 3);
   const settledCoins = game.coins;
+  game.winPiggy = 7;
+  game.lastCatch = [{ id: 'cat', tier: 1 }, { id: 'cat', tier: 1 }];
   const drawAfter = (dt: number) => {
     labels.length = 0;
     sprites.length = 0;
@@ -1179,11 +1182,13 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(labels.includes('通关邮戳'));
   assert.ok(!labels.includes('闯关成功'));
   assert.ok(!labels.includes('本关得分'));
+  assert.ok(labels.some(l => l.startsWith('目标')));
   assert.deepEqual(stars(), []);
 
   drawAfter(0.35);
   assert.ok(labels.includes('闯关成功'));
   assert.ok(!labels.includes('首次通关'));
+  assert.ok(!labels.some(l => /^(目标|分数 )|^秒$/.test(l)), '团子入场前应淡出关内 HUD');
   const beforeDolls = sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length;
   drawAfter(0.25);
   assert.equal(sprites.filter(s => /^dolls\/.+-happy$/.test(s)).length, beforeDolls + 3);
@@ -1193,14 +1198,17 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   drawAfter(0.4);
   assert.deepEqual(stars(), [0, 1, 2]);
   assert.ok(!labels.includes('本关得分'));
+  assert.ok(!labels.includes('+7'));
   drawAfter(0.25);
-  assert.ok(labels.includes('本关得分'));
+  assert.ok(!labels.includes('本关得分'));
   assert.ok(labels.includes('首次通关'));
+  assert.ok(labels.includes('+7') && labels.includes('+2'), '存钱罐与带回的团子只显示数量');
   assert.ok(!labels.includes(String(game.winScore)), '得分必须逐步增长');
 
   drawAfter(0.65);
   assert.ok(labels.includes(String(game.winScore)));
-  assert.ok(labels.includes(String(settledCoins)));
+  assert.ok(labels.includes(`+${game.winCoins}`));
+  assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
   assert.ok(labels.includes('下一关'));
   assert.equal(game.coins, settledCoins);
 });
@@ -1283,6 +1291,8 @@ test('结算页展示第 100 关纪念邮戳 winBossBonus 及好友超越槽位 
   renderer.skipWinAnimation();
   renderer.render();
   assert.ok(labels.some(l => l.includes('百关纪念邮戳')), '百关首通结算页必须展示百关纪念邮戳');
+  assert.ok(labels.includes(`+${game.winBossBonus?.coins}`));
+  assert.ok(labels.includes(`×${game.winBossBonus?.propCount}`));
   assert.equal(friendHost.activeSlot?.slot, 'win-surpass', '结算页必须挂载 win-surpass 好友超越槽位');
   assert.ok(labels.some(l => l.includes('超越 @') || l.includes('已超过 @')), '一期结算页应渲染好友超越便签条');
   assert.equal(report.mock.callCount(), 0);
