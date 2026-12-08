@@ -1988,14 +1988,21 @@ export class Renderer implements GardenKit, RankKit {
     ctx.bezierCurveTo(s * 0.55, -s * 0.9, s * 1.1, 0, 0, s * 0.75);
     ctx.closePath();
   }
-  private iconLock(cx: number, cy: number, s: number): void {
+  private iconLock(cx: number, cy: number): void {
     const { ctx } = this;
-    ctx.beginPath(); ctx.arc(cx, cy - s * 0.2, s * 0.4, Math.PI, 0);
-    ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.ink2; ctx.stroke();
-    ctx.roundRect(cx - s * 0.58, cy - s * 0.2, s * 1.16, s * 0.9, 4);
-    ctx.fillStyle = PAL.ink2; ctx.fill();
-    ctx.beginPath(); ctx.arc(cx, cy + s * 0.2, s * 0.13, 0, 7);
-    ctx.fillStyle = PAL.paper; ctx.fill();
+    ctx.save();
+    ctx.lineWidth = 1.4; ctx.strokeStyle = '#785E53'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 3.3, cy - 1.5); ctx.lineTo(cx - 3.3, cy - 4);
+    ctx.bezierCurveTo(cx - 3.3, cy - 8.5, cx + 3.3, cy - 8.5, cx + 3.3, cy - 4);
+    ctx.lineTo(cx + 3.3, cy - 1.5);
+    ctx.stroke();
+    ctx.roundRect(cx - 6, cy - 1.5, 12, 9, 2);
+    ctx.fillStyle = '#C6AA94'; ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 2); ctx.lineTo(cx, cy + 4);
+    ctx.stroke();
+    ctx.restore();
   }
   private iconTv(cx: number, cy: number, s: number, color: string): void {
     const { ctx } = this;
@@ -4687,7 +4694,7 @@ export class Renderer implements GardenKit, RankKit {
       ctx.fillStyle = '#F7F4E9'; ctx.fill();
       ctx.setLineDash([3, 4]); ctx.lineWidth = 1.1; ctx.strokeStyle = '#AC9887'; ctx.stroke();
       ctx.setLineDash([]);
-      this.iconLock(-w / 4, -1, 6.5);
+      this.iconLock(-w / 4, 0);
       this.label(number, 8, 0, { size: numberSize(13, w / 2), weight: 800, color: PAL.ink2 });
       return;
     }

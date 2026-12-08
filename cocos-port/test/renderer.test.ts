@@ -136,8 +136,12 @@ test('the map renders three ticket states, leaving side room for the boat and hi
   renderer.focusLevel(12);
   const fills: string[] = [];
   const strokes: string[] = [];
+  const rounded: number[][] = [];
+  const curves: number[][] = [];
   ctx.fill = () => { fills.push(ctx.fillStyle); };
   ctx.stroke = () => { strokes.push(ctx.strokeStyle); };
+  ctx.roundRect = (...args) => { rounded.push(args); };
+  ctx.bezierCurveTo = (...args) => { curves.push(args); };
   renderer.render();
   const passed = renderer.nodeOnScreen(11), current = renderer.nodeOnScreen(12), locked = renderer.nodeOnScreen(13);
   assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
@@ -155,6 +159,11 @@ test('the map renders three ticket states, leaving side room for the boat and hi
   assert.ok(!sprites.some(name => name.startsWith('pond/sticker-')), 'no scatter stickers in the map');
   assert.ok(strokes.includes('#FFE3E7') && dashes.some(d => d[0] === 3 && d[1] === 6), 'pink ribbon and stitched route');
   assert.ok(dashes.some(d => d[0] === 3 && d[1] === 4), 'locked ticket has a dashed outline');
+  const lockX = -locked.w / 4;
+  assert.ok(rounded.some(([x, y, w, h, r]) => x + w / 2 === lockX && y < 0 && y + h > 0 && w > h && r < h / 3),
+    'the lock has a distinct, wide rectangular body');
+  assert.ok(curves.some(([x1, y1, x2, y2, x, y]) => x1 < lockX && x === x2 && x2 > lockX && y1 === y2 && y1 < y && y < -2),
+    'an arched shackle rises visibly above the body');
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', () => {
