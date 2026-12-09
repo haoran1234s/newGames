@@ -9,13 +9,37 @@ import {
   type PropId,
 } from '../assets/scripts/core/game-core.ts';
 import {
-  LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId,
+  LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, randomProfileName, simulateGlobalBoard,
   type RankEntry,
 } from '../assets/scripts/core/ranking.ts';
 
 const FRAME = 1 / 60;
 const pump = (g: ClawGame, sec: number) =>
   Array.from({ length: Math.ceil(sec / FRAME) }).forEach(() => g.step(FRAME));
+
+test('随机昵称沿用模拟榜风格，换资料后各模拟榜刷新本人昵称、头像', async () => {
+  const name = randomProfileName(undefined, () => 0);
+  assert.equal(name, '星光火龙果');
+  assert.notEqual(randomProfileName(name, () => 0), name);
+  assert.ok(Array.from(randomProfileName(undefined, () => 0.9999)).length <= 12);
+  const storage = new MemoryStorage();
+  const friends = new LocalFriendBoardHost(storage);
+  const now = new Date(2026, 11, 2, 12).getTime();
+  const daily = new LocalSimRankingProvider(storage, () => '2026-12-02', () => now);
+  await friends.submitFriendProgress(11, 25);
+  await daily.submitDailyScore('2026-12-02', 2000, 18, 'time', true);
+  await daily.addWeeklyPoints(isoWeekId('2026-12-02'), 10, 'level');
+  daily.setSelfProfile(name, 'sheep');
+  friends.setSelfProfile(name, 'sheep');
+  assert.equal(friends.getSimEntries().find(e => e.isSelf)?.name, name);
+  assert.equal((await daily.getDailyBoard('2026-12-02')).find(e => e.isSelf)?.name, name);
+  assert.equal((await daily.getWeeklyLeague(isoWeekId('2026-12-02'))).entries.find(e => e.isSelf)?.name, name);
+  assert.equal(simulateGlobalBoard(20, name).rows.find(e => e.isSelf)?.name, name);
+  assert.equal(friends.getSimEntries().find(e => e.isSelf)?.avatarDoll, 'sheep');
+  assert.equal((await daily.getDailyBoard('2026-12-02')).find(e => e.isSelf)?.avatarDoll, 'sheep');
+  assert.equal((await daily.getWeeklyLeague(isoWeekId('2026-12-02'))).entries.find(e => e.isSelf)?.avatarDoll, 'sheep');
+  assert.equal(simulateGlobalBoard(20, name, 'sheep').rows.find(e => e.isSelf)?.avatarId, 'sheep');
+});
 
 /* ===================== 1. 日榜 noProp 覆盖防伪与同分排序 ===================== */
 

@@ -1,7 +1,41 @@
 import type { RemoteSave, SaveSnapshot, SaveTransport } from './cloud-save';
 import type { GlobalBoard } from './ranking';
+import type { DollId } from './game-core';
 
 const CLOUD_ENV_ID: string = 'cloud1-d4gxtkl4l255705fc';
+export const PROFILE_NAME_LIMIT = 12;
+export type ProfileNameSource = 'random' | 'custom' | 'wechat';
+export interface PlayerProfile {
+  nickname: string;
+  avatar: string | null;
+  avatarId: DollId;
+  starterAvatarId: DollId;
+  nameSource: ProfileNameSource;
+}
+export type ProfileUpdate =
+  | { nameSource: 'random' }
+  | { nameSource: 'custom' | 'wechat'; nickname: string; avatar?: string }
+  | { avatarId: DollId };
+
+export function normalizeProfileName(input: unknown): string | null {
+  if (typeof input !== 'string' || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(input)) return null;
+  const name = input.trim();
+  return name && Array.from(name).length <= PROFILE_NAME_LIMIT ? name : null;
+}
+
+export function parsePlayerProfile(input: unknown): PlayerProfile {
+  const profile = input as Partial<PlayerProfile> | null;
+  const nickname = normalizeProfileName(profile?.nickname);
+  if (!nickname || !profile || !['random', 'custom', 'wechat'].includes(profile.nameSource ?? '')) {
+    throw new Error('INVALID_PROFILE');
+  }
+  const avatar = typeof profile.avatar === 'string' && profile.avatar.length <= 512
+    && /^https:\/\/(?:thirdwx\.qlogo\.cn|wx\.qlogo\.cn)\/[^\s]+$/i.test(profile.avatar)
+    ? profile.avatar : null;
+  const avatarId = typeof profile.avatarId === 'string' ? profile.avatarId : 'cat';
+  const starterAvatarId = typeof profile.starterAvatarId === 'string' ? profile.starterAvatarId : avatarId;
+  return { nickname, avatar, avatarId, starterAvatarId, nameSource: profile.nameSource! };
+}
 
 interface WeChatCloud {
   init(options: { env: string }): void;
@@ -51,5 +85,16 @@ export class WeChatCloudService implements SaveTransport {
     const board = await this.call<GlobalBoard>({ action: 'getGlobalRank' });
     if (!Array.isArray(board.rows)) throw new Error('全服榜响应无效');
     return board;
+  }
+
+  async login(): Promise<PlayerProfile> {
+    const { profile } = await this.call<{ profile: unknown }>({ action: 'login' });
+    return parsePlayerProfile(profile);
+  }
+
+  async updateProfile(update: ProfileUpdate): Promise<PlayerProfile> {
+    const { error, profile } = await this.call<{ error?: string; profile?: unknown }>({ ...update, action: 'updateProfile' });
+    if (error) throw new Error(error);
+    return parsePlayerProfile(profile);
   }
 }

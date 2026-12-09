@@ -11,8 +11,8 @@ import type { DollId, KVStorage, PropId } from './game-core';
 
 export type RankBoardType = 'friends' | 'daily' | 'weekly' | 'global';
 export interface GlobalBoard {
-  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean }>;
-  self: { score: number; rank: number } | null;
+  rows: Array<{ name: string; score: number; rank: number; isSelf: boolean; avatarId?: DollId }>;
+  self: { score: number; rank: number; name?: string } | null;
 }
 export type WeeklyTier = 0 | 1 | 2 | 3 | 4;
 
@@ -125,11 +125,22 @@ const FRIEND_NEIGHBORS: ReadonlyArray<{ uid: string; name: string; avatarDoll: D
   { uid: 'friend-6', name: '星光火龙果', avatarDoll: 'unicorn' },
 ];
 
-export function simulateGlobalBoard(bestScore: number): GlobalBoard {
+const PROFILE_NAME_PARTS = [
+  ['星光', '酥酥', '奶盖', '焦糖', '软绵绵', '柴犬', '暖呼呼的', '迷路的', '追月亮的', '今晚追月亮的'],
+  ['火龙果', '草莓', '波波', '羊', '丸子', '海盐芝士', '小熊', '云朵', '蘑菇', '汽水'],
+];
+
+export function randomProfileName(previous?: string, random = Math.random): string {
+  const [prefixes, subjects] = PROFILE_NAME_PARTS;
+  const names = prefixes.flatMap(prefix => subjects.map(subject => prefix + subject)).filter(name => name !== previous);
+  return names[Math.floor(random() * names.length)];
+}
+
+export function simulateGlobalBoard(bestScore: number, selfName = '我', avatarId: DollId = 'cat'): GlobalBoard {
   const rows = FRIEND_NEIGHBORS.map((neighbor, i) => ({
-    name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false,
+    name: neighbor.name, score: 5200 - i * 640, rank: 0, isSelf: false, avatarId: neighbor.avatarDoll,
   }));
-  rows.push({ name: '我', score: bestScore, rank: 0, isSelf: true });
+  rows.push({ name: selfName, score: bestScore, rank: 0, isSelf: true, avatarId });
   rows.sort((a, b) => b.score - a.score);
   rows.forEach((entry, i) => { entry.rank = i > 0 && rows[i - 1].score === entry.score ? rows[i - 1].rank : i + 1; });
   const { score, rank } = rows.find(row => row.isSelf)!;
@@ -232,6 +243,8 @@ export class LocalFriendBoardHost implements FriendBoardHost {
     this.selfName = selfName;
     this.selfDoll = selfDoll;
   }
+
+  setSelfProfile(name: string, doll: DollId): void { this.selfName = name; this.selfDoll = doll; }
 
   private loadProgress(): StoredFriendProgress {
     try {
@@ -425,6 +438,8 @@ export class LocalSimRankingProvider implements RankingProvider {
     this.selfName = selfName;
     this.selfDoll = selfDoll;
   }
+
+  setSelfProfile(name: string, doll: DollId): void { this.selfName = name; this.selfDoll = doll; }
 
   private loadStore(): RankStoreV1 {
     const empty: RankStoreV1 = { tier: 0, crowns: 0, daily: {}, weekly: {} };

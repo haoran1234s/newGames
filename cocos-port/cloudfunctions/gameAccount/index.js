@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
+const { createHash, randomInt } = require('node:crypto');
 const cloud = require('wx-server-sdk');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
@@ -10,6 +10,103 @@ const accounts = db.collection('game_accounts');
 
 const MAX_SCORE = 1_000_000_000;
 const TOP_LIMIT = 20;
+const NAME_LIMIT = 12;
+const PROFILE_NAME_PARTS = [
+  ['星光', '酥酥', '奶盖', '焦糖', '软绵绵', '柴犬', '暖呼呼的', '迷路的', '追月亮的', '今晚追月亮的'],
+  ['火龙果', '草莓', '波波', '羊', '丸子', '海盐芝士', '小熊', '云朵', '蘑菇', '汽水'],
+];
+const DOLL_IDS = [
+  'cat', 'rabbit', 'bear', 'strawberry', 'shiba', 'unicorn', 'sheep', 'mouse', 'blueberry', 'cheese', 'pig', 'potato',
+  'avocado', 'octopus', 'corn', 'chocolate', 'tomato', 'watermelon', 'onion', 'carrot', 'cucumber', 'eggplant', 'donut',
+  'cookie', 'pineapple', 'pomegranate', 'tangyuan', 'matcha', 'persimmon', 'mushroom', 'durian', 'melon', 'lotus',
+  'pumpkin', 'broccoli', 'kiwi', 'octopus2', 'chestnut', 'coconut',
+];
+const users = () => db.collection('users');
+
+function randomName(previous) {
+  const [prefixes, subjects] = PROFILE_NAME_PARTS;
+  const names = prefixes.flatMap(prefix => subjects.map(subject => prefix + subject)).filter(name => name !== previous);
+  return names[randomInt(names.length)];
+}
+
+function publicProfile({ _id, nickname, avatar, avatarId, starterAvatarId, nameSource }) {
+  avatarId ??= DOLL_IDS[parseInt(_id.slice(0, 8), 16) % DOLL_IDS.length];
+  return { nickname, avatar, avatarId, starterAvatarId: starterAvatarId ?? avatarId, nameSource };
+}
+
+async function findProfile(id) {
+  const { data } = await users().where({ _id: id }).limit(1).get();
+  return data[0];
+}
+
+async function login(id) {
+  const existing = await findProfile(id);
+  if (existing) return publicProfile(existing);
+  const now = db.serverDate();
+  const nickname = randomName();
+  const starterAvatarId = DOLL_IDS[randomInt(DOLL_IDS.length)];
+  const data = { _id: id, nickname, avatar: null, avatarId: starterAvatarId, starterAvatarId,
+    nameSource: 'random', createdAt: now, updatedAt: now };
+  try {
+    await users().add({ data });
+    return publicProfile(data);
+  } catch (error) {
+    const concurrent = await findProfile(id);
+    if (concurrent) return publicProfile(concurrent);
+    throw error;
+  }
+}
+
+async function updateProfile(id, openid, event) {
+  if ('avatarId' in event) {
+    const { avatarId } = event;
+    if (!DOLL_IDS.includes(avatarId)) return { error: 'INVALID_AVATAR' };
+    const account = await find(id, { snapshot: true });
+    let best;
+    try { best = JSON.parse(account?.snapshot?.values?.tt_garden ?? 'null')?.best; } catch { /* 旧存档没有可用图鉴 */ }
+    const current = await login(id);
+    if (avatarId !== current.starterAvatarId && avatarId !== current.avatarId && best && typeof best === 'object' && !Array.isArray(best)
+        && (!Number.isInteger(best[avatarId]) || best[avatarId] < 3)) return { error: 'AVATAR_LOCKED' };
+    await users().where({ _id: id }).update({ data: {
+      avatarId, starterAvatarId: current.starterAvatarId, avatar: null, updatedAt: db.serverDate(),
+    } });
+    return { profile: publicProfile(await findProfile(id)) };
+  }
+  const { nameSource } = event;
+  if (nameSource !== 'random' && nameSource !== 'custom' && nameSource !== 'wechat') {
+    return { error: 'INVALID_NAME' };
+  }
+  let nickname;
+  let avatar = null;
+  if (nameSource !== 'random') {
+    const input = event.nickname;
+    if (typeof input !== 'string' || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(input)) return { error: 'INVALID_NAME' };
+    nickname = input.trim();
+    if (!nickname || Array.from(nickname).length > NAME_LIMIT) return { error: 'INVALID_NAME' };
+    if (nameSource === 'wechat') {
+      if (nickname === '微信用户') return { error: 'WECHAT_PLACEHOLDER' };
+      if (typeof event.avatar === 'string' && event.avatar.length <= 512
+        && /^https:\/\/(?:thirdwx\.qlogo\.cn|wx\.qlogo\.cn)\/[^\s]+$/i.test(event.avatar)) avatar = event.avatar;
+    }
+    try {
+      const check = await cloud.openapi.wxa.game.contentSpam.msgSecCheck({
+        openid, version: 2, scene: 1, content: nickname,
+      });
+      if (!check || (check.errCode ?? check.errcode ?? 0) !== 0 || !check.result?.suggest) {
+        return { error: 'MODERATION_UNAVAILABLE' };
+      }
+      if (check.result.suggest !== 'pass') return { error: 'NAME_REJECTED' };
+    } catch {
+      return { error: 'MODERATION_UNAVAILABLE' };
+    }
+  }
+  const current = await login(id);
+  if (nameSource === 'random') nickname = randomName(current.nickname);
+  await users().where({ _id: id }).update({ data: {
+    nickname, nameSource, ...(nameSource === 'wechat' ? { avatar } : {}), updatedAt: db.serverDate(),
+  } });
+  return { profile: publicProfile(await findProfile(id)) };
+}
 
 async function find(id, fields) {
   let query = accounts.where({ _id: id }).limit(1);
@@ -57,16 +154,25 @@ async function getGlobalRank(id) {
     accounts.where({ score: commands.gt(0) }).orderBy('score', 'desc').limit(TOP_LIMIT).field({ _id: true, score: true }).get(),
     find(id, { _id: true, score: true }),
   ]);
+  const ids = [...new Set([...data.map(row => row._id), id])];
+  const profiles = new Map();
+  try {
+    const { data: names } = await users().where({ _id: commands.in(ids) }).limit(ids.length)
+      .field({ _id: true, nickname: true, avatarId: true }).get();
+    for (const profile of names) if (profile.nickname) profiles.set(profile._id, publicProfile(profile));
+  } catch { /* 旧版云环境未建立用户集合时仍可读榜单 */ }
   let rank = 1;
   const rows = data.map((entry, i) => {
     if (i > 0 && entry.score !== data[i - 1].score) rank = i + 1;
     const isSelf = entry._id === id;
-    return { name: isSelf ? '我' : `玩家 ${entry._id.slice(0, 6).toUpperCase()}`, score: entry.score, rank, isSelf };
+    const profile = profiles.get(entry._id);
+    return { name: profile?.nickname ?? (isSelf ? '我' : `玩家 ${entry._id.slice(0, 6).toUpperCase()}`),
+      score: entry.score, rank, isSelf, ...(profile ? { avatarId: profile.avatarId } : {}) };
   });
   if (!account?.score) return { rows, self: null };
   const selfRow = rows.find(row => row.isSelf && row.score === account.score);
   const selfRank = selfRow?.rank ?? ((await accounts.where({ score: commands.gt(account.score) }).count()).total + 1);
-  return { rows, self: { score: account.score, rank: selfRank } };
+  return { rows, self: { score: account.score, rank: selfRank, ...(profiles.has(id) ? { name: profiles.get(id).nickname } : {}) } };
 }
 
 exports.main = async (event) => {
@@ -74,6 +180,10 @@ exports.main = async (event) => {
   if (!OPENID) throw new Error('Missing WeChat identity');
   const id = createHash('sha256').update(OPENID).digest('hex').slice(0, 32);
   switch (event.action) {
+    case 'login':
+      return { profile: await login(id) };
+    case 'updateProfile':
+      return updateProfile(id, OPENID, event);
     case 'readSave': {
       const account = await find(id);
       return account ? { revision: account.revision, snapshot: account.snapshot } : { revision: 0, snapshot: null };

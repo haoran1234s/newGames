@@ -7,7 +7,8 @@
  *  - 结算页超越条：drawWinSurpass(y) 通过 FriendBoardHost.showBoard('win-surpass', rect) 绘制「已超过 @XX！」或「再过 N 关超越 @XX」
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { CONFIG, DAILY_UNLOCK_LEVEL, MODS, PROPS } from '../core/game-core';
+import type { SpriteFrame } from 'cc';
+import { CONFIG, DAILY_UNLOCK_LEVEL, DOLL_IDS, MODS, PROPS } from '../core/game-core';
 import type { ClawGame, DollId, LevelGoal, ModId } from '../core/game-core';
 import { WEEKLY_TIER_NAMES, isoWeekId, simulateGlobalBoard } from '../core/ranking';
 import type {
@@ -138,6 +139,9 @@ export class RankView {
   private globalBoard: GlobalBoard | null = null;
   private simGlobal: GlobalBoard;
   private globalLoading = false;
+  private selfName = '我';
+  private selfDoll: DollId = 'cat';
+  private selfAvatarFrame: SpriteFrame | null = null;
 
   constructor(
     ctx: Ctx2D,
@@ -198,6 +202,16 @@ export class RankView {
     this.scroll = 0;
   }
 
+  setSelfProfile(name: string, doll: DollId): void {
+    if (name === this.selfName && doll === this.selfDoll) return;
+    this.selfName = name;
+    this.selfDoll = doll;
+    this.simGlobal = simulateGlobalBoard(this.simGlobal.self?.score ?? 0, name, doll);
+    void this.refresh();
+  }
+
+  setSelfAvatarFrame(frame: SpriteFrame | null): void { this.selfAvatarFrame = frame; }
+
   update(raw: number): void {
     this.t += raw;
     this.openT += raw;
@@ -247,7 +261,7 @@ export class RankView {
 
   private async refreshGlobal(): Promise<void> {
     const score = Math.max(this.game.bestClearScore, this.game.dailyRec.best || 0);
-    if (score !== this.simGlobal.self?.score) this.simGlobal = simulateGlobalBoard(score);
+    if (score !== this.simGlobal.self?.score) this.simGlobal = simulateGlobalBoard(score, this.selfName, this.selfDoll);
     this.kit.invalidate();
     if (!this.loadGlobal || this.globalLoading) return;
     this.globalLoading = true;
@@ -659,13 +673,19 @@ export class RankView {
 
     ctx.pushClip(FRIEND_TAB_RECT.x, FRIEND_TAB_RECT.y, FRIEND_TAB_RECT.w, FRIEND_TAB_RECT.h);
     this.drawListRows(entries, FRIEND_TAB_RECT, FRIEND_ROWS, (entry, rx, ry, rw) => {
-      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 82, ry + FRIEND_ROWS.height / 2, {
-        size: 13.5,
+      const label = entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name;
+      const progress = `第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`;
+      const singleLineW = rw - 108 - textW(progress, 12);
+      const stacked = textW(label, 13.5) > singleLineW;
+      const name = fitText(label, stacked ? rw - 96 : singleLineW, 13.5);
+      const cy = ry + FRIEND_ROWS.height / 2;
+      kit.label(name.text, rx + 82, cy - (stacked ? 9 : 0), {
+        size: name.size,
         weight: 800,
         align: 'left',
         color: PAL.ink,
       });
-      kit.label(`第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`, rx + rw - 14, ry + FRIEND_ROWS.height / 2, {
+      kit.label(progress, rx + rw - 14, cy + (stacked ? 10 : 0), {
         size: 12,
         weight: 800,
         align: 'right',
@@ -683,8 +703,11 @@ export class RankView {
     const board = this.globalBoard ?? this.simGlobal;
     const self = board.self;
     kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
-    kit.label(self ? `我的排名：第 ${self.rank} 名 · 最高得分 ${self.score}` : '按最高通关得分排名', 40, 172, {
-      size: 12, weight: 800, align: 'left', color: PAL.ink,
+    const summary = fitText(self
+      ? `${self.name ? `${self.name} · ` : '我的排名：'}第 ${self.rank} 名 · 最高得分 ${self.score}`
+      : '按最高通关得分排名', 295, 12);
+    kit.label(summary.text, 40, 172, {
+      size: summary.size, weight: 800, align: 'left', color: PAL.ink,
     });
     const rect = GLOBAL_LIST_RECT;
     const step = 47;
@@ -699,14 +722,28 @@ export class RankView {
     }
     for (let i = start; i < end; i++) {
       const row = board.rows[i];
+      const id = row.isSelf ? this.selfDoll : row.avatarId;
+      ctx.save();
+      ctx.translate(rect.x + 63, rect.y + i * step - this.scroll + 21);
+      this.drawRowAvatar(id && DOLL_IDS.includes(id) ? id : 'cat', row.isSelf, 12, i * 0.4);
+      ctx.restore();
+    }
+    for (let i = start; i < end; i++) {
+      const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
       kit.label(`#${row.rank}`, rect.x + 28, y + 21, { size: 13, weight: 800 });
-      kit.label(row.name, rect.x + 66, y + 21, { size: 13, weight: 800, align: 'left' });
+      const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13);
+      kit.label(name.text, rect.x + 83, y + 21, { size: name.size, weight: 800, align: 'left' });
       kit.label(String(row.score), rect.x + rect.w - 15, y + 21, { size: 13, weight: 800, align: 'right' });
     }
     this.drawListFade(rect);
     ctx.popClip();
     kit.label(this.globalBoard ? '全服前 20 · 同分并列' : '模拟排名 · 不计入全服榜', W / 2, 626, { size: 10.5, color: PAL.ink2 });
+  }
+
+  private drawRowAvatar(id: DollId, isSelf: boolean, radius: number, blinkOffset: number): void {
+    if (isSelf && this.selfAvatarFrame) this.ctx.spriteFrame(this.selfAvatarFrame, radius * 2, radius * 2, 0.5, 0.5);
+    else this.kit.drawDoll({ typeId: id, r: radius, blink: this.t + blinkOffset }, isSelf ? 'happy' : 'normal', 'dolls');
   }
 
   private drawListRows(
@@ -745,7 +782,7 @@ export class RankView {
     forEachVisible((entry, i, _y, cy) => {
       ctx.save();
       ctx.translate(x + avatarX, cy);
-      kit.drawDoll({ typeId: entry.avatarDoll, r: avatarRadius, blink: this.t + i * blinkStep }, entry.isSelf ? 'happy' : 'normal', 'dolls');
+      this.drawRowAvatar(entry.avatarDoll, entry.isSelf, avatarRadius, i * blinkStep);
       ctx.restore();
     });
     forEachVisible((entry, i, y, cy) => {
@@ -842,8 +879,9 @@ export class RankView {
 
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(entries, listRect, DAILY_ROWS, (entry, rx, ry, rw) => {
-      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 66, ry + (entry.noProp ? 14 : 21), {
-        size: 12.5,
+      const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 159, 12.5);
+      kit.label(name.text, rx + 66, ry + (entry.noProp ? 14 : 21), {
+        size: name.size,
         weight: 800,
         align: 'left',
         color: PAL.ink,
@@ -981,8 +1019,9 @@ export class RankView {
     const listRect = this.listRect()!;
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(state.entries, listRect, WEEKLY_ROWS, (entry, rx, ry, rw) => {
-      kit.label(entry.isSelf ? `${entry.name}（我）` : entry.name, rx + 65, ry + WEEKLY_ROWS.height / 2, {
-        size: 12,
+      const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 147, 12);
+      kit.label(name.text, rx + 65, ry + WEEKLY_ROWS.height / 2, {
+        size: name.size,
         weight: 800,
         align: 'left',
         color: PAL.ink,

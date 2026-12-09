@@ -70,7 +70,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, BTN, CHAPTER_PALETTE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -133,6 +133,64 @@ function makeRenderer(
 class WeChatStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
+
+test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模拟好友榜', async t => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_garden', JSON.stringify({ best: { shiba: 2, strawberry: 3 } }));
+  const { game, renderer, ranking, friendHost, labels } = makeRenderer(storage);
+  const view = new GameView() as unknown as {
+    game: ClawGame; renderer: InstanceType<typeof Renderer>;
+    ranking: RankingProvider; simFriends: FriendBoardHost; friendHost: FriendBoardHost;
+    onTouch(e: { getUILocation(): { x: number; y: number } }): void;
+    renderGameToText(): string;
+  };
+  Object.assign(view, { game, renderer, ranking, simFriends: friendHost, friendHost });
+  const tap = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
+    view.onTouch({ getUILocation: () => ({ x: x + w / 2, y: CONFIG.H - y - h / 2 }) });
+  renderer.profile = { nickname: '软糯的抹茶团子', avatar: null, avatarId: 'cat', starterAvatarId: 'cat', nameSource: 'random' };
+  tap(PROFILE_BTN.home);
+  renderer.render();
+  assert.ok(labels.includes('我的信息') && labels.includes('软糯的抹茶团子'));
+  assert.ok(!JSON.parse(view.renderGameToText()).buttons.start);
+  const name = '今晚追月亮的海盐芝士团子';
+  const originalPrompt = globalThis.prompt;
+  try {
+    globalThis.prompt = () => name;
+    tap(PROFILE_BTN.edit);
+  } finally { globalThis.prompt = originalPrompt; }
+  assert.equal(renderer.profile.nickname, name);
+  tap(PROFILE_BTN.avatar);
+  renderer.render();
+  assert.ok(labels.includes('更换头像') && labels.includes('未解锁') && labels.includes('使用中'));
+  const { buttons } = JSON.parse(view.renderGameToText());
+  assert.ok(buttons.avatar_strawberry);
+  assert.ok(!buttons.avatar_shiba);
+  tap(profileAvatarCell(DOLL_IDS.indexOf('shiba')));
+  assert.equal(renderer.profile.avatarId, 'cat');
+  tap(buttons.avatar_strawberry);
+  assert.equal(renderer.profile.avatarId, 'strawberry');
+  assert.equal(renderer.profileAvatarPicker, false);
+  assert.equal(game.gardenBest('cat'), 0);
+  tap(PROFILE_BTN.avatar);
+  const starterButton = JSON.parse(view.renderGameToText()).buttons.avatar_cat;
+  assert.ok(starterButton, '初始头像未达到 3 级也应可以换回');
+  tap(starterButton);
+  assert.equal(renderer.profile.avatarId, 'cat');
+  tap(PROFILE_BTN.avatar);
+  tap(buttons.avatar_strawberry);
+  const drawDoll = t.mock.method(renderer, 'drawDoll');
+  renderer.render();
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[0]?.r === 23));
+  tap(PROFILE_BTN.close);
+  assert.equal(renderer.profileOpen, false);
+  await friendHost.submitFriendProgress(100, 300);
+  game.goRank('friends');
+  await renderer.rank.refresh();
+  labels.length = 0;
+  renderer.rank.render();
+  assert.ok(labels.includes(`${name}（我）`));
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
+});
 
 test('the map renders three ticket states, leaving side room for the boat and hitting the ticket edges', () => {
   const storage = new MemoryStorage();
