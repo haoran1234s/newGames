@@ -400,7 +400,7 @@ type MapLayout = typeof DEFAULT_MAP_LAYOUT;
 function mapControlsFor({ topOffset, bottomOffset }: MapLayout) {
   const shift = <T extends Rect>(r: T, y: number): T => ({ ...r, y: r.y + y });
   return {
-    back: shift({ x: 19, y: 28, w: 30, h: 30 }, topOffset),
+    back: shift({ x: 19, y: 28, w: 30, h: 30 }, Math.max(0, topOffset - 7)),
     mute: shift({ x: 324, y: 28, w: 30, h: 30 }, topOffset),
     rank: shift(RANK_BTN, topOffset),
     current: shift(MAP_CUR_BTN, bottomOffset),
@@ -2795,7 +2795,7 @@ export class Renderer implements GardenKit, RankKit {
     const lv = Math.max(...rules.map(r => r.lv));
     const boss = rules.some(r => r.boss);
     const text = `${name} · ${hint}`;
-    const x = 22, y = 212, h = 28, w = 331;
+    const x = 31, y = 212, h = 25, w = clamp(textW(text, 10.5) + 46, 118, 313);
     // Boss 变化快到了：标签变黄跳动
     const live = boss && (
       (!!game.rule('belt') && game.beltFlipT < 1.2)
@@ -2806,7 +2806,7 @@ export class Renderer implements GardenKit, RankKit {
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
     rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
-    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : PAL.paper, '#B88B69');
+    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : RULE_COLOR[rules[0].id], '#9C7558');
     ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5, 0, 7); this.fillStroke(RULE_COLOR[rules[0].id], 1);
     // 强度小点：实心 = 当前强度；有 Boss 变化时第 3 个点换成珊瑚色
     [0, 1, 2].forEach(k => {
@@ -3499,7 +3499,7 @@ export class Renderer implements GardenKit, RankKit {
     this.levelSurface(x, y, w, h, 24, '#FFF6E9', 6);
     ctx.roundRect(x + 6, y + 6, w - 12, h - 12, 19);
     ctx.lineWidth = 1; ctx.strokeStyle = '#E9C9A4'; ctx.stroke();
-    this.washiTape(cx, y + 1, 94, 21, -0.087, PAL.blush);
+    this.washiTape(cx, y + 1, 94, 21, -0.087, PAL.lavender);
     rounded(ctx, 305, 337, 29, 29, 14.5, PAL.honey, '#B88B69');
     ctx.beginPath();
     ctx.moveTo(315.5, 347.5); ctx.lineTo(323.5, 355.5);
@@ -3510,9 +3510,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.lineWidth = 1.25; ctx.strokeStyle = '#BC9D7A'; ctx.stroke();
     this.iconProp(id, cx, 409, 12, PAL.ink);
     this.card(cancel.x, cancel.y, cancel.w, cancel.h, 14);
-    this.card(confirm.x, confirm.y, confirm.w, confirm.h, 15, '#FFB5BE', 3);
-    ctx.roundRect(confirm.x + 3, confirm.y + 3, confirm.w - 6, confirm.h - 6, 12);
-    ctx.lineWidth = 0.8; ctx.strokeStyle = '#FFD6CE'; ctx.stroke();
+    this.levelSurface(confirm.x, confirm.y, confirm.w, confirm.h, 15, '#FF8F9F', 3);
+    rounded(ctx, confirm.x + 3, confirm.y + 3, confirm.w - 6, 11, 7, '#FFBEC7');
   };
 
   private drawPropPopup(popup: Readonly<PropPopup>): void {
@@ -3530,19 +3529,23 @@ export class Renderer implements GardenKit, RankKit {
     ctx.globalAlpha = clamp01(toast.life * 2);
     const playNotice = game.scene === 'play' && !game.paused &&
       (toast.text === '最后一钩！' || toast.text === '槽快满了，试试魔法棒');
+    const shopAd = SHOP_AD(game.shopFrom === 'hub');
+    const shopReceipt = game.scene === 'shop' && game.shopAdUsed && toast.text.startsWith('演示：看完广告获得');
     const y = playNotice ? 127
       : game.scene === 'play' ? (game.paused ? 548 : 486)
       : game.scene === 'win' ? 580
       : game.scene === 'fail' ? 636
-      : game.scene === 'shop' ? SHOP_AD(game.shopFrom === 'hub').y - 25
-      : game.scene === 'garden' ? (toast.text.startsWith('乐园篮子满啦') ? 567 : 360)
+      : game.scene === 'shop' ? (shopReceipt ? shopAd.y + shopAd.h / 2 : shopAd.y + shopAd.h + 14)
+      : game.scene === 'garden' ? 594
       : game.scene === 'sign' ? 591
       : game.scene === 'piggy' ? 572
       : game.scene === 'stickers' ? 615
       : game.scene === 'menu' && this.profileOpen ? (this.profileAvatarPicker ? 615 : 548)
       : 218;
-    uiShell(ctx, 'result-toast', { x: 35, y: y - 19, w: 305, h: 38 }, 15, '#FFF3D8');
-    const size = Math.min(13, 275 / Math.max(1, textW(toast.text, 1)));
+    const h = shopReceipt ? shopAd.h : game.scene === 'shop' ? 23 : 34;
+    const w = shopReceipt ? shopAd.w : 305;
+    uiShell(ctx, 'result-toast', { x: (CONFIG.W - w) / 2, y: y - h / 2, w, h }, 15, '#FFF3D8');
+    const size = Math.min(13, (w - 30) / Math.max(1, textW(toast.text, 1)));
     this.label(toast.text, CONFIG.W / 2, y, { size, weight: 800 });
     ctx.restore();
   }
@@ -3770,14 +3773,15 @@ export class Renderer implements GardenKit, RankKit {
     ctx.scale(inK, inK);
     const size = clear ? 19 : 16;
     const w = Math.max(clear ? 163 : 116, textW(p.text, size) + 26);
-    const h = clear ? 43 : 44;
-    rounded(ctx, -w / 2, 4 - h / 2, w, h, 14, clear ? PAL.butter : p.bg, PAL.line, 1.4);
-    rounded(ctx, -w / 2, -h / 2, w, h, 14, clear ? PAL.butter : p.bg, PAL.line, 1.4);
-    ctx.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 16);
+    const h = clear ? 43 : 36;
+    const fill = clear ? PAL.butter : p.bg === PAL.butter ? '#FFF8E7' : p.bg === PAL.coral ? '#FFD0D7' : p.bg;
+    rounded(ctx, -w / 2, 4 - h / 2, w, h, 12, fill, PAL.line, 1.4);
+    rounded(ctx, -w / 2, -h / 2, w, h, 12, fill, PAL.line, 1.4);
+    ctx.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 10);
     ctx.strokeStyle = PAL.paper; ctx.lineWidth = 1; ctx.stroke();
     if (!clear) {
       for (const x of [-25, 0, 25]) {
-        this.starPath(x, 23, 3.7, .48);
+        this.starPath(x, 19, 3.7, .48);
         this.fillStroke(PAL.gold, 1);
       }
     }
@@ -3804,7 +3808,7 @@ export class Renderer implements GardenKit, RankKit {
       // 阶段 1：中心 12 角漫画爆裂星芒（前 48% 时长）
       if (k < 0.48) {
         const sk = clamp01(k / 0.48);
-        const outerR = ex.r * (0.9 + 2.7 * easeOutBack(Math.min(1, sk * 1.15)));
+        const outerR = ex.r * (0.65 + 0.85 * easeOutBack(Math.min(1, sk * 1.15)));
         const innerR = outerR * 0.44;
         ctx.save();
         ctx.translate(ex.x, ex.y);
@@ -3819,7 +3823,7 @@ export class Renderer implements GardenKit, RankKit {
           else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
         }
         ctx.closePath();
-        this.fillStroke('#FF4D5E', 2);
+        this.fillStroke('#FFC86C', 1.5);
         // 内层亮金 12 角芒
         ctx.beginPath();
         for (let i = 0; i < 24; i++) {
@@ -3843,12 +3847,12 @@ export class Renderer implements GardenKit, RankKit {
         const pk = clamp01((k - 0.08) / 0.92);
         const ease = easeOutQuart(pk);
         const alpha = pk < 0.35 ? 0.92 : clamp01(0.92 * (1 - (pk - 0.35) / 0.65));
-        const puffColor = pk < 0.28 ? '#FF4D5E' : pk < 0.62 ? '#FF8F4C' : '#FFD4D9';
+        const puffColor = pk < 0.62 ? '#FFD38D' : '#FFF0CB';
         const puffs = REDUCED ? 4 : 6;
         for (let i = 0; i < puffs; i++) {
           const ang = ex.seed + (i * Math.PI * 2) / puffs;
-          const dist = ex.r * (0.45 + 2.55 * ease);
-          const pr = ex.r * (0.45 + 0.55 * Math.sin(pk * Math.PI));
+          const dist = ex.r * (0.45 + 0.95 * ease);
+          const pr = ex.r * (0.19 + 0.22 * Math.sin(pk * Math.PI));
           const px = ex.x + Math.cos(ang) * dist;
           const py = ex.y + Math.sin(ang) * dist - pk * 14;
           ctx.save();
@@ -4120,14 +4124,14 @@ export class Renderer implements GardenKit, RankKit {
     const goldId = mod === 'golden' ? game.goldenId : null;
     const nameW = textW(name, 12);
     const iconW = goldId ? 20 : 0;
-    const x = 34, y = game.rules.length ? 240 : 212, h = 25;
-    const w = 306;
+    const x = 31, y = game.rules.length ? 240 : 212, h = 25;
+    const w = clamp(47 + nameW + iconW + textW(hint, 10.5), 122, 313);
     const live = game.tideUp;
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
     rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
-    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : PAL.paper, '#B88B69');
+    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : MOD_COLOR[mod], '#9C7558');
     ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5.5, 0, 7); this.fillStroke(MOD_COLOR[mod], 1.4);
     if (goldId) {
       ctx.save();
@@ -4141,7 +4145,7 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 迷雾：深水区盖一层奶白雾，雾面缓慢起伏。用互不重叠的竖条拼成，透明度才均匀 */
+  /** 迷雾：沿着起伏的雾面逐层淡入 */
   private drawFog(fogY: number): void {
     const { ctx, game } = this;
     const P = CONFIG.pond, w = P.x1 - P.x0;
@@ -4152,19 +4156,25 @@ export class Renderer implements GardenKit, RankKit {
       const d = Math.min(x - P.x0 - 2, P.x1 - 2 - x);
       return P.y1 - 2 - (d < 14 ? 14 - Math.sqrt(Math.max(0, 196 - (14 - d) ** 2)) : 0);
     };
-    const step = 12;
+    const left = P.x0 + 2, right = P.x1 - 2;
+    const points = Array.from({ length: Math.ceil((right - left) / 12) + 1 },
+      (_, i) => Math.min(right, left + 12 * i));
     ctx.save();
-    ctx.globalAlpha = 0.9;
     ctx.fillStyle = FOG_COLOR;
-    ctx.beginPath();
-    Array.from({ length: Math.ceil((w - 4) / step) }, (_, i) => P.x0 + 2 + i * step).forEach(x0 => {
-      const x1 = Math.min(P.x1 - 2, x0 + step);
-      ctx.moveTo(x0, top(x0)); ctx.lineTo(x1, top(x1)); ctx.lineTo(x1, bottom(x1)); ctx.lineTo(x0, bottom(x0));
+    for (let band = 0; band < 10; band++) {
+      ctx.globalAlpha = .075;
+      ctx.beginPath();
+      for (const [i, x] of points.entries()) {
+        const y = Math.min(bottom(x), top(x) + 3 * band);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = points.length - 1; i >= 0; i--) ctx.lineTo(points[i], bottom(points[i]));
       ctx.closePath();
-    });
-    ctx.fill();
+      ctx.fill();
+    }
     // 雾里漂着几团更亮的雾气
-    ctx.globalAlpha = 0.4;
+    ctx.globalAlpha = 0.13;
     ctx.fillStyle = '#FFFFFF';
     [0, 1, 2, 3].forEach(i => {
       const x = P.x0 + 36 + ((i * 97 + t * (7 + i * 3)) % (w - 72));
@@ -4178,10 +4188,9 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx, game } = this;
     ctx.save();
     ctx.globalAlpha = clamp01(game.slipBanner * 2);
-    rounded(ctx, 60, 165, 255, 56, 16, PAL.blush, PAL.line, 1.4);
-    rounded(ctx, 60, 162, 255, 56, 16, PAL.paper, PAL.line, 1.4);
-    this.label('哎呀，火龙果滑走了', CONFIG.W / 2, 181, { size: 15, weight: 800 });
-    this.label('看广告可稳住钩子，不再滑脱', CONFIG.W / 2, 202, { size: 11, weight: 600, color: PAL.ink2 });
+    this.levelSurface(60, 163, 255, 54, 16, '#FFC1CC', 3);
+    this.label('哎呀，火龙果滑走了', CONFIG.W / 2, 180, { size: 15, weight: 800 });
+    this.label('看广告可稳住钩子，不再滑脱', CONFIG.W / 2, 199, { size: 11, weight: 600, color: PAL.ink });
     ctx.restore();
   }
 
@@ -4262,7 +4271,7 @@ export class Renderer implements GardenKit, RankKit {
     const timeText = game.isHookLimited ? `限钩 ${game.hooksMax} 钩` : `限时 ${Math.ceil(game.timeLeft)} 秒`;
     this.label(game.daily ? '每日挑战' : `第 ${game.levelIdx + 1} 关`, CONFIG.W / 2, top + 40, { size: 24, weight: 800 });
     this.label(goalHints[lv.goal.type], CONFIG.W / 2, top + 68, { size: 11.8, weight: 800, color: PAL.ink2 });
-    if (baked) this.label(timeText, 187.5, top + 100, { size: 11, weight: 800 });
+    if (baked) this.label(timeText, 187.5, top + 100, { size: 12, weight: 800 });
     else this.levelBadge(126, top + 88, 123, timeText, PAL.mint);
     if (!baked) rows.forEach((_, i) => this.levelRow(47, top + 135 + i * stride, 281, stride - 5,
       INTRO_COLORS[i % INTRO_COLORS.length]));
@@ -4271,7 +4280,7 @@ export class Renderer implements GardenKit, RankKit {
       if (baked) this.label(String(i + 1), 71, cy, { size: 11, weight: 800 });
       else this.levelBadge(56, cy - 11, 30, String(i + 1), PAL.butter, 22);
       this.label(r.head, 95, cy - 7, { size: 13, weight: 800, align: 'left' });
-      const size = Math.min(9.8, 9.8 * 224 / textW(r.text, 9.8));
+      const size = Math.min(10.5, 10.5 * 224 / textW(r.text, 10.5));
       this.label(r.text, 95, cy + 10, { size, weight: 600, color: PAL.ink2, align: 'left' });
     });
     if (baked) this.label(btn.label, CONFIG.W / 2, btn.y + btn.h / 2, { size: 24, weight: 800, color: PAL.btnInk });
@@ -4345,7 +4354,7 @@ export class Renderer implements GardenKit, RankKit {
     const cx = CONFIG.W / 2;
     if (this.profileAvatarPicker) {
       uiShell(ctx, 'picker', AVATAR_PANEL, 24, PAL.cream, 6);
-      this.drawProfileBadge(PROFILE_BTN.pickerClose, 17, PAL.honey, 800);
+      this.drawProfileBadge(PROFILE_BTN.pickerClose, 20, '#FFF1D8', 800);
       this.label('更换头像', cx, 132, { size: 24, weight: 800 });
       this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 160, { size: 11.8, weight: 800, color: PAL.ink2 });
       this.profileAvatarChoices.forEach((id, i) => {
@@ -4370,7 +4379,7 @@ export class Renderer implements GardenKit, RankKit {
     const shell = `profile-card-${wechat ? 'wechat' : 'local'}`;
     const baked = ctx.hasSprite(`ui/shell-${shell}`);
     uiShell(ctx, baked ? shell : 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
-    if (!baked) this.drawProfileBadge(PROFILE_BTN.close, 17, PAL.honey, 800);
+    if (!baked) this.drawProfileBadge(PROFILE_BTN.close, 20, '#FFF1D8', 800);
     ctx.save();
     ctx.translate(184, 278);
     if (this.profileAvatar) ctx.spriteFrame(this.profileAvatar, 56, 56);
@@ -4379,11 +4388,12 @@ export class Renderer implements GardenKit, RankKit {
       this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
     }
     ctx.restore();
-    if (baked) this.label(PROFILE_BTN.close.label, 319.5, 194.5, { size: 17, weight: 800, color: PAL.ink });
+    if (baked) this.label(PROFILE_BTN.close.label, 319.5, 194.5, { size: 20, weight: 800, color: PAL.ink });
     this.label('我的信息', cx, 205, { size: 24, weight: 800 });
     if (!baked) {
       const { x, y, w, h } = PROFILE_BTN.avatar;
-      rounded(ctx, x, y, w, h, 12, PAL.honey, '#B88B69');
+      rounded(ctx, x, y + 2, w, h, 12, '#DEB98A');
+      rounded(ctx, x, y, w, h, 12, '#FFF1CF', '#C3996B');
     }
     this.label(PROFILE_BTN.avatar.label, 276, 283, { size: 11, weight: 500 });
     const nameSize = Math.min(19, 260 / Math.max(1, textW(profile.nickname, 1)));
@@ -4422,7 +4432,7 @@ export class Renderer implements GardenKit, RankKit {
     }
     ctx.beginPath(); ctx.arc(0, 2, r.w / 2, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
     ctx.beginPath(); ctx.arc(0, 0, r.w / 2, 0, 7);
-    this.fillStroke(PAL.paper, 1.8);
+    this.fillStroke(key === 'hubBack' || icon === 'prev' || icon === 'next' ? '#FFE6A7' : PAL.paper, 1.8);
     if (icon === 'home') {
       ctx.beginPath();
       ctx.moveTo(-8, -0.5); ctx.lineTo(0, -8); ctx.lineTo(8, -0.5);
@@ -4501,6 +4511,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
     ctx.fillStyle = PAL.gold; ctx.fill();
     ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, r * .72, 0, 7);
+    ctx.lineWidth = Math.max(.7, r * .1); ctx.strokeStyle = '#BE883F'; ctx.stroke();
     ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.3, r * 0.18, -0.5, 0, 7);
     ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
   }
@@ -4578,7 +4590,7 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
 
     this.drawRoundBtn(back, 'back', 'hubBack');
-    const headerOffset = Math.max(this.mapLayout.screenTop, topOffset - 20);
+    const headerOffset = Math.max(this.mapLayout.screenTop, topOffset - 27);
     this.label('选关', 187.5, 47 + headerOffset, { size: 22, weight: 800 });
     this.levelBadge(18, 89 + headerOffset, 95, `总星数  ${total}`);
     this.levelBadge(250, 88 + headerOffset, 99, `金币  ${game.coins}`);
@@ -4669,7 +4681,7 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx } = this;
     const { screenTop, screenBottom } = this.mapLayout;
     const h = screenBottom - screenTop;
-    ctx.fillStyle = '#FAEED8';
+    ctx.fillStyle = '#FFF1DF';
     ctx.fillRect(0, screenTop, CONFIG.W, h);
     ctx.beginPath();
     for (let x = -h; x < CONFIG.W; x += 13) {
@@ -4677,7 +4689,7 @@ export class Renderer implements GardenKit, RankKit {
       ctx.moveTo(a, screenBottom - (a - x));
       ctx.lineTo(b, screenBottom - (b - x));
     }
-    ctx.strokeStyle = '#EBCB9F55'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#F5B3BF68'; ctx.lineWidth = 4; ctx.stroke();
   }
 
   private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
@@ -4721,7 +4733,7 @@ export class Renderer implements GardenKit, RankKit {
     const x = b.x + b.w / 2, y = b.y + b.h / 2;
     this.levelPress(b, key, () => {
       if (layer !== 'label') {
-        const fill = primary ? '#FFB5BE' : '#FFFDF8';
+        const fill = primary ? '#FFB5BE' : key === 'mapCur' ? '#FFE6A7' : '#FFFDF8';
         const shell = LEVEL_BUTTON_SHELLS[key];
         if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
         else this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
@@ -4818,7 +4830,7 @@ export class Renderer implements GardenKit, RankKit {
     this.levelPanel(126, 441, PAL.blush);
     this.label(`第 ${idx + 1} 关`, 187.5, 166, { size: 24, weight: 800 });
     this.label(subTitle, 187.5, 194, { size: 11.8, weight: 800, color: PAL.ink2 });
-    this.levelBadge(67, 213, 241, streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', PAL.mint);
+    this.levelBadge(67, 213, 241, streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', '#D8EEE3', 22);
     this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', 187.5, 252, { size: 10.5, color: PAL.ink2 });
     BOOST_IDS.forEach((id, i) => {
       const r = PREP_BOOST(i);
@@ -4832,7 +4844,7 @@ export class Renderer implements GardenKit, RankKit {
         if (on) {
           ctx.beginPath();
           ctx.moveTo(r.x + 19, y); ctx.lineTo(r.x + 23, y + 5); ctx.lineTo(r.x + 31, y - 4);
-          ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.paper; ctx.stroke();
+          ctx.lineWidth = 1.65; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.paper; ctx.stroke();
         }
         this.label(def.name, r.x + 48, y - 7, { size: 13, weight: 800, align: 'left' });
         this.label(def.desc, r.x + 48, y + 10, { size: 9.8, weight: 600, color: PAL.ink2, align: 'left' });
@@ -5441,12 +5453,14 @@ export class Renderer implements GardenKit, RankKit {
     // 进度条 + 200 可砸门槛刻度文字
     rounded(ctx, 68, 327, 239, 15, 8, PAL.track, '#C5A18A');
     if (ratio > 0) {
-      rounded(ctx, 70, 329, 235 * ratio, 11, Math.min(5.5, 117.5 * ratio), PAL.gold);
-      rounded(ctx, 70, 330, 235 * ratio, 3, Math.min(1.5, 117.5 * ratio), PAL.warmGlow);
+      rounded(ctx, 70, 329, 235 * ratio, 11, Math.min(5.5, 117.5 * ratio), '#EDB847');
+      rounded(ctx, 71, 330, 233 * ratio, 4, Math.min(2, 116.5 * ratio), '#FFF1B2');
     }
     const markX = 70 + 235 * (CONFIG.piggyOpenMin / CONFIG.piggyCap);
     ctx.beginPath(); ctx.moveTo(markX, 324); ctx.lineTo(markX, 346);
     ctx.lineWidth = 1.7; ctx.strokeStyle = PAL.scoreInk; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(markX - 4, 321); ctx.lineTo(markX + 4, 321);
+    ctx.lineTo(markX, 326); ctx.closePath(); this.fillStroke('#FFABB8', .8);
     this.label(`${CONFIG.piggyOpenMin} 可砸`, markX, 314, { size: 10, weight: 800, color: PAL.scoreInk });
     this.label('存钱罐', CONFIG.W / 2, 181, { size: 24, weight: 800 });
     this.label(n >= CONFIG.piggyCap ? '存钱罐满啦，快砸开把金币领走！' : `每次过关多存 ${Math.round(CONFIG.piggyRate * 100)}% 金币，最多存 ${CONFIG.piggyCap}`,

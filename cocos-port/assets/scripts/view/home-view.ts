@@ -71,12 +71,12 @@ export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): 
   ctx.moveTo(-7, -3); ctx.lineTo(-3, -3); ctx.lineTo(1, -7);
   ctx.lineTo(1, 7); ctx.lineTo(-3, 3); ctx.lineTo(-7, 3); ctx.closePath();
   ctx.fillStyle = PAL.honey; ctx.fill();
-  ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.35; ctx.stroke();
+  ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.45; ctx.stroke();
   ctx.beginPath(); ctx.ellipse(3.5, 0, 5.5, 6, 0, -.925, .925); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(6.5, 0, 7.5, 9, 0, -.855, .855); ctx.stroke();
   if (muted) {
     ctx.beginPath(); ctx.moveTo(-9, 7); ctx.lineTo(8, -7);
-    ctx.lineWidth = 1.7; ctx.stroke();
+    ctx.lineWidth = 2; ctx.stroke();
   }
   ctx.restore();
 }

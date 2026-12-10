@@ -29,7 +29,7 @@ def main():
     for h in (34, 44):
         for key, fill in [('plain', '#F6E7CE'), ('self', '#BFE6DF')]:
             ui.save_shell(f'rank-row-{h}-{key}', 309, h, lambda b,x,y,w,h:
-                          b.panel(x,y,w,h,11,'#FFFDF7',fill,1,edge='#FF7A8A' if key=='self' else ui.LINE),
+                          b.panel(x,y,w,h,11,'#FFFDF7',fill,0,edge='#E78A9B' if key=='self' else '#B99678'),
                           slice_x=26, compact=True)
     for suffix, color in [('gold','#FFC963'), ('silver','#E4E8EE'), ('bronze','#F3D9A8'), ('promo','#BFE6DF')]:
         ui.save_shell('rank-medal-'+suffix, 22, 22, lambda b,x,y,w,h:

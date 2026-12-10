@@ -308,7 +308,7 @@ export class RankView {
     ctx.translate(cx, cy);
     ctx.scale(sc, sc);
     ctx.translate(-cx, -cy);
-    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, PAL.butter, compact ? 1.5 : 2);
+    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, '#FFA4B1', compact ? 1.5 : 2);
     kit.label('加载失败，点击重试', cx, cy + 0.5, {
       size: compact ? 11.5 : 13,
       weight: 800,
@@ -1033,7 +1033,12 @@ export class RankView {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
-      this.statusPanel('周赛小组数据加载中…', 215);
+      kit.card(34, 215, 307, 247, 16, PAL.cream);
+      kit.card(35, 157, 142, 33, 16, PAL.blush, 1);
+      kit.label('段位加载中…', 106, 173, { size: 12, weight: 800 });
+      kit.label('前 8 名晋级 · 永不掉段', 190, 173, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+      this.rankIcon(326, 1.09);
+      kit.label('周赛小组数据加载中…', W / 2, 390, { size: 13, weight: 800 });
       return;
     }
 

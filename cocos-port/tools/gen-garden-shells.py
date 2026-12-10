@@ -25,14 +25,14 @@ def main():
         ui.save_shell('garden-' + name, 335, 248, scene, slice_x=47)
 
     for name, w, h, r, top, bottom in [
-        ('locked', 287, 207, 18, '#FFFDF7', '#BFE6DF'),
-        ('locked-lavender', 287, 207, 18, '#FFFDF7', '#CDBCF2'),
+        ('locked', 287, 207, 18, '#FFFDF7', '#D9EDE5'),
+        ('locked-lavender', 287, 207, 18, '#FFFDF7', '#E6DDF2'),
         ('lawn', 287, 172, 17, '#FFFDF7', '#C5DDB1'),
         ('apartment', 291, 302, 18, '#FFFDF7', '#E9DEF5'),
         *((f'facility-{i}', 305, 43, 12, '#FFFDF7', fill)
           for i, fill in enumerate(('#BFE6DF', '#FFE7A8', '#FFB3C1'))),
         *((f'guide-{i}', 305, 51, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#BFE6DF', '#FFE7A8', '#FFB3C1', '#CDBCF2'))),
+          for i, fill in enumerate(('#D6EDE2', '#FAECC3', '#F8D1D8', '#E2D7F3'))),
         ('tab', 75, 24, 12, '#FFFDF7', '#F3D9A8'),
         ('tab-active', 75, 24, 12, '#FFFDF7', '#FF7A8A'),
     ]:

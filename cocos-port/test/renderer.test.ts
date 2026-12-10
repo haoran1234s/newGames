@@ -338,6 +338,7 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
   const ctx = new Proxy({
     fillText: (s: string) => drawn.push(s),
     drawImage: (img: CanvasImageSource) => images.push(img),
+    measureText: (s: string) => ({ width: s.length * 16 }),
     createLinearGradient: () => ({ addColorStop() {} }),
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
@@ -1496,7 +1497,7 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   const { ctx, game, renderer, sprites } = makePropView();
   ctx.hasSprite = () => true;
   const notices: { text: string; x: number; y: number }[] = [];
-  ctx.text = (text, x, y) => { if (text === '测试提示') notices.push({ text, x, y }); };
+  ctx.text = (text, x, y) => { if (text === '测试提示' || text.startsWith('演示：看完广告获得')) notices.push({ text, x, y }); };
   renderer.showToast('测试提示');
   renderer.render();
   (game as unknown as { endWin(): void }).endWin();
@@ -1507,8 +1508,11 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   game.openShop();
   renderer.showToast('测试提示');
   renderer.render();
-  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 482]]);
-  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 3);
+  game.shopAdUsed = true;
+  renderer.showToast('演示：看完广告获得 1 个强力抓');
+  renderer.render();
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 556], [187.5, 524.5]]);
+  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 4);
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

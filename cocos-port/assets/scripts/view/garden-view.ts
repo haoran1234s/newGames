@@ -610,7 +610,7 @@ export class GardenView {
       for (let i = 0; i < cells.length; i++) {
         const p = slotCenter(i), cell = cells[i];
         this.shapeRect(p.x - CELL_W / 2 + 1.5, p.y - CELL_H / 2 + 0.5, CELL_W - 3, CELL_H - 3, 4,
-          cell === 'locked' ? '#D6E6C0' : cell === 'target' ? PAL.blush : PAL.paper, 0.85);
+          cell === 'locked' ? '#BFD9BB' : cell === 'target' ? PAL.blush : PAL.paper, 0.85);
         if (cell === 'locked') {
           this.tuft(p.x, p.y + 3);
         }
@@ -865,7 +865,7 @@ export class GardenView {
     if (!z.open) {
       uiShell(ctx, id === 'apartment' ? 'garden-locked-lavender' : 'garden-locked', { x: 44, y: 161, w: 287, h: 207 }, 18);
       this.sprite('ui/home-icon-garden', W / 2, 244, 1.65);
-      this.pill({ x: 130, y: 313, w: 115, h: 24 }, '未开放', PAL.honey, 13);
+      this.pill({ x: 130, y: 313, w: 115, h: 24 }, '未开放', '#F6CECF', 13);
       this.button({ ...UNLOCK_BUTTON, label: cfg.cost + ' 金币 · 解锁' }, '', 'garden-unlock', 20, true);
       return;
     }

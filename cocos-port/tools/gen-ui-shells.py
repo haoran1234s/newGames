@@ -318,7 +318,8 @@ def save_home_shells():
     save_shell('profile-avatar', 84, 24, lambda b,x,y,w,h:
                b.panel(x,y,w,h,12,PAPER,'#FFF2DB',0,edge='#B88B69',seam='#FFFDF7'))
     for name, shade in [('active','#BFE6DF'),('locked','#F1E6D6')]:
-        save_shell('avatar-'+name, 64, 75, lambda b,x,y,w,h: b.panel(x,y,w,h,12,PAPER,shade,2))
+        save_shell('avatar-'+name, 64, 75, lambda b,x,y,w,h:
+                   b.panel(x,y,w,h,12,PAPER,shade,1,edge='#B99377',seam='#FFF8E7'))
     def modal(b,x,y,w,h):
         b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
         b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')

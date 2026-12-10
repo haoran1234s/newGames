@@ -4924,13 +4924,12 @@
     },
     "ui/shell-level-row-mint": {
       "file": "shells/level-row/shell-level-row-mint.png",
-      "w": 61,
+      "w": 309,
       "h": 76,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 30,
       "rasterScale": 1
     },
     "ui/shell-level-row-butter": {
@@ -4968,13 +4967,12 @@
     },
     "ui/shell-level-row-honey": {
       "file": "shells/level-row/shell-level-row-honey.png",
-      "w": 61,
+      "w": 309,
       "h": 76,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 30,
       "rasterScale": 1
     },
     "ui/shell-level-ticket-current": {

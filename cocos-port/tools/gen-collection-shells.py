@@ -40,12 +40,12 @@ def main():
         def screen(b,x,y,sw,sh):
             image = ui.read_art('bg/paper').resize(ui.px(sw,sh), ui.R.LANCZOS)
             b.im.alpha_composite(image, ui.px(x,y))
-            b.gradient(x+12,y+12,351,641,20,'#FFF6E9','#F9E8CE')
+            b.gradient(x+12,y+12,351,641,20,'#FFF2E6','#F9E8CE')
             d = ui.ImageDraw.Draw(b.im)
-            for offset in range(-40, 345, 12):
-                lo, hi = max(0, -offset), min(40, 345-offset)
+            for offset in range(-86, 345, 12):
+                lo, hi = max(0, -offset), min(86, 345-offset)
                 if lo < hi:
-                    d.line(ui.px(x+15+offset+lo,y+68-lo,x+15+offset+hi,y+68-hi),'#F1DCC2',ui.S)
+                    d.line(ui.px(x+15+offset+lo,y+114-lo,x+15+offset+hi,y+114-hi),'#F4CFCD',ui.S)
             b.rounded(x+12,y+12,351,641,20,None,'#E9C9A4')
             b.rounded(x+17,y+17,341,631,16,None,'#FFF9EB')
             if w:
@@ -71,7 +71,7 @@ def main():
             b.panel(x,y,w,h,13,'#FFFDF7','#FFF6E9',3)
             b.gradient(x+9,y+13,45,47,11,'#FFF9EF',fill)
             b.rounded(x+9,y+13,45,47,11,None,'#E4CBB2',.8)
-            b.rounded(x+12,y+16,39,41,9,None,'#FFF9EE',.8)
+            b.rounded(x+12,y+16,39,41,9,None,'#FFF8E3',.65)
             b.gradient(x+110,y-5,46,20,10,'#FFF9EF',fill)
             b.rounded(x+110,y-5,46,20,10,None,'#C4A991',.8)
         ui.save_shell(f'collection-codex-tile-{i}',163,70,codex,compact=True)

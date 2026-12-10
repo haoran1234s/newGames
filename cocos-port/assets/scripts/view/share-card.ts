@@ -111,10 +111,12 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   ctx.strokeStyle = '#FFFDF7';
   ctx.lineWidth = 2;
   ctx.stroke();
-  box(53, 149, 200, 26, 13, '#B88B69');
-  box(54, 150, 198, 24, 12, accent);
+  ctx.font = `bold 16px ${FONT_FAMILY}`;
+  const chipW = Math.min(198, Math.max(86, ctx.measureText(card.tag).width + 28));
+  box(53, 149, chipW + 2, 26, 13, '#B88B69');
+  box(54, 150, chipW, 24, 12, accent);
   ctx.textAlign = 'center';
-  label(card.tag, 153, 162, 16, PAL.ink, 178);
+  label(card.tag, 54 + chipW / 2, 162, 16, PAL.ink, chipW - 20);
   ctx.textAlign = 'left';
   label('团子抓抓乐', 54, 199, 24);
   label(card.value.replace(/^#/, ''), 53, 251, 53, PAL.btnInk, 240);
@@ -126,8 +128,7 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   label('✧', 438, 294, 18, PAL.goldDeep);
 
   ctx.beginPath(); ctx.moveTo(54, 318); ctx.lineTo(447, 318);
-  ctx.setLineDash([4, 7]); ctx.strokeStyle = PAL.honey; ctx.lineWidth = 2; ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.strokeStyle = '#E2C4A4'; ctx.lineWidth = 1; ctx.stroke();
   ctx.textAlign = 'left';
   label(card.detail, 54, 340, 15, PAL.ink2, 390);
   return true;
