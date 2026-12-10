@@ -628,6 +628,8 @@ export class Ctx2D {
     this.spriteFrame(frame, meta.w * k, meta.h * k, meta.anchorX, meta.anchorY);
   }
 
+  hasSprite(name: string): boolean { return !!this.art.frame(name); }
+
   spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5): void {
     this.activeGfx = null;
     const { s, ut } = this.spritePool.take();

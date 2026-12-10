@@ -8,6 +8,17 @@ import type { ArtSource, SpriteMeta } from './ctx2d';
 
 interface Manifest { scale: number; refR: number; sprites: Record<string, SpriteMeta> }
 
+const HOME_PAPER = 'ui/home-paper';
+const homePaper: SpriteMeta = {
+  file: 'home-paper', w: 1125, h: 2001, anchorX: .5, anchorY: .5, left: 0, top: 0,
+};
+const loadHomePaper = (done: (frame: SpriteFrame) => void, settled?: () => void): void => {
+  resources.load('home-paper/spriteFrame', SpriteFrame, (err, frame) => {
+    if (!err && frame) done(frame);
+    settled?.();
+  });
+};
+
 function loadBundle(): Promise<AssetManager.Bundle> {
   return new Promise((res, rej) => assetManager.loadBundle('game-art', (err, bundle) => (err ? rej(err) : res(bundle))));
 }
@@ -41,17 +52,17 @@ export class Art implements ArtSource {
     this.metas = json.sprites;
     const names = Object.keys(this.metas);
     let done = 0;
-    await Promise.all(names.map(async name => {
+    await Promise.all([...names.map(async name => {
       // file 形如 atlas/dolls/cat-normal.png → 资源路径 art/atlas/dolls/cat-normal/spriteFrame
       const file = this.metas[name].file.replace(/\.png$/, '');
       const frame = await loadWithRetry(() => loadAsset(bundle, `art/${file}/spriteFrame`, SpriteFrame));
       this.frames.set(name, frame);
       onProgress?.(++done / names.length);
-    }));
+    }), new Promise<void>(resolve => loadHomePaper(frame => this.frames.set(HOME_PAPER, frame), resolve))]);
   }
 
   frame(name: string): SpriteFrame | null { return this.frames.get(name) ?? null; }
-  meta(name: string): SpriteMeta | undefined { return this.metas[name]; }
+  meta(name: string): SpriteMeta | undefined { return name === HOME_PAPER ? homePaper : this.metas[name]; }
 }
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
@@ -75,6 +86,11 @@ export class StartupArt implements ArtSource {
   private active = true;
 
   load(onUpdate?: () => void): void {
+    loadHomePaper(frame => {
+      if (!this.active) return;
+      this.frames.set(HOME_PAPER, frame);
+      onUpdate?.();
+    });
     for (const name in STARTUP_SPRITES) {
       const path = `home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`;
       resources.load(path, SpriteFrame, (err, frame) => {
@@ -92,11 +108,12 @@ export class StartupArt implements ArtSource {
   release(): void {
     this.active = false;
     for (const name of this.frames.keys()) {
+      if (name === HOME_PAPER) continue;
       resources.release(`home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`, SpriteFrame);
     }
     this.frames.clear();
   }
 
   frame(name: string): SpriteFrame | null { return this.frames.get(name) ?? null; }
-  meta(name: string): SpriteMeta | undefined { return STARTUP_SPRITES[name]; }
+  meta(name: string): SpriteMeta | undefined { return name === HOME_PAPER ? homePaper : STARTUP_SPRITES[name]; }
 }

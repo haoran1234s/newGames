@@ -75,7 +75,7 @@ const [
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
-  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_MUTE, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
   { Renderer: ReducedMotionRenderer },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
@@ -163,6 +163,11 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   renderer.render();
   assert.ok(labels.includes('更换头像') && labels.includes('未解锁') && labels.includes('使用中'));
   const { buttons } = JSON.parse(view.renderGameToText());
+  tap(buttons.profileAvatarNext);
+  assert.equal(renderer.profileAvatarPage, 1);
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.avatar_strawberry, undefined);
+  tap(JSON.parse(view.renderGameToText()).buttons.profileAvatarPrev);
+  assert.equal(renderer.profileAvatarPage, 0);
   assert.ok(buttons.avatar_strawberry);
   assert.ok(!buttons.avatar_shiba);
   tap(profileAvatarCell(DOLL_IDS.indexOf('shiba')));
@@ -467,7 +472,7 @@ test('home draws the pond journal scene with claw arms in front of the cat, plac
   assert.ok(sprites.includes('ui/home-pond-front'));
   assert.ok(sprites.includes('ui/home-arm-left'));
   assert.ok(sprites.includes('ui/home-arm-right'));
-  const catIdx = sprites.indexOf('ui/home-cat-wade');
+  const catIdx = sprites.indexOf('ui/home-cat-lift');
   const armIdx = sprites.indexOf('ui/home-arm-left');
   const frontIdx = sprites.indexOf('ui/home-pond-front');
   assert.ok(catIdx >= 0 && armIdx > catIdx && frontIdx > catIdx, '云朵爪臂与前景池沿应位于橘猫图层前方，避免穿插到猫背后');
@@ -488,7 +493,7 @@ test('home shortcuts respect level-1 garden lock, retain menu backdrop for sign 
   // 从首页打开签到：背景仍保持首页浅滩池塘（不闪切选关页），关闭后原路回到首页
   game.goSign();
   assert.equal(game.hubReturnScene, 'menu');
-  assert.equal(renderer.muteRect?.y, 24);
+  assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
   sprites.length = 0;
   labels.length = 0;
   renderer.render();
@@ -529,7 +534,7 @@ test('home uses distinct cached mute graphics and moves its badge without redraw
   const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
   assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
   assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
-  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 32);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 56 - HOME_MUTE.y);
 });
 
 test('loading draws from initial progress, advances monotonically, and hands off only once at 100%', () => {
@@ -586,7 +591,7 @@ test('loading morphs the progress bar smoothly into the home CTA and reveals sho
   artwork.drawLoading(loading, 12, 8);
   assert.ok(labels.includes('继续闯关'));
   assert.ok(labels.includes('团子乐园'));
-  assert.ok(labels.includes('已解锁 第 12 关 · ★ 8'));
+  assert.ok(labels.includes('已解锁 第 12 关') && labels.includes('8'));
   assert.equal(loading.tick(0.02), true);
 });
 
@@ -613,7 +618,7 @@ test('loading celebrates completion with the pond trio before settling into the 
   artwork.drawLoading(loading, 1, 0);
   assert.ok(sprites.includes('ui/home-cat-wade'));
   assert.ok(labels.includes('开始游戏'));
-  assert.ok(labels.includes('第 1 章 · 新手浅滩开启啦'));
+  assert.ok(labels.includes('已解锁 第 1 关') && labels.includes('0'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {

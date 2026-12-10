@@ -16,7 +16,7 @@ import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
-  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, profileAvatarCell,
+  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
@@ -450,6 +450,7 @@ export class GameView extends Component {
     const { profileCloud, renderer } = this;
     if (!profileCloud || !renderer || this.profileSynced || renderer.profileBusy) return;
     renderer.profileBusy = true;
+    this.destroyProfileButton();
     try {
       const profile = await profileCloud.login();
       if (this.isValid && renderer === this.renderer) {
@@ -461,6 +462,7 @@ export class GameView extends Component {
     } finally {
       renderer.profileBusy = false;
       renderer.invalidate();
+      if (renderer.profileOpen) this.syncProfileButton();
     }
   }
 
@@ -469,6 +471,7 @@ export class GameView extends Component {
     const current = renderer?.profile;
     if (!renderer || !current || renderer.profileBusy || !renderer.profileOpen) return;
     renderer.profileBusy = true;
+    this.destroyProfileButton();
     renderer.invalidate();
     try {
       let profile: PlayerProfile;
@@ -553,7 +556,7 @@ export class GameView extends Component {
   private syncProfileButton(): void {
     this.destroyProfileButton();
     if (this.hidden || this.closeProfileKeyboard || !this.renderer?.profileOpen
-        || this.renderer.profileAvatarPicker || !this.renderer.profileWeChat) return;
+        || this.renderer.profileAvatarPicker || this.renderer.profileBusy || !this.renderer.profileWeChat) return;
     const wx = wxProfileInput();
     if (!wx?.createUserInfoButton) return;
     const scale = view.getScaleY() / view.getDevicePixelRatio();
@@ -691,7 +694,10 @@ export class GameView extends Component {
           delete buttons.mute;
           if (renderer.profileAvatarPicker) {
             buttons.profileAvatarBack = semBtn(PROFILE_BTN.pickerBack, PROFILE_BTN.pickerBack.label);
-            if (!renderer.profileBusy) DOLL_IDS.forEach((id, i) => {
+            buttons.profileAvatarClose = semBtn(PROFILE_BTN.pickerClose, '关闭');
+            if (renderer.profileAvatarPage > 0) buttons.profileAvatarPrev = semBtn(PROFILE_BTN.pickerPrev, '上一页');
+            if (renderer.profileAvatarPage + 1 < AVATAR_PAGES) buttons.profileAvatarNext = semBtn(PROFILE_BTN.pickerNext, '下一页');
+            if (!renderer.profileBusy) renderer.profileAvatarChoices.forEach((id, i) => {
               if (renderer.isProfileAvatarUnlocked(id)) buttons[`avatar_${id}`] = semBtn(profileAvatarCell(i));
             });
             break;
@@ -963,21 +969,26 @@ export class GameView extends Component {
     if (game.scene === 'win') renderer.skipWinAnimation();
     if (game.scene === 'menu' && renderer.profileOpen) {
       if (renderer.profileAvatarPicker) {
-        if (hitRect(x, y, PROFILE_BTN.pickerBack)) {
+        if (hitRect(x, y, PROFILE_BTN.pickerBack) || hitRect(x, y, PROFILE_BTN.pickerClose)) {
           renderer.profileAvatarPicker = false;
           this.syncProfileButton();
+        } else if (renderer.profileAvatarPage > 0 && hitRect(x, y, PROFILE_BTN.pickerPrev)) {
+          renderer.profileAvatarPage--;
+        } else if (renderer.profileAvatarPage + 1 < AVATAR_PAGES && hitRect(x, y, PROFILE_BTN.pickerNext)) {
+          renderer.profileAvatarPage++;
         } else if (!renderer.profileBusy) {
-          const id = DOLL_IDS.find((_, i) => hitRect(x, y, profileAvatarCell(i)));
+          const id = renderer.profileAvatarChoices.find((_, i) => hitRect(x, y, profileAvatarCell(i)));
           if (id && renderer.isProfileAvatarUnlocked(id)) void this.saveProfile({ avatarId: id });
           else if (id) renderer.showToast('在乐园把这款团子合成到 3 级后解锁');
         }
-      } else if (hitRect(x, y, PROFILE_BTN.close) || x < 39 || x > 336 || y < 171 || y > (renderer.profileWeChat ? 482 : 431)) {
+      } else if (hitRect(x, y, PROFILE_BTN.close) || !hitRect(x, y, PROFILE_PANEL)) {
         this.closeProfile();
       } else if (!renderer.profileBusy) {
         if (hitRect(x, y, PROFILE_BTN.edit)) this.editProfileName();
         else if (hitRect(x, y, PROFILE_BTN.random)) void this.saveProfile({ nameSource: 'random' });
         else if (hitRect(x, y, PROFILE_BTN.avatar)) {
           renderer.profileAvatarPicker = true;
+          renderer.profileAvatarPage = 0;
           this.destroyProfileButton();
         } else if (renderer.profileWeChat && !this.profileButton && hitRect(x, y, PROFILE_BTN.wechat)) {
           renderer.showToast('当前无法获取微信头像昵称，可手动改名');

@@ -51,7 +51,12 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     export class JsonAsset {}
     export class SpriteFrame {}
     export const calls = [];
-    export const resources = {};
+    export const resources = {
+      load(path, type, done) {
+        calls.push(path);
+        done(null, { path });
+      },
+    };
     export const assetManager = {
       loadBundle(name, callback) {
         calls.push(name);
@@ -80,7 +85,12 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     await art.load(p => progress.push(p));
     assert.deepEqual(calls.slice(0, 2), ['game-art', 'art/manifest']);
     const sprites = Object.entries(manifest.sprites) as [string, { file: string }][];
-    assert.deepEqual(calls.slice(2), sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`));
+    assert.deepEqual(calls.slice(2), [
+      ...sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`),
+      'home-paper/spriteFrame',
+    ]);
+    assert.ok(art.frame('ui/home-paper'));
+    assert.equal(art.meta('ui/home-paper')?.h, 2001);
     assert.equal(art.scale, manifest.scale);
     assert.equal(art.refR, manifest.refR);
     assert.equal(progress.length, sprites.length);

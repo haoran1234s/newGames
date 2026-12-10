@@ -4765,6 +4765,132 @@
       "anchorY": 0.4715,
       "left": -70.667,
       "top": -58.667
+    },
+    "ui/shell-start": {
+      "file": "atlas/ui/shell-start.png",
+      "w": 626,
+      "h": 174,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-retry": {
+      "file": "atlas/ui/shell-retry.png",
+      "w": 578,
+      "h": 164,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-action": {
+      "file": "atlas/ui/shell-profile-action.png",
+      "w": 288,
+      "h": 132,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-wechat": {
+      "file": "atlas/ui/shell-profile-wechat.png",
+      "w": 542,
+      "h": 122,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-picker-back": {
+      "file": "atlas/ui/shell-picker-back.png",
+      "w": 322,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-entry": {
+      "file": "atlas/ui/shell-profile-entry.png",
+      "w": 260,
+      "h": 116,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden": {
+      "file": "atlas/ui/shell-garden.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-sign": {
+      "file": "atlas/ui/shell-sign.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank": {
+      "file": "atlas/ui/shell-rank.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-load": {
+      "file": "atlas/ui/shell-load.png",
+      "w": 626,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-avatar-active": {
+      "file": "atlas/ui/shell-avatar-active.png",
+      "w": 184,
+      "h": 206,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-avatar-locked": {
+      "file": "atlas/ui/shell-avatar-locked.png",
+      "w": 184,
+      "h": 206,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile": {
+      "file": "atlas/ui/shell-profile.png",
+      "w": 702,
+      "h": 682,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-picker": {
+      "file": "atlas/ui/shell-picker.png",
+      "w": 702,
+      "h": 1042,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
     }
   }
 }

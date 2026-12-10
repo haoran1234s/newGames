@@ -25,8 +25,9 @@ import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
 import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
-import { HomeView, HOME_START, HOME_START_TIME } from './home-view';
+import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME } from './home-view';
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
+import { rounded, uiShell } from './ui-shell';
 import {
   CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
   visibleChaptersForUnlock, mapHeightForChapters, createMapLayout,
@@ -249,16 +250,23 @@ interface ScreenFlash { color: string; life: number; maxLife: number; alpha: num
 /** 按钮（坐标与原型一致，点击判定共用） */
 export interface Button { x: number; y: number; w: number; h: number; label: string; icon?: 'tv' }
 export const PROFILE_BTN = {
-  home: { x: 12, y: 24, w: 102, h: 34, label: '我的信息' },
-  close: { x: 289, y: 181, w: 34, h: 34, label: '×' },
-  avatar: { x: 235, y: 250, w: 86, h: 30, label: '换头像' },
-  pickerBack: { x: 284, y: 91, w: 50, h: 30, label: '返回' },
-  edit: { x: 66, y: 364, w: 116, h: 42, label: '改名' },
-  random: { x: 193, y: 364, w: 116, h: 42, label: '随机换一个' },
-  wechat: { x: 66, y: 419, w: 243, h: 42, label: '使用微信头像昵称' },
+  home: { x: 18, y: 23, w: 102, h: 30, label: '我的信息' },
+  close: { x: 305, y: 180, w: 29, h: 29, label: '×' },
+  avatar: { x: 234, y: 271, w: 84, h: 24, label: '换头像' },
+  pickerClose: { x: 305, y: 107, w: 29, h: 29, label: '×' },
+  pickerBack: { x: 121, y: 525, w: 133, h: 35, label: '返回' },
+  pickerPrev: { x: 63, y: 525, w: 35, h: 35, label: '‹' },
+  pickerNext: { x: 277, y: 525, w: 35, h: 35, label: '›' },
+  edit: { x: 66, y: 370, w: 116, h: 38, label: '改名' },
+  random: { x: 193, y: 370, w: 116, h: 38, label: '随机换一个' },
+  wechat: { x: 66, y: 420, w: 243, h: 33, label: '使用微信头像昵称' },
 } satisfies Record<string, Button>;
+export const PROFILE_PANEL = { x: 26, y: 165, w: 323, h: 313 };
+const AVATAR_PANEL = { x: 26, y: 92, w: 323, h: 493 };
+const AVATARS_PER_PAGE = 12;
+export const AVATAR_PAGES = Math.ceil(DOLL_IDS.length / AVATARS_PER_PAGE);
 export const profileAvatarCell = (index: number): Rect => ({
-  x: 36 + index % 6 * 51, y: 167 + Math.floor(index / 6) * 56, w: 47, h: 51,
+  x: 47 + index % 4 * 71, y: 184 + Math.floor(index % AVATARS_PER_PAGE / 4) * 88, w: 64, h: 75,
 });
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -649,10 +657,11 @@ export class Renderer implements GardenKit, RankKit {
   private readonly home: HomeView;
   private homeStartT = -1;
   private homePoolTrimmed = false;
-  private homeMute: Rect = MUTE_BTN('menu')!;
+  private homeMute: Rect = { ...HOME_MUTE };
   profile: PlayerProfile | null = null;
   profileOpen = false;
   profileAvatarPicker = false;
+  profileAvatarPage = 0;
   profileBusy = false;
   profileWeChat = false;
   profileAvatar: SpriteFrame | null = null;
@@ -663,6 +672,11 @@ export class Renderer implements GardenKit, RankKit {
 
   isProfileAvatarUnlocked(id: DollId): boolean {
     return id === this.profile?.starterAvatarId || id === this.profile?.avatarId || this.game.shinyUnlocked(id);
+  }
+
+  get profileAvatarChoices(): DollId[] {
+    const offset = this.profileAvatarPage * AVATARS_PER_PAGE;
+    return DOLL_IDS.slice(offset, offset + AVATARS_PER_PAGE);
   }
 
   constructor(
@@ -869,7 +883,7 @@ export class Renderer implements GardenKit, RankKit {
     return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
   }
   setHomeMuteTop(capsuleBottom: number): void {
-    this.homeMute.y = Math.max(24, capsuleBottom + 8);
+    this.homeMute.y = Math.max(HOME_MUTE.y, capsuleBottom + 8);
   }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
@@ -1759,8 +1773,7 @@ export class Renderer implements GardenKit, RankKit {
   private homeBadges(): HomeMenuBadges {
     const { game } = this;
     return {
-      gardenOpen: game.gardenOpen,
-      gardenDot: game.gardenOpen && (game.gardenCoins > 0 || game.garden.fresh > 0),
+      gardenDot: game.gardenOpen && (game.gardenCoins > 0 || game.gardenFresh > 0),
       signDot: game.canSign,
       rankDot: this.rank.hasRedDot,
       startScale: this.btnScale('start'),
@@ -1895,7 +1908,7 @@ export class Renderer implements GardenKit, RankKit {
       const ph = this.shakePhase + 0.45;
       ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
     }
-    ctx.spriteAt('bg/paper');
+    if (!this.hasMenuBackdrop) ctx.spriteAt('bg/paper');
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
@@ -2169,11 +2182,17 @@ export class Renderer implements GardenKit, RankKit {
         cx - CONFIG.W / 2, cy - CONFIG.H / 2);
       return;
     }
-    this.drawMuteGeometry(cx, cy, r.w / 2, s);
+    if (this.hasMenuBackdrop) {
+      this.ctx.save();
+      this.ctx.translate(cx, cy);
+      this.ctx.scale(s, s);
+      drawHomeMute(this.ctx, 0, 0, this.sfx.muted);
+      this.ctx.restore();
+    } else this.drawMuteGeometry(cx, cy, r.w / 2, s);
   }
 
   private readonly homeMuteGeometry = (): void => {
-    this.drawMuteGeometry(CONFIG.W / 2, CONFIG.H / 2, this.homeMute.w / 2, 1);
+    drawHomeMute(this.ctx, CONFIG.W / 2, CONFIG.H / 2, this.sfx.muted);
   };
 
   private drawMuteGeometry(cx: number, cy: number, radius: number, s: number): void {
@@ -4411,53 +4430,67 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawMenu(): void {
     this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
-    if (this.profile) this.drawButton(this.profileHomeButton, false, 'profileHome');
+    if (this.profile) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 13);
   }
 
   private drawProfile(profile: PlayerProfile): void {
     const { ctx } = this;
     ctx.save();
-    ctx.globalAlpha *= 0.52;
-    ctx.fillStyle = PAL.ink;
+    ctx.globalAlpha *= 140 / 255;
+    ctx.fillStyle = '#38231F';
     this.fillSceneBounds();
     ctx.restore();
     const cx = CONFIG.W / 2;
     if (this.profileAvatarPicker) {
-      this.card(25, 80, 325, 501, 22);
-      this.drawButton(PROFILE_BTN.pickerBack, false);
-      this.label('更换头像', cx, 108, { size: 22, weight: 800 });
-      this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 139, { size: 12, weight: 700, color: PAL.ink2 });
-      DOLL_IDS.forEach((id, i) => {
+      uiShell(ctx, 'picker', AVATAR_PANEL, 24, PAL.cream, 6);
+      this.drawProfileBadge(PROFILE_BTN.pickerClose, 17);
+      this.label('更换头像', cx, 132, { size: 24, weight: 800 });
+      this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 160, { size: 11.8, weight: 800, color: PAL.ink2 });
+      this.profileAvatarChoices.forEach((id, i) => {
         const r = profileAvatarCell(i);
         const unlocked = this.isProfileAvatarUnlocked(id);
         const selected = !profile.avatar && profile.avatarId === id;
-        this.card(r.x, r.y, r.w, r.h, 9, selected ? PAL.butter : unlocked ? PAL.mint : '#E9E6E2', selected ? 2 : 1);
+        uiShell(ctx, unlocked ? 'avatar-active' : 'avatar-locked', r, 12, unlocked ? PAL.mint : PAL.track, 2);
         ctx.save();
-        ctx.translate(r.x + r.w / 2, r.y + 21);
-        if (!unlocked) ctx.globalAlpha *= 0.32;
-        this.drawDollSprite({ typeId: id, r: 13, blink: 1 }, unlocked ? 'happy' : 'normal', 'dolls');
+        ctx.translate(r.x + r.w / 2, r.y + 28);
+        ctx.sprite(`dolls/${id}-${unlocked ? 'happy' : 'normal'}`, { scale: .68 });
         ctx.restore();
-        this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 41,
-          { size: 8, weight: 800, color: unlocked ? PAL.ink : PAL.ink2 });
+        this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 59,
+          { size: 10, weight: 800 });
       });
-      if (this.profileBusy) this.label('正在保存…', cx, 567, { size: 11, weight: 700, color: PAL.ink2 });
+      if (this.profileBusy) this.label('正在保存…', cx, 480, { size: 12, weight: 800, color: PAL.ink2 });
+      this.drawProfileButton(PROFILE_BTN.pickerBack, 'picker-back', 15);
+      if (this.profileAvatarPage > 0) this.drawProfileBadge(PROFILE_BTN.pickerPrev, 20);
+      if (this.profileAvatarPage + 1 < AVATAR_PAGES) this.drawProfileBadge(PROFILE_BTN.pickerNext, 20);
       return;
     }
-    this.card(39, 171, 297, this.profileWeChat ? 311 : 260, 24);
-    this.drawButton(PROFILE_BTN.close, false, 'profileClose');
-    this.label('我的信息', cx, 201, { size: 22, weight: 800 });
-    this.card(cx - 37, 227, 74, 74, 19, PAL.mint, 1.8);
+    uiShell(ctx, 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
+    this.drawProfileBadge(PROFILE_BTN.close, 17);
+    this.label('我的信息', cx, 205, { size: 24, weight: 800 });
     ctx.save();
-    ctx.translate(cx, 264);
+    ctx.translate(184, 278);
     if (this.profileAvatar) ctx.spriteFrame(this.profileAvatar, 56, 56);
-    else this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
+    else {
+      ctx.scale(1.45 / (23 / REF_R), 1.45 / (23 / REF_R));
+      this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
+    }
     ctx.restore();
-    this.drawButton(PROFILE_BTN.avatar, false);
-    this.label(profile.nickname, cx, 327, { size: 19, weight: 800 });
-    if (this.profileBusy) this.label('正在连接…', cx, 350, { size: 11, weight: 700, color: PAL.ink2 });
-    this.drawButton(PROFILE_BTN.edit, true, 'profileEdit');
-    this.drawButton(PROFILE_BTN.random, false, 'profileRandom');
-    if (this.profileWeChat) this.drawButton(PROFILE_BTN.wechat, false, 'profileWx');
+    this.drawProfileBadge(PROFILE_BTN.avatar, 11);
+    this.label(profile.nickname, cx, 338, { size: 19, weight: 800 });
+    this.drawProfileButton(PROFILE_BTN.edit, 'profile-action', 15);
+    this.drawProfileButton(PROFILE_BTN.random, 'profile-action', 15);
+    if (this.profileBusy) this.label('正在连接…', cx, 428, { size: 11, weight: 800, color: PAL.ink2 });
+    else if (this.profileWeChat) this.drawProfileButton(PROFILE_BTN.wechat, 'profile-wechat', 15);
+  }
+
+  private drawProfileButton(b: Button, shell: string, size: number): void {
+    uiShell(this.ctx, shell, b, b.h * .4);
+    this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight: 800, color: PAL.btnInk });
+  }
+
+  private drawProfileBadge(b: Button, size: number): void {
+    rounded(this.ctx, b.x, b.y, b.w, b.h, b.h / 2, PAL.honey, '#B88B69');
+    this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight: 800 });
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */
