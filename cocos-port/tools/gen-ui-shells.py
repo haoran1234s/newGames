@@ -70,15 +70,14 @@ class Surface:
         ImageDraw.Draw(self.im).line(px(x+w*.2, y+6, x+w*.8, y+6),
                                     '#FFE1DA' if primary else '#FFFFFF', round(.9*S))
 
-    def tape(self, x, y, fill='#FFB3C1'):
-        w, h = 94, 20
+    def tape(self, x, y, fill='#FFB3C1', w=94, h=20):
         a = Image.new('RGBA', px(w+16, h+16))
         d = ImageDraw.Draw(a)
         d.rounded_rectangle(px(8, 8, w+8, h+8), 4*S, fill, '#B78D6E', S)
-        for i in range(7, w+h-7, 7):
-            xa, xb = max(8, i), min(w+7, i+h-2)
+        for i in range(-h+5, w, 7):
+            xa, xb = max(2, i), min(w-2, i+h-4)
             if xa < xb:
-                d.line(px(xa, max(8, 16-i), xb, 8+min(h-1, xb-i)), '#FFF8E9', S)
+                d.line(px(8+xa, 10+xa-i, 8+xb, 10+xb-i), '#FFF8E9', S)
         a = a.rotate(5, R.BICUBIC, expand=True)
         self.im.alpha_composite(a, (round(x*S-a.width/2), round(y*S-a.height/2)))
 
@@ -192,7 +191,7 @@ def shell_image(w, h, paint):
 
 
 def shell_group(name):
-    if name.startswith('play-board-'):
+    if name.startswith('play-board-') or name in ('result-fail-rescue', 'result-fail-used', 'result-fail-used-rescue', 'result-win-enter'):
         return name
     for group in ('level-map', 'level-ticket', 'level-intro', 'level-prep', 'level-row',
                   'result-win', 'result-fail', 'result-pause'):

@@ -1338,7 +1338,7 @@ test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显�
   assert.equal(game.pause(), true);
   renderer.update(0.5, 0.5);
   renderer.render();
-  assert.ok(sprites.includes('ui/shell-result-pause') && sprites.includes('ui/shell-result-pause-main'));
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-result-')), ['ui/shell-result-pause']);
   const pause = JSON.parse(view.renderGameToText()).buttons;
   assert.deepEqual(pause.pauseResume, { ...BTN.pauseResume, cx: 187.5, cy: 362 });
   assert.deepEqual(pause.mute, { x: 302, y: 167, w: 30, h: 30, cx: 317, cy: 182, label: '静音' });
@@ -1356,7 +1356,7 @@ test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显�
   (game as unknown as { endFail(reason: 'full'): void }).endFail('full');
   renderer.update(0.5, 0.5);
   renderer.render();
-  assert.ok(sprites.includes('ui/shell-result-fail') && sprites.includes('ui/shell-result-fail-rescue'));
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-result-fail')), ['ui/shell-result-fail-rescue']);
   const fail = JSON.parse(view.renderGameToText()).buttons;
   assert.equal(fail.rescueWand.label, '挪一挪腾 2 格 ×1');
   tapRect(fail.rescueWand);
@@ -1415,8 +1415,11 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   renderer.skipWinAnimation();
   renderer.showToast('测试提示');
   renderer.render();
-  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580]]);
-  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 2);
+  game.openShop();
+  renderer.showToast('测试提示');
+  renderer.render();
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 566]]);
+  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 3);
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
@@ -1550,6 +1553,12 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
   assert.ok(labels.includes('下一关'));
   assert.equal(game.coins, settledCoins);
+  game.lastCatch.push({ id: 'cat', tier: 1 });
+  drawAfter(0);
+  assert.ok(labels.includes('+3'));
+  game.lastCatch = [];
+  drawAfter(0);
+  assert.ok(labels.includes('+0'));
 });
 
 test('减少动态效果时立刻展示结算，仍为每颗获得的星播放音效', t => {

@@ -2,6 +2,12 @@
 
 按[批准稿原图](ui-mockups/README.md)的 375×667 逻辑区域截图，归一为 750×1334 后对照。下表用显示关卡号（Web 的 `startLevel` 接收从 0 开始的编号）。面板停稳后截图；计分、库存和实际通关奖励以本局为准。
 
+### 性能复测
+
+旧 `8780e62` 对照 main `f744a82`：暂停 47→75～78，局内 50～52→62～64，失败 71～72→84，通关 +6，提示 +1；引擎纹理分配 +38 MB，暂停 −0.27～0.43 FPS。旧追踪只归因到 4 次暂停外壳提交、4 次成功外壳提交、5 次失败外壳提交和 1 次提示外壳提交；不能用这些数解释所有额外调用。
+
+复测版组装按钮、纸卡、条纹胶带和静态底纹为一张贴图：暂停 4→1、停稳通关 4→1、失败 5→1（旧分支实测提交→源码估算）；局内底图单独 5→1（main 追踪→复测源码），详情见[第 3 批](ui-batch-3-verification.md)。main 没有这些结果外壳精灵，而以 Graphics 绘制；最新结果卡相对 main 新增一张贴图、替换对应的底卡和按钮 Graphics，不是整帧 draw-call 估计。每个失败按钮组合独立按需加载，通关动画与停稳卡分开，切状态释放旧卡。对照停稳帧、首帧占位、奖励为 3 或 0 只团子、无复活/有救场等组合，另外复测小卖部提示是否避开两个按钮。
+
 ## 09 · 暂停
 
 | 原图 | 操作 |
@@ -54,24 +60,18 @@
 
 ## 资源与验收
 
-以下为 `assets/game-art/art/atlas/ui/` 的 `shell-result-*.png` 源字节数（不是构建测量），全在 **game-art 分包**。无主包图像、Web/WeChat 模板、爪素材或音频变动。
+以下为 `assets/game-art/art/shells/result*/` 的 `shell-result-*.png` 源字节数（不是构建测量），全在 **game-art 分包**。无主包图像、Web/WeChat 模板、爪素材或音频变动。
 
 | 后缀 | 字节 |
 |---|---:|
-| `pause.png` | 6041 |
-| `pause-main.png` | 3469 |
-| `pause-side.png` | 2555 |
-| `win.png` | 7971 |
-| `win-main.png` | 3452 |
-| `win-side.png` | 2492 |
-| `fail.png` | 6442 |
-| `fail-menu.png` | 2463 |
-| `fail-rescue.png` | 2679 |
-| `fail-retry.png` | 2851 |
-| `fail-retry-main.png` | 3230 |
-| `fail-revive.png` | 3344 |
-| `fail-share.png` | 2518 |
-| `toast.png` | 2840 |
-| **合计** | **52347** |
+| `pause.png` | 95073 |
+| `win.png` | 110829 |
+| `win-enter.png` | 81073 |
+| `fail.png` | 111302 |
+| `fail-rescue.png` | 123049 |
+| `fail-used.png` | 97120 |
+| `fail-used-rescue.png` | 108850 |
+| `toast.png` | 11836 |
+| **合计** | **739132** |
 
 各 PNG 有同名 `.meta` 和 manifest 条目；用 `python3 tools/gen-result-shells.py` 重新生成。用 Cocos Creator 3.8.8 构建后运行 `node tools/prepare-wechat-cloud.js`；WeChat DevTools RC 2.02.2611301 / 基础库 3.18.1 同机对比 main。覆盖暂停前后、结算高峰动画及静止帧、好友超越条、满槽失败、复活后的恢复与短提示。确认 **heap ≤ 18.2 MB、FPS 不降、draw calls 不增、实际主包严格 < 4 MB**；检查没有无关场景、导入器/图集元数据或音乐改动。Linux 不出具像素或性能验收结果。

@@ -2060,12 +2060,18 @@ export class Renderer implements GardenKit, RankKit {
     ctx.translate(cx, cy); ctx.rotate(rot);
     const a = ctx.globalAlpha;
     ctx.globalAlpha = a * 0.88;
-    ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.globalAlpha = a * 0.3;
-    ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2;
-    Array.from({ length: Math.floor(w / 9) }, (_, i) => -w / 2 + 5 + i * 9).forEach(x => {
-      ctx.beginPath(); ctx.moveTo(x, -h / 2); ctx.lineTo(x - 5, h / 2); ctx.stroke();
-    });
+    rounded(ctx, -w / 2, -h / 2, w, h, 4, color, '#B78D6E');
+    ctx.globalAlpha = a * 0.7;
+    ctx.strokeStyle = '#FFF8E9'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = -w / 2 - h + 6; x < w / 2 - 2; x += 7) {
+      const lo = Math.max(-w / 2 + 2, x);
+      const hi = Math.min(w / 2 - 2, x + h - 4);
+      if (lo >= hi) continue;
+      ctx.moveTo(lo, -h / 2 + 2 + lo - x);
+      ctx.lineTo(hi, -h / 2 + 2 + hi - x);
+    }
+    ctx.stroke();
     ctx.restore();
   }
   starPath(cx: number, cy: number, r: number, inner = 0.5): void {
@@ -2185,40 +2191,18 @@ export class Renderer implements GardenKit, RankKit {
       this.ctx.scale(s, s);
       drawHomeMute(this.ctx, 0, 0, this.sfx.muted);
       this.ctx.restore();
-    } else this.drawMuteGeometry(cx, cy, r.w / 2, s);
+    } else {
+      this.ctx.save();
+      this.ctx.translate(cx, cy);
+      this.ctx.scale(s * r.w / 30, s * r.h / 30);
+      drawHomeMute(this.ctx, 0, 0, this.sfx.muted);
+      this.ctx.restore();
+    }
   }
 
   private readonly homeMuteGeometry = (): void => {
     drawHomeMute(this.ctx, CONFIG.W / 2, CONFIG.H / 2, this.sfx.muted);
   };
-
-  private drawMuteGeometry(cx: number, cy: number, radius: number, s: number): void {
-    const { ctx, sfx } = this;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(s, s);
-    ctx.beginPath(); ctx.arc(0, 2, radius, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
-    ctx.beginPath(); ctx.arc(0, 0, radius, 0, 7);
-    this.fillStroke(sfx.muted ? PAL.track : PAL.paper, 1.8);
-    // 喇叭主体
-    ctx.beginPath();
-    ctx.moveTo(-6, -2.5); ctx.lineTo(-2.5, -2.5); ctx.lineTo(2, -6);
-    ctx.lineTo(2, 6); ctx.lineTo(-2.5, 2.5); ctx.lineTo(-6, 2.5);
-    ctx.closePath();
-    ctx.fillStyle = sfx.muted ? PAL.ink2 : PAL.ink; ctx.fill();
-    if (sfx.muted) {
-      ctx.beginPath();
-      ctx.moveTo(4, -4); ctx.lineTo(8.5, 4);
-      ctx.moveTo(8.5, -4); ctx.lineTo(4, 4);
-      ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.danger; ctx.stroke();
-    } else {
-      ctx.beginPath(); ctx.arc(2.5, 0, 4.5, -0.75, 0.75);
-      ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.strokeStyle = PAL.coral; ctx.stroke();
-      ctx.beginPath(); ctx.arc(2.5, 0, 7.5, -0.75, 0.75);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
 
   /** 右上角金币胶囊（rx 为右边缘 x，cy 为中心 y） */
   drawCoinPill(rx: number, cy: number, coins: number): void {
@@ -3543,14 +3527,21 @@ export class Renderer implements GardenKit, RankKit {
       : game.scene === 'play' ? (game.paused ? 548 : 486)
       : game.scene === 'win' ? 580
       : game.scene === 'fail' ? 636
-      : game.scene === 'shop' ? (game.shopAdUsed && toast.text.startsWith('演示：看完广告') ? 519 : 480)
+      : game.scene === 'shop' ? (game.shopAdUsed && toast.text.startsWith('演示：看完广告') ? 519 : 566)
       : game.scene === 'garden' ? (toast.text.startsWith('乐园篮子满啦') ? 598 : 360)
       : game.scene === 'sign' ? 591
       : game.scene === 'piggy' ? 572
       : game.scene === 'stickers' ? 615
       : game.scene === 'menu' && this.profileOpen ? (this.profileAvatarPicker ? 615 : 548)
       : 218;
+    ctx.save();
+    if (game.scene === 'shop' && y === 566) {
+      ctx.translate(0, y);
+      ctx.scale(1, 0.42);
+      ctx.translate(0, -y);
+    }
     uiShell(ctx, 'result-toast', { x: 35, y: y - 19, w: 305, h: 38 }, 15, '#FFF3D8');
+    ctx.restore();
     const size = Math.min(13, 275 / Math.max(1, textW(toast.text, 1)));
     this.label(toast.text, CONFIG.W / 2, y, { size, weight: 800 });
     ctx.restore();
@@ -4345,7 +4336,7 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawMenu(): void {
     this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
-    if (this.profile) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 11);
+    if (this.profile && !this.profileOpen) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 11);
   }
 
   private drawProfile(profile: PlayerProfile): void {
@@ -4743,8 +4734,7 @@ export class Renderer implements GardenKit, RankKit {
     const { cur, n } = game.goalProgress();
     ctx.save();
     this.panelIn(332.5, this.pauseT, 160 / 255, '#38231F');
-    uiShell(ctx, 'result-pause', PAUSE_PANEL, 26, PAL.cream, 7);
-    this.washiTape(CONFIG.W / 2, 157, 98, 22, -Math.PI / 36, PAL.butter);
+    const baked = this.drawResultSurface('pause', PAUSE_PANEL, 26, 7, [157, 98, 22, PAL.butter]);
     this.drawMuteButton();
     this.label('休息一下', CONFIG.W / 2, 195, { size: 26, weight: 800 });
     const leftText = game.isHookLimited ? `还剩 ${game.hooksLeft} 钩` : `还剩 ${Math.ceil(game.timeLeft)} 秒`;
@@ -4756,24 +4746,32 @@ export class Renderer implements GardenKit, RankKit {
     if (!REDUCED) ctx.rotate(Math.sin(this.pauseT * 2.4) * 0.05);
     this.drawUiDoll('ui/levels-bear-normal', this.pauseT + 1);
     ctx.restore();
-    this.drawResultButton('pauseResume', 'pause-main', 24);
-    this.drawResultButton('pauseRetry', 'pause-side', 15);
-    this.drawResultButton('pauseLevels', 'pause-side', 15);
+    this.drawResultButton('pauseResume', baked, 24);
+    this.drawResultButton('pauseRetry', baked, 15);
+    this.drawResultButton('pauseLevels', baked, 15);
     this.label('重新开始或返回选关，已用掉的道具不会退回', CONFIG.W / 2, 482, { size: 11.4, color: PAL.ink2 });
     ctx.restore();
   }
 
-  private drawResultButton(key: string, shell: string, size: number, label = BTN[key].label): void {
+  private drawResultSurface(key: string, box: Rect, radius: number, depth: number,
+    [y, w, h, color]: readonly [number, number, number, string]): boolean {
+    const baked = this.ctx.hasSprite(`ui/shell-result-${key}`);
+    uiShell(this.ctx, `result-${key}`, box, radius, PAL.cream, depth);
+    if (!baked) this.washiTape(CONFIG.W / 2, y, w, h, -Math.PI / 36, color);
+    return baked;
+  }
+
+  private drawResultButton(key: string, baked: boolean, size: number, label = BTN[key].label): void {
     const { ctx } = this;
     const b = BTN[key];
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    const scale = this.btnScale(key);
+    const scale = baked ? 1 : this.btnScale(key);
     ctx.save();
     if (scale !== 1) {
       ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
     }
     const primary = size >= 22;
-    uiShell(ctx, `result-${shell}`, b, b.h * 0.4, primary ? PAL.coral : PAL.paper, primary ? 5 : 3);
+    if (!baked) this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, primary ? PAL.coral : PAL.paper, primary ? 5 : 3);
     this.label(label, cx, cy, { size, weight: 800, color: primary ? PAL.btnInk : PAL.ink });
     ctx.restore();
   }
@@ -5154,8 +5152,9 @@ export class Renderer implements GardenKit, RankKit {
       ? 1
       : (0.3 + 0.7 * easeOutBack(p)) * (1 + spring(this.panelKickT, 0.03));
     ctx.translate(CONFIG.W / 2, 325); ctx.scale(pk, pk); ctx.translate(-CONFIG.W / 2, -325);
-    uiShell(ctx, 'result-win', WIN_PANEL, 26, PAL.cream, 7);
-    this.washiTape(CONFIG.W / 2, 142, 90, 22, -Math.PI / 36, PAL.honey);
+    const actionsBaked = t >= 1.92;
+    const baked = this.drawResultSurface(actionsBaked ? 'win' : 'win-enter', WIN_PANEL, 26, 7,
+      [142, 90, 22, PAL.honey]) && actionsBaked;
     this.drawMuteButton();
     this.winReveal(t, 0.4, () => this.label(game.levelLabel, CONFIG.W / 2, 142, { size: 12, weight: 800 }));
     const ribbon = easeOutCubic(clamp01((t - 0.38) / 0.22));
@@ -5209,9 +5208,9 @@ export class Renderer implements GardenKit, RankKit {
     });
     this.drawWinReward(t);
     const nextLabel = game.daily ? '返回选关' : '下一关';
-    this.winReveal(t, 1.8, () => this.drawResultButton('next', 'win-main', 24, nextLabel));
-    this.winReveal(t, 1.86, () => this.drawResultButton('retry', 'win-side', 14));
-    this.winReveal(t, 1.92, () => this.drawResultButton('winShare', 'win-side', 14));
+    this.winReveal(t, 1.8, () => this.drawResultButton('next', baked, 24, nextLabel));
+    this.winReveal(t, 1.86, () => this.drawResultButton('retry', baked, 14));
+    this.winReveal(t, 1.92, () => this.drawResultButton('winShare', baked, 14));
     if (!game.daily) this.winReveal(t, 1.98, () => this.label(BTN.winMenu.label, CONFIG.W / 2, 527, { size: 14, weight: 800 }));
     ctx.restore();
   }
@@ -5221,9 +5220,9 @@ export class Renderer implements GardenKit, RankKit {
     const [doll] = game.lastCatch;
     const coinsW = Math.max(75, 35 + textW(`+${game.winCoins}`, 13));
     const piggyW = game.winPiggy > 0 ? Math.max(75, 35 + textW(`+${game.winPiggy}`, 13)) : 0;
-    const gardenW = doll ? 75 : 0;
+    const gardenW = Math.max(75, 35 + textW(`+${game.lastCatch.length}`, 13));
     const gap = 9;
-    const w = coinsW + (piggyW ? piggyW + gap : 0) + (doll ? gardenW + gap : 0);
+    const w = coinsW + (piggyW ? piggyW + gap : 0) + gardenW + gap;
     const x = (CONFIG.W - w) / 2, y = 362, coinX = x + 17;
     const chip = (left: number, width: number, fill: string, value: number, icon: (x: number) => void) => {
       this.card(left, y - 17, width, 34, 11, fill, 3);
@@ -5233,11 +5232,12 @@ export class Renderer implements GardenKit, RankKit {
     chip(x, coinsW, PAL.butter, Math.round(game.winCoins * tally), cx => this.iconCoin(cx, y, 7));
     const piggyX = x + coinsW + gap;
     if (piggyW) chip(piggyX, piggyW, '#FFE0E4', game.winPiggy, cx => this.iconHub('piggy', cx, y, 6.5));
-    if (doll) chip(piggyX + (piggyW ? piggyW + gap : 0), gardenW, '#DAF1E7', game.lastCatch.length, cx => {
+    chip(piggyX + (piggyW ? piggyW + gap : 0), gardenW, '#DAF1E7', game.lastCatch.length, cx => {
       ctx.save();
       ctx.translate(cx, y);
       ctx.scale(0.39, 0.39);
-      this.garden.drawTierDoll(doll, 'happy', 1);
+      if (doll) this.garden.drawTierDoll(doll, 'happy', 1);
+      else ctx.sprite('dolls-tray/cat-happy');
       ctx.restore();
     });
     if (!REDUCED && game.winCoins > 0) {
@@ -5257,8 +5257,9 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx, game } = this;
     ctx.save();
     this.panelIn(365.5, this.sceneT, 140 / 255, '#38231F');
-    uiShell(ctx, 'result-fail', FAIL_PANEL, 24, PAL.cream, 6);
-    this.washiTape(CONFIG.W / 2, 123, 94, 20, -Math.PI / 36, PAL.mint);
+    const rescueLabel = this.failRescueLabel;
+    const variant = `fail${game.reviveUsed ? '-used' : ''}${rescueLabel ? '-rescue' : ''}`;
+    const baked = this.drawResultSurface(variant, FAIL_PANEL, 24, 6, [123, 94, 20, PAL.mint]);
     this.drawMuteButton();
     this.label(game.levelLabel, CONFIG.W / 2, 124, { size: 11, weight: 800, color: PAL.btnInk });
     const full = game.failReason === 'full';
@@ -5277,9 +5278,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.sprite(full ? 'ui/fail-rabbit-worried' : 'ui/fail-rabbit-shock', { scale: 0.94 });
     ctx.restore();
     this.drawResultSparkles([[105, 264, 3], [270, 270, 2.5]]);
-    const rescueLabel = this.failRescueLabel;
     if (rescueLabel) {
-      this.drawResultButton('rescueWand', 'fail-rescue', 13, rescueLabel);
+      this.drawResultButton('rescueWand', baked, 13, rescueLabel);
     } else if (!game.reviveUsed) {
       const reviveTip = full
         ? (game.isHookLimited
@@ -5290,12 +5290,12 @@ export class Renderer implements GardenKit, RankKit {
     } else {
       this.label('本局已复活过一次，换个节奏再来吧', CONFIG.W / 2, 374, { size: 11.5, weight: 800 });
     }
-    if (!game.reviveUsed) this.drawResultButton('revive', 'fail-revive', 23);
+    if (!game.reviveUsed) this.drawResultButton('revive', baked, 23);
     const retryPrimary = game.reviveUsed && !rescueLabel;
-    this.drawResultButton('failRetry', retryPrimary ? 'fail-retry-main' : 'fail-retry', retryPrimary ? 22 : 14);
-    this.drawResultButton('failMenu', 'fail-menu', 13);
+    this.drawResultButton('failRetry', baked, retryPrimary ? 22 : 14);
+    this.drawResultButton('failMenu', baked, 13);
     // 卡片最下面一行小按钮：分享求助（每天第一次送挪一挪）
-    this.drawResultButton('failShare', 'fail-share', 12);
+    this.drawResultButton('failShare', baked, 13);
     const keep = game.catchPreview();
     if (keep.all > 0) {
       this.label(`放弃只能带回 ${keep.kept} / ${keep.all} 只团子回乐园`, CONFIG.W / 2, 582, { size: 10, color: PAL.ink2 });
