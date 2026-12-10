@@ -31,9 +31,9 @@ def main():
     for h in (34, 44):
         for key, fill in [('plain', '#F5EADB'), ('self', '#BFE5DE')]:
             def row(b,x,y,w,h):
-                b.gradient(x,y-1,w,h+2,11,'#FFFDF7',fill)
-                b.rounded(x,y-1,w,h+2,11,None,'#BD9B7D',.9)
-            ui.save_shell(f'rank-row-{h}-{key}', 309, h, row, slice_x=26, compact=True)
+                b.gradient(x,y,w,h,12,'#FFFDF7',fill)
+                b.rounded(x,y,w,h,12,None,'#B99678',1)
+            ui.save_shell(f'rank-row-{h}-{key}', 309, h, row, compact=True)
     for suffix, color in [('gold','#FFC963'), ('silver','#E4E8EE'), ('bronze','#F3D9A8'), ('promo','#BFE6DF')]:
         ui.save_shell('rank-medal-'+suffix, 22, 22, lambda b,x,y,w,h:
                       b.ellipse(x+11,y+11,10 if suffix=='promo' else 11,10 if suffix=='promo' else 11,color,ui.LINE,1.4),

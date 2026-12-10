@@ -29,7 +29,7 @@ import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME, homeMut
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
 import { rounded, uiShell } from './ui-shell';
 import {
-  HUD_FRAME, POND_SHIFT_Y, PLAY_RAIL_Y, TOOL_COLORS, TOOL_FRAME, TRAY_CENTER_Y, TRAY_FRAME,
+  HUD_FRAME, PLAY_TAP, POND_SHIFT_Y, PLAY_RAIL_Y, TOOL_COLORS, TOOL_FRAME, TRAY_CENTER_Y, TRAY_FRAME,
   clawLayoutLift, deliveryOffset, trayCenterX, trayOffsetX, trayOffsetY,
 } from './play-layout';
 import {
@@ -270,7 +270,7 @@ const AVATAR_PANEL = { x: 26, y: 92, w: 323, h: 493 };
 const AVATARS_PER_PAGE = 12;
 export const AVATAR_PAGES = Math.ceil(DOLL_IDS.length / AVATARS_PER_PAGE);
 export const profileAvatarCell = (index: number): Rect => ({
-  x: 47 + index % 4 * 71, y: 184 + Math.floor(index % AVATARS_PER_PAGE / 4) * 88, w: 64, h: 75,
+  x: 47 + index % 4 * 71, y: 184 + Math.floor(index % AVATARS_PER_PAGE / 4) * 91, w: 64, h: 75,
 });
 /** 矩形点击区域 */
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -637,6 +637,7 @@ export class Renderer implements GardenKit, RankKit {
   private homePoolTrimmed = false;
   private homeMute: Rect = { ...HOME_MUTE };
   private signMuteTop = HOME_MUTE.y;
+  private playHudTop = HUD_FRAME.y;
   profile: PlayerProfile | null = null;
   profileOpen = false;
   profileAvatarPicker = false;
@@ -771,7 +772,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private propPopupGeometryKey(id: PropId, empty: boolean): string {
-    return `prop-popup-${id}-${empty}-${this.mapLayout.screenTop}-${this.mapLayout.screenBottom}`;
+    return `prop-popup-${id}-${empty}-${this.mapLayout.screenTop}-${this.mapLayout.screenBottom}-${this.playHudTop}`;
   }
 
   /** 当前待二次确认的贴纸 ID（没有则为 null） */
@@ -873,6 +874,27 @@ export class Renderer implements GardenKit, RankKit {
   setHomeMuteTop(capsuleBottom: number | null): void {
     this.homeMute.y = homeMuteTop(capsuleBottom);
     this.signMuteTop = capsuleBottom === null ? HOME_MUTE.y : capsuleBottom + 8;
+    const top = capsuleBottom === null ? HUD_FRAME.y : clamp(capsuleBottom + 6, HUD_FRAME.y, 84);
+    if (top !== this.playHudTop) {
+      this.playHudTop = top;
+      if (this.pendingProp) this.pendingProp.geometryKey = this.propPopupGeometryKey(this.pendingProp.id, this.pendingProp.empty);
+      this.invalidate();
+    }
+  }
+  private get playHudScale(): number {
+    return Math.min(1, (134 - this.playHudTop) / (HUD_FRAME.h + 4));
+  }
+  private get playHudOffset(): number {
+    return this.playHudTop - HUD_FRAME.y * this.playHudScale;
+  }
+  private playHudRect(rect: Rect): Rect {
+    return { ...rect, y: this.playHudOffset + rect.y * this.playHudScale, h: rect.h * this.playHudScale };
+  }
+  get playPauseHit(): Rect { return this.playHudRect(PAUSE_HIT); }
+  get playPauseButton(): Rect { return this.playHudRect(PAUSE_BTN); }
+  get playTapRect(): Rect {
+    const y = Math.max(PLAY_TAP.y, this.playHudOffset + PLAY_TAP.y * this.playHudScale);
+    return { ...PLAY_TAP, y, h: PLAY_TAP.h + PLAY_TAP.y - y };
   }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
@@ -1931,7 +1953,6 @@ export class Renderer implements GardenKit, RankKit {
       this.rank.render();
     } else if (game.scene === 'win' && this.winTime >= WIN_SETTLED_AT) {
       this.drawPlayBoard();
-      this.drawRoundBtn(PAUSE_BTN, 'pause');
       this.drawHUD(true);
       this.drawTray();
       this.drawPropBar();
@@ -2004,7 +2025,7 @@ export class Renderer implements GardenKit, RankKit {
       if (this.praise && game.scene !== 'win') this.drawPraise();
       if (game.slipBanner > 0) this.drawSlipBanner();
       if (game.paused || game.scene === 'fail')
-        this.drawRoundBtn(PAUSE_BTN, 'pause');
+        this.drawRoundBtn(this.playPauseButton, 'pause');
       if (game.scene === 'win') this.drawWinPanel();
       if (game.scene === 'fail') this.drawFailPanel();
       if (game.intro && game.scene === 'play') this.drawIntroPanel();
@@ -2023,7 +2044,7 @@ export class Renderer implements GardenKit, RankKit {
     // 对局进行中 HUD 里是暂停圆章（开局说明弹框开着、过关收尾时不显示）；其余时候是静音章
     const propPopup = this.propPopup;
     if (game.scene === 'play' && !game.paused) {
-      if (game.clearT <= 0 && !game.intro && !propPopup) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
+      if (game.clearT <= 0 && !game.intro && !propPopup) this.drawRoundBtn(this.playPauseButton, 'pause', 'pause');
     } else if (!this.game.paused && this.game.scene !== 'win' && this.game.scene !== 'fail') {
       this.drawMuteButton();
     }
@@ -2297,8 +2318,7 @@ export class Renderer implements GardenKit, RankKit {
       this.levelSurface(16, 142, 343, 356, 22, '#FAE9CB', 4);
       rounded(ctx, 23, 195, 329, 294, 16, PAL.mint, PAL.mintDeep);
       rounded(ctx, 13, 141, 349, 15, 6, '#C99773', PAL.line);
-      for (const [box, fill, radius] of [[HUD_FRAME, PAL.paper, 20],
-        [TRAY_FRAME, '#F7E2BA', 16], [TOOL_FRAME, PAL.cream, 14]] as const)
+      for (const [box, fill, radius] of [[TRAY_FRAME, '#F7E2BA', 16], [TOOL_FRAME, PAL.cream, 14]] as const)
         this.levelSurface(box.x, box.y, box.w, box.h, radius, fill, 3);
       for (let i = 0; i < CONFIG.stashSlots; i++)
         rounded(ctx, stashX(i) - 17, CONFIG.stashY + POND_SHIFT_Y - 14, 34, 28, 8, '#C3E7DE', '#81B9AE');
@@ -3503,7 +3523,7 @@ export class Renderer implements GardenKit, RankKit {
     const { panel: { x, y, w, h }, cancel, confirm } = PROP_POPUP;
     const { screenTop, screenBottom } = this.mapLayout;
     const cx = CONFIG.W / 2;
-    this.drawRoundBtn(PAUSE_BTN, 'pause');
+    this.drawRoundBtn(this.playPauseButton, 'pause');
     ctx.fillStyle = 'rgba(74,46,36,0.46)';
     ctx.fillRect(0, screenTop, CONFIG.W, screenBottom - screenTop);
     this.levelSurface(x, y, w, h, 24, '#FFF6E9', 6);
@@ -3956,6 +3976,12 @@ export class Renderer implements GardenKit, RankKit {
     const comboK = fever ? clamp01(game.feverT / CONFIG.feverTime) : clamp01(game.comboT / CONFIG.comboWindow);
 
     // 1) 纯矢量层：底卡 + 关卡圆章 + 进度条 + 连击胶囊 + 倒计时圆盘
+    ctx.save();
+    ctx.translate(0, this.playHudOffset);
+    ctx.scale(1, this.playHudScale);
+    const { x, y, w, h } = HUD_FRAME;
+    this.levelSurface(x, y, w, h, 20, '#FFF8EA', 4);
+    if (settledWin) this.drawRoundBtn(PAUSE_BTN, 'pause');
     rounded(ctx, 26, 38, 53, 55, 18, PAL.blush, PAL.line, 1.4);
     ctx.roundRect(29, 41, 47, 49, 15);
     ctx.strokeStyle = '#FFD8D8'; ctx.lineWidth = .8; ctx.stroke();
@@ -4055,6 +4081,7 @@ export class Renderer implements GardenKit, RankKit {
       this.label('最后一钩！', TIMER_X, 99.5, { size: 9.5, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
+    ctx.restore();
   }
 
   /** 目标进度条（组数关与连击关带刻度） */
@@ -4358,22 +4385,22 @@ export class Renderer implements GardenKit, RankKit {
     if (this.profileAvatarPicker) {
       uiShell(ctx, 'picker', AVATAR_PANEL, 24, PAL.cream, 6);
       if (!ctx.hasSprite('ui/shell-picker')) this.drawProfileClose(PROFILE_BTN.pickerClose);
-      this.label('更换头像', cx, 132, { size: 24, weight: 800 });
-      this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 160, { size: 11.8, weight: 800, color: PAL.ink2 });
+      this.label('更换头像', cx, 133, { size: 24, weight: 800 });
+      this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 161, { size: 11.8, weight: 800, color: PAL.ink2 });
       this.profileAvatarChoices.forEach((id, i) => {
         const r = profileAvatarCell(i);
         const unlocked = this.isProfileAvatarUnlocked(id);
         const selected = !profile.avatar && profile.avatarId === id;
-        uiShell(ctx, unlocked ? 'avatar-active' : 'avatar-locked', r, 12, unlocked ? PAL.mint : PAL.track, 2);
+        uiShell(ctx, unlocked ? 'avatar-active' : 'avatar-locked', r, 12, unlocked ? PAL.mint : '#F3EBDC', 3);
         ctx.save();
         ctx.translate(r.x + r.w / 2, r.y + 28);
         ctx.sprite(`dolls/${id}-${unlocked ? 'happy' : 'normal'}`, { scale: .68 });
         ctx.restore();
-        this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 59,
+        this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 61,
           { size: 10, weight: 800 });
       });
       if (this.profileBusy) this.label('正在保存…', cx, 480, { size: 12, weight: 500, color: PAL.ink2 });
-      this.drawProfileButton(PROFILE_BTN.pickerBack, 'picker-back', 15);
+      this.drawProfileButton(PROFILE_BTN.pickerBack, 'picker-back', 14);
       if (this.profileAvatarPage > 0) this.drawProfileBadge(PROFILE_BTN.pickerPrev, 20);
       if (this.profileAvatarPage + 1 < AVATAR_PAGES) this.drawProfileBadge(PROFILE_BTN.pickerNext, 20);
       return;
@@ -4433,8 +4460,10 @@ export class Renderer implements GardenKit, RankKit {
     ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
     ctx.scale(s, s);
     if (icon === 'pause') {
-      this.levelSurface(-r.w / 2, -r.h / 2, r.w, r.h, 12, '#FAE6C6', 2);
-      rounded(ctx, -r.w / 2 + 2, -r.h / 2 + 2, r.w - 4, r.h - 5, 10, PAL.paper, '#E9C9A4', .8);
+      const h = PAUSE_BTN.h;
+      ctx.scale(1, r.h / h);
+      this.levelSurface(-r.w / 2, -h / 2, r.w, h, 12, '#FAE6C6', 2);
+      rounded(ctx, -r.w / 2 + 2, -h / 2 + 2, r.w - 4, h - 5, 10, PAL.paper, '#E9C9A4', .8);
       ctx.fillStyle = PAL.line;
       ctx.roundRect(-5, -7.5, 3, 12, 1); ctx.fill();
       ctx.roundRect(2, -7.5, 3, 12, 1); ctx.fill();
@@ -4447,8 +4476,11 @@ export class Renderer implements GardenKit, RankKit {
     }
     ctx.beginPath(); ctx.arc(0, 0, r.w / 2, 0, 7);
     if (pager) {
-      ctx.fillStyle = '#FAE9C7'; ctx.fill();
-      ctx.strokeStyle = '#B58865'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#F9E8C8'; ctx.fill();
+      ctx.strokeStyle = '#B48764'; ctx.lineWidth = 1.15; ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r.w / 2 - 1.2, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = '#FFFAED'; ctx.lineWidth = 1.2; ctx.stroke();
     } else this.fillStroke(key === 'hubBack' ? '#FFE6A7' : PAL.paper, 1.8);
     if (icon === 'home') {
       ctx.beginPath();
@@ -4465,8 +4497,8 @@ export class Renderer implements GardenKit, RankKit {
     } else {
       const d = icon === 'prev' ? 1 : -1;
       ctx.beginPath();
-      ctx.moveTo(2.5 * d, -6); ctx.lineTo(-3.5 * d, 0); ctx.lineTo(2.5 * d, 6);
-      ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#593C2D'; ctx.stroke();
+      ctx.moveTo(1.25 * d, -3); ctx.lineTo(-1.5 * d, 0); ctx.lineTo(1.25 * d, 3);
+      ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#593C2D'; ctx.stroke();
     }
     ctx.restore();
   }
@@ -4533,6 +4565,16 @@ export class Renderer implements GardenKit, RankKit {
     ctx.lineWidth = Math.max(.65, r * .1); ctx.strokeStyle = '#BE883F'; ctx.stroke();
     this.starPath(cx, cy - r * .07, r * .41);
     ctx.fillStyle = '#E5A645'; ctx.fill();
+  }
+
+  private collectionCoin(cx: number, cy: number, r: number): void {
+    const { ctx } = this;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFDA79'; ctx.fill();
+    ctx.lineWidth = Math.max(.75, r * .11); ctx.strokeStyle = '#795135'; ctx.stroke();
+    this.starPath(cx, cy, r * .66);
+    ctx.fillStyle = '#FFF0AA'; ctx.fill();
+    ctx.lineWidth = Math.max(.6, r * .10); ctx.stroke();
   }
 
   /**
@@ -4907,7 +4949,7 @@ export class Renderer implements GardenKit, RankKit {
       parts.forEach((p, j) => {
         const px = partX(c, j, parts.length);
         if (p.prop) this.iconProp(p.prop, px, c.y + 39, 11, PAL.ink);
-        else this.iconCoin(px, c.y + 39, 11);
+        else this.collectionCoin(px, c.y + 39, 11);
       });
     });
     // 2) 文字层
@@ -4962,7 +5004,7 @@ export class Renderer implements GardenKit, RankKit {
       const baked = ctx.hasSprite(`ui/shell-${tile}`);
       uiShell(ctx, tile, c, 13);
       if (!baked) {
-        rounded(ctx, c.x + 9, c.y + 13, 45, 47, 12, e.tagColor);
+        rounded(ctx, c.x + 9, c.y + 12, 45, 48, 12, e.tagColor);
         rounded(ctx, c.x + 110, c.y - 5, 46, 20, 10, e.tagColor, '#B88B69');
       }
     }));
@@ -5514,12 +5556,11 @@ export class Renderer implements GardenKit, RankKit {
       this.ctx.spriteAt('bg/paper');
       rounded(this.ctx, 12, 12, 351, 641, 20, PAL.cream, PAL.line);
     }
-    this.drawRoundBtn(COLLECTION_BACK, 'back', backKey);
+    this.drawRoundBtn(COLLECTION_BACK, 'prev', backKey);
     if (coins !== undefined) {
       const w = 99;
-      rounded(this.ctx, 349 - w, 88, w, 24, 12, PAL.butter, '#B88B69');
-      this.iconCoin(349 - w + 16, 100, 6.5);
-      this.label(String(this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins), 303, 100, { size: 11, weight: 800 });
+      rounded(this.ctx, 349 - w, 88, w, 24, 12, '#FFF0C5', '#B88B69', 1.2);
+      this.label(`金币 ${this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins}`, 349 - w / 2, 100, { size: 11, weight: 800 });
     }
     this.label(title, CONFIG.W / 2, 47, { size: 21, weight: 700 });
     return baked;
@@ -5550,7 +5591,6 @@ export class Renderer implements GardenKit, RankKit {
     rows((offer, _i, c, cy) => {
       this.iconProp(offer.id, c.x + 25, cy, 12, PAL.ink);
       if (offer.price < PROPS[offer.id].price) rounded(ctx, c.x + c.w - 60, c.y + 6, 50, 18, 9, PAL.butter, '#B88B69');
-      if (!offer.sold) this.iconCoin(c.x + c.w - 18 - textW(String(offer.price), 11), cy, 4.5);
     });
     rows((offer, i, c, cy) => {
       const def = PROPS[offer.id];
@@ -5571,7 +5611,7 @@ export class Renderer implements GardenKit, RankKit {
         this.label('已购', 0, 0, { size: 11, weight: 800 });
         ctx.restore();
       } else {
-        this.label(String(offer.price), c.x + c.w - 11, cy, { size: 11, weight: 800, align: 'right' });
+        this.label(`${offer.price}币`, c.x + c.w - 11, cy, { size: 11, weight: 800, align: 'right' });
       }
     });
     if (!game.shopAdUsed) this.drawCollectionButton(SHOP_AD(hub), 'shopAd', 'shop-ad', 13);

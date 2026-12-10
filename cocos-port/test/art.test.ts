@@ -47,6 +47,22 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
   assert.ok(totalStartupBytes < 220 * 1024, `启动精灵总大小须小于 220KB，当前 ${(totalStartupBytes / 1024).toFixed(1)}KB`);
 });
 
+test('ranking row sprites retain both rounded ends as unsliced cards in the shared atlas', () => {
+  const { sprites } = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  for (const height of [34, 44]) for (const variant of ['plain', 'self']) {
+    const entry = sprites[`ui/shell-rank-row-${height}-${variant}`];
+    assert.match(entry.file, /^shells\/rank\//);
+    assert.equal(entry.sliceX, undefined);
+    const file = new URL(`../assets/game-art/art/${entry.file}`, import.meta.url);
+    const png = readFileSync(file);
+    assert.equal(png.readUInt32BE(16), 309 + 28);
+    assert.equal(png.readUInt32BE(20), height + 28);
+    const { subMetas } = JSON.parse(readFileSync(new URL(file.href + '.meta'), 'utf8'));
+    assert.equal(subMetas.f9941.userData.borderLeft, 0);
+    assert.equal(subMetas.f9941.userData.borderRight, 0);
+  }
+});
+
 test('art loads core sprites at boot and retains shell atlas groups only while drawn', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const mock = `

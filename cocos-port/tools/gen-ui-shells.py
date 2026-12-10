@@ -308,10 +308,16 @@ def profile_close(b, cx, cy):
 
 
 def profile_picker(b,x,y,w,h):
-    b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
+    b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,edge='#805C46',seam='#FFF8E9')
     b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')
     b.tape(x+w/2,y+1)
     profile_close(b,x+293.5,y+29.5)
+
+
+def profile_avatar_tile(shade):
+    def paint(b,x,y,w,h):
+        b.panel(x,y,w,h,12,PAPER,shade,3,edge='#75513D',seam='#FFF8E7')
+    return paint
 
 
 def save_home_shells():
@@ -332,9 +338,8 @@ def save_home_shells():
     save_shell('load', 285, 41, track)
     save_shell('profile-avatar', 84, 24, lambda b,x,y,w,h:
                b.panel(x,y,w,h,12,PAPER,'#FFF2DB',0,edge='#B88B69',seam='#FFFDF7'))
-    for name, shade in [('active','#BFE6DF'),('locked','#F1E6D6')]:
-        save_shell('avatar-'+name, 64, 75, lambda b,x,y,w,h:
-                   b.panel(x,y,w,h,12,PAPER,shade,1,edge='#B99377',seam='#FFF8E7'))
+    for name, shade in [('active','#BFE6DF'),('locked','#F3EBDC')]:
+        save_shell('avatar-'+name, 64, 75, profile_avatar_tile(shade))
     def modal(b,x,y,w,h):
         b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
         b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')

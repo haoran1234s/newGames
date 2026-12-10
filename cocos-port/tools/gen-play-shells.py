@@ -31,7 +31,6 @@ def board(theme):
         for x in range(7, 375, 13):
             b.ellipse(x, y, .8, .8, '#EAD0AD')
     b.rounded(5, 5, 365, 657, 16, None, '#D9BC94', .8)
-    b.panel(16, 24, 343, 85, 20, '#FFFDF7', '#FAE9CB', 4)
     pond(b, 16, 142, 343, 356)
     place(b, 'pond/frame', 23, 195, 329, 294)
     if theme != 'beach':

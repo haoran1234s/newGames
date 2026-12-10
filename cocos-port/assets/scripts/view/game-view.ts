@@ -15,13 +15,12 @@ import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, HUB_TABS, SHOP_CARD,
+  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, HUB_TABS, SHOP_CARD,
   SHOP_AD, COLLECTION_BACK, CODEX_PAGE_BTN, CODEX_PAGES, ALBUM_PAGE_BTN,
   STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
-import { PLAY_TAP } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
 import { ShareCards } from './share-card';
@@ -787,8 +786,8 @@ export class GameView extends Component {
           buttons.propPopupCancel = semBtn(PROP_POPUP.cancel, '取消');
           buttons.propPopupConfirm = semBtn(PROP_POPUP.confirm, renderer.propPopup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE);
         } else {
-          if (game.clearT <= 0) buttons.pause = semBtn(PAUSE_HIT, '暂停');
-          buttons.pondTap = semBtn(PLAY_TAP, '放钩区域');
+          if (game.clearT <= 0) buttons.pause = semBtn(renderer.playPauseHit, '暂停');
+          buttons.pondTap = semBtn(renderer.playTapRect, '放钩区域');
           PROP_IDS.forEach((id, i) => { buttons[`prop_${id}`] = semBtn(PROP_BTN(i), id); });
           if (game.stash.some(Boolean)) {
             game.stash.forEach((it, i) => {
@@ -1243,8 +1242,8 @@ export class GameView extends Component {
           break;
         }
         // HUD 里的暂停圆章（过关收尾时不显示，也不拦截点击）
-        if (game.clearT <= 0 && hitRect(x, y, PAUSE_HIT)) {
-          if (game.pause()) hitBtn('pause', PAUSE_BTN);
+        if (game.clearT <= 0 && hitRect(x, y, renderer.playPauseHit)) {
+          if (game.pause()) hitBtn('pause', renderer.playPauseButton);
           break;
         }
         const stashIdx = game.stash.findIndex((_, i) => hitRect(x, y, STASH_SLOT(i)));
@@ -1255,7 +1254,7 @@ export class GameView extends Component {
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
           // 只有点在 HUD 以下、池塘底以上的有效操作区才放钩，防误触
-          if (hitRect(x, y, PLAY_TAP)) {
+          if (hitRect(x, y, renderer.playTapRect)) {
             // 双钩关：点左半屏放左钩、右半屏放右钩；真正放出钩子才播半屏闪光
             if (game.tap(x)) renderer.ruleView.onTwinTap(x);
           }

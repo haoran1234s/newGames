@@ -5769,46 +5769,42 @@
     },
     "ui/shell-rank-row-34-plain": {
       "file": "shells/rank/shell-rank-row-34-plain.png",
-      "w": 53,
+      "w": 337,
       "h": 62,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 26,
       "rasterScale": 1
     },
     "ui/shell-rank-row-34-self": {
       "file": "shells/rank/shell-rank-row-34-self.png",
-      "w": 53,
+      "w": 337,
       "h": 62,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 26,
       "rasterScale": 1
     },
     "ui/shell-rank-row-44-plain": {
       "file": "shells/rank/shell-rank-row-44-plain.png",
-      "w": 53,
+      "w": 337,
       "h": 72,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 26,
       "rasterScale": 1
     },
     "ui/shell-rank-row-44-self": {
       "file": "shells/rank/shell-rank-row-44-self.png",
-      "w": 53,
+      "w": 337,
       "h": 72,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 26,
       "rasterScale": 1
     },
     "ui/shell-rank-medal-gold": {

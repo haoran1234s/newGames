@@ -1412,6 +1412,33 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   assert.deepEqual(rows.slice(0, 3).map(r => [r.x, r.y]), [[187.5, 362], [187.5, 449], [187.5, 476]]);
 });
 
+test('gameplay HUD and pause hit target clear the WeChat capsule without a second board sprite', t => {
+  const { ctx, game, renderer, tap, sprites } = makePropView();
+  game.startLevel(50);
+  game.intro = false;
+  ctx.hasSprite = name => name === 'ui/shell-play-board-night';
+  ctx.roundRect = () => {};
+  ctx.translate = () => {};
+  const geometry = t.mock.method(ctx, 'roundRect');
+  const translations = t.mock.method(ctx, 'translate');
+  const standardPause = renderer.playPauseHit;
+  renderer.setHomeMuteTop(42);
+  renderer.render();
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-night']);
+  assert.ok(geometry.mock.calls.some(({ arguments: [x, y, w, h] }) => x === 16 && y === 24 && w === 343 && h === 85));
+  const hudScale = renderer.playPauseHit.h / standardPause.h;
+  assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
+    x === 0 && Math.abs(y + 24 * hudScale - 48) < 0.01));
+  assert.ok(renderer.playPauseHit.y > standardPause.y);
+  tap(339, 48);
+  assert.equal(game.paused, false);
+  const pause = renderer.playPauseHit;
+  tap(pause.x + pause.w / 2, pause.y + pause.h / 2);
+  assert.equal(game.paused, true);
+  renderer.setHomeMuteTop(null);
+  assert.deepEqual(renderer.playPauseHit, standardPause);
+});
+
 test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落点对齐新槽位', async () => {
   const { PLAY_TAP, TRAY_CENTER_Y, trayCenterX, deliveryOffset } = await import('../assets/scripts/view/play-layout.ts');
   const { ctx, game, renderer, tap, labels, sprites } = makePropView();
