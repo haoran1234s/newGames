@@ -255,9 +255,17 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
   let receive: (message: object) => void;
   let deliver: (data: object) => void;
   let painted = 0;
+  let clipTop = 0;
+  let clipBottom = 0;
+  const ranks: number[] = [];
   const ctx = {
-    rect() { painted++; },
-    arcTo() {}, arc() {}, clearRect() {}, fillText() {},
+    rect(_x: number, y: number, _w: number, h: number) { painted++; clipTop = y; clipBottom = y + h; },
+    arcTo(_x1: number, y1: number, _x2: number, y2: number) {
+      for (const y of [y1, y2]) assert.ok(y - 0.575 >= clipTop && y + 0.575 <= clipBottom);
+    },
+    arc() {},
+    clearRect() { ranks.length = 0; },
+    fillText(text: string) { if (/^\d+$/.test(text)) ranks.push(Number(text)); },
     save() {}, restore() {}, beginPath() {}, moveTo() {}, clip() {}, closePath() {},
     fill() { painted++; }, stroke() {},
     createLinearGradient() { return { addColorStop() {} }; },
@@ -276,10 +284,18 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
   const data = Array.from({ length: 100 }, (_, i) => ({
     nickname: '好友', KVDataList: [{ key: 'tuanzi_progress_v1', value: JSON.stringify({ level: i + 1, stars: i }) }],
   }));
+  receive!({ type: 'simulation', rows: Array.from({ length: 8 }, () => ({ nickname: '模拟好友', level: 1, stars: 0 })) });
+  assert.deepEqual(ranks, [1, 2, 3, 4, 5, 6], '模拟榜标题下方只画完整的行');
+  painted = 1;
   deliver!({ data });
-  assert.equal(painted, 18, '每次渲染一个裁剪区，且仅为 8 个可见行绘制卡片和名次徽章');
-  receive!({ type: 'scroll', pixels: -120 });
-  assert.ok(painted <= 37, '滑动只重绘当前页');
+  assert.equal(painted, 16, '每次渲染一个裁剪区，且仅为 7 个完整行绘制卡片和名次徽章');
+  receive!({ type: 'scroll', pixels: -20 });
+  assert.equal(painted, 16, '小幅滑动不重绘');
+  receive!({ type: 'scroll', pixels: -20 });
+  assert.equal(painted, 31, '滑动只重绘当前页');
+  assert.deepEqual(ranks, [2, 3, 4, 5, 6, 7, 8]);
+  receive!({ type: 'scroll', pixels: -10000 });
+  assert.deepEqual(ranks, [94, 95, 96, 97, 98, 99, 100]);
   const before = painted;
   receive!({ type: 'refresh' });
   receive!({ type: 'hide' });

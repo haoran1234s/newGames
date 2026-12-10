@@ -874,7 +874,7 @@ export class Renderer implements GardenKit, RankKit {
   setHomeMuteTop(capsuleBottom: number | null): void {
     this.homeMute.y = homeMuteTop(capsuleBottom);
     this.signMuteTop = capsuleBottom === null ? HOME_MUTE.y : capsuleBottom + 8;
-    const top = capsuleBottom === null ? HUD_FRAME.y : clamp(capsuleBottom + 2, HUD_FRAME.y, 84);
+    const top = capsuleBottom === null ? HUD_FRAME.y : clamp(capsuleBottom + 6, HUD_FRAME.y, 84);
     if (top !== this.playHudTop) {
       this.playHudTop = top;
       if (this.pendingProp) this.pendingProp.geometryKey = this.propPopupGeometryKey(this.pendingProp.id, this.pendingProp.empty);

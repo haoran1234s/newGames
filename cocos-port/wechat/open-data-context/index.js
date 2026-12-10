@@ -6,6 +6,8 @@ const ctx = canvas.getContext('2d');
 const INK = '#5A3D31';
 const STEP = 72;
 const ROW = 62;
+const ROW_TOP = 2;
+const ROW_EDGE = 1.15;
 const LABEL = 28;
 let rows = [];
 let simulation = [];
@@ -39,6 +41,15 @@ function roundedPath(x, y, w, h, r) {
   ctx.closePath();
 }
 
+function visibleRows() {
+  const height = canvas.height - (live ? 0 : LABEL);
+  return Math.max(0, 1 + Math.floor((height - ROW_TOP - ROW - ROW_EDGE / 2) / STEP));
+}
+
+function firstVisibleRow() {
+  return Math.round(scroll / STEP);
+}
+
 function draw() {
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
@@ -54,19 +65,19 @@ function draw() {
   ctx.beginPath();
   ctx.rect(0, top, width, Math.max(0, height - top));
   ctx.clip();
-  const first = Math.floor(scroll / STEP);
-  const end = Math.min(rows.length, Math.ceil((scroll + height - top) / STEP));
+  const first = firstVisibleRow();
+  const end = Math.min(rows.length, first + visibleRows());
   for (let i = first; i < end; i++) {
     const { nickname, level, stars, avatarId, isSelf } = rows[i];
-    const y = top + i * STEP - scroll;
+    const y = top + (i - first) * STEP;
     const face = ctx.createLinearGradient(0, y, 0, y + ROW);
     face.addColorStop(0, '#FFFDF7');
     face.addColorStop(1, isSelf ? '#BFE5DE' : '#F5EADB');
-    roundedPath(3, y + 2, width - 6, ROW, 14);
+    roundedPath(3, y + ROW_TOP, width - 6, ROW, 14);
     ctx.fillStyle = face;
     ctx.fill();
     ctx.strokeStyle = '#C5A182';
-    ctx.lineWidth = 1.15;
+    ctx.lineWidth = ROW_EDGE;
     ctx.stroke();
     const avatar = !live && simulationAvatar(avatarId);
     if (avatar) ctx.drawImage(avatar, 19, y + (ROW - 34) / 2, 34, 34);
@@ -101,7 +112,8 @@ function readRow(record) {
 }
 
 function move(next) {
-  scroll = Math.max(0, Math.min(rows.length * STEP - canvas.height + (live ? 0 : LABEL), next));
+  const maxScroll = Math.max(0, rows.length - Math.max(1, visibleRows())) * STEP;
+  scroll = Math.max(0, Math.min(maxScroll, next));
 }
 
 function load() {
@@ -157,9 +169,9 @@ wx.onMessage(message => {
       break;
     case 'scroll':
       if (shown && Number.isFinite(message.pixels)) {
-        const prev = scroll;
+        const prev = firstVisibleRow();
         move(scroll - message.pixels);
-        if (scroll !== prev) draw();
+        if (firstVisibleRow() !== prev) draw();
       }
       break;
     case 'hide':

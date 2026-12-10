@@ -932,7 +932,7 @@ export class GardenView {
     if (last === z.floors) {
       const affordable = game.coins >= z.floorCost;
       this.button({ ...this.floorButton(z.floors), label: this.floorLabel(z) },
-        '', 'garden-floor', 16);
+        '', affordable ? 'garden-unlock' : 'garden-floor', 16, affordable);
       if (single && affordable) this.pill({ x: 136, y: 484, w: 103, h: 24 }, '+' + GARDEN.floorCapacity + ' 位容量', PAL.butter, 11);
     }
     if (z.floors > 5) this.pill(FLOOR_PAGE, `‹      ${first + 1}—${last}层 · ${z.residents.length}/${z.capacity} 位      ›`, PAL.paper, 11);

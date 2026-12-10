@@ -1422,14 +1422,15 @@ test('gameplay HUD and pause hit target clear the WeChat capsule without a secon
   const geometry = t.mock.method(ctx, 'roundRect');
   const translations = t.mock.method(ctx, 'translate');
   const standardPause = renderer.playPauseHit;
-  renderer.setHomeMuteTop(42);
+  const capsuleBottom = 42;
+  renderer.setHomeMuteTop(capsuleBottom);
   renderer.render();
   assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-night']);
   assert.ok(geometry.mock.calls.some(({ arguments: [x, y, w, h] }) => x === 16 && y === 24 && w === 343 && h === 85));
   const hudScale = renderer.playPauseHit.h / standardPause.h;
   assert.equal(hudScale, 1, 'the HUD stays full-height on the sampled WeChat layout');
   assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
-    x === 0 && Math.abs(y + 24 * hudScale - 44) < 0.01));
+    x === 0 && Math.abs(y + 24 * hudScale - (capsuleBottom + 6)) < 0.01));
   assert.ok(renderer.playPauseHit.y > standardPause.y);
   tap(339, 48);
   assert.equal(game.paused, false);
@@ -1607,6 +1608,23 @@ test('garden facility feedback is anchored to the purchased row', () => {
   renderer.garden.touchStart(row.x + 4, row.y + 4);
   renderer.render();
   assert.deepEqual(receiptY, [row.y + row.h / 2]);
+});
+
+test('the apartment floor button uses pink only when the floor is affordable', () => {
+  const { ctx, game, renderer, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  game.coins = 1000;
+  game.goGarden();
+  assert.equal(game.gardenUnlockZone('apartment'), true);
+  renderer.garden.enter();
+  const tab = renderer.garden.controls.gardenApartment;
+  renderer.garden.touchStart(tab.x + tab.w / 2, tab.y + tab.h / 2);
+  for (const [coins, shell] of [[0, 'garden-floor'], [game.gardenZone('apartment').floorCost, 'garden-unlock']] as const) {
+    game.coins = coins;
+    sprites.length = 0;
+    renderer.render();
+    assert.deepEqual(sprites.filter(id => /^ui\/shell-garden-(floor|unlock)$/.test(id)), ['ui/shell-' + shell]);
+  }
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
