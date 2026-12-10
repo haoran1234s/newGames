@@ -1938,6 +1938,9 @@ export class Renderer implements GardenKit, RankKit {
     else if (game.scene === 'garden') {
       this.garden.draw();
     } else if (game.scene === 'rank') {
+      this.drawLevelSelect();
+      ctx.fillStyle = '#38231F68';
+      this.fillSceneBounds();
       this.rank.render();
     }
     else {
@@ -4359,11 +4362,11 @@ export class Renderer implements GardenKit, RankKit {
     this.levelBadge(126, top + 88, 123, timeText, PAL.mint);
     rows.forEach((_, i) => this.levelRow(47, top + 135 + i * stride, 281, stride - 5,
       INTRO_COLORS[i % INTRO_COLORS.length]));
+    rows.forEach((r, i) => {
+      const y = top + 135 + i * stride, height = stride - 5, cy = y + height / 2;
       this.levelBadge(56, cy - 11, 30, String(i + 1), PAL.butter, 22);
       this.label(r.head, 95, cy - 7, { size: 13, weight: 800, align: 'left' });
       const size = Math.min(9.8, 9.8 * 224 / textW(r.text, 9.8));
-    rows.forEach((r, i) => {
-      const y = top + 135 + i * stride, height = stride - 5, cy = y + height / 2;
       this.label(r.text, 95, cy + 10, { size, weight: 600, color: PAL.ink2, align: 'left' });
     });
     this.levelButton(btn, 'introStart', true, 24);
@@ -4470,7 +4473,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
     uiShell(ctx, 'profile-avatar', PROFILE_BTN.avatar, 12);
     this.label(PROFILE_BTN.avatar.label, 276, 283, { size: 11, weight: 500 });
-    this.label(profile.nickname, cx, 338, { size: 19, weight: 800 });
+    const nameSize = Math.min(19, 260 / Math.max(1, textW(profile.nickname, 1)));
+    this.label(profile.nickname, cx, 338, { size: nameSize, weight: 800 });
     this.drawProfileButton(PROFILE_BTN.edit, 'profile-action', 15);
     this.drawProfileButton(PROFILE_BTN.random, 'profile-action', 15);
     if (this.profileBusy) this.label('正在连接…', cx, 428, { size: 11, weight: 500, color: PAL.ink2 });
@@ -4640,11 +4644,11 @@ export class Renderer implements GardenKit, RankKit {
       }
     }
     ctx.fillStyle = '#B98A61'; ctx.fill();
+    const tickets: { i: number; n: MapTicket; sc: number }[] = [];
     for (let i = first; i < last; i++) {
       const n = this.mapTicketOnScreen(i, curIdx);
       if (n.y < viewTop - 25 || n.y > footerTop + 25) continue;
       const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
-    const tickets: { i: number; n: MapTicket; sc: number }[] = [];
       const sc = pop * this.btnScale(`lv${i}`);
       if (sc <= .01) continue;
       tickets.push({ i, n, sc });
@@ -4762,14 +4766,14 @@ export class Renderer implements GardenKit, RankKit {
     ctx.strokeStyle = '#EBCB9F55'; ctx.lineWidth = 2; ctx.stroke();
   }
 
-
-  private levelPanel(top: number, height: number, tape: string): void {
-    const { ctx } = this;
-    if (height === 388 || height === 441) {
   private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
     rounded(this.ctx, x, y, w, h, h / 2, color, '#B88B69');
     this.label(text, x + w / 2, y + h / 2, { size: 11, weight: 800 });
   }
+
+  private levelPanel(top: number, height: number, tape: string): void {
+    const { ctx } = this;
+    if (height === 388 || height === 441) {
       uiShell(ctx, height === 388 ? 'level-intro' : 'level-prep', { x: 26, y: top, w: 323, h: height }, 24, '#FFFDF5', 6);
     } else {
       this.levelSurface(26, top, 323, height, 24, '#FFFDF5', 6);
@@ -4900,13 +4904,13 @@ export class Renderer implements GardenKit, RankKit {
       this.levelPress(r, `boost_${id}`, () =>
         this.levelRow(r.x, r.y, r.w, r.h, game.prepPicks[id] ? PAL.mint : PAL.honey));
     });
+    BOOST_IDS.forEach((id, i) => {
+      const r = PREP_BOOST(i), def = boostDef(id), on = game.prepPicks[id], y = r.y + r.h / 2;
+      this.levelPress(r, `boost_${id}`, () => {
         rounded(ctx, r.x + 14, y - 11, 22, 22, 6, on ? PAL.coral : PAL.paper, PAL.line, 1.4);
         if (on) {
           ctx.beginPath();
           ctx.moveTo(r.x + 19, y); ctx.lineTo(r.x + 23, y + 5); ctx.lineTo(r.x + 31, y - 4);
-    BOOST_IDS.forEach((id, i) => {
-      const r = PREP_BOOST(i), def = boostDef(id), on = game.prepPicks[id], y = r.y + r.h / 2;
-      this.levelPress(r, `boost_${id}`, () => {
           ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.paper; ctx.stroke();
         }
         this.label(def.name, r.x + 48, y - 7, { size: 13, weight: 800, align: 'left' });

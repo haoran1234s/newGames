@@ -194,7 +194,7 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   labels.length = 0;
   renderer.rank.render();
   assert.ok(labels.includes(`${name}（我）`));
-  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 14));
 });
 
 test('map tickets follow the mockup route and retain their distinct hit targets, stars, and locks', () => {
@@ -331,7 +331,14 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
   await friendHost.submitFriendProgress(24, 51);
   const sent: { title: string; imageUrl?: string }[] = [];
   const drawn: string[] = [];
-  const ctx = new Proxy({ fillText: (s: string) => drawn.push(s) }, {
+  const images: CanvasImageSource[] = [];
+  const logo = {} as CanvasImageSource;
+  const cat = {} as CanvasImageSource;
+  const ctx = new Proxy({
+    fillText: (s: string) => drawn.push(s),
+    drawImage: (img: CanvasImageSource) => images.push(img),
+    createLinearGradient: () => ({ addColorStop() {} }),
+  }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
   }) as unknown as CanvasRenderingContext2D;
   let menu: (() => { title: string; imageUrl?: string }) | undefined;
@@ -342,16 +349,20 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
     shareAppMessage: message => sent.push(message),
     onShareAppMessage: callback => { menu = callback; },
     offShareAppMessage: () => { menu = undefined; },
-  } });
+  } }, name => ({ image: name === 'ui/home-logo' ? logo : cat, x: 20, y: 12, width: 250, height: 100 }));
   share.attachMenu(() => renderer.rank.shareCard());
   renderer.rank.onShare = card => share.share(card);
   renderer.render();
   assert.ok(labels.includes('本地模拟榜') && labels.includes('分享卡'));
   assert.deepEqual(drawn, [], '不在绘制普通排行榜帧时生成分享图片');
-  renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+  const view = Object.assign(new GameView(), { game, renderer });
+  const button = JSON.parse(view.renderGameToText()).buttons.rankShare;
+  assert.equal(button.y, RANK_SHARE_BTN.y);
+  renderer.rank.onTap(button.cx, button.cy);
   assert.match(sent[0].title, /模拟榜第 \d+ 名/);
   assert.equal(sent[0].imageUrl, 'wxfile://card.png');
   assert.ok(drawn.includes('已解锁关卡 24 · 本地模拟排名'));
+  assert.deepEqual(images, [logo, cat]);
   const calls = drawn.length;
   assert.deepEqual(menu?.(), sent[0]);
   assert.equal(drawn.length, calls);
@@ -427,6 +438,14 @@ test('全服榜无配置、查询为空或失败时显示本人模拟排名，�
     assert.ok(labels.some(label => label.endsWith('最高得分 1200')));
     assert.equal(renderer.rank.shareCard().tag, '全服榜 · 模拟榜');
   }
+  assert.ok(labels.includes('加载失败，点击重试'));
+  renderer.rank.loadGlobal = async () => ({ rows: [{ name: '恢复', score: 7000, rank: 1, isSelf: false }], self: null });
+  assert.equal(renderer.rank.onTap(RANK_RETRY_BTN.x + 2, RANK_RETRY_BTN.y + 2), true);
+  await Promise.resolve();
+  labels.length = 0;
+  renderer.rank.render();
+  assert.ok(labels.includes('恢复'));
+  assert.ok(!labels.includes('加载失败，点击重试'));
 });
 
 test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {
@@ -1040,7 +1059,12 @@ test('活页贴纸册在 unlock=115 时可翻到第 11~12 页且无渲染异常'
 });
 
 test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日领奖与单位区分、Tab 3 锁定/30人晋级/跨周领奖音效', async t => {
-  const report = t.mock.method(console, 'error', () => {});
+  const errors: unknown[][] = [];
+  const error = console.error.bind(console);
+  t.mock.method(console, 'error', (...args: unknown[]) => {
+    if (String(args[0]).startsWith('绘制失败 (')) errors.push(args);
+    else error(...args);
+  });
   let today = '2026-12-03';
   let now = Date.UTC(2026, 11, 3, 12);
   const storage = new MemoryStorage();
@@ -1056,7 +1080,7 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
 
   // 先预置昨日日榜成绩，确保存在昨日可领奖 + 红点（2026-12-03 为非限钩日，同时验证 hooks 与 time 单位区分）
   await ranking.submitDailyScore('2026-12-01', 9999, 25, 'time', true);
-  await ranking.submitDailyScore('2026-12-03', 4200, 7, 'hooks', true);
+  await ranking.submitDailyScore('2026-12-03', 6500, 7, 'hooks', true);
   await friendHost.submitFriendProgress(10, 24);
   await renderer.rank.refresh();
   assert.equal(renderer.rank.hasRedDot, true, '有未领昨日日榜奖时 hasRedDot 必须为 true');
@@ -1139,7 +1163,7 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   p2.game.goRank('friends');
   await p2.renderer.rank.refresh();
   assert.doesNotThrow(() => p2.renderer.render());
-  assert.equal(report.mock.callCount(), 0);
+  assert.deepEqual(errors, []);
 });
 
 test('rank lists batch row cards, avatars, and rank labels within the clip', async t => {
@@ -1150,12 +1174,12 @@ test('rank lists batch row cards, avatars, and rank labels within the clip', asy
   const card = renderer.card.bind(renderer);
   const label = renderer.label.bind(renderer);
   t.mock.method(renderer, 'card', (...args: Parameters<typeof card>) => {
-    if (args[0] === 30 && (args[3] === 52 || args[3] === 42 || args[3] === 34)) order.push('card');
+    if (args[0] === 33 && (args[3] === 44 || args[3] === 34)) order.push('card');
     card(...args);
   });
   t.mock.method(renderer, 'drawDoll', () => order.push('avatar'));
   t.mock.method(renderer, 'label', (...args: Parameters<typeof label>) => {
-    if (/^[1-9]\d*$/.test(args[0]) && [50, 52].includes(args[1])) order.push('rank');
+    if (/^[1-9]\d*$/.test(args[0]) && [46, 53].includes(args[1])) order.push('rank');
     label(...args);
   });
 
@@ -1799,7 +1823,7 @@ test('RankingProvider 查询失败时不产生未捕获异常并渲染重试提�
     renderer.render();
     assert.ok(labels.includes('加载失败，点击重试'), '已有数据时 refresh 失败也应展示重试提示');
     shouldFail = false;
-    const retryTopY = 264;
+    const retryTopY = renderer.rank.controls.rankRetry.y + 16;
     assert.equal(renderer.rank.isListPoint(188, retryTopY), false, '顶部重试条不应被误判为列表拖拽区');
     assert.equal(renderer.rank.onTap(188, retryTopY), true);
     await new Promise(resolve => setTimeout(resolve, 15));

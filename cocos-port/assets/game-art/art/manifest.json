@@ -5730,6 +5730,56 @@
       "anchorY": 0.5,
       "left": 0,
       "top": 0
+    },
+    "ui/shell-rank-status": {
+      "file": "shells/rank/shell-rank-status.png",
+      "w": 142,
+      "h": 550,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-rank-daily": {
+      "file": "shells/rank/shell-rank-daily.png",
+      "w": 142,
+      "h": 260,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-rank-paper": {
+      "file": "shells/rank/shell-rank-paper.png",
+      "w": 178,
+      "h": 1236,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 88
+    },
+    "ui/shell-rank-tab": {
+      "file": "shells/rank/shell-rank-tab.png",
+      "w": 126,
+      "h": 114,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 62
+    },
+    "ui/shell-rank-tab-active": {
+      "file": "shells/rank/shell-rank-tab-active.png",
+      "w": 126,
+      "h": 114,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 62
     }
   }
 }

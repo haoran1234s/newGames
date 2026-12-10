@@ -255,6 +255,17 @@ export class GameView extends Component {
       this.renderer = renderer;
       this.art = art;
       art.onShellReady = () => renderer.invalidate();
+      const shareImage = (name: string) => {
+        const frame = art.frame(name);
+        if (!frame || !(frame.texture instanceof Texture2D)) return null;
+        const image = frame.texture.image?.data;
+        if (!image || ArrayBuffer.isView(image)) return null;
+        const { x, y, width, height } = frame.rect;
+        return { image, x, y, width, height };
+      };
+      const logo = shareImage('ui/home-logo');
+      const cat = shareImage('dolls/cat-happy');
+      this.shareCards.setArtwork(name => name === 'ui/home-logo' ? logo : cat);
       renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
       if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
       this.ranking = ranking;
@@ -318,6 +329,7 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.art?.releaseShells();
     this.loading?.destroy();
     this.loading = null;
     this.cloudSave?.dispose();
@@ -329,7 +341,6 @@ export class GameView extends Component {
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();
     this.audio?.destroy();
-    this.art?.releaseShells();
     view.off('canvas-resize', this.resizeMap, this);
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
     input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
@@ -794,6 +805,9 @@ export class GameView extends Component {
         buttons.shopStart = semBtn(BTN.shopStart, renderer.shopStartLabel);
         break;
       }
+      case 'rank':
+        for (const [key, rect] of Object.entries(renderer.rank.controls)) buttons[key] = semBtn(rect, rect.label);
+        break;
       case 'garden':
         for (const [key, rect] of Object.entries(renderer.garden.controls)) buttons[key] = semBtn(rect, rect.label);
         break;
