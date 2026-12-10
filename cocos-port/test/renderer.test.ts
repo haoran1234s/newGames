@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_IDS, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
@@ -1265,6 +1265,38 @@ test('the chapter rule badge blocks taps through to an unlocked ticket, but perm
   assert.equal(renderer.hitLevelAt(x, y), -1);
   renderer.dragMap(21);
   assert.equal(renderer.hitLevelAt(x, y + 21), ticket);
+});
+
+test('Night and Ice + Night keep the tapered highlight inside the full-depth reveal band at both edges', () => {
+  const { game, renderer, ctx } = makeRenderer();
+  const left = CONFIG.pond.x0 + 2, right = CONFIG.pond.x1 - 2;
+  const top = CONFIG.pond.y0 + 2, bottom = CONFIG.pond.y1 - 2;
+  const masks: number[][] = [], highlights: number[][] = [];
+  let path: number[] = [];
+  ctx.fillRect = (...rect) => { masks.push(rect); };
+  ctx.beginPath = () => { path = []; };
+  ctx.moveTo = ctx.lineTo = (x) => { path.push(x); };
+  ctx.fill = () => { highlights.push(path); };
+  for (const level of [50, 80]) {
+    game.startLevel(level);
+    game.lightT = 0;
+    const night = game.rule('night');
+    assert.ok(night);
+    const beam = ruleLv(night, RULE_CFG.night.beam);
+    for (const x of [left + 8, right - 8]) {
+      masks.length = highlights.length = 0;
+      game.claws[0].x = x;
+      renderer.ruleView.drawNight();
+      const from = Math.max(left, x - beam), to = Math.min(right, x + beam);
+      assert.deepEqual(masks, x < left + beam
+        ? [[to, top, right - to, bottom - top]]
+        : [[left, top, from - left, bottom - top]]);
+      assert.equal(highlights.length, 3);
+      assert.equal(Math.min(...highlights[0]), from);
+      assert.equal(Math.max(...highlights[0]), to);
+      assert.ok(highlights.every(xs => xs.every(px => px >= from && px <= to)));
+    }
+  }
 });
 
 test('garden detail draws residents beyond the first four slots', t => {

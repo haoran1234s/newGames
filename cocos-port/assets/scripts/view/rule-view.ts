@@ -335,19 +335,18 @@ export class RuleView {
         cursor = Math.max(cursor, to);
       }
       if (cursor < right) ctx.fillRect(cursor, top, right - cursor, bottom - top);
-      for (const cl of game.claws) {
-        // 保留吊钩实际的照亮范围；光束投影在边缘收进池内。
-        const center = Math.max(left + beam, Math.min(right - beam, cl.x));
+      for (const [from, to] of bands) {
+        if (to <= from) continue;
+        const center = (from + to) / 2;
         for (const [width, alpha] of [[1, .25], [.78, .13], [.55, .07]]) {
-          const half = beam * width;
-          const x = (dx: number) => xAt(center + dx);
+          const half = (to - from) / 2 * width;
           ctx.globalAlpha = dark * alpha;
           ctx.fillStyle = '#D8F0FA';
           ctx.beginPath();
-          ctx.moveTo(x(-half * .28), top);
-          ctx.lineTo(x(half * .28), top);
-          ctx.lineTo(x(half), bottom);
-          ctx.lineTo(x(-half), bottom);
+          ctx.moveTo(center - half * .28, top);
+          ctx.lineTo(center + half * .28, top);
+          ctx.lineTo(center + half, bottom);
+          ctx.lineTo(center - half, bottom);
           ctx.closePath();
           ctx.fill();
         }
