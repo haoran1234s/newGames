@@ -790,6 +790,9 @@ export class GameView extends Component {
         buttons.shopStart = semBtn(BTN.shopStart, renderer.shopStartLabel);
         break;
       }
+      case 'garden':
+        for (const [key, rect] of Object.entries(renderer.garden.controls)) buttons[key] = semBtn(rect, rect.label);
+        break;
       case 'codex':
         buttons.codexBack = semBtn(COLLECTION_BACK, '返回');
         if (renderer.codexPg > 0) buttons.codexPrev = semBtn(CODEX_PAGE_BTN(-1), '上一页');

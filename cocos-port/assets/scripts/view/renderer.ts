@@ -324,6 +324,7 @@ export const BACK_BTN: Rect = { x: 13, y: 24, w: 36, h: 36 };
  * 对局进行中不显示（返回 null，位置让给暂停圆章）
  */
 export const MUTE_BTN = (scene: SceneName, paused = false): Rect | null => {
+  if (scene === 'garden') return { x: 324, y: 28, w: 30, h: 30 };
   if (scene === 'play') return paused ? { x: 302, y: 167, w: 30, h: 30 } : null;
   if (scene === 'win') return { x: 302, y: 155, w: 30, h: 30 };
   if (scene === 'fail') return { x: 305, y: 133, w: 30, h: 30 };
@@ -876,6 +877,7 @@ export class Renderer implements GardenKit, RankKit {
     return s === 'levels' || s === 'prep' || s === 'piggy' || (s === 'sign' && this.game.hubReturnScene !== 'menu');
   }
   get muteRect(): Rect | null {
+    if (this.game.scene === 'garden' && this.garden.residenceOpen) return null;
     if (this.hasMenuBackdrop) return this.homeMute;
     if (this.game.scene === 'shop' || this.game.scene === 'codex' || this.game.scene === 'stickers')
       return { x: 324, y: 28, w: 30, h: 30 };
@@ -3622,7 +3624,7 @@ export class Renderer implements GardenKit, RankKit {
       : game.scene === 'win' ? 580
       : game.scene === 'fail' ? 636
       : game.scene === 'shop' ? (game.shopAdUsed && toast.text.startsWith('演示：看完广告') ? 519 : 480)
-      : game.scene === 'garden' ? 360
+      : game.scene === 'garden' ? (toast.text.startsWith('乐园篮子满啦') ? 598 : 360)
       : game.scene === 'sign' ? 591
       : game.scene === 'piggy' ? 572
       : game.scene === 'stickers' ? 615

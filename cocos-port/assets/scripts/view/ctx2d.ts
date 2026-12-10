@@ -16,6 +16,7 @@ import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, Sprite
 export interface SpriteMeta {
   file: string; w: number; h: number; anchorX: number; anchorY: number;
   left: number; top: number; refR?: number; refSize?: number; displayR?: number;
+  sliceX?: number;
 }
 
 /** 素材查询接口 */
@@ -630,10 +631,22 @@ export class Ctx2D {
 
   hasSprite(name: string): boolean { return !!this.art.frame(name); }
 
-  spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5): void {
+  slicedSprite(name: string, width: number, height: number): boolean {
+    const meta = this.art.meta(name), frame = this.art.frame(name);
+    if (!meta?.sliceX || !frame) return false;
+    this.save();
+    this.scale(.5, height / meta.h);
+    this.spriteFrame(frame, width * 2, meta.h, .5, .5, true);
+    this.restore();
+    return true;
+  }
+
+  spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5, sliced = false): void {
     this.activeGfx = null;
     const { s, ut } = this.spritePool.take();
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
+    const type = sliced ? Sprite.Type.SLICED : Sprite.Type.SIMPLE;
+    if (s.type !== type) s.type = type;
     const n = s.node;
     ut.setContentSize(width, height);
     ut.setAnchorPoint(anchorX, anchorY);

@@ -17,7 +17,7 @@ def main():
             def paint(b, x, y, w, h):
                 b.panel(x, y, w, h, 24, '#FFFDF5', '#F9E8CE', 6, seam='#E9C9A4')
                 b.rounded(x + 6, y + 6, w - 12, h - 12, 19, None, '#FFF9EB')
-        ui.save_shell('collection-' + name, w, h, paint)
+        ui.save_shell('collection-' + name, w, h, paint, slice_x=46)
     for name, w, h, r, bottom in [
         ('codex', 163, 70, 13, '#FFF6E9'), ('owned', 94, 111, 11, '#BFE6DF'),
         ('locked', 94, 111, 11, '#F1E6D6'),
@@ -34,7 +34,7 @@ def main():
             def paint_row(b, x, y, w, h):
                 b.gradient(x, y, w, h, 12, '#FFFDF7', fill)
                 b.rounded(x, y, w, h, 12, None, '#C9A98A')
-            ui.save_shell(f'collection-row-{h}-{i}', 303, h, paint_row)
+            ui.save_shell(f'collection-row-{h}-{i}', 303, h, paint_row, slice_x=29)
     for name, w, h, primary in [
         ('shop-ad', 237, 35, False), ('shop-start', 281, 47, True),
         ('sign-claim', 261, 48, True), ('sign-close', 137, 36, False),

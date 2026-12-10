@@ -21,7 +21,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Node { layer = 0; active = true; isValid = true; addComponent(C) { return new C(); } addChild() {} setParent() {} getSiblingIndex() { return 0; } setSiblingIndex() {} destroy() {} }
   export class Label { string = ''; color = null; }
   export class Graphics { node = new Node(); clear() {} }
-  export class Sprite { node = new Node(); static SizeMode = { CUSTOM: 0 }; }
+  export class Sprite { node = new Node(); static SizeMode = { CUSTOM: 0 }; static Type = { SIMPLE: 0, SLICED: 1 }; }
   export class UITransform {}
   export class SpriteFrame {}
   export class ImageAsset {}
@@ -622,46 +622,61 @@ test('loading celebrates completion with the pond trio before settling into the 
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
-  const { game, renderer, labels } = makeRenderer(new WeChatStorage());
+  const storage = new WeChatStorage();
+  const { game, renderer, labels } = makeRenderer(storage);
   game.goGarden();
   renderer.update(1 / 60, 1 / 60);
   const garden = renderer.garden;
+  const view = Object.assign(new GameView(), { game, renderer });
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
   const tap = (x: number, y: number) => { garden.touchStart(x, y, 1); garden.touchEnd(1); };
+  const tapButton = (name: string) => { const { cx, cy } = buttons()[name]; tap(cx, cy); };
   const draw = (...expected: string[]) => {
     labels.length = 0;
     garden.draw();
     for (const name of expected) assert.ok(labels.includes(name), name);
   };
-  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子 3 只 · 放入');
+  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子  3');
   draw('在岛上游园，在工坊合成开地块', '0 / 4 位');
   tap(28, 429);
   assert.equal(game.gardenBasket.length, 3);
-  tap(116, 580);
-  tap(43, 463);
+  const coins = game.coins;
+  storage.setItem('tt_garden', JSON.stringify({ ...JSON.parse(storage.getItem('tt_garden')!), pending: 24 }));
+  draw('+24 领取');
+  tapButton('gardenCoin');
+  assert.equal(game.coins, coins + 24);
+  assert.equal(buttons().gardenCoin, undefined);
+  tapButton('gardenBasket');
+  tapButton('gardenDoll_0');
   draw('入住小岛', '草莓花园   ·   0/4 位');
-  tap(150, 263);
+  assert.equal(buttons().mute, undefined);
+  assert.equal(buttons().gardenPlay, undefined);
+  tapButton('gardenResidenceClose');
+  assert.ok(buttons().gardenPlay);
+  tapButton('gardenDoll_0');
+  tapButton('gardenResidence_strawberry');
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
-  tap(269, 325);
-  draw('草莓花园', '摆设施', '园区 Lv.1');
+  tap(245, 315);
+  draw('草莓花园', '摆设施', '园区容量 1/4');
   game.coins = 0;
-  tap(74, 530);
+  tap(180, 397);
   assert.equal(game.gardenZone('strawberry').capacity, 4);
   game.coins = 1000;
-  tap(74, 530);
+  tap(180, 397);
   assert.equal(game.gardenZone('strawberry').capacity, 8);
   renderer.render();
   assert.ok(labels.includes('摆好了藤蔓秋千！'));
-  tap(57, 28);
-  tap(233, 386);
-  draw('团子公寓尚未开放');
-  tap(180, 502);
-  tap(171, 376);
-  draw('第2层  甜品店');
-  tap(57, 28);
-  tap(140, 386);
-  draw('明星表演台', '合成工坊');
-  tap(57, 28);
-  tap(134, 27);
+  tapButton('gardenApartment');
+  draw('团子公寓', '未开放');
+  tapButton('gardenUnlock');
+  assert.equal(game.gardenZone('apartment').floors, 1);
+  tapButton('gardenBuild');
+  draw('第 2 层 · 甜品店');
+  tap(34, 43);
+  tap(140, 378);
+  draw('合成工坊', '明星团子在台上表演，订单奖励带回小岛');
+  tap(34, 43);
+  tap(292, 37);
   draw('玩法循环', '增加容量、产金币');
 });
 

@@ -69,11 +69,11 @@ class Surface:
         ImageDraw.Draw(self.im).line(px(x+w*.2, y+6, x+w*.8, y+6),
                                     '#FFE1DA' if primary else '#FFFFFF', round(.9*S))
 
-    def tape(self, x, y):
+    def tape(self, x, y, fill='#FFB3C1'):
         w, h = 94, 20
         a = Image.new('RGBA', px(w+16, h+16))
         d = ImageDraw.Draw(a)
-        d.rounded_rectangle(px(8, 8, w+8, h+8), 4*S, '#FFB3C1', '#B78D6E', S)
+        d.rounded_rectangle(px(8, 8, w+8, h+8), 4*S, fill, '#B78D6E', S)
         for i in range(7, w+h-7, 7):
             xa, xb = max(8, i), min(w+7, i+h-2)
             if xa < xb:
@@ -190,14 +190,25 @@ def shell_image(w, h, paint):
     return b.im.resize(((w+2*margin)*2, (h+2*margin)*2), R.LANCZOS)
 
 
-def save_shell(name, w, h, paint):
+def save_shell(name, w, h, paint, slice_x=None):
     im = shell_image(w, h, paint)
+    if slice_x:
+        border = slice_x * 2
+        strip = Image.new('RGBA', (border * 2 + 2, im.height))
+        strip.paste(im.crop((0, 0, border + 2, im.height)))
+        strip.paste(im.crop((im.width - border, 0, im.width, im.height)), (border + 2, 0))
+        im = strip
     rel = f'atlas/ui/shell-{name}.png'
     path = ART / rel
     im.save(path, optimize=True)
-    path.with_suffix('.png.meta').write_text(json.dumps(build_meta(rel, *im.size, path.stem), indent=2)+'\n')
+    meta = build_meta(rel, *im.size, path.stem)
+    if slice_x:
+        meta['subMetas']['f9941']['userData'].update(borderLeft=border, borderRight=border)
+    path.with_suffix('.png.meta').write_text(json.dumps(meta, indent=2)+'\n')
     sprites[f'ui/shell-{name}'] = dict(file=rel, w=im.width, h=im.height,
                                        anchorX=.5, anchorY=.5, left=0, top=0)
+    if slice_x:
+        sprites[f'ui/shell-{name}']['sliceX'] = border
 
 
 def save_startup(name, im):
