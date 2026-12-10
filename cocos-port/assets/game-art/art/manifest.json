@@ -5817,26 +5817,6 @@
       "top": 0,
       "rasterScale": 1
     },
-    "ui/shell-rank-medal-silver": {
-      "file": "shells/rank/shell-rank-medal-silver.png",
-      "w": 50,
-      "h": 50,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "rasterScale": 1
-    },
-    "ui/shell-rank-medal-bronze": {
-      "file": "shells/rank/shell-rank-medal-bronze.png",
-      "w": 50,
-      "h": 50,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "rasterScale": 1
-    },
     "ui/shell-rank-medal-promo": {
       "file": "shells/rank/shell-rank-medal-promo.png",
       "w": 50,
@@ -8391,6 +8371,16 @@
       "file": "shells/rank/shell-rank-claim.png",
       "w": 333,
       "h": 63,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-share": {
+      "file": "shells/rank/shell-rank-share.png",
+      "w": 171,
+      "h": 61,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,

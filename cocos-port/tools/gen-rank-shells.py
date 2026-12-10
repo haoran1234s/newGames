@@ -34,10 +34,11 @@ def main():
                 b.gradient(x,y,w,h,12,'#FFFDF7',fill)
                 b.rounded(x,y,w,h,12,None,'#B99678',1)
             ui.save_shell(f'rank-row-{h}-{key}', 309, h, row, compact=True)
-    for suffix, color in [('gold','#FFC963'), ('silver','#E4E8EE'), ('bronze','#F3D9A8'), ('promo','#BFE6DF')]:
-        ui.save_shell('rank-medal-'+suffix, 22, 22, lambda b,x,y,w,h:
-                      b.ellipse(x+11,y+11,10 if suffix=='promo' else 11,10 if suffix=='promo' else 11,color,ui.LINE,1.4),
-                      compact=True)
+    for suffix, color in [('gold','#FFECC0'), ('promo','#C6E8E1')]:
+        def medal(b,x,y,w,h):
+            b.ellipse(x+11,y+11,9,9,color,'#BA8C61',1)
+            b.ellipse(x+11,y+11,7.5,7.5,None,'#FFF9EB',.75)
+        ui.save_shell('rank-medal-'+suffix, 22, 22, medal, compact=True)
     for name in list(ui.sprites):
         if name.startswith('dolls/') and name.endswith(('-normal', '-happy', '-blink')):
             ui.save_shell_icon('rank-face-'+name.split('/')[1], name, 0.62)
@@ -48,7 +49,9 @@ def main():
                   b.gradient(x, y, w, h, 16, '#FFF8EA', '#F6E5CC'), slice_x=35)
     ui.save_shell('rank-claim', 305, 35, lambda b, x, y, w, h:
                   b.panel(x, y, w, h, 13, '#FFFDF5', '#F6D994', 2), compact=True)
-    for suffix in ('paper', 'daily'):
+    ui.save_shell('rank-share', 143, 33, lambda b, x, y, w, h:
+                  b.panel(x, y, w, h, 13, '#FFFDF8', '#F9E9CD', 3, seam='#FFF9EC'), compact=True)
+    for suffix in ('paper', 'daily', 'medal-silver', 'medal-bronze'):
         entry = ui.sprites.pop('ui/shell-rank-'+suffix, None)
         if entry:
             path = ui.ART / entry['file']

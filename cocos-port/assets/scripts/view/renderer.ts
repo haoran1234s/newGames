@@ -882,7 +882,8 @@ export class Renderer implements GardenKit, RankKit {
     }
   }
   private get playHudScale(): number {
-    return Math.min(1, (134 - this.playHudTop) / (HUD_FRAME.h + 4));
+    const railClearanceY = PLAY_RAIL_Y + POND_SHIFT_Y - 11;
+    return Math.min(1, (railClearanceY - this.playHudTop) / (HUD_FRAME.h + 4));
   }
   private get playHudOffset(): number {
     return this.playHudTop - HUD_FRAME.y * this.playHudScale;
@@ -4391,7 +4392,7 @@ export class Renderer implements GardenKit, RankKit {
         const r = profileAvatarCell(i);
         const unlocked = this.isProfileAvatarUnlocked(id);
         const selected = !profile.avatar && profile.avatarId === id;
-        uiShell(ctx, unlocked ? 'avatar-active' : 'avatar-locked', r, 12, unlocked ? PAL.mint : '#F3EBDC', 3);
+        uiShell(ctx, unlocked ? 'avatar-active' : 'avatar-locked', r, 12, unlocked ? PAL.mint : '#F3EBDC', 2);
         ctx.save();
         ctx.translate(r.x + r.w / 2, r.y + 28);
         ctx.sprite(`dolls/${id}-${unlocked ? 'happy' : 'normal'}`, { scale: .68 });

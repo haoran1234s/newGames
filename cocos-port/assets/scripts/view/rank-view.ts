@@ -70,12 +70,15 @@ const WEEKLY_LOCK_MESSAGE = `通过第 ${WEEKLY_REQUIRED_CLEAR} 关解锁手账�
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
 interface RankRowStyle {
   height: number; step: number;
-  rankX: number; avatarX: number; avatarRadius: number; blinkStep: number;
+  avatarRadius: number; blinkStep: number;
   daily?: boolean; promoGap?: number;
 }
-const FRIEND_ROWS: RankRowStyle = { height: 44, step: 53, rankX: 13, avatarX: 39, avatarRadius: 14, blinkStep: 0.6 };
-const DAILY_ROWS: RankRowStyle = { height: 44, step: 53, rankX: 13, avatarX: 39, avatarRadius: 12, blinkStep: 0.4, daily: true };
-const WEEKLY_ROWS: RankRowStyle = { height: 34, step: 38, rankX: 20, avatarX: 46, avatarRadius: 10, blinkStep: 0.35, promoGap: 20 };
+const FRIEND_ROWS: RankRowStyle = { height: 44, step: 53, avatarRadius: 12, blinkStep: 0.6 };
+const DAILY_ROWS: RankRowStyle = { height: 44, step: 53, avatarRadius: 12, blinkStep: 0.4, daily: true };
+const WEEKLY_ROWS: RankRowStyle = { height: 34, step: 38, avatarRadius: 10, blinkStep: 0.35, promoGap: 20 };
+const ROW_BADGE_X = 12;
+const ROW_AVATAR_X = 25;
+const ROW_NAME_X = 49;
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 const textW = (s: string, size: number) =>
@@ -322,8 +325,10 @@ export class RankView {
     const scale = kit.btnScale(key);
     ctx.save();
     ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
-    uiShell(ctx, primary ? 'rank-tab-active' : 'rank-tab', b, b.h / 2, primary ? PAL.coral : PAL.honey, 1);
-    kit.label(b.label, cx, cy, { size: 11, weight: 800 });
+    const share = key === 'rankShare';
+    const shell = share ? 'rank-share' : primary ? 'rank-tab-active' : 'rank-tab';
+    uiShell(ctx, shell, b, share ? 13 : b.h / 2, share ? PAL.cream : primary ? PAL.coral : PAL.honey, share ? 3 : 1);
+    kit.label(b.label, cx, cy, { size: share ? 16 : 11, weight: 800 });
     ctx.restore();
   }
 
@@ -734,7 +739,6 @@ export class RankView {
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (entries === null) {
       this.maxScroll = 0;
-      kit.label('微信好友榜按解锁关数与总星数排序', W / 2, 634, { size: 9, weight: 600, color: PAL.ink2 });
       return;
     }
 
@@ -742,11 +746,11 @@ export class RankView {
     this.drawListRows(entries, FRIEND_TAB_RECT, FRIEND_ROWS, (entry, rx, ry, rw) => {
       const label = entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name;
       const progress = `第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`;
-      const singleLineW = rw - 108 - textW(progress, 12);
+      const singleLineW = rw - ROW_NAME_X - 26 - textW(progress, 12);
       const stacked = textW(label, 13.5) > singleLineW;
-      const name = fitText(label, stacked ? rw - 96 : singleLineW, 13.5);
+      const name = fitText(label, stacked ? rw - ROW_NAME_X - 14 : singleLineW, 13.5);
       const cy = ry + FRIEND_ROWS.height / 2;
-      kit.label(name.text, rx + 82, cy - (stacked ? 9 : 0), {
+      kit.label(name.text, rx + ROW_NAME_X, cy - (stacked ? 9 : 0), {
         size: name.size,
         weight: 800,
         align: 'left',
@@ -761,8 +765,6 @@ export class RankView {
     });
     this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
-    const caption = this.friendHost.mode === 'local-sim' ? '好友榜按解锁关数与总星数排序' : '本地模拟榜 · 按解锁关数与总星数排序';
-    kit.label(caption, W / 2, 634, { size: 9, weight: 600, color: PAL.ink2 });
   }
 
   private drawGlobalTab(): void {
@@ -796,21 +798,24 @@ export class RankView {
       const row = board.rows[i];
       const id = row.isSelf ? this.selfDoll : row.avatarId;
       ctx.save();
-      ctx.translate(rect.x + 39, rect.y + i * step - this.scroll + 26);
+      ctx.translate(rect.x + ROW_AVATAR_X, rect.y + i * step - this.scroll + 26);
       this.drawRowAvatar(id && DOLL_IDS.includes(id) ? id : 'cat', row.isSelf, 12, i * 0.4);
       ctx.restore();
     }
     for (let i = start; i < end; i++) {
+      const y = rect.y + i * step - this.scroll + 4;
+      this.drawRankBadge(rect.x + ROW_BADGE_X, y + 12, false);
+    }
+    for (let i = start; i < end; i++) {
       const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
-      kit.label(`#${row.rank}`, rect.x + 15, y + 26, { size: 11, weight: 800 });
+      this.drawRankNumber(row.rank, rect.x + ROW_BADGE_X, y + 16);
       const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13);
-      kit.label(name.text, rect.x + 66, y + 26, { size: name.size, weight: 800, align: 'left' });
+      kit.label(name.text, rect.x + ROW_NAME_X, y + 26, { size: name.size, weight: 800, align: 'left' });
       kit.label(String(row.score), rect.x + rect.w - 15, y + 26, { size: 13, weight: 800, align: 'right' });
     }
     this.drawListFade(rect);
     ctx.popClip();
-    kit.label(this.globalBoard ? '全服前 20 · 同分并列' : '模拟排名 · 不计入全服榜', W / 2, 634, { size: 9, color: PAL.ink2 });
   }
 
   private drawRowAvatar(id: DollId, isSelf: boolean, radius: number, blinkOffset: number): void {
@@ -845,7 +850,8 @@ export class RankView {
     drawText: (entry: RankEntry, x: number, y: number, w: number) => void,
   ): void {
     const { ctx, kit } = this;
-    const { height, step, rankX, avatarX, avatarRadius, blinkStep, daily, promoGap } = style;
+    const { height, step, avatarRadius, blinkStep, daily, promoGap } = style;
+    const badgeY = height === 34 ? 10 : 12;
     const gap = entries.length > 8 ? promoGap ?? 0 : 0;
     const x = rect.x + 2, w = rect.w - 4;
     this.maxScroll = Math.max(0, entries.length * step + gap + 4 - rect.h);
@@ -860,28 +866,23 @@ export class RankView {
     };
 
     forEachVisible((entry, _i, y) => this.drawRowSurface(x, y, w, height, entry.isSelf));
-    forEachVisible((_entry, i, _y, cy) => {
-      this.drawRankBadge(x + rankX, cy, i + 1, promoGap !== undefined && i < 8);
-    });
     forEachVisible((entry, i, _y, cy) => {
       ctx.save();
-      ctx.translate(x + avatarX, cy);
+      ctx.translate(x + ROW_AVATAR_X, cy);
       this.drawRowAvatar(entry.avatarDoll, entry.isSelf, avatarRadius, i * blinkStep);
       ctx.restore();
     });
+    forEachVisible((_entry, i, y) => {
+      this.drawRankBadge(x + ROW_BADGE_X, y + badgeY, promoGap !== undefined && i < 8);
+    });
     forEachVisible((entry, _i, y) => {
       if (daily && entry.noProp) {
-        kit.starPath(x + 72, y + 31, 5.2);
+        kit.starPath(x + ROW_NAME_X + 6, y + 31, 5.2);
         kit.fillStroke(PAL.gold, 1.2);
       }
     });
-    forEachVisible((entry, i, y, cy) => {
-      const promoted = promoGap !== undefined && i < 8;
-      kit.label(String(i + 1), x + rankX, cy + 0.5, {
-        size: promoted && i >= 3 ? 10.5 : 11.5,
-        weight: 800,
-        color: i < 3 || promoted ? PAL.btnInk : PAL.ink2,
-      });
+    forEachVisible((entry, i, y) => {
+      this.drawRankNumber(i + 1, x + ROW_BADGE_X, y + badgeY);
       drawText(entry, x, y, w);
     });
   }
@@ -969,14 +970,14 @@ export class RankView {
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(entries, listRect, DAILY_ROWS, (entry, rx, ry, rw) => {
       const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 159, 12.5);
-      kit.label(name.text, rx + 66, ry + (entry.noProp ? 14 : 21), {
+      kit.label(name.text, rx + ROW_NAME_X, ry + (entry.noProp ? 14 : 21), {
         size: name.size,
         weight: 800,
         align: 'left',
         color: PAL.ink,
       });
       if (entry.noProp) {
-        kit.label('纯手打', rx + 81, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
+        kit.label('纯手打', rx + ROW_NAME_X + 15, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
       }
       kit.label(`${entry.score} 分`, rx + rw - 12, ry + 14, {
         size: 12.5,
@@ -1097,7 +1098,7 @@ export class RankView {
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(state.entries, listRect, WEEKLY_ROWS, (entry, rx, ry, rw) => {
       const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 147, 12);
-      kit.label(name.text, rx + 65, ry + WEEKLY_ROWS.height / 2, {
+      kit.label(name.text, rx + ROW_NAME_X, ry + WEEKLY_ROWS.height / 2, {
         size: name.size,
         weight: 800,
         align: 'left',
@@ -1178,11 +1179,9 @@ export class RankView {
     });
   }
 
-  private drawRankBadge(cx: number, cy: number, rank: number, promoteZone: boolean): void {
-    const { ctx, kit } = this;
-    const tone = rank <= 3 ? ['gold', 'silver', 'bronze'][rank - 1] : promoteZone ? 'promo' : null;
-    if (!tone) return;
-    const shell = `ui/shell-rank-medal-${tone}`;
+  private drawRankBadge(cx: number, cy: number, promoteZone: boolean): void {
+    const { ctx } = this;
+    const shell = promoteZone ? 'ui/shell-rank-medal-promo' : 'ui/shell-rank-medal-gold';
     if (ctx.hasSprite(shell)) {
       ctx.save();
       ctx.translate(cx, cy);
@@ -1190,16 +1189,14 @@ export class RankView {
       ctx.restore();
       return;
     }
-    if (rank <= 3) {
-      const bg = rank === 1 ? PAL.gold : rank === 2 ? '#E4E8EE' : PAL.honey;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 11, 0, 7);
-      kit.fillStroke(bg, 1.4);
-    } else if (promoteZone) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 10, 0, 7);
-      kit.fillStroke(PAL.mint, 1.2);
-    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fillStyle = promoteZone ? PAL.mint : '#FFF2CB'; ctx.fill();
+    ctx.strokeStyle = '#BA8C61'; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  private drawRankNumber(rank: number, cx: number, cy: number): void {
+    this.kit.label(String(rank), cx, cy + 0.5, { size: rank < 10 ? 9.5 : 8, weight: 800, color: PAL.btnInk });
   }
 
   private drawTierBadge(cx: number, cy: number, tier: WeeklyTier): void {

@@ -52,13 +52,14 @@ class Surface:
         face.putalpha(mask)
         self.im.alpha_composite(face, px(x, y))
 
-    def panel(self, x, y, w, h, r, top, bottom, depth, edge=LINE, seam='#F3DFC3'):
+    def panel(self, x, y, w, h, r, top, bottom, depth, edge=LINE, seam='#F3DFC3',
+              shadow_alpha=83, base='#C99773', base_edge=None):
         shadow = Image.new('RGBA', self.im.size)
         ImageDraw.Draw(shadow).rounded_rectangle(px(x+1, y+4, x+w-1, y+h+depth+3),
-                                                  round(r*S), (80,43,26,83))
+                                                  round(r*S), (80,43,26,shadow_alpha))
         self.im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4*S)))
         if depth:
-            self.rounded(x, y+depth, w, h, r, '#C99773', edge, 1.5)
+            self.rounded(x, y+depth, w, h, r, base, base_edge or edge, 1.5)
         self.gradient(x, y, w, h, r, top, bottom)
         self.rounded(x, y, w, h, r, None, edge, 1.5)
         self.rounded(x+3, y+3, w-6, h-6, max(r-3, 1), None, seam, .8)
@@ -316,7 +317,8 @@ def profile_picker(b,x,y,w,h):
 
 def profile_avatar_tile(shade):
     def paint(b,x,y,w,h):
-        b.panel(x,y,w,h,12,PAPER,shade,3,edge='#75513D',seam='#FFF8E7')
+        b.panel(x,y,w,h,12,PAPER,shade,2,edge='#75513D',seam='#FFF8E7',
+                shadow_alpha=36, base='#E8D0B3', base_edge='#B29072')
     return paint
 
 

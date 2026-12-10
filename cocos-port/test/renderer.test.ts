@@ -195,7 +195,7 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   labels.length = 0;
   renderer.rank.render();
   assert.ok(labels.includes(`${name}（我）`));
-  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 14));
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 12));
 });
 
 test('map tickets follow the mockup route and retain their distinct hit targets, stars, and locks', () => {
@@ -425,7 +425,7 @@ test('全服榜无配置、查询为空或失败时显示本人模拟排名，�
   await renderer.rank.refresh();
   renderer.rank.render();
   assert.ok(labels.includes('我的排名：第 32 名 · 最高得分 1200'));
-  assert.equal(labels.filter(label => label === '#1').length, 2);
+  assert.equal(labels.filter(label => label === '1').length, 2);
   assert.equal(renderer.rank.shareCard().value, '#32');
   assert.ok(!labels.includes('本地模拟榜'));
   for (const emptyOrFailed of [
@@ -1189,7 +1189,7 @@ test('rank lists batch row cards, avatars, and rank labels within the clip', asy
   });
   t.mock.method(renderer, 'drawDoll', () => order.push('avatar'));
   t.mock.method(renderer, 'label', (...args: Parameters<typeof label>) => {
-    if (/^[1-9]\d*$/.test(args[0]) && [46, 53].includes(args[1])) order.push('rank');
+    if (/^[1-9]\d*$/.test(args[0]) && args[1] === 45) order.push('rank');
     label(...args);
   });
 
@@ -1427,6 +1427,7 @@ test('gameplay HUD and pause hit target clear the WeChat capsule without a secon
   assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-night']);
   assert.ok(geometry.mock.calls.some(({ arguments: [x, y, w, h] }) => x === 16 && y === 24 && w === 343 && h === 85));
   const hudScale = renderer.playPauseHit.h / standardPause.h;
+  assert.equal(hudScale, 1, 'the HUD stays full-height on the sampled WeChat layout');
   assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
     x === 0 && Math.abs(y + 24 * hudScale - 48) < 0.01));
   assert.ok(renderer.playPauseHit.y > standardPause.y);
@@ -1506,6 +1507,24 @@ test('排行榜只提交当前榜单的合成外壳，不再绘制选关票据',
   renderer.render();
   assert.ok(sprites.includes('ui/shell-rank-card-daily'));
   assert.ok(!sprites.includes('ui/shell-rank-card-friends'));
+});
+
+test('local ranking rows layer the corner badges over portraits and leave the share footer clear', () => {
+  const { ctx, game, renderer, labels, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
+  renderer.rank.onShare = () => {};
+  for (const tab of ['friends', 'global'] as const) {
+    sprites.length = labels.length = 0;
+    game.goRank(tab);
+    renderer.render();
+    const firstMedal = sprites.indexOf('ui/shell-rank-medal-gold');
+    const portraits = sprites.filter(name => name.startsWith('ui/shell-rank-face-'));
+    assert.ok(portraits.length > 3);
+    assert.equal(sprites.filter(name => name === 'ui/shell-rank-medal-gold').length, portraits.length);
+    assert.ok(sprites.slice(firstMedal).every(name => !name.startsWith('ui/shell-rank-face-')));
+    assert.ok(sprites.includes('ui/shell-rank-share'));
+    assert.ok(!labels.some(label => /总星数排序|全服前 20|模拟排名 · 不计入/.test(label)));
+  }
 });
 
 test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保持一致', () => {
