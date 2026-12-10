@@ -3,6 +3,8 @@
 用 Cocos Creator 3.8.8 重做的版本，在保留 `claw-machine-demo/index.html` 基础手感与奶油手账风美术的基础上，新增 P0 道具、金币、关后小卖部与 30 关进度体系。
 Web 版在线试玩：**https://portfolio.horizondream.me/newGames/cocos/**
 
+UI 精修：[视觉规范](docs/ui-design-spec.md) · [批准稿与逐状态索引](docs/ui-mockups/README.md) · [实施与验收计划](docs/ui-implementation-plan.md)。
+
 ## 目录
 
 | 路径 | 说明 |
