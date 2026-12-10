@@ -92,7 +92,7 @@ const FLOOR_COLORS = [PAL.blush, '#F5D4B4', PAL.mint, PAL.lavender, '#D0E8CC'];
 const FLOOR_TITLE_BAND = 27;
 const FURNITURE_RISE = 40;
 /** 选关页右上角的乐园小屋圆章（金币胶囊正下方） */
-const GARDEN_HOUSE: Rect = { x: W - 70, y: 62, w: 56, h: 56 };
+const GARDEN_HOUSE: Rect = { x: 297, y: 139, w: 42, h: 42 };
 
 const hit = (x: number, y: number, r: Rect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -1209,27 +1209,7 @@ export class GardenView {
     ctx.save();
     ctx.translate(cx, cy + bounce);
     ctx.scale(press * (1 + kick), press * (1 - kick));
-    // 圆章底
-    ctx.beginPath(); ctx.arc(0, 3, 27, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
-    ctx.beginPath(); ctx.arc(0, 0, 27, 0, 7);
-    kit.fillStroke(fresh ? PAL.butter : PAL.paper, 2);
-    // 墙 + 屋顶
-    ctx.roundRect(-14, -3, 28, 19, 3);
-    kit.fillStroke(PAL.butter, 1.6);
-    ctx.beginPath(); ctx.moveTo(-19, -2); ctx.lineTo(0, -19); ctx.lineTo(19, -2); ctx.closePath();
-    kit.fillStroke(PAL.coral, 1.6);
-    ctx.roundRect(-7, 2, 14, 14, 6);
-    ctx.fillStyle = PAL.ink; ctx.fill();
-    // 门口探头的团子（最高级的那只；乐园还空着就是小猫），尺寸贴合门拱避免探出墙底
-    const [best] = game.gardenShowcase;
-    const peek = REDUCED ? 0 : Math.max(0, Math.sin(this.t * 1.3)) * 3.5;
-    ctx.save();
-    ctx.translate(0, 10 - peek);
-    kit.drawDoll({ typeId: best?.id ?? 'cat', r: 6.2, blink: this.t }, 'normal', 'dolls');
-    ctx.restore();
-    // 门前台阶压住团子底边，视觉上更像从门拱里探出头
-    ctx.roundRect(-15, 14.5, 30, 3.5, 1.8);
-    kit.fillStroke(PAL.mint, 1.2);
+    ctx.sprite('ui/home-icon-garden', { scale: .61 });
     ctx.restore();
     // 红点：篮子里有新团子，或者有能合成的
     if (game.gardenFresh > 0 || game.gardenCanMerge) kit.redDot(r.x + r.w - 6, r.y + 6);
@@ -1243,17 +1223,12 @@ export class GardenView {
       kit.iconCoin(r.x - bw + 7, by + 10, 5.5);
       kit.label(label, r.x - bw / 2 + 4, by + 10.5, { size: 11, weight: 800, color: PAL.btnInk });
     }
-    // 小标签：首次开放时直接把小屋正下方标签升级为亮黄「开张啦!」，完全留在右侧按钮栏内，
-    // 绝不侵占左侧地图路径（顶部关卡「消 6 组」）、顶部章节胶囊或下方排行圆章
     if (fresh) {
       const bobY = REDUCED ? 0 : Math.sin(this.t * 6) * 1.5;
       const bw = 56, bh = 18;
       const ty = r.y + r.h + 1 + bobY;
       kit.card(cx - bw / 2, ty, bw, bh, 9, PAL.butter, 2);
       kit.label('开张啦!', cx, ty + bh / 2 + 0.5, { size: 10.5, weight: 800, color: PAL.btnInk });
-    } else {
-      kit.card(cx - 20, r.y + r.h + 1, 40, 17, 8.5, PAL.paper, 2);
-      kit.label('乐园', cx, r.y + r.h + 9.5, { size: 10.5, weight: 800 });
     }
     // 飞进小屋的团子：从下方弧线飞入，越近越小
     this.flights.forEach(f => {

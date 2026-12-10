@@ -630,63 +630,6 @@ export class RuleView {
     ctx.restore();
   }
 
-  /** 开局规则卡演示动画小图标（半径约 13px 圆框内绘制） */
-  drawCardIcon(id: RuleId, cx: number, cy: number, t: number): void {
-    const { ctx } = this;
-    const phase = REDUCED ? 0 : t;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (id === 'lotus') {
-      const bob = Math.sin(phase * 4) * 1.2;
-      ctx.save();
-      ctx.translate(0, 1 + bob * 0.4);
-      ctx.rotate(Math.sin(phase * 3) * 0.14);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, 8, 0.35, Math.PI * 2 - 0.35);
-      ctx.closePath();
-      ctx.fillStyle = RULE_COLOR.lotus; ctx.fill();
-      ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
-      ctx.restore();
-      // 小掀叶箭头
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(0, -10 + bob); ctx.lineTo(0, -5 + bob);
-      ctx.moveTo(-3, -7.5 + bob); ctx.lineTo(0, -5 + bob); ctx.lineTo(3, -7.5 + bob);
-      ctx.stroke();
-    } else if (id === 'vortex') {
-      ctx.save();
-      ctx.rotate(phase * 1.4);
-      ctx.strokeStyle = PAL.mintDeep; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.ellipse(0, 0, 8.5, 6, 0, 0.2, Math.PI * 1.7); ctx.stroke();
-      ctx.restore();
-      ctx.save();
-      ctx.rotate(-phase * 2.1);
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 3.2, 0, 0.4, Math.PI * 1.8); ctx.stroke();
-      ctx.restore();
-    } else if (id === 'belt') {
-      const dx = ((phase * 10) % 6) - 3;
-      ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.6;
-      [-4, 2].forEach(ox => {
-        ctx.beginPath(); ctx.moveTo(ox + dx - 2, -3); ctx.lineTo(ox + dx + 1.5, 0); ctx.lineTo(ox + dx - 2, 3); ctx.stroke();
-      });
-    } else if (id === 'ice') {
-      ctx.fillStyle = RULE_COLOR.ice; ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.4;
-      ctx.roundRect(-5.5, -5.5, 11, 11, 2.5); ctx.fill(); ctx.stroke();
-    } else if (id === 'night') {
-      ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, 7);
-      ctx.fillStyle = RULE_COLOR.night; ctx.fill();
-      ctx.beginPath(); ctx.arc(2, -1, 2.3, 0, 7);
-      ctx.fillStyle = PAL.gold; ctx.fill();
-    } else {
-      [-3.5, 3.5].forEach((ox, k) => {
-        ctx.beginPath(); ctx.arc(ox, (k ? -1 : 1) * Math.sin(phase * 4) * 1.2, 2.8, 0, 7);
-        ctx.fillStyle = k ? PAL.coral : PAL.line; ctx.fill();
-      });
-    }
-    ctx.restore();
-  }
 
   /** 一小团粒子 */
   private burst(x: number, y: number, colors: string[], n: number, size: number): void {

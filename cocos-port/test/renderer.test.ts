@@ -197,45 +197,33 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
 });
 
-test('the map renders three ticket states, leaving side room for the boat and hitting the ticket edges', () => {
+test('map tickets follow the mockup route and retain their distinct hit targets, stars, and locks', () => {
   const storage = new MemoryStorage();
-  storage.setItem('tt_unlock', '13');
-  storage.setItem('tt_stars', '{"10":3,"11":2}');
-  const { ctx, game, renderer, labels, sprites, dashes } = makeRenderer(storage);
-  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
+  storage.setItem('tt_unlock', '3');
+  storage.setItem('tt_stars', '{"0":3,"1":2}');
+  const { ctx, game, renderer, labels, sprites } = makeRenderer(storage);
   game.goLevels();
   renderer.update(0.6, 0.6);
-  renderer.focusLevel(12);
+  renderer.focusLevel(2);
   const fills: string[] = [];
-  const strokes: string[] = [];
-  const rounded: number[][] = [];
-  const curves: number[][] = [];
   ctx.fill = () => { fills.push(ctx.fillStyle); };
-  ctx.stroke = () => { strokes.push(ctx.strokeStyle); };
-  ctx.roundRect = (...args) => { rounded.push(args); };
-  ctx.bezierCurveTo = (...args) => { curves.push(args); };
   renderer.render();
-  const passed = renderer.nodeOnScreen(11), current = renderer.nodeOnScreen(12), locked = renderer.nodeOnScreen(13);
+  const tickets = Array.from({ length: 5 }, (_, i) => renderer.nodeOnScreen(i));
+  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[92, 462], [196, 411], [115, 353], [231, 294], [147, 238]]);
+  const [passed, , current, locked] = tickets;
   assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
   assert.ok(current.w > passed.w && passed.w > locked.w);
-  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 11, 'tap the portrait stub');
-  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 12);
-  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 13, 'locked tickets still route to the unlock hint');
-  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'boat and route are not tappable');
-  assert.ok(['12', '13', '14', '当前关', '订单 4 组'].every(text => labels.includes(text)));
-  assert.ok(!labels.includes('1100 分') && !labels.includes('寻宝 2 个') && !labels.includes('冲鸭！'));
-  assert.ok(sprites.includes('dolls/rabbit-happy'), 'passed level draws a chapter roster portrait');
-  assert.ok(sprites.includes('dolls/sheep-happy'), 'current level draws the chapter mascot portrait');
-  assert.ok(sprites.includes('dolls/cat-happy') && fills.includes('#F3B0B3'), 'cat and boat hull are drawn');
-  assert.ok(fills.includes('#FFF1C3'), 'the current ticket is highlighted');
-  assert.ok(!sprites.some(name => name.startsWith('pond/sticker-')), 'no scatter stickers in the map');
-  assert.ok(strokes.includes('#FFE3E7') && dashes.some(d => d[0] === 3 && d[1] === 6), 'pink ribbon and stitched route');
-  assert.ok(dashes.some(d => d[0] === 3 && d[1] === 4), 'locked ticket has a dashed outline');
-  const lockX = -locked.w / 4;
-  assert.ok(rounded.some(([x, y, w, h, r]) => x + w / 2 === lockX && y < 0 && y + h > 0 && w > h && r < h / 3),
-    'the lock has a distinct, wide rectangular body');
-  assert.ok(curves.some(([x1, y1, x2, y2, x, y]) => x1 < lockX && x === x2 && x2 > lockX && y1 === y2 && y1 < y && y < -2),
-    'an arched shackle rises visibly above the body');
+  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 0, 'tap the edge of the passed ticket');
+  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 2);
+  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 3, 'locked tickets still route to the unlock hint');
+  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'route decoration is not tappable');
+  assert.ok(['第 1 关', '第 3 关', '第 5 关', '总星数  5'].every(text => labels.includes(text)));
+  assert.ok(sprites.includes('dolls/cat-normal') && sprites.includes('pond/sticker-beach'));
+  assert.ok(fills.includes('#FFD873') && fills.includes('#C9AB94'));
+  assert.ok(!renderer.showMapCurBtn);
+  renderer.focusLevel(10);
+  renderer.render();
+  assert.ok(renderer.showMapCurBtn && labels.includes('回到当前关') && labels.includes('流水小湾'));
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
@@ -671,7 +659,7 @@ for (const [name, storage] of [['standard', new MemoryStorage()], ['WeChat', new
     game.goLevels();
     renderer.update(1 / 60, 1 / 60);
     renderer.render();
-    assert.ok(labels.includes('第 1 章 · 新手浅滩'));
+    assert.ok(labels.includes('新手浅滩'));
     assert.ok(labels.includes('继续闯关 · 第 1 关'));
     assert.deepEqual(frames, ['begin', 'end']);
   });
@@ -802,6 +790,31 @@ test('局前准备卡在限钩关动态展示加钩文案与连胜钩数奖励',
   assert.ok(labels.includes('这局可用钩数更宽裕'));
   assert.ok(labels.includes('强力抓 2 钩、+2 钩'));
   assert.ok(!labels.includes('加时 +10 秒'));
+});
+
+test('prep mockup price follows the selected boost and intro uses the approved start bounds', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_coins', '380');
+  const { game, renderer, labels } = makeRenderer(storage, { rendererType: ReducedMotionRenderer });
+  game.openPrep(4);
+  renderer.update(0.6, 0.6);
+  renderer.render();
+  assert.ok(labels.includes('开始'));
+  assert.ok(game.togglePrepBoost('wild'));
+  labels.length = 0;
+  renderer.render();
+  assert.ok(labels.includes('开始（花 60 币）'));
+  game.confirmPrep();
+  assert.equal(game.coins, 320);
+
+  game.startLevel(0);
+  game.intro = true;
+  renderer.update(0.6, 0.6);
+  labels.length = 0;
+  renderer.render();
+  const { top, h, btn } = renderer.introLayout();
+  assert.deepEqual({ top, h, btn }, { top: 139, h: 388, btn: { x: 57, y: 421, w: 261, h: 49, label: '开始' } });
+  assert.ok(labels.includes('怎么玩') && labels.includes('准备好了再点，点了才开始计时'));
 });
 
 test('RULE_COLOR 覆盖全部 6 条章节规则', () => {
@@ -946,11 +959,11 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   assert.ok(labels.includes('继续闯关 · 第 350 关'));
   assert.ok(!labels.includes('第 1 章 · 新手浅滩'), '滚到第 35 章时第 1 章不得进入渲染窗口');
   assert.ok(labels.some(l => l.includes('· II') || l.includes('· IV') || l.includes('· III')), '11+ 章标题应带季次后缀');
-  assert.ok(labels.includes('排行'), '选关页应绘制常驻奖杯排行按钮');
+  assert.ok(renderer.mapControls.rank.w > 0, '选关页应保留常驻奖杯排行入口');
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
 });
 
-test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt 无限关命中无异常', t => {
+test('选关页保留章节主题及 hitLevelAt 无限关命中', t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');
@@ -958,13 +971,13 @@ test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt �
   game.goLevels();
   renderer.update(0.6, 0.6);
 
-  // 逐章将困难关设为当前关，目标仅在当前票面绘制
+  // 逐章将困难关设为当前关，保持章节主题与当前票面编号
   for (let ch = 1; ch < 10; ch++) {
     labels.length = 0;
     game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
-    assert.ok(labels.some(l => l.startsWith('困难 · ')), `第 ${ch + 1} 章应渲染困难关标牌`);
+    assert.ok(labels.includes(`第 ${ch * 10 + 5} 关`), `第 ${ch + 1} 章应渲染当前关票`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中

@@ -4891,6 +4891,159 @@
       "anchorY": 0.5,
       "left": 0,
       "top": 0
+    },
+    "ui/shell-level-intro": {
+      "file": "atlas/ui/shell-level-intro.png",
+      "w": 702,
+      "h": 832,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-prep": {
+      "file": "atlas/ui/shell-level-prep.png",
+      "w": 702,
+      "h": 938,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-map-beach": {
+      "file": "atlas/ui/shell-level-map-beach.png",
+      "w": 742,
+      "h": 860,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-map-creek": {
+      "file": "atlas/ui/shell-level-map-creek.png",
+      "w": 742,
+      "h": 860,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-row-mint": {
+      "file": "atlas/ui/shell-level-row-mint.png",
+      "w": 618,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-row-butter": {
+      "file": "atlas/ui/shell-level-row-butter.png",
+      "w": 618,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-row-pink": {
+      "file": "atlas/ui/shell-level-row-pink.png",
+      "w": 618,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-row-lavender": {
+      "file": "atlas/ui/shell-level-row-lavender.png",
+      "w": 618,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-row-honey": {
+      "file": "atlas/ui/shell-level-row-honey.png",
+      "w": 618,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-ticket-current": {
+      "file": "atlas/ui/shell-level-ticket-current.png",
+      "w": 272,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-ticket-passed": {
+      "file": "atlas/ui/shell-level-ticket-passed.png",
+      "w": 198,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-ticket-locked": {
+      "file": "atlas/ui/shell-level-ticket-locked.png",
+      "w": 178,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-continue": {
+      "file": "atlas/ui/shell-level-continue.png",
+      "w": 480,
+      "h": 134,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-daily": {
+      "file": "atlas/ui/shell-level-daily.png",
+      "w": 290,
+      "h": 134,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-intro-start": {
+      "file": "atlas/ui/shell-level-intro-start.png",
+      "w": 578,
+      "h": 154,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-prep-start": {
+      "file": "atlas/ui/shell-level-prep-start.png",
+      "w": 602,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-prep-back": {
+      "file": "atlas/ui/shell-level-prep-back.png",
+      "w": 330,
+      "h": 124,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
     }
   }
 }

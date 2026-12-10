@@ -9,7 +9,7 @@ import type { SpriteFrame } from 'cc';
 import type { PlayerProfile } from '../core/wechat-cloud';
 import {
   ClawGame, CONFIG, LEVELS, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
-  CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, INITIAL_LEVEL_COUNT, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
+  CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
   STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, SHAKE_MAX, MemoryStorage, slotX, stashX,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
@@ -29,19 +29,14 @@ import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME } from '
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
 import { rounded, uiShell } from './ui-shell';
 import {
-  CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_GAP, MAP_TOP_PAD, MAP_BOTTOM_PAD,
-  visibleChaptersForUnlock, mapHeightForChapters, createMapLayout,
+  CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_BOTTOM_PAD,
+  visibleChaptersForUnlock, mapHeightForChapters, createMapLayout, mapNodeAt, mapGroupBase,
 } from './map-layout';
 export { CHAPTER_SIZE, MAP_H };
 
 /* ------------------------------ 缓动与工具 ------------------------------ */
 const easeInCubic = (t: number) => t * t * t;
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
-/** 两个 #RRGGBB 颜色按 k（0~1）线性混合，返回 #RRGGBB */
-const mixHex = (a: string, b: string, k: number): string => {
-  const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-  return `#${[0, 1, 2].map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * k).toString(16)).map(h => (h.length < 2 ? `0${h}` : h)).join('')}`;
-};
 const easeOutBounce = (t: number) => {
   const n1 = 7.5625, d1 = 2.75;
   if (t < 1 / d1) return n1 * t * t;
@@ -158,12 +153,15 @@ const WIN_STARS = [[-72, 222, 25], [0, 210, 32], [72, 222, 25]] as const;
 const MOD_COLOR: Record<ModId, string> = {
   tide: PAL.mintSpark, current: PAL.lavender, school: PAL.blush, golden: PAL.gold, fog: '#D9DDE8',
 };
-/** 开局说明弹框一行的图标：色点 / 团子头像 / 道具图标 / 规则动画图标 */
-type IntroIcon = { kind: 'dot'; color: string } | { kind: 'doll'; id: DollId } | { kind: 'prop'; id: PropId } | { kind: 'rule'; id: RuleId };
 /** 开局说明弹框的一行说明 */
-interface IntroRow { icon: IntroIcon; head: string; text: string }
-/** 开局说明弹框每行高度 */
-const INTRO_ROW_H = 44;
+interface IntroRow { head: string; text: string }
+const INTRO_COLORS = [PAL.mint, PAL.butter, PAL.blush, PAL.lavender];
+const LEVEL_ROW_SHELLS: Readonly<Record<string, string>> = {
+  [PAL.mint]: 'mint', [PAL.butter]: 'butter', [PAL.blush]: 'pink', [PAL.lavender]: 'lavender', [PAL.honey]: 'honey',
+};
+const LEVEL_BUTTON_SHELLS: Readonly<Record<string, string>> = {
+  hubPlay: 'continue', hubDaily: 'daily', introStart: 'intro-start', prepStart: 'prep-start', prepClose: 'prep-back',
+};
 /** 迷雾颜色 */
 const FOG_COLOR = '#EEF1F6';
 const STICKER_ARM_TIME = 2.5;
@@ -305,7 +303,7 @@ export const STASH_BOX: Rect = {
   h: 58,
 };
 /** 局前准备卡第 i 项加成的勾选行（3 格等距排布，与开始按钮留出清晰间距） */
-export const PREP_BOOST = (i: number): Rect => ({ x: 44, y: 248 + i * 57, w: CONFIG.W - 88, h: 50 });
+export const PREP_BOOST = (i: number): Rect => ({ x: 47, y: 268 + i * 51, w: 281, h: 48 });
 /** 局内暂停圆章：HUD 卡片里倒计时圆盘右边（对局进行中静音章收进暂停卡片） */
 export const PAUSE_BTN: Rect = { x: 326, y: 38, w: 28, h: 28 };
 /** 暂停圆章的点击区域（比画出来的圆章大一圈，好点中） */
@@ -331,8 +329,8 @@ export const SHOP_CARD = (i: number, n = 3): Rect => (
 
 export const BTN: Record<string, Button> = {
   start: HOME_START,
-  hubPlay: { x: 20, y: 530, w: 206, h: 48, label: '继续闯关' },
-  hubDaily: { x: 234, y: 530, w: 121, h: 48, label: '每日挑战' },
+  hubPlay: { x: 18, y: 539, w: 212, h: 39, label: '继续闯关' },
+  hubDaily: { x: 240, y: 539, w: 117, h: 39, label: '每日挑战' },
   stickerClaim: { x: CONFIG.W / 2 - 90, y: 470, w: 180, h: 46, label: '领取整页奖励' },
   stickerBack: { x: CONFIG.W / 2 - 70, y: 532, w: 140, h: 40, label: '返回选关' },
   piggyOpen: { x: CONFIG.W / 2 - 100, y: 402, w: 200, h: 50, label: '看广告砸开', icon: 'tv' },
@@ -353,38 +351,32 @@ export const BTN: Record<string, Button> = {
   shopAd: { x: CONFIG.W / 2 - 110, y: 478, w: 220, h: 44, label: '看广告免费领 1 个', icon: 'tv' },
   shopStart: { x: CONFIG.W / 2 - 90, y: 534, w: 180, h: 50, label: '开始下一关' },
   rescueWand: { x: CONFIG.W / 2 - 90, y: 332, w: 180, h: 42, label: '用魔法棒消一组' },
-  prepStart: { x: CONFIG.W / 2 - 90, y: 444, w: 180, h: 48, label: '开始' },
-  prepClose: { x: CONFIG.W / 2 - 70, y: 502, w: 140, h: 38, label: '返回' },
+  prepStart: { x: 51, y: 451, w: 273, h: 48, label: '开始' },
+  prepClose: { x: 119, y: 516, w: 137, h: 34, label: '返回' },
 };
 /* ---------------------- 选关页（纵向溯流地图）几何 ---------------------- */
 /** 默认前 10 章总章数 */
 export const CHAPTER_COUNT = Math.ceil(LEVELS.length / CHAPTER_SIZE);
 /** 选关页右上角常驻奖杯圆章（紧贴乐园小屋下方，不遮挡顶栏与小屋） */
-export const RANK_BTN: Rect = { x: CONFIG.W - 68, y: 148, w: 52, h: 52 };
+export const RANK_BTN: Rect = { x: 298, y: 197, w: 42, h: 42 };
 type MapTicketState = 'locked' | 'current' | 'passed';
 type MapTicket = { x: number; y: number; w: number; h: number; state: MapTicketState };
 const MAP_TICKET_SIZE: Record<MapTicketState, { w: number; h: number }> = {
-  locked: { w: 68, h: 28 },
-  current: { w: 142, h: 54 },
-  passed: { w: 100, h: 39 },
+  locked: { w: 61, h: 32 },
+  current: { w: 108, h: 32 },
+  passed: { w: 71, h: 32 },
 };
-
-const mapNodeAt = (i: number, mapH: number): { x: number; y: number } => {
-  const ch = Math.floor(i / CHAPTER_SIZE), k = i % CHAPTER_SIZE;
-  const y = mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H - k * MAP_GAP - 40;
-  const x = CONFIG.W / 2 + (k === CHAPTER_SIZE - 1 ? 0 : k % 2 ? 39 : -51);
-  return { x, y };
-};
-/** 第 ch 章横幅的中心 y（地图坐标，位于本章最后一关上方） */
-const chapterBannerYAt = (ch: number, mapH: number): number =>
-  mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H - CHAPTER_SIZE * MAP_GAP - 90;
 /** 地图坐标 y 属于第几章 */
 const chapterAtY = (y: number, mapH: number, maxChapters: number): number =>
   clamp(Math.floor((mapH - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, Math.max(0, maxChapters - 1));
 /** 贴纸册标题两侧的翻页圆章（dir = -1 上一页，1 下一页） */
 export const PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 14 : 325, y: 80, w: 36, h: 36 });
 /** 「回到当前关」浮钮（当前关滚出视野时出现在右下角） */
-const MAP_CUR_BTN: Rect = { x: CONFIG.W - 98, y: 478, w: 84, h: 30 };
+const MAP_CUR_BTN: Rect = { x: 244, y: 477, w: 99, h: 24 };
+const MAP_SPARKLES = [[60, 125, 7], [267, 113, 8], [283, 245, 5], [57, 280, 5], [166, 343, 8], [299, 311, 7]];
+const MAP_WAVES = [[80, 182], [272, 196], [142, 298], [237, 342]];
+const MAP_TAB_COLORS = [PAL.honey, PAL.blush, PAL.butter, PAL.mint, PAL.lavender];
+const MAP_TAB_ICONS = ['ui/home-icon-garden', 'ui/home-icon-sign', '', 'dolls-tray/cat-normal', 'ui/home-icon-sign'];
 /** 选关页底栏入口（加新入口：这里加一项，并在 game-view 的点击分发里接上） */
 export type HubTabKey = 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy';
 export const HUB_TABS: { key: HubTabKey; label: string }[] = [
@@ -392,19 +384,15 @@ export const HUB_TABS: { key: HubTabKey; label: string }[] = [
   { key: 'codex', label: '图鉴' }, { key: 'sign', label: '签到' },
 ];
 /** 底栏第 i 个入口的矩形（一行等分；图标在上、文字在下） */
-const HUB_TAB = (i: number): Rect => {
-  const gap = 6;
-  const w = (CONFIG.W - 32 - gap * (HUB_TABS.length - 1)) / HUB_TABS.length;
-  return { x: 16 + i * (w + gap), y: 588, w, h: 52 };
-};
+const HUB_TAB = (i: number): Rect => ({ x: 17 + i * 69, y: 593, w: 64, h: 52 });
 const DEFAULT_MAP_LAYOUT = createMapLayout(CONFIG.H, MAP_H);
 type MapLayout = typeof DEFAULT_MAP_LAYOUT;
 
 function mapControlsFor({ topOffset, bottomOffset }: MapLayout) {
   const shift = <T extends Rect>(r: T, y: number): T => ({ ...r, y: r.y + y });
   return {
-    back: shift(BACK_BTN, topOffset),
-    mute: shift(MUTE_BTN('levels')!, topOffset),
+    back: shift({ x: 19, y: 28, w: 30, h: 30 }, topOffset),
+    mute: shift({ x: 324, y: 28, w: 30, h: 30 }, topOffset),
     rank: shift(RANK_BTN, topOffset),
     current: shift(MAP_CUR_BTN, bottomOffset),
     play: shift(BTN.hubPlay, bottomOffset),
@@ -905,7 +893,7 @@ export class Renderer implements GardenKit, RankKit {
     return clamp(scroll, this.mapLayout.minScroll, this.mapLayout.maxScroll);
   }
   isMapPoint(x: number, y: number): boolean {
-    return x >= 0 && x <= CONFIG.W && y > this.mapLayout.viewTop && y < this.mapLayout.footerTop;
+    return x >= 22 && x <= 353 && y > this.mapLayout.viewTop && y < this.mapLayout.footerTop;
   }
   /** 选关地图当前滚动值 */
   get scroll(): number { return this.mapScroll; }
@@ -936,13 +924,11 @@ export class Renderer implements GardenKit, RankKit {
   }
   /** 「继续闯关」对应的关卡（最新解锁的一关） */
   private get mapCurIdx(): number { return Math.max(0, this.game.unlock - 1); }
-  /** 当前关相对屏幕阅读位置（55% 处）的偏移：正数表示在下方 */
-  get mapCurOff(): number {
-    this.syncMapHeight();
-    return mapNodeAt(this.mapCurIdx, this.trackedMapH).y - (this.mapScroll + this.mapLayout.focusY);
-  }
   /** 「回到当前关」浮钮是否显示：当前关离阅读位置太远 */
-  get showMapCurBtn(): boolean { return Math.abs(this.mapCurOff) > 240; }
+  get showMapCurBtn(): boolean {
+    const { y, h } = this.nodeOnScreen(this.mapCurIdx);
+    return y + h / 2 < this.mapLayout.viewTop || y - h / 2 > this.mapLayout.footerTop;
+  }
 
   /**
    * 手指按下：接住正在惯性滑动的地图。
@@ -970,7 +956,7 @@ export class Renderer implements GardenKit, RankKit {
   focusLevel(i: number, smooth = false): void {
     this.invalidate();
     this.syncMapHeight();
-    const s = this.clampMapScroll(mapNodeAt(i, this.trackedMapH).y - this.mapLayout.focusY);
+    const s = this.clampMapScroll(mapGroupBase(i, this.trackedMapH) - this.mapLayout.focusY);
     this.mapVel = 0;
     if (smooth && !REDUCED) this.mapTarget = s;
     else { this.mapScroll = s; this.mapTarget = null; }
@@ -2071,22 +2057,6 @@ export class Renderer implements GardenKit, RankKit {
     ctx.bezierCurveTo(-s * 1.1, 0, -s * 0.55, -s * 0.9, 0, -s * 0.3);
     ctx.bezierCurveTo(s * 0.55, -s * 0.9, s * 1.1, 0, 0, s * 0.75);
     ctx.closePath();
-  }
-  private iconLock(cx: number, cy: number): void {
-    const { ctx } = this;
-    ctx.save();
-    ctx.lineWidth = 1.4; ctx.strokeStyle = '#785E53'; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 3.3, cy - 1.5); ctx.lineTo(cx - 3.3, cy - 4);
-    ctx.bezierCurveTo(cx - 3.3, cy - 8.5, cx + 3.3, cy - 8.5, cx + 3.3, cy - 4);
-    ctx.lineTo(cx + 3.3, cy - 1.5);
-    ctx.stroke();
-    ctx.roundRect(cx - 6, cy - 1.5, 12, 9, 2);
-    ctx.fillStyle = '#C6AA94'; ctx.fill(); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 2); ctx.lineTo(cx, cy + 4);
-    ctx.stroke();
-    ctx.restore();
   }
   private iconTv(cx: number, cy: number, s: number, color: string): void {
     const { ctx } = this;
@@ -4281,26 +4251,25 @@ export class Renderer implements GardenKit, RankKit {
     // 新章节第一关：列出本章新登场且本局出现的团子
     const fresh = !game.daily && game.levelIdx > 0 && game.levelIdx % CHAPTER_SIZE === 0
       ? newDollsOf(game.levelIdx).filter(id => (lv.dolls[id] ?? 0) > 0) : [];
-    const tip: IntroRow | null = first ? { icon: { kind: 'dot', color: PAL.coral }, head: '怎么玩', text: '看准时机点击屏幕放钩，7 格放满就输' }
-      : game.daily ? { icon: { kind: 'dot', color: PAL.coral }, head: '每日挑战', text: '今天大家打的都是这一局' }
-      : lv.tip ? { icon: { kind: 'dot', color: PAL.coral }, head: '小提示', text: lv.tip }
+    const tip: IntroRow | null = game.daily ? { head: '每日挑战', text: '今天大家打的都是这一局' }
+      : first ? { head: '怎么玩', text: '看准时机点击屏幕放钩，7 格放满就输' }
+      : lv.tip ? { head: '小提示', text: lv.tip }
       : null;
     const modDesc = mod === 'golden' && game.isHookLimited
       ? `金光团子双倍分，消除还加 ${CONFIG.goldenHooks} 钩`
       : mod ? MODS[mod].desc : '';
     const rows: (IntroRow | null)[] = [
-      game.dualRuleIntro ? { icon: { kind: 'dot', color: PAL.gold }, head: '双规则 · 首次联动', text: '等闪光照出目标，再擦边推开挡路的团子' } : null,
+      game.dualRuleIntro ? { head: '双规则 · 首次联动', text: '等闪光照出目标，再擦边推开挡路的团子' } : null,
       tip,
-      mod ? { icon: { kind: 'dot', color: MOD_COLOR[mod] }, head: `本局词条「${MODS[mod].name}」`, text: modDesc } : null,
+      mod ? { head: `本局词条「${MODS[mod].name}」`, text: modDesc } : null,
       // 章节规则：第一次见到写成「新规则」+ 怎么用；之后写本章规则 + 玩法（Boss 关写 Boss 变化）
       ...game.rules.map((r): IntroRow => ({
-        icon: { kind: 'rule', id: r.id },
         head: game.ruleFirst ? `新规则「${RULES[r.id].name}」` : `本章规则「${RULES[r.id].name}」`,
         text: game.ruleFirst ? `${RULES[r.id].desc}` : r.boss ? `Boss：${RULES[r.id].bossDesc}` : RULES[r.id].desc,
       })),
-      fresh.length ? { icon: { kind: 'doll', id: fresh[0] }, head: '新朋友', text: this.freshText(fresh) } : null,
-      teach ? { icon: { kind: 'prop', id: teach }, head: `新道具「${PROPS[teach].name}」`, text: PROPS[teach].desc } : null,
-      game.introNote ? { icon: { kind: 'dot', color: PAL.gold }, head: '开局礼物', text: game.introNote } : null,
+      fresh.length ? { head: '新朋友', text: this.freshText(fresh) } : null,
+      teach ? { head: `新道具「${PROPS[teach].name}」`, text: PROPS[teach].desc } : null,
+      game.introNote ? { head: '开局礼物', text: game.introNote } : null,
     ];
     return rows.filter((r): r is IntroRow => r !== null);
   }
@@ -4318,19 +4287,21 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /** 开局说明弹框的排版：卡片上沿、高度与「开始」按钮（点击判定也用这里算出的按钮） */
-  introLayout(): { top: number; h: number; btn: Button; rows: IntroRow[] } {
+  introLayout(): { top: number; h: number; stride: number; btn: Button; rows: IntroRow[] } {
     const rows = this.introRows();
-    const h = 112 + rows.length * INTRO_ROW_H + 92;
-    const top = Math.round(CONFIG.H * 0.47 - h / 2);
-    const btn: Button = { x: CONFIG.W / 2 - 90, y: top + h - 82, w: 180, h: 50, label: '开始' };
-    return { top, h, btn, rows };
+    const stride = rows.length > 5 ? 44 : 53;
+    const extra = Math.max(0, rows.length * stride - 147);
+    const top = 139 - Math.min(88, Math.round(extra / 2));
+    const h = 388 + extra;
+    const btn: Button = { x: 57, y: top + h - 106, w: 261, h: 49, label: '开始' };
+    return { top, h, stride, btn, rows };
   }
 
   /** 开局说明弹框：关卡目标 + 本局要注意的事，点「开始」后才计时 */
   private drawIntroPanel(): void {
     const { ctx, game } = this;
     const lv = game.level;
-    const { top, h, btn, rows } = this.introLayout();
+    const { top, h, stride, btn, rows } = this.introLayout();
     const goalHints: Record<LevelGoal['type'], string> = {
       groups: `目标：消除 ${lv.goal.n} 组`,
       score: `目标：拿到 ${lv.goal.n} 分`,
@@ -4338,43 +4309,23 @@ export class Renderer implements GardenKit, RankKit {
       combo: `目标：${CONFIG.comboWindow} 秒内连着消除 ${lv.goal.n} 次`,
       rescue: `目标：钩上 ${lv.goal.n} 个大礼盒`,
     };
-    const rowY = (i: number) => top + 112 + i * INTRO_ROW_H + INTRO_ROW_H / 2;
     ctx.save();
-    this.panelIn(top + h / 2, this.introT);
-    this.card(36, top, CONFIG.W - 72, h, 24);
-    this.washiTape(CONFIG.W / 2, top + 2, 110, 24, -0.03, PAL.butter);
-    // 1) 矢量层：限时/限钩小签 + 每行的图标底
+    this.panelIn(top + h / 2, this.introT, 140 / 255, '#38231F');
+    this.levelPanel(top, h, PAL.mint);
     const timeText = game.isHookLimited ? `限钩 ${game.hooksMax} 钩` : `限时 ${Math.ceil(game.timeLeft)} 秒`;
-    const tw = textW(timeText, 11) + 20;
-    this.card(CONFIG.W / 2 - tw / 2, top + 82, tw, 20, 10, PAL.mint, 2);
-    rows.forEach((r, i) => {
-      const cy = rowY(i);
-      ctx.beginPath(); ctx.arc(66, cy, 13, 0, 7); this.fillStroke(PAL.cream, 1.6);
-      if (r.icon.kind === 'dot') { ctx.beginPath(); ctx.arc(66, cy, 6, 0, 7); this.fillStroke(r.icon.color, 1.4); }
-      if (r.icon.kind === 'prop') this.iconProp(r.icon.id, 66, cy, 6.5, PAL.ink);
-      if (r.icon.kind === 'rule') this.ruleView.drawCardIcon(r.icon.id, 66, cy, game.pondT);
-    });
-    // 2) 精灵层：新朋友头像
-    rows.forEach((r, i) => {
-      if (r.icon.kind !== 'doll') return;
-      ctx.save();
-      ctx.translate(66, rowY(i) + 1);
-      ctx.sprite(`dolls-tray/${r.icon.id}-happy`, { scale: 10 / REF_R });
-      ctx.restore();
-    });
-    // 3) 文字层
     this.label(game.daily ? '每日挑战' : `第 ${game.levelIdx + 1} 关`, CONFIG.W / 2, top + 40, { size: 24, weight: 800 });
-    this.label(goalHints[lv.goal.type], CONFIG.W / 2, top + 66, { size: 14, weight: 800, color: PAL.ink });
-    this.label(timeText, CONFIG.W / 2, top + 92.5, { size: 11, weight: 800, color: PAL.timeInk });
-    const maxRowW = CONFIG.W - 88 - 46;
+    this.label(goalHints[lv.goal.type], CONFIG.W / 2, top + 68, { size: 11.8, weight: 800, color: PAL.ink2 });
+    this.levelBadge(126, top + 88, 123, timeText, PAL.mint);
     rows.forEach((r, i) => {
-      const cy = rowY(i);
-      this.label(r.head, 88, cy - 8, { size: 12.5, weight: 800, align: 'left' });
-      const textSize = textW(r.text, 11) > maxRowW ? Math.max(9.5, Math.floor(11 * maxRowW / textW(r.text, 11) * 2) / 2) : 11;
-      this.label(r.text, 88, cy + 9, { size: textSize, weight: 600, color: PAL.ink2, align: 'left' });
+      const y = top + 135 + i * stride, height = stride - 5, cy = y + height / 2;
+      this.levelRow(47, y, 281, height, INTRO_COLORS[i % INTRO_COLORS.length]);
+      this.levelBadge(56, cy - 11, 30, String(i + 1), PAL.butter, 22);
+      this.label(r.head, 95, cy - 7, { size: 13, weight: 800, align: 'left' });
+      const size = Math.min(9.8, 9.8 * 224 / textW(r.text, 9.8));
+      this.label(r.text, 95, cy + 10, { size, weight: 600, color: PAL.ink2, align: 'left' });
     });
-    this.drawButton(btn, true, 'introStart');
-    this.label('准备好了再点，点了才开始计时', CONFIG.W / 2, top + h - 16, { size: 10.5, weight: 600, color: PAL.ink2 });
+    this.levelButton(btn, 'introStart', true, 24);
+    this.label('准备好了再点，点了才开始计时', CONFIG.W / 2, top + h - 32, { size: 11, weight: 600, color: PAL.ink2 });
     ctx.restore();
   }
 
@@ -4596,391 +4547,193 @@ export class Renderer implements GardenKit, RankKit {
   private drawLevelSelect(): void {
     const { ctx, game } = this;
     this.syncMapHeight();
-    const mapH = this.trackedMapH;
-    const visCh = this.visibleChapters();
-    const [startCh, endCh] = this.visibleChapterRange();
-    const S = this.mapScroll;
-    const W = CONFIG.W;
-    const { screenTop, screenBottom, topOffset, viewTop, footerTop } = this.mapLayout;
-    const { back, rank: rankBtn, current, play, daily: dailyBtn, tabs } = this.mapControls;
-    const { stars, unlock } = game;
+    const S = this.mapScroll, mapH = this.trackedMapH;
+    const { topOffset, viewTop, footerTop } = this.mapLayout;
+    const { back, rank, current, play, daily, tabs } = this.mapControls;
+    const ch = this.page;
+    const chapter = CHAPTERS[ch % CHAPTERS.length];
     const curIdx = this.mapCurIdx;
-    const curCh = Math.floor(curIdx / CHAPTER_SIZE);
-    const totalStars = Object.values(stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
-    const capStars = Math.max(INITIAL_LEVEL_COUNT, Math.ceil(unlock / CHAPTER_SIZE) * CHAPTER_SIZE) * 3;
-    const near = (y: number, margin = 60) => y > S + viewTop - margin && y < S + footerTop + margin;
-
-    ctx.pushClip(0, viewTop, W, footerTop - viewTop);
-    this.drawMapBackground(S, startCh, endCh, mapH, visCh);
-    this.drawMapRibbon(S, curIdx, startCh, endCh, mapH, visCh);
-
-    for (let ch = startCh; ch <= endCh; ch++) {
-      const y = chapterBannerYAt(ch, mapH) - S;
-      if (y <= viewTop - 80 || y >= footerTop + 80) continue;
-      const c = CHAPTERS[ch % CHAPTERS.length];
-      const angle = ch % 2 ? 0.02 : -0.02;
+    const stars = game.stars;
+    const total = Object.values(stars).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
+    const surface = { x: 16, y: viewTop - 7, w: 343, h: footerTop - viewTop + 14 };
+    const mapShell = ch === 0 ? 'map-beach' : ch === 1 ? 'map-creek' : '';
+    const bakedMap = !!mapShell && surface.h === 402 && ctx.hasSprite(`ui/shell-level-${mapShell}`);
+    if (bakedMap) uiShell(ctx, `level-${mapShell}`, surface, 24);
+    else this.levelSurface(surface.x, surface.y, surface.w, surface.h, 24, '#FFFDF5', 6);
+    ctx.save();
+    ctx.pushClip(22, viewTop, 331, footerTop - viewTop);
+    if (!bakedMap) rounded(ctx, 22, viewTop, 331, footerTop - viewTop, 18, ch === 0 ? '#F6DEAD' : chapter.bg);
+    const sticker = 'pond/sticker-' + CHAPTER_BLUEPRINTS[ch % CHAPTERS.length].themeKey;
+    const sprite = (name: string, x: number, y: number, scale: number, angle = 0, alpha = 1) => {
       ctx.save();
-      ctx.translate(W / 2, y); ctx.rotate(angle);
-      const tornCard = (dy: number) => {
-        ctx.beginPath();
-        ctx.moveTo(-106, -23 + dy); ctx.lineTo(106, -23 + dy); ctx.lineTo(106, 20 + dy);
-        for (let k = 0; k < 14; k++) ctx.lineTo(106 - (k + 0.5) * (212 / 14), 20 + dy + (k % 2 ? -1 : 3));
-        ctx.lineTo(-106, 20 + dy); ctx.closePath();
-      };
-      tornCard(3); ctx.fillStyle = PAL.shadow; ctx.fill();
-      tornCard(0); this.fillStroke(PAL.paper, 1.4);
-      this.washiTape(0, -22, 68, 14, 0.06, c.tape);
-      const first = ch * CHAPTER_SIZE;
-      const title = `第 ${ch + 1} 章 · ${chapterTitleName(ch)}`;
-      const titleSize = Math.min(17, 17 * 190 / textW(title, 17));
-      this.label(title, 0, -5, { size: titleSize, weight: 800 });
-      const progress = first >= unlock ? `通关第 ${first} 关后开启` : `本章星星 ${game.chapterStars(ch)} / ${CHAPTER_SIZE * 3}`;
-      const w = textW(progress, 10.5);
-      if (first < unlock) {
-        this.starPath(-w / 2 - 4, 11, 3.6);
-        this.fillStroke(PAL.gold, 1);
-      }
-      this.label(progress, first < unlock ? 5 : 0, 11.5, { size: 10.5, weight: 700, color: PAL.ink2 });
+      ctx.translate(x, y); ctx.rotate(angle); ctx.globalAlpha *= alpha;
+      ctx.sprite(name, { scale });
       ctx.restore();
-      this.drawChapterRulePill(ch, y, first >= unlock);
-    }
+    };
+    sprite(sticker, 54, viewTop + 52, 1, -.15);
+    sprite(sticker, 318, footerTop - 28, 1, .15);
+    sprite(sticker, 52, footerTop - 71, .63, -.23, .68);
+    for (const [x, dy, r] of MAP_SPARKLES) sprite('fx/sparkle-gold', x, viewTop + dy, r / 8.66, 0, .68);
+    for (const [x, dy] of MAP_WAVES) sprite('pond/wave', x, viewTop + dy, .8, 0, .6);
 
-    const currentNode = this.mapTicketOnScreen(curIdx, curIdx);
-    if (near(currentNode.y + S)) this.drawMapBoat(currentNode);
-    for (let i = startCh * CHAPTER_SIZE; i < (endCh + 1) * CHAPTER_SIZE; i++) {
+    const [startCh, endCh] = this.visibleChapterRange();
+    const first = startCh * CHAPTER_SIZE, last = (endCh + 1) * CHAPTER_SIZE;
+    ctx.beginPath();
+    for (let i = first; i + 1 < last; i++) {
+      const a = mapNodeAt(i, mapH), b = mapNodeAt(i + 1, mapH);
+      if (a.y - S < viewTop || b.y - S > footerTop) continue;
+      for (let k = 1; k < 15; k += 2) {
+        const t = k / 15;
+        const x = a.x + (b.x - a.x) * t, y = a.y - S + (b.y - a.y) * t;
+        ctx.moveTo(x + 2.2, y); ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      }
+    }
+    ctx.fillStyle = '#B98A61'; ctx.fill();
+    for (let i = first; i < last; i++) {
       const n = this.mapTicketOnScreen(i, curIdx);
-      if (!near(n.y + S)) continue;
+      if (n.y < viewTop - 25 || n.y > footerTop + 25) continue;
       const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
       const sc = pop * this.btnScale(`lv${i}`);
-      if (sc <= 0.01) continue;
-      ctx.save();
-      ctx.translate(n.x, n.y); ctx.scale(sc, sc);
+      if (sc <= .01) continue;
+      ctx.save(); ctx.translate(n.x, n.y); ctx.scale(sc, sc);
       this.drawMapTicket(i, n, stars[i] ?? 0);
       ctx.restore();
     }
-
-    // 4) 纸雾：当前章横幅以上（还没开启的章节）盖一层半透明白纸，下沿分 6 级柔和过渡
-    const fogBottom = chapterBannerYAt(curCh, mapH) - 50 - S;
-    if (fogBottom > viewTop) {
-      ctx.save();
-      ctx.fillStyle = PAL.paper;
-      ctx.globalAlpha = 0.5;
-      ctx.fillRect(0, viewTop, W, Math.max(0, fogBottom - 60 - viewTop));
-      Array.from({ length: 6 }, (_, k) => k).forEach(k => {
-        ctx.globalAlpha = 0.5 * (1 - (k + 0.5) / 6);
-        ctx.fillRect(0, fogBottom - 60 + k * 10, W, 10);
-      });
-      ctx.restore();
-    }
-    // 地图顶端云海提示：继续闯关解锁新篇章
-    const gateY = MAP_TOP_PAD - 28 - S;
-    if (gateY > viewTop - 90) {
-      [[-58, 12, 22], [-22, 2, 26], [18, 0, 26], [56, 12, 22]].forEach(([dx, dy, cr]) => {
-        ctx.beginPath(); ctx.arc(W / 2 + dx, gateY + dy, cr, 0, 7);
-        ctx.fillStyle = PAL.paper; ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
-      });
-      ctx.roundRect(W / 2 - 74, gateY + 2, 148, 28, 14);
-      ctx.fillStyle = PAL.paper; ctx.fill();
-      this.label('继续闯关解锁新篇章', W / 2, gateY + 18, { size: 12, weight: 800, color: PAL.ink2 });
-    }
     ctx.popClip();
+    ctx.restore();
 
-    // 5) 固定顶栏：奶油底 + 渐隐下沿 → 回首页 / 总星数 / 金币 → 正看着的章节小标签（静音章由 render 统一画）
-    this.drawFadeBand(screenTop, viewTop - screenTop, 12, 1);
-    this.drawRoundBtn(back, 'home', 'hubBack');
-    const starText = `${totalStars}/${capStars}`;
-    const starW = Math.max(78, textW(starText, 12) + 36);
-    this.card(58, 29 + topOffset, starW, 26, 13, PAL.paper, 2);
-    this.starPath(73, 42 + topOffset, 7.5);
-    this.fillStroke(PAL.gold, 1.5);
-    this.drawCoinPill(CONFIG.W - 58, 42 + topOffset, game.coins);
-    const viewCh = this.page;
-    const chLabel = `第 ${viewCh + 1} 章 · ${chapterTitleName(viewCh)}`;
-    const chPillW = Math.max(148, textW(chLabel, 11.5) + 24);
-    ctx.roundRect(W / 2 - chPillW / 2, 68 + topOffset, chPillW, 22, 11);
-    this.fillStroke(PAL.paper, 1.5);
-    this.label(starText, 58 + starW - 8, 43 + topOffset, { size: 12, weight: 800, align: 'right' });
-    this.label(chLabel, W / 2, 79.5 + topOffset, { size: 11.5, weight: 800, color: PAL.ink2 });
+    this.drawRoundBtn(back, 'back', 'hubBack');
+    this.label('选关', 187.5, 47 + topOffset, { size: 22, weight: 800 });
+    this.levelBadge(18, 89 + topOffset, 95, `总星数  ${total}`);
+    this.levelBadge(250, 88 + topOffset, 99, `金币  ${game.coins}`);
+    this.washiTape(187, viewTop + 5, 115, 21, -.07, ch ? chapter.tape : PAL.blush);
+    this.label(chapterTitleName(ch), 187, viewTop + 36, { size: 24, weight: 800 });
+    this.drawChapterRulePill(ch, viewTop + 26, ch * CHAPTER_SIZE >= game.unlock);
 
-    // 6) 回到当前关浮钮：当前关离开阅读位置时出现，箭头指向它所在的方向
-    if (this.showMapCurBtn) {
-      const b = current;
-      const sc = this.btnScale('mapCur');
-      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      const d = this.mapCurOff > 0 ? 1 : -1;
-      ctx.save();
-      ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
-      this.card(b.x, b.y, b.w, b.h, b.h / 2, PAL.butter, 2);
-      ctx.beginPath();
-      ctx.moveTo(b.x + 13, cy - 3 * d); ctx.lineTo(b.x + 18, cy + 3 * d); ctx.lineTo(b.x + 23, cy - 3 * d);
-      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.ink; ctx.stroke();
-      this.label('当前关', b.x + 51, cy + 0.5, { size: 12, weight: 800 });
-      ctx.restore();
-    }
-
-    // 常驻右上角奖杯排行圆章（先画排行圆章再画小屋，避免初次开张气泡被遮挡）
-    this.drawRankBadge(rankBtn);
-    // 乐园小屋：金币胶囊正下方（第 1 关过关后出现）
+    if (this.showMapCurBtn) this.levelButton({ ...current, label: '回到当前关' }, 'mapCur', false, 11);
+    this.drawRankBadge(rank);
     this.garden.drawHouse();
 
-    // 7) 固定底部：奶油底 + 渐隐上沿 → 继续闯关 + 连胜小徽章 + 每日挑战 + 底栏入口
-    this.drawFadeBand(footerTop, screenBottom - footerTop, 24, -1);
-    this.drawButton({ ...play, label: `继续闯关 · 第 ${curIdx + 1} 关` }, true, 'hubPlay');
+    this.levelButton({ ...play, label: `继续闯关 · 第 ${curIdx + 1} 关` }, 'hubPlay', true, 15);
     if (game.winStreak >= 1) {
-      const stText = `连胜 ×${game.winStreak}`;
-      const sw = textW(stText, 10.5) + 18;
-      this.card(play.x + play.w - sw - 6, play.y - 12, sw, 18, 9, PAL.butter, 2);
-      this.label(stText, play.x + play.w - sw / 2 - 6, play.y - 2.5, { size: 10.5, weight: 800, color: PAL.scoreInk });
+      const text = `连胜 ×${game.winStreak}`;
+      const w = textW(text, 10.5) + 18;
+      this.levelBadge(play.x + play.w - w - 6, play.y - 14, w, text, PAL.butter, 18);
     }
     const dailyOpen = game.dailyUnlocked;
-    const daily = game.dailyRec;
+    const dailyRec = game.dailyRec;
     if (dailyOpen) {
-      this.drawButton({ ...dailyBtn, label: daily.wins > 0 ? '每日再挑战' : '每日挑战' }, false, 'hubDaily');
+      this.levelButton({ ...daily, label: dailyRec.wins > 0 ? '每日再挑战' : '每日挑战' }, 'hubDaily', false, 14);
+      if (dailyRec.wins === 0 || this.rank.hasUnclaimedDaily) this.redDot(daily.x + daily.w - 10, daily.y + 6);
     } else {
-      const cx = dailyBtn.x + dailyBtn.w / 2;
-      ctx.save();
-      ctx.translate(cx, dailyBtn.y + dailyBtn.h / 2);
-      const sc = this.btnScale('hubDaily');
-      ctx.scale(sc, sc);
-      this.card(-dailyBtn.w / 2, -dailyBtn.h / 2, dailyBtn.w, dailyBtn.h, dailyBtn.h / 2, PAL.cream, 2);
-      this.label('每日挑战', 0, -7, { size: 13, weight: 800 });
-      this.label(`第 ${DAILY_UNLOCK_LEVEL} 关解锁`, 0, 10, { size: 10.5, weight: 700, color: PAL.ink2 });
-      ctx.restore();
+      this.levelButton(daily, 'hubDaily', false, 13, `第 ${DAILY_UNLOCK_LEVEL} 关解锁`);
     }
-    if (dailyOpen && (daily.wins === 0 || this.rank.hasUnclaimedDaily)) this.redDot(dailyBtn.x + dailyBtn.w - 10, dailyBtn.y + 6);
-    /** 各入口的红点：今天没签到 / 有整页奖励可领 / 存钱罐能打开 */
     const dot: Partial<Record<HubTabKey, boolean>> = {
       sign: game.canSign, stickers: game.stickerClaimable, piggy: game.piggyReady,
     };
     HUB_TABS.forEach(({ key, label }, i) => {
-      const b = tabs[i];
-      const sc = this.btnScale(`tab_${key}`);
-      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      ctx.save();
-      ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
-      this.card(b.x, b.y, b.w, b.h, 16, PAL.paper, 3);
-      this.iconHub(key, cx, b.y + 18, 8);
-      if (dot[key]) this.redDot(b.x + b.w - 8, b.y + 6);
-      this.label(label, cx, b.y + 40, { size: 11.5, weight: 800 });
-      ctx.restore();
+      const b = tabs[i], cx = b.x + b.w / 2;
+      this.levelPress(b, `tab_${key}`, () => {
+        this.levelSurface(b.x, b.y, b.w, b.h, 11, MAP_TAB_COLORS[i], 2);
+        if (key === 'piggy') this.iconHub(key, cx, b.y + 21, 8);
+        else sprite(MAP_TAB_ICONS[i], cx, b.y + 19, .42);
+        if (dot[key]) this.redDot(b.x + b.w - 8, b.y + 6);
+        this.label(label, cx, b.y + 40, { size: 10, weight: 800 });
+      });
     });
   }
 
-  /** 选关页右上角常驻奖杯圆章（带红点） */
   private drawRankBadge(r: Rect): void {
     const { ctx } = this;
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2;
-    const sc = this.btnScale('rankBtn');
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(sc, sc);
-    ctx.beginPath(); ctx.arc(0, 3, r.w / 2 - 1, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
-    ctx.beginPath(); ctx.arc(0, 0, r.w / 2 - 1, 0, 7);
-    this.fillStroke(PAL.paper, 2);
-    // 手绘金奖杯
-    ctx.beginPath();
-    ctx.moveTo(-10, -10); ctx.lineTo(10, -10); ctx.lineTo(7, 3); ctx.quadraticCurveTo(0, 8, 0, 8);
-    ctx.quadraticCurveTo(0, 8, -7, 3); ctx.closePath();
-    this.fillStroke(PAL.gold, 1.6);
-    ctx.beginPath(); ctx.arc(-10, -5, 4, Math.PI * 0.5, Math.PI * 1.5); ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
-    ctx.beginPath(); ctx.arc(10, -5, 4, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
-    ctx.roundRect(-2, 7, 4, 5, 1); this.fillStroke(PAL.goldDeep, 1.4);
-    ctx.roundRect(-7, 11, 14, 4, 2); this.fillStroke(PAL.honey, 1.4);
-    ctx.restore();
+    this.levelPress(r, 'rankBtn', () => {
+      ctx.save();
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      ctx.sprite('ui/home-icon-rank', { scale: .61 });
+      ctx.restore();
+    });
     if (this.rank.hasRedDot) this.redDot(r.x + r.w - 6, r.y + 6);
-    this.card(cx - 18, r.y + r.h + 1, 36, 16, 8, PAL.paper, 2);
-    this.label('排行', cx, r.y + r.h + 9, { size: 10.5, weight: 800 });
-  }
-
-  /**
-   * 地图底色：仅按可见章节窗口绘制底色与相邻过渡色带（Ctx2D 没有渐变，用分级色带近似）。
-   */
-  private drawMapBackground(S: number, startCh: number, endCh: number, mapH: number, visCh: number): void {
-    const { ctx } = this;
-    const W = CONFIG.W;
-    const viewStart = S + this.mapLayout.viewTop, viewEnd = S + this.mapLayout.footerTop;
-    const STEPS = 8, BLEND = 120;
-    ctx.save();
-    ctx.globalAlpha = 0.85;
-    for (let ch = startCh; ch <= endCh; ch++) {
-      const c = CHAPTERS[ch % CHAPTERS.length];
-      // 本章在地图上的范围：下沿 y0，上沿 y1（地图最上 / 最下两章延伸到地图边缘）
-      const y0 = ch === 0 ? mapH : mapH - MAP_BOTTOM_PAD - ch * CHAPTER_H + BLEND / 2;
-      const y1 = ch === visCh - 1 ? 0 : mapH - MAP_BOTTOM_PAD - (ch + 1) * CHAPTER_H + BLEND / 2;
-      const top = Math.max(y1 + (ch === visCh - 1 ? 0 : BLEND), viewStart), bottom = Math.min(y0, viewEnd);
-      if (bottom > top) { ctx.fillStyle = c.bg; ctx.fillRect(0, top - S, W, bottom - top); }
-      if (ch === visCh - 1) continue;
-      // 与上一章之间的过渡带
-      const next = CHAPTERS[(ch + 1) % CHAPTERS.length].bg;
-      Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
-        const yb = y1 + BLEND - (k + 1) * (BLEND / STEPS);
-        if (yb + BLEND / STEPS < viewStart || yb > viewEnd) return;
-        ctx.fillStyle = mixHex(c.bg, next, (k + 0.5) / STEPS);
-        ctx.fillRect(0, yb - S, W, BLEND / STEPS + 0.5);
-      });
-    }
-    ctx.restore();
-
-    ctx.beginPath();
-    const firstY = Math.ceil(viewStart / 16) * 16;
-    for (let y = firstY; y < viewEnd; y += 16) {
-      for (let x = 8; x < W; x += 16) {
-        ctx.moveTo(x + 0.9, y - S); ctx.arc(x, y - S, 0.9, 0, 7);
-      }
-    }
-    ctx.fillStyle = 'rgba(115,103,86,0.14)'; ctx.fill();
   }
 
   private drawMapTicket(i: number, n: MapTicket, stars: number): void {
     const { ctx } = this;
     const { w, h, state } = n;
-    const current = state === 'current';
-    const left = -w / 2, top = -h / 2;
-    const number = String(i + 1);
-    const numberSize = (size: number, maxWidth: number) => Math.min(size, maxWidth * size / textW(number, size));
+    const current = state === 'current', passed = state === 'passed';
+    uiShell(ctx, `level-ticket-${state}`, { x: -w / 2, y: -h / 2, w, h }, 12,
+      current ? PAL.coral : passed ? PAL.honey : PAL.track);
+    const text = `第 ${i + 1} 关`;
+    const x = current ? 11 : state === 'locked' ? -4 : 0;
+    this.label(text, x, -1, { size: Math.min(12, 12 * (w - (current ? 44 : 16)) / textW(text, 12)), weight: 800 });
     if (state === 'locked') {
-      ctx.roundRect(left, top, w, h, 12);
-      ctx.fillStyle = '#F7F4E9'; ctx.fill();
-      ctx.setLineDash([3, 4]); ctx.lineWidth = 1.1; ctx.strokeStyle = '#AC9887'; ctx.stroke();
-      ctx.setLineDash([]);
-      this.iconLock(-w / 4, 0);
-      this.label(number, 8, 0, { size: numberSize(13, w / 2), weight: 800, color: PAL.ink2 });
-      return;
-    }
-    if (current) {
-      ctx.roundRect(left - 4, top - 4, w + 8, h + 8, 16);
-      ctx.fillStyle = '#FFF1C3'; ctx.fill();
-    }
-    ctx.roundRect(left, top + 2.5, w, h, 11);
-    ctx.fillStyle = PAL.shadow; ctx.fill();
-    ctx.roundRect(left, top, w, h, 11);
-    this.fillStroke(current ? '#FFF5D9' : PAL.paper, current ? 1.7 : 1.3);
-    const seam = w / 2 - (current ? 35 : 32);
-    ctx.beginPath(); ctx.moveTo(seam, top + 4); ctx.lineTo(seam, -top - 4);
-    ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.strokeStyle = '#B9A08B'; ctx.stroke();
-    ctx.setLineDash([]);
-    const chapter = Math.floor(i / CHAPTER_SIZE) % CHAPTERS.length;
-    for (const y of [top, -top]) {
-      ctx.beginPath(); ctx.arc(seam, y, 2.5, 0, 7);
-      this.fillStroke(CHAPTERS[chapter].bg, 1);
-    }
-    const badgeX = left + (current ? 24 : 25);
-    ctx.beginPath(); ctx.arc(badgeX, 0, current ? 16 : 13, 0, 7);
-    ctx.fillStyle = current ? '#A0DFCB' : '#AEE2D4'; ctx.fill();
-    ctx.strokeStyle = '#769483'; ctx.lineWidth = 1; ctx.stroke();
-    this.label(number, badgeX, 0.5, { size: numberSize(current ? 18 : 14, current ? 27 : 22), weight: 800, color: '#34594E' });
-
-    if (current) {
-      const { goal, kind } = getLevelDef(i);
-      const target = goal.type === 'groups' ? `消 ${goal.n} 组` : goal.type === 'score' ? `${goal.n} 分`
-        : goal.type === 'order' ? `订单 ${goal.n} 组` : goal.type === 'rescue' ? `寻宝 ${goal.n} 个` : `连击 ${goal.n} 次`;
-      const text = kind === 'boss' ? `Boss · ${target}` : kind === 'hard' ? `困难 · ${target}` : target;
-      const textX = (badgeX + 16 + seam) / 2;
-      this.label('当前关', textX, -7, { size: 13, weight: 800 });
-      this.label(text, textX, 10, { size: Math.min(10.5, 10.5 * (seam - badgeX - 21) / textW(text, 10.5)), weight: 700, color: PAL.ink2 });
+      rounded(ctx, w / 2 - 11, 1, 6, 6, 1, '#C9AB94', PAL.line, .7);
+    } else if (current) {
+      ctx.save();
+      ctx.translate(-36, -1);
+      const chapter = Math.floor(i / CHAPTER_SIZE) % CHAPTERS.length;
+      ctx.sprite(`dolls/${CHAPTERS[chapter].mascot}-normal`, { scale: .54 });
+      ctx.restore();
     } else {
       for (let k = 0; k < 3; k++) {
-        this.starPath(seam / 2 + (k - 1) * 10.8, -top + (k === 1 ? 1 : 3), 5.4);
-        ctx.fillStyle = k < stars ? PAL.gold : PAL.paper; ctx.fill();
-        ctx.lineWidth = 1.1; ctx.strokeStyle = k < stars ? PAL.line : '#B7A092'; ctx.stroke();
+        this.starPath((k - 1) * 13, 19, 5);
+        this.fillStroke(k < stars ? PAL.gold : PAL.track, 1);
       }
     }
-
-    const roster = CHAPTER_ROSTERS[chapter];
-    const portrait = current ? CHAPTERS[chapter].mascot : roster[(i % CHAPTER_SIZE) % roster.length];
-    ctx.save();
-    ctx.translate((seam + w / 2) / 2, 1);
-    ctx.sprite(`dolls/${portrait}-happy`, { scale: (current ? 11.5 : 10) / REF_R });
-    ctx.restore();
   }
 
-  private drawMapBoat(n: MapTicket): void {
+  private levelSurface(x: number, y: number, w: number, h: number, r: number, color: string, depth: number): void {
     const { ctx } = this;
-    const side = n.x < CONFIG.W / 2 ? 1 : -1;
-    const x = n.x + side * (n.w / 2 + 46);
-    ctx.save();
-    ctx.translate(x, n.y + 7);
-    ctx.rotate(-0.12); ctx.scale(0.84, 0.84);
-    ctx.beginPath(); ctx.ellipse(0, 25, 37, 6, 0, 0, 7);
-    ctx.fillStyle = 'rgba(106,157,142,0.24)'; ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-40, 2); ctx.quadraticCurveTo(-6, -9, 39, 1); ctx.quadraticCurveTo(4, 18, -40, 2); ctx.closePath();
-    this.fillStroke('#DBBB9D', 1.5);
-    ctx.save();
-    ctx.translate(0, -18);
-    ctx.sprite('dolls/cat-happy', { scale: 16 / REF_R });
-    ctx.restore();
-    ctx.beginPath();
-    ctx.moveTo(-40, 2); ctx.quadraticCurveTo(0, 11, 39, 1); ctx.quadraticCurveTo(26, 23, -1, 24);
-    ctx.quadraticCurveTo(-29, 23, -40, 2); ctx.closePath();
-    this.fillStroke('#F3B0B3', 1.7);
-    ctx.beginPath(); ctx.moveTo(-32, 10); ctx.quadraticCurveTo(-9, 19, 25, 10);
-    ctx.strokeStyle = '#FFF4D2'; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(18, 10); ctx.lineTo(37, 28);
-    ctx.strokeStyle = PAL.line; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(33, 25); ctx.quadraticCurveTo(46, 26, 44, 33); ctx.quadraticCurveTo(37, 34, 33, 25);
-    ctx.closePath(); this.fillStroke(PAL.honey, 1.1);
-    ctx.restore();
+    rounded(ctx, x, y + depth, w, h, r, '#C99773', PAL.line, 1.5);
+    rounded(ctx, x, y, w, h, r, color, PAL.line, 1.5);
+    ctx.roundRect(x + 3, y + 3, w - 6, h - 6, Math.max(1, r - 3));
+    ctx.strokeStyle = '#FFF9EB'; ctx.lineWidth = .8; ctx.stroke();
   }
 
-  /** 浅粉船票带与缝线，仅描绘视口附近关卡。 */
-  private drawMapRibbon(S: number, curIdx: number, startCh: number, endCh: number, mapH: number, visCh: number): void {
+  private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
+    rounded(this.ctx, x, y, w, h, h / 2, color, '#B88B69');
+    this.label(text, x + w / 2, y + h / 2, { size: 11, weight: 800 });
+  }
+
+  private levelPanel(top: number, height: number, tape: string): void {
     const { ctx } = this;
-    const { viewTop, footerTop } = this.mapLayout;
-    const minI = Math.max(0, startCh * CHAPTER_SIZE - 1);
-    const maxI = Math.min(visCh * CHAPTER_SIZE - 1, (endCh + 1) * CHAPTER_SIZE);
-    const pts: { i: number; x: number; y: number }[] = [];
-    for (let i = minI; i <= maxI; i++) {
-      const m = mapNodeAt(i, mapH);
-      if (m.y > S + viewTop - MAP_GAP * 1.5 && m.y < S + footerTop + MAP_GAP * 1.5) {
-        pts.push({ i, ...m });
-      }
+    if (height === 388 || height === 441) {
+      uiShell(ctx, height === 388 ? 'level-intro' : 'level-prep', { x: 26, y: top, w: 323, h: height }, 24, '#FFFDF5', 6);
+    } else {
+      this.levelSurface(26, top, 323, height, 24, '#FFFDF5', 6);
+      ctx.roundRect(32, top + 6, 311, height - 12, 19);
+      ctx.strokeStyle = '#E9C9A4'; ctx.lineWidth = 1; ctx.stroke();
     }
-    if (pts.length < 2) return;
-    /** 从 a 号关到 b 号关的路径（相邻两关之间用竖向对称的三次贝塞尔连接） */
-    const trace = (list: typeof pts) => {
-      ctx.beginPath();
-      list.forEach((p, k) => {
-        if (k === 0) { ctx.moveTo(p.x, p.y - S); return; }
-        const q = list[k - 1], my = (q.y + p.y) / 2 - S;
-        ctx.bezierCurveTo(q.x, my, p.x, my, p.x, p.y - S);
-      });
-    };
-    ctx.save();
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    trace(pts);
-    ctx.lineWidth = 10; ctx.strokeStyle = '#FFF4EB'; ctx.stroke();
-    const done = pts.filter(p => p.i <= curIdx), todo = pts.filter(p => p.i >= curIdx);
-    if (done.length > 1) {
-      trace(done); ctx.strokeStyle = '#FFE3E7'; ctx.stroke();
+    this.washiTape(187.5, top + 1, 94, 20, -.087, tape);
+  }
+
+  private levelRow(x: number, y: number, w: number, h: number, color: string): void {
+    const name = `level-row-${LEVEL_ROW_SHELLS[color]}`;
+    if (h === 48 && this.ctx.hasSprite(`ui/shell-${name}`)) {
+      uiShell(this.ctx, name, { x, y, w, h }, 12);
+      return;
     }
-    ctx.setLineDash([3, 6]); ctx.lineWidth = 1.7;
-    if (done.length > 1) { trace(done); ctx.strokeStyle = '#DD8196'; ctx.stroke(); }
-    if (todo.length > 1) { trace(todo); ctx.strokeStyle = '#CDADA3'; ctx.stroke(); }
-    ctx.setLineDash([]);
+    rounded(this.ctx, x, y, w, h, 12, color, '#C9A98A');
+    rounded(this.ctx, x + 2, y + 2, w - 4, h / 2 + 2, 10, '#FFFDF779');
+  }
+
+  private levelPress(b: Rect, key: string, draw: () => void): void {
+    const { ctx } = this;
+    const x = b.x + b.w / 2, y = b.y + b.h / 2, sc = this.btnScale(key);
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(sc, sc); ctx.translate(-x, -y);
+    draw();
     ctx.restore();
   }
 
-  /**
-   * 固定栏的奶油底：从 y 起实色铺 h 高，再朝地图方向渐隐 fade 像素。
-   * dir = 1 表示往下渐隐（顶栏），-1 表示往上渐隐（底栏）
-   */
-  private drawFadeBand(y: number, h: number, fade: number, dir: 1 | -1): void {
-    const { ctx } = this;
-    const STEPS = 6;
-    ctx.save();
-    ctx.fillStyle = PAL.cream;
-    ctx.fillRect(0, y, CONFIG.W, h);
-    Array.from({ length: STEPS }, (_, k) => k).forEach(k => {
-      ctx.globalAlpha = 1 - (k + 0.5) / STEPS;
-      const step = fade / STEPS;
-      ctx.fillRect(0, dir > 0 ? y + h + k * step : y - (k + 1) * step, CONFIG.W, step + 0.5);
+  private levelButton(b: Button, key: string, primary: boolean, size: number, detail?: string): void {
+    const x = b.x + b.w / 2, y = b.y + b.h / 2;
+    this.levelPress(b, key, () => {
+      const fill = primary ? '#FFB5BE' : '#FFFDF8';
+      const shell = LEVEL_BUTTON_SHELLS[key];
+      if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
+      else this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
+      this.label(b.label, x, y - (detail ? 7 : 0), { size: Math.min(size, size * (b.w - 16) / textW(b.label, size)), weight: 800, color: PAL.btnInk });
+      if (detail) this.label(detail, x, y + 9, { size: 10.5, weight: 700, color: PAL.ink2 });
     });
-    ctx.restore();
   }
-
   /** 暂停卡片：盖住整个池塘（暂停时不能慢慢看牌）。继续 / 重新开始 / 返回选关，右上角是静音章 */
   private drawPausePanel(): void {
     const { ctx, game } = this;
@@ -5012,9 +4765,9 @@ export class Renderer implements GardenKit, RankKit {
     const lv = getLevelDef(idx);
     const isHookLimited = (lv.hookLimit ?? 0) > 0;
     const goalText: Record<LevelGoal['type'], string> = {
-      groups: `目标：消除 ${lv.goal.n} 组`, score: `目标：拿到 ${lv.goal.n} 分`,
-      order: `目标：完成订单，共 ${lv.goal.n} 组`, combo: `目标：打出 x${lv.goal.n} 连击`,
-      rescue: `目标：钩上 ${lv.goal.n} 个大礼盒`,
+      groups: `目标 · 消除 ${lv.goal.n} 组`, score: `目标 · 拿到 ${lv.goal.n} 分`,
+      order: `目标 · 完成订单，共 ${lv.goal.n} 组`, combo: `目标 · 打出 x${lv.goal.n} 连击`,
+      rescue: `目标 · 钩上 ${lv.goal.n} 个大礼盒`,
     };
     const subTitle = isHookLimited ? `${goalText[lv.goal.type]} · 限钩 ${lv.hookLimit} 钩` : goalText[lv.goal.type];
     const streak = game.prepFrom === 'fail' ? 0 : game.winStreak;
@@ -5025,50 +4778,31 @@ export class Renderer implements GardenKit, RankKit {
         ? { ...BOOSTS.time, name: `加钩 +${CONFIG.boostHooks} 钩`, desc: '这局可用钩数更宽裕' }
         : BOOSTS[id]
     );
-    const rows = BOOST_IDS.map((id, i) => ({
-      id, i, r: PREP_BOOST(i), on: game.prepPicks[id], def: boostDef(id), sc: this.btnScale(`boost_${id}`),
-    }));
-    /** 以勾选行中心做按压缩放 */
-    const at = (row: typeof rows[number], draw: () => void) => {
-      const cx = row.r.x + row.r.w / 2, cy = row.r.y + row.r.h / 2;
-      ctx.save();
-      ctx.translate(cx, cy); ctx.scale(row.sc, row.sc); ctx.translate(-cx, -cy);
-      draw();
-      ctx.restore();
-    };
     ctx.save();
-    this.panelIn(320);
-    this.card(28, 104, CONFIG.W - 56, 456, 24);
-    this.washiTape(CONFIG.W / 2, 106, 110, 24, 0.03, PAL.coral);
-    // 1) 矢量层：连胜条 + 勾选行底卡与勾选框
-    this.card(44, 184, CONFIG.W - 88, 52, 14, streak > 0 ? PAL.butter : PAL.cream, 2);
-    rows.forEach(row => at(row, () => {
-      const { r, on } = row;
-      this.card(r.x, r.y, r.w, r.h, 14, on ? PAL.mint : PAL.paper, 3);
-      ctx.roundRect(r.x + 14, r.y + r.h / 2 - 11, 22, 22, 6);
-      this.fillStroke(on ? PAL.coral : PAL.paper, 1.8);
-      if (on) {
-        ctx.beginPath();
-        ctx.moveTo(r.x + 19, r.y + r.h / 2); ctx.lineTo(r.x + 24, r.y + r.h / 2 + 5); ctx.lineTo(r.x + 31, r.y + r.h / 2 - 5);
-        ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
-      }
-      this.card(r.x + r.w - 74, r.y + r.h / 2 - 13, 62, 26, 13, PAL.butter, 2);
-    }));
-    // 2) 文字层
-    this.label(`第 ${idx + 1} 关`, CONFIG.W / 2, 142, { size: 24, weight: 800 });
-    this.label(subTitle, CONFIG.W / 2, 168, { size: 13, weight: 700, color: PAL.ink2 });
-    this.drawCoinPill(CONFIG.W - 40, 142, game.coins);
-    this.label(streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', CONFIG.W / 2, 200, { size: 13, weight: 800, color: streak > 0 ? PAL.timeInk : PAL.ink });
-    this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', CONFIG.W / 2, 220, { size: 11, weight: 700, color: PAL.ink2 });
-    rows.forEach(row => at(row, () => {
-      const { r, def } = row;
-      this.label(def.name, r.x + 48, r.y + r.h / 2 - 8, { size: 14, weight: 800, align: 'left' });
-      this.label(def.desc, r.x + 48, r.y + r.h / 2 + 10, { size: 11, weight: 600, color: PAL.ink2, align: 'left' });
-      this.label(`${def.price}币`, r.x + r.w - 43, r.y + r.h / 2 + 1, { size: 13, weight: 800 });
-    }));
-    this.label('加成只在这一局有效', CONFIG.W / 2, 428, { size: 10.5, weight: 600, color: PAL.ink2 });
-    this.drawButton({ ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' }, true, 'prepStart');
-    this.drawButton(BTN.prepClose, false, 'prepClose');
+    this.panelIn(346.5, this.sceneT, 140 / 255, '#38231F');
+    this.levelPanel(126, 441, PAL.blush);
+    this.label(`第 ${idx + 1} 关`, 187.5, 166, { size: 24, weight: 800 });
+    this.label(subTitle, 187.5, 194, { size: 11.8, weight: 800, color: PAL.ink2 });
+    this.levelBadge(67, 213, 241, streak > 0 ? `${streak} 连胜开局奖励` : '连胜开局有奖励', PAL.mint);
+    this.label(streak > 0 ? bonus : '连过 1 关送强力抓，连胜越多送得越多', 187.5, 252, { size: 10.5, color: PAL.ink2 });
+    BOOST_IDS.forEach((id, i) => {
+      const r = PREP_BOOST(i), def = boostDef(id), on = game.prepPicks[id], y = r.y + r.h / 2;
+      this.levelPress(r, `boost_${id}`, () => {
+        this.levelRow(r.x, r.y, r.w, r.h, on ? PAL.mint : PAL.honey);
+        rounded(ctx, r.x + 14, y - 11, 22, 22, 6, on ? PAL.coral : PAL.paper, PAL.line, 1.4);
+        if (on) {
+          ctx.beginPath();
+          ctx.moveTo(r.x + 19, y); ctx.lineTo(r.x + 23, y + 5); ctx.lineTo(r.x + 31, y - 4);
+          ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.paper; ctx.stroke();
+        }
+        this.label(def.name, r.x + 48, y - 7, { size: 13, weight: 800, align: 'left' });
+        this.label(def.desc, r.x + 48, y + 10, { size: 9.8, weight: 600, color: PAL.ink2, align: 'left' });
+        this.label(`${def.price}币`, r.x + r.w - 12, y, { size: 10.5, weight: 800, align: 'right' });
+      });
+    });
+    this.label('加成只在这一局有效', 187.5, 431, { size: 10.5, weight: 600, color: PAL.ink2 });
+    this.levelButton({ ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' }, 'prepStart', true, 24);
+    this.levelButton(BTN.prepClose, 'prepClose', false, 15);
     ctx.restore();
   }
 
@@ -5234,11 +4968,11 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /** 面板弹出：遮罩淡入 + 卡片 ease-out-back 缩放（复用 PAL.ink + globalAlpha 避免动态颜色字符串撑爆缓存） */
-  private panelIn(cy: number, t = this.sceneT): void {
+  private panelIn(cy: number, t = this.sceneT, opacity = 0.38, shade: string = PAL.ink): void {
     const { ctx } = this;
     ctx.save();
-    ctx.globalAlpha *= 0.38 * clamp01(t / 0.2);
-    ctx.fillStyle = PAL.ink;
+    ctx.globalAlpha *= opacity * clamp01(t / 0.2);
+    ctx.fillStyle = shade;
     this.fillSceneBounds();
     ctx.restore();
     const pop = REDUCED ? 1 : easeOutBack(clamp01(t / 0.32));
