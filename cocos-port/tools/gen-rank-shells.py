@@ -22,9 +22,10 @@ def main():
             b.ellipse(x+308.5, y+29.5, 13.5, 13.5, '#C99773')
             b.ellipse(x+308.5, y+27.5, 13.5, 13.5, '#F3D9A8', ui.LINE)
             for i in range(4):
-                b.panel(x+10+i*80, y+59, 75, 29, 14, '#FFFDF7', '#FF7A8A' if i == index else '#F3D9A8', 1)
+                b.panel(x+10+i*80, y+59, 75, 29, 14, '#FFFDF7', '#FF9AAC' if i == index else '#F5E4BB', 1,
+                        shadow_alpha=48)
             if tab == 'daily':
-                b.panel(x+14, y+102, 311, 102, 13, '#FFFDF7', '#BFE6DF', 2)
+                b.panel(x+14, y+102, 311, 102, 13, '#FFFDF7', '#BFE6DF', 1, shadow_alpha=48)
             if tab == 'friends':
                 b.panel(x+16, y+104, 187, 24, 12, '#FFFDF7', '#BFE6DF', 1)
         ui.save_shell('rank-card-'+tab, 339, 590, panel, compact=True)

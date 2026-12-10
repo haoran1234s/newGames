@@ -76,7 +76,7 @@ export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): 
   ctx.beginPath(); ctx.ellipse(6.5, 0, 7.5, 9, 0, -.855, .855); ctx.stroke();
   if (muted) {
     ctx.beginPath(); ctx.moveTo(-9, 7); ctx.lineTo(8, -7);
-    ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = PAL.line; ctx.lineWidth = 2.3; ctx.stroke();
   }
   ctx.restore();
 }
@@ -471,7 +471,7 @@ export class HomeView {
         this.round(x, y + 2, width, 7, Math.min(3.5, width / 2), '#D6F3E8');
       }
     }
-    this.spriteAt(DROP_PAW, 68 + 219 * displayed, 497, .50);
+    this.spriteAt(DROP_PAW, 68 + 219 * displayed, 497, .56);
     ctx.text(PERCENT_TEXT[Math.round(displayed * 100)], 307, 497, PERCENT_OPT);
     if (!finished) ctx.text(TIP_PLAY, CX, 574, LOAD_TIP_OPT);
     ctx.restore();

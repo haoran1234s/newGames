@@ -38,7 +38,7 @@ def result_panel(name, kind, w, h, radius, depth, art_top, art_height, top, bott
             b.button(x + bx, y + by, bw, bh, primary)
     if name == 'win-settled':
         b = ui.Surface(375, 667)
-        b.im.paste((56, 35, 31, 125), (0, 0, *b.im.size))
+        b.im.paste((56, 35, 31, 133), (0, 0, *b.im.size))
         for sx, sy, r in [(47,140,4),(322,147,4),(20,236,4),(353,241,4),
                           (17,440,4),(354,449,4),(49,564,3),(330,560,3)]:
             ui.sparkle(b, sx, sy, r)
@@ -55,7 +55,7 @@ def main():
     legacy_rescue = ui.ART / 'shells/result-fail/shell-result-fail-rescue.png'
     for ext in ('.png', '.png.meta'):
         legacy_rescue.with_suffix(ext).unlink(missing_ok=True)
-    result_panel('pause', 'pause', 321, 355, 26, 7, 87, 81, '#FFF4D4', '#F4E5C9', 307,
+    result_panel('pause', 'pause', 321, 355, 26, 7, 87, 81, '#FFF7DF', '#F5E6C6', 307,
                  [(34,183,253,48,True), (34,250,122,37,False), (165,250,122,37,False)])
     result_panel('win-settled', 'win', 321, 411, 26, 7, 84, 101, '#FFF4D4', '#FEF7E9', 194,
                  [(31,264,259,47,True), (31,327,125,35,False), (165,327,125,35,False)])
@@ -67,7 +67,7 @@ def main():
             buttons.append((37,216,249,37,False))
         if revive:
             buttons.append((27,268,269,44,True))
-        result_panel(name, 'fail', 323, 487, 24, 6, 109, 97, '#FFFAE9', '#F5E4CC', None, buttons)
+        result_panel(name, 'fail', 323, 487, 24, 6, 109, 97, '#FFFCF0', '#F8E7C6', None, buttons)
     for kind in ('pause-main', 'pause-side', 'win', 'win-main', 'win-side', 'fail-revive',
                  'fail-retry', 'fail-retry-main', 'fail-menu', 'fail-share'):
         entry = ui.sprites.pop('ui/shell-result-' + kind, None)

@@ -302,7 +302,8 @@ def save_startup(name, im):
 
 def profile_close(b, cx, cy):
     b.gradient(cx-14.5,cy-14.5,29,29,14.5,'#FFFDF7','#F3D9A8')
-    b.ellipse(cx,cy,14.5,14.5,None,'#B58865')
+    b.ellipse(cx,cy,14.5,14.5,None,'#B58865',1.2)
+    b.ellipse(cx,cy,12.5,12.5,None,'#FFF9EE',.75)
     draw = ImageDraw.Draw(b.im)
     for direction in (-1, 1):
         draw.line(px(cx-5,cy-5*direction,cx+5,cy+5*direction),'#593C2D',round(1.8*S))
@@ -324,12 +325,13 @@ def profile_avatar_tile(shade):
 
 def save_home_shells():
     retry = lambda b,x,y,w,h: b.button(x,y,w,h,True)
-    track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#FFF3D9',4)
+    track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#FAE6C4',4,seam='#FFFCF2')
     save_startup('shell-retry', shell_image(261, 54, retry))
     save_startup('shell-load', shell_image(285, 41, track))
     bar = Surface(237, 28)
-    bar.gradient(0, 0, 237, 28, 14, '#D6F3E8', '#9FD6CC')
-    bar.rounded(10, 2, 217, 24, 12, None, '#DFF8EF', .7)
+    bar.gradient(0, 0, 237, 28, 14, '#D6F3E8', '#8DCBC0')
+    bar.rounded(1, 1, 235, 26, 13, None, '#A9D9CB', .8)
+    bar.rounded(3, 3, 231, 22, 11, None, '#E9FAF2', .8)
     save_startup('load-fill', bar.im.resize((474, 56), R.LANCZOS))
     for name, w, h, primary in [('start',285,59,True),('retry',261,54,True),
                                 ('profile-action',116,38,False),('profile-wechat',243,33,False),
@@ -341,7 +343,7 @@ def save_home_shells():
     save_shell('profile-avatar', 84, 24, lambda b,x,y,w,h:
                b.panel(x,y,w,h,12,PAPER,'#FFF2DB',0,edge='#B88B69',seam='#FFFDF7'))
     for name, shade in [('active','#BFE6DF'),('locked','#F3EBDC')]:
-        save_shell('avatar-'+name, 64, 75, profile_avatar_tile(shade))
+        save_shell('avatar-'+name, 64, 72, profile_avatar_tile(shade))
     def modal(b,x,y,w,h):
         b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
         b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')

@@ -56,7 +56,7 @@ function setup(modern) {
       vec2 delta = abs(p - vec2(102.0 + w * 0.5, 994.0)) - vec2(w * 0.5 - r, 28.0 - r);
       float d = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0) - r;
       float mask = 1.0 - smoothstep(-0.5, 0.5, d);
-      vec3 fillCol = mix(vec3(0.839, 0.953, 0.910), vec3(0.624, 0.839, 0.800), clamp((p.y-966.0)/56.0, 0.0, 1.0));
+      vec3 fillCol = mix(vec3(0.839, 0.953, 0.910), vec3(0.553, 0.796, 0.753), clamp((p.y-966.0)/56.0, 0.0, 1.0));
       art = mix(art, vec4(fillCol, 1.0), mask);
       if (glyphsReady) {
         float ratio = w / 474.0;

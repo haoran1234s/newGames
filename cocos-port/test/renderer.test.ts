@@ -1429,7 +1429,7 @@ test('gameplay HUD and pause hit target clear the WeChat capsule without a secon
   const hudScale = renderer.playPauseHit.h / standardPause.h;
   assert.equal(hudScale, 1, 'the HUD stays full-height on the sampled WeChat layout');
   assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
-    x === 0 && Math.abs(y + 24 * hudScale - 48) < 0.01));
+    x === 0 && Math.abs(y + 24 * hudScale - 46) < 0.01));
   assert.ok(renderer.playPauseHit.y > standardPause.y);
   tap(339, 48);
   assert.equal(game.paused, false);
@@ -1589,7 +1589,7 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   game.shopAdUsed = true;
   renderer.showToast('演示：看完广告获得 1 个强力抓');
   renderer.render();
-  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 556], [187.5, 524.5]]);
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 495], [187.5, 524.5]]);
   assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 4);
 });
 

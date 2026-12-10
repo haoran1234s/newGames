@@ -3,7 +3,6 @@
 const KEY = 'tuanzi_progress_v1';
 const canvas = wx.getSharedCanvas();
 const ctx = canvas.getContext('2d');
-const PAPER = '#FFFDF7';
 const INK = '#5A3D31';
 const STEP = 64;
 const ROW = 57;
@@ -30,10 +29,19 @@ function simulationAvatar(id) {
   return avatars.get(id);
 }
 
+function roundedPath(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function draw() {
   const { width, height } = canvas;
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, width, height);
+  ctx.clearRect(0, 0, width, height);
   ctx.textBaseline = 'middle';
   ctx.fillStyle = INK;
   const top = live ? 0 : LABEL;
@@ -42,25 +50,43 @@ function draw() {
     ctx.textAlign = 'center';
     ctx.fillText('本地模拟榜', width / 2, LABEL / 2);
   }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, top, width, Math.max(0, height - top));
+  ctx.clip();
   const first = Math.floor(scroll / STEP);
   const end = Math.min(rows.length, Math.ceil((scroll + height - top) / STEP));
   for (let i = first; i < end; i++) {
-    const { nickname, level, stars, avatarId } = rows[i];
+    const { nickname, level, stars, avatarId, isSelf } = rows[i];
     const y = top + i * STEP - scroll;
-    ctx.fillStyle = i % 2 ? '#FFF6E9' : '#F0F9ED';
-    ctx.fillRect(0, y, width, ROW);
-    ctx.fillStyle = INK;
-    ctx.font = 'bold 16px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(i + 1), 23, y + ROW / 2);
+    const face = ctx.createLinearGradient(0, y, 0, y + ROW);
+    face.addColorStop(0, '#FFFDF7');
+    face.addColorStop(1, isSelf ? '#BFE5DE' : '#F5EADB');
+    roundedPath(3, y + 2, width - 6, ROW, 14);
+    ctx.fillStyle = face;
+    ctx.fill();
+    ctx.strokeStyle = '#B99678';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
     const avatar = !live && simulationAvatar(avatarId);
-    if (avatar) ctx.drawImage(avatar, 45, y + (ROW - 30) / 2, 30, 30);
+    if (avatar) ctx.drawImage(avatar, 19, y + (ROW - 34) / 2, 34, 34);
+    ctx.beginPath();
+    ctx.arc(17, y + (avatar ? 16 : ROW / 2), 11, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFF1CD';
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), 17, y + (avatar ? 16 : ROW / 2));
     ctx.textAlign = 'left';
-    ctx.fillText(nickname, avatar ? 80 : 47, y + ROW / 2, avatar ? 113 : 132);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(nickname, avatar ? 62 : 37, y + ROW / 2, avatar ? 132 : 151);
     ctx.textAlign = 'right';
     ctx.font = '14px sans-serif';
     ctx.fillText(`第 ${level} 关 · ★ ${stars}`, width - 12, y + ROW / 2, 115);
   }
+  ctx.restore();
 }
 
 function readRow(record) {

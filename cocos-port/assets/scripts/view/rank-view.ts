@@ -310,7 +310,7 @@ export class RankView {
     ctx.translate(cx, cy);
     ctx.scale(sc, sc);
     ctx.translate(-cx, -cy);
-    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, '#FFA4B1', compact ? 1.5 : 2);
+    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, '#FFF3DC', compact ? 1.5 : 2);
     kit.label('加载失败，点击重试', cx, cy + 0.5, {
       size: compact ? 11.5 : 13,
       weight: 800,
@@ -771,10 +771,10 @@ export class RankView {
     const { ctx, kit } = this;
     const board = this.globalBoard ?? this.simGlobal;
     const self = board.self;
-    kit.card(34, 158, 307, 24, 12, PAL.butter, 1);
     const summary = fitText(self
       ? `${self.name ? `${self.name} · ` : '我的排名：'}第 ${self.rank} 名 · 最高得分 ${self.score}`
       : '按最高通关得分排名', 295, 12);
+    kit.card(34, 158, clamp(textW(summary.text, summary.size) + 17, 166, 307), 24, 12, PAL.butter, 1);
     kit.label(summary.text, 40, 172, {
       size: summary.size, weight: 800, align: 'left', color: PAL.ink,
     });
@@ -914,10 +914,10 @@ export class RankView {
     if (!baked) kit.card(32, 156, 311, 102, 13, PAL.mint, 2);
     const modTag = preview.mod ? ` · ${MODS[preview.mod].name}` : '';
     const hookTag = preview.hookLimit ? ` · 限${preview.hookLimit}钩` : '';
-    kit.label(`今日挑战 · ${preview.day}`, 48, 178, { size: 12, weight: 800, align: 'left' });
+    kit.label(`今日挑战 · ${preview.day}`, 48, 178, { size: 13, weight: 800, align: 'left' });
     const goal = fitText(`${goalSummary(preview.goal)}${hookTag}${modTag}`, DAILY_PLAY_BTN.x - 55, 10.5);
-    kit.label(goal.text, 48, 201, { size: goal.size, weight: 700, align: 'left' });
-    kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'} · 纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 48, 222,
+    kit.label(goal.text, 48, 199, { size: goal.size, weight: 700, align: 'left' });
+    kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'} · 纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 48, 218,
       { size: 10.5, weight: 800, align: 'left' });
     kit.label('全员同配置 · 不用道具拿金星', 48, 242, { size: 9, weight: 600, align: 'left', color: PAL.ink2 });
     this.shellButton(this.dailyPlayButton, 'dailyPlay', this.game.dailyUnlocked);
@@ -1031,7 +1031,7 @@ export class RankView {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
-      kit.card(34, 215, 307, 247, 16, PAL.cream);
+      rounded(ctx, 34, 215, 307, 247, 16, '#FBEDDA');
       kit.card(35, 157, 142, 33, 16, PAL.blush, 1);
       kit.label('段位加载中…', 106, 173, { size: 12, weight: 800 });
       kit.label('前 8 名晋级 · 永不掉段', 190, 173, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
@@ -1085,7 +1085,7 @@ export class RankView {
         align: 'left',
         color: PAL.ink,
       });
-      kit.card(284, WEEKLY_CLAIM_BTN.y + 9, 52, 26, 13, PAL.coral, 1);
+      kit.card(284, cy - 12.5, 52, 25, 13, PAL.butter, 1);
       kit.label('领奖', 310, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
@@ -1117,14 +1117,14 @@ export class RankView {
       if (promoY >= listRect.y - 12 && promoY <= listRect.y + listRect.h + 12) {
         ctx.save();
         ctx.beginPath();
-        ctx.setLineDash([5, 4]);
+        ctx.setLineDash([3, 5]);
         ctx.moveTo(listRect.x + 8, promoY);
         ctx.lineTo(listRect.x + listRect.w - 8, promoY);
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = PAL.coral;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#D8A496';
         ctx.stroke();
         ctx.setLineDash([]);
-        kit.card(W / 2 - 58, promoY - 9, 116, 18, 9, PAL.paper, 0);
+        rounded(ctx, W / 2 - 58, promoY - 8, 116, 16, 8, '#F9EAD2');
         kit.label('▲ 前 8 名晋级线 ▲', W / 2, promoY + 0.5, { size: 9.5, weight: 800, color: PAL.danger });
         ctx.restore();
       }

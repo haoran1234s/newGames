@@ -255,7 +255,13 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
   let receive: (message: object) => void;
   let deliver: (data: object) => void;
   let painted = 0;
-  const ctx = { fillRect() { painted++; }, clearRect() {}, fillText() {} };
+  const ctx = {
+    rect() { painted++; },
+    arcTo() {}, arc() {}, clearRect() {}, fillText() {},
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, clip() {}, closePath() {},
+    fill() { painted++; }, stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+  };
   const wx = {
     getSharedCanvas: () => ({ width: 319, height: 514, getContext: () => ctx }),
     onMessage: (cb: typeof receive) => { receive = cb; },
@@ -271,9 +277,9 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
     nickname: '好友', KVDataList: [{ key: 'tuanzi_progress_v1', value: JSON.stringify({ level: i + 1, stars: i }) }],
   }));
   deliver!({ data });
-  assert.equal(painted, 11, '1 张背景 + 9 行，避免绘制屏幕之外好友');
+  assert.equal(painted, 20, '每次渲染一个裁剪区，且仅为 9 个可见行绘制卡片和名次徽章');
   receive!({ type: 'scroll', pixels: -120 });
-  assert.ok(painted <= 22, '滑动只重绘当前页');
+  assert.ok(painted <= 39, '滑动只重绘当前页');
   const before = painted;
   receive!({ type: 'refresh' });
   receive!({ type: 'hide' });
@@ -313,8 +319,14 @@ test('微信好友榜先显示含本人的模拟榜，查询为空或失败时�
   const labels: string[] = [];
   const image = { src: '', onload: () => {} };
   const avatars: string[] = [];
+  const shapes: string[] = [];
   const ctx = {
-    fillRect(_x: number, _y: number, _w: number, h: number) { if (h === 514) labels.length = 0; },
+    clearRect() { labels.length = shapes.length = 0; },
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, rect() {}, clip() {}, closePath() {},
+    arcTo() { shapes.push('corner'); },
+    arc() { shapes.push('badge'); },
+    fill() {}, stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
     fillText(text: string) { labels.push(text); },
     drawImage(img: typeof image) { avatars.push(img.src); },
   };
@@ -331,10 +343,12 @@ test('微信好友榜先显示含本人的模拟榜，查询为空或失败时�
   assert.ok(labels.includes('本地模拟榜'));
   assert.ok(labels.includes('我'));
   assert.ok(labels.includes('第 12 关 · ★ 30'));
+  assert.deepEqual(shapes, ['corner', 'corner', 'corner', 'corner', 'badge']);
   image.onload();
   assert.equal(avatars.at(-1), 'open-data-context/avatars/strawberry-normal.png');
   handlers!.success({ data });
   assert.ok(labels.includes('真实好友'));
+  assert.deepEqual(shapes, ['corner', 'corner', 'corner', 'corner', 'badge']);
   assert.ok(!labels.includes('本地模拟榜'));
   receive!({ type: 'simulation', rows: [{ ...local, level: 13 }] });
   assert.ok(labels.includes('真实好友'));

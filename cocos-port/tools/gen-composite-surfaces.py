@@ -19,7 +19,9 @@ def profile(wechat):
         b.tape(x+w/2,y+1)
         ui.profile_close(b,x+293.5,y+29.5)
         b.gradient(x+208,y+106,84,24,12,'#FFFDF7','#F1D6A1')
+        b.rounded(x+208,y+108,84,24,12,None,'#BA9675')
         b.rounded(x+208,y+106,84,24,12,None,'#B58865')
+        b.rounded(x+210,y+108,80,20,10,None,'#FFF9EE',.75)
         b.button(x+40,y+205,116,38,False)
         b.button(x+167,y+205,116,38,False)
         if wechat:
@@ -44,10 +46,11 @@ def intro(n, stride, height):
 def sign(days, can):
     def paint(b,x,y,w,h):
         level.panel(b,x,y,w,h)
-        b.tape(x+w/2,y+1)
+        b.tape(x+w/2,y+1,'#FFC6CD')
         for i in range(7):
             color = '#BFE6DF' if i < days else '#FFE7A8' if can and i == days else '#FFF6E9'
-            b.panel(x+16+(i%4)*74,y+94+(i//4)*90,139 if i==6 else 65,76,12,'#FFFDF7',color,3,
+            b.panel(x+16+(i%4)*74,y+94+(i//4)*90,139 if i==6 else 65,76,12,'#FFFDF7',color,2,
+                    shadow_alpha=44, base='#E2C6A7',
                     edge='#C8394F' if can and i==days else ui.LINE)
         if can:
             b.button(x+31,y+294,261,48,True)

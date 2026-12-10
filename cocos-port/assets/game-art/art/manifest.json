@@ -4849,7 +4849,7 @@
     "ui/shell-avatar-active": {
       "file": "shells/profile/shell-avatar-active.png",
       "w": 184,
-      "h": 206,
+      "h": 200,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
@@ -4858,7 +4858,7 @@
     "ui/shell-avatar-locked": {
       "file": "shells/profile/shell-avatar-locked.png",
       "w": 184,
-      "h": 206,
+      "h": 200,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,

@@ -86,9 +86,9 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   ctx.fillStyle = gradient(0, H, PAL.paper, '#F3DFC1');
   ctx.fillRect(0, 0, W, H);
   ctx.save();
-  ctx.globalAlpha = .22;
-  ctx.strokeStyle = PAL.honey;
-  ctx.lineWidth = 2;
+  ctx.globalAlpha = .42;
+  ctx.strokeStyle = '#F5D7CD';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   for (let x = -H; x < W; x += 13) {
     ctx.moveTo(x, H); ctx.lineTo(x + H, 0);
@@ -101,11 +101,11 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   }
   ctx.save();
   ctx.shadowColor = '#6B4A3A55';
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 10;
   ctx.shadowOffsetY = 5;
   box(21, 121, 458, 259, 29, PAL.line);
   ctx.restore();
-  box(23, 123, 454, 252, 27, accent);
+  box(23, 123, 454, 252, 27, gradient(123, 252, '#FFF7DF', accent));
   box(34, 134, 432, 228, 23, '#BC916E');
   box(36, 136, 428, 224, 21, gradient(136, 224, PAL.paper, '#F9E8CE'));
   ctx.strokeStyle = '#FFFDF7';
@@ -114,7 +114,7 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   ctx.font = `bold 16px ${FONT_FAMILY}`;
   const chipW = Math.min(198, Math.max(86, ctx.measureText(card.tag).width + 28));
   box(53, 149, chipW + 2, 26, 13, '#B88B69');
-  box(54, 150, chipW, 24, 12, accent);
+  box(54, 150, chipW, 24, 12, gradient(150, 24, '#FFFDF4', accent));
   ctx.textAlign = 'center';
   label(card.tag, 54 + chipW / 2, 162, 16, PAL.ink, chipW - 20);
   ctx.textAlign = 'left';
@@ -130,7 +130,7 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   ctx.beginPath(); ctx.moveTo(54, 318); ctx.lineTo(447, 318);
   ctx.strokeStyle = '#E2C4A4'; ctx.lineWidth = 1; ctx.stroke();
   ctx.textAlign = 'left';
-  label(card.detail, 54, 340, 15, PAL.ink2, 390);
+  label(card.detail, 54, 340, 14, PAL.ink2, 390);
   return true;
 }
 

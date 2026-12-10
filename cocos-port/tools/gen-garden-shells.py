@@ -26,13 +26,13 @@ def main():
 
     for name, w, h, r, top, bottom in [
         ('locked', 287, 207, 18, '#FAFBF4', '#C9E7DF'),
-        ('locked-lavender', 287, 207, 18, '#FCFAF6', '#E9DFF4'),
+        ('locked-lavender', 287, 207, 18, '#FCFAF6', '#D7C7F0'),
         ('lawn', 287, 172, 17, '#FCFAEF', '#D7EAD6'),
         ('apartment', 291, 302, 18, '#FCFAF6', '#EDE4F5'),
         *((f'facility-{i}', 305, 43, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#D1EBE5', '#F8E8BA', '#F9CAD4'))),
+          for i, fill in enumerate(('#BEE5DD', '#F9E7B5', '#F8C0CE'))),
         *((f'guide-{i}', 305, 51, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#DAEFE7', '#FAEEC9', '#F9D7DF', '#E9DCF4'))),
+          for i, fill in enumerate(('#CAEBE2', '#FAEBC4', '#F8CDD9', '#E5D8F5'))),
         ('tab', 75, 24, 12, '#FFFDF7', '#F3D9A8'),
         ('tab-active', 75, 24, 12, '#FFFDF7', '#FF7A8A'),
     ]:
