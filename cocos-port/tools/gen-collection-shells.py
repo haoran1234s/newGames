@@ -68,10 +68,10 @@ def main():
             path.with_suffix('.png.meta').unlink()
     for i, fill in enumerate(('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2','#FFD873','#F1E6D6','#FF7A8A')):
         def codex(b,x,y,w,h):
-            b.panel(x,y,w,h,13,'#FFFDF7','#FFF6E9',3)
-            b.gradient(x+9,y+13,45,47,11,'#FFF9EF',fill)
-            b.rounded(x+9,y+13,45,47,11,None,'#E4CBB2',.8)
-            b.rounded(x+12,y+16,39,41,9,None,'#FFF8E3',.65)
+            b.panel(x,y,w,h,13,'#FFFDF7','#FAF2E5',2,edge='#9F816D')
+            b.gradient(x+9,y+13,45,47,11,'#FFFCF4',fill)
+            b.rounded(x+9,y+13,45,47,11,None,'#C6AD91',1)
+            b.rounded(x+11,y+15,41,43,9,None,'#FFFDF5',.8)
             b.gradient(x+110,y-5,46,20,10,'#FFF9EF',fill)
             b.rounded(x+110,y-5,46,20,10,None,'#C4A991',.8)
         ui.save_shell(f'collection-codex-tile-{i}',163,70,codex,compact=True)

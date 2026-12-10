@@ -4,7 +4,7 @@
  * 约定：
  *  - 只读 ClawGame 的状态，不改逻辑；规则特效事件（type: 'rule'）由 renderer 转发到 onRuleFx
  *  - 荷叶、萤火虫等元素使用图集精灵（items/lotus-leaf、items/firefly、fx/clock-glow 等），减少 Graphics 合批打断
- *  - Ctx2D 不支持渐变、合成模式和任意形状裁剪：夜色遮罩用「竖条拼接」挖出光柱，亮着的物品在遮罩上再画一遍
+ *  - 夜色遮罩沿锥形光柱拼接；亮物品按关卡规则另行绘制
  */
 import type { Ctx2D } from './ctx2d';
 import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
@@ -324,33 +324,32 @@ export class RuleView {
       const left = P.x0 + 2, right = P.x1 - 2;
       const top = P.y0 + 2, bottom = P.y1 - 2;
       ctx.save();
-      ctx.globalAlpha = dark;
       const xAt = (x: number) => Math.max(left, Math.min(right, x));
-      const bands = game.claws.map(cl => [xAt(cl.x - beam), xAt(cl.x + beam)])
-        .sort((a, b) => a[0] - b[0]);
+      const centers = game.claws.map(cl => cl.x).sort((a, b) => a - b);
       ctx.fillStyle = NIGHT_INK;
-      let cursor = left;
-      for (const [from, to] of bands) {
-        if (from > cursor) ctx.fillRect(cursor, top, from - cursor, bottom - top);
-        cursor = Math.max(cursor, to);
-      }
-      if (cursor < right) ctx.fillRect(cursor, top, right - cursor, bottom - top);
-      for (const [from, to] of bands) {
-        if (to <= from) continue;
-        const center = (from + to) / 2;
-        for (const [width, alpha] of [[1, .25], [.78, .13], [.55, .07]]) {
-          const half = (to - from) / 2 * width;
-          ctx.globalAlpha = dark * alpha;
-          ctx.fillStyle = '#D8F0FA';
-          ctx.beginPath();
-          ctx.moveTo(center - half * .28, top);
-          ctx.lineTo(center + half * .28, top);
-          ctx.lineTo(center + half, bottom);
-          ctx.lineTo(center - half, bottom);
+      ctx.globalAlpha = dark * .24;
+      ctx.fillRect(left, top, right - left, bottom - top);
+      const near = beam * .36;
+      const yAt = (half: number) => top + (bottom - top) * (half - near) / (beam - near);
+      ctx.globalAlpha = dark * .82;
+      ctx.beginPath();
+      for (let i = 0; i <= centers.length; i++) {
+        const a = centers[i - 1], b = centers[i];
+        const from = (half: number) => i === 0 ? left : xAt(a + half);
+        const to = (half: number) => i === centers.length ? right : xAt(b - half);
+        const cuts = [near, left - a, right - a, b - left, b - right, (b - a) / 2, beam]
+          .filter(half => half >= near && half <= beam).sort((a, b) => a - b);
+        for (let j = 1; j < cuts.length; j++) {
+          const lo = cuts[j - 1], hi = cuts[j];
+          if (lo === hi || to(lo) <= from(lo)) continue;
+          ctx.moveTo(from(lo), yAt(lo));
+          ctx.lineTo(to(lo), yAt(lo));
+          ctx.lineTo(to(hi), yAt(hi));
+          ctx.lineTo(from(hi), yAt(hi));
           ctx.closePath();
-          ctx.fill();
         }
       }
+      ctx.fill();
       ctx.restore();
     }
     if (this.lightPop > 0) {

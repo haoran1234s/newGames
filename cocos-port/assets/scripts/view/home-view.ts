@@ -185,7 +185,7 @@ export class HomeView {
     const liftUp = push <= 0.45 ? 0 : easeOutCubic((push - 0.45) / 0.55);
 
     const stage = ctxHomeStage(this.ctx);
-    if (!stage) this.backdrop();
+    if (!stage) this.backdrop(1);
     else this.ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
 
     // 木轨与微笑云朵钩爪：点击开始时云朵钩爪下探合拢，将池心橘猫轻轻提离水面
@@ -232,7 +232,7 @@ export class HomeView {
     const t = REDUCED || state.failed ? 0 : state.age;
 
     // 1) 手账奶油点阵底纸（与 bg/paper 及微信首屏图色调一致）
-    this.backdrop();
+    this.backdrop(p);
     this.ctx.drawStaticGraphics('loading-home-mute', this.loadingMute, 0, muteTop - HOME_MUTE.y);
 
     // 3) 木轨与微笑云朵钩爪：加载时轻提橘猫上下呼吸，释放后张开双臂回到待机高度
@@ -290,12 +290,13 @@ export class HomeView {
     }
   }
 
-  private backdrop(): void {
+  private backdrop(menuBlend: number): void {
     const { ctx } = this;
     if (ctx.hasSprite('ui/home-paper')) ctx.spriteAt('ui/home-paper');
     else ctx.drawStaticGraphics('loading-paper', this.paper);
-    this.spriteAt(LOGO_SPRITE, 182, 72, 1.35);
-    if (!ctx.hasSprite(LOGO_SPRITE)) ctx.text(TITLE_TEXT, 182, 72, LOGO_FALLBACK);
+    const logoX = 182 - 16 * menuBlend, logoY = 72 + 12 * menuBlend;
+    this.spriteAt(LOGO_SPRITE, logoX, logoY, 1.35 - .23 * menuBlend);
+    if (!ctx.hasSprite(LOGO_SPRITE)) ctx.text(TITLE_TEXT, logoX, logoY, LOGO_FALLBACK);
     ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
   }
 

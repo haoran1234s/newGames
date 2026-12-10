@@ -1929,12 +1929,15 @@ export class Renderer implements GardenKit, RankKit {
       this.garden.draw();
     } else if (game.scene === 'rank') {
       this.rank.render();
-    }
-    else {
-      const theme = this.currentPondTheme();
-      const board = `ui/shell-play-board-${theme.sticker.slice('pond/sticker-'.length)}`;
-      if (ctx.hasSprite(board)) ctx.spriteAt(board);
-      else this.drawPlayBoardFallback(theme);
+    } else if (game.scene === 'win' && this.winTime >= WIN_SETTLED_AT) {
+      this.drawPlayBoard();
+      this.drawRoundBtn(PAUSE_BTN, 'pause');
+      this.drawHUD(true);
+      this.drawTray();
+      this.drawPropBar();
+      this.drawWinPanel();
+    } else {
+      this.drawPlayBoard();
       ctx.save(); ctx.translate(0, POND_SHIFT_Y);
       this.drawPondWater();
       if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
@@ -2277,6 +2280,13 @@ export class Renderer implements GardenKit, RankKit {
       ? (game.rules.length ? RULE_TO_CHAPTER[game.rules[0].id] : 9)
       : Math.floor(Math.max(0, game.levelIdx) / CHAPTER_SIZE) % POND_THEMES.length;
     return POND_THEMES[idx];
+  }
+
+  private drawPlayBoard(): void {
+    const theme = this.currentPondTheme();
+    const board = `ui/shell-play-board-${theme.sticker.slice('pond/sticker-'.length)}`;
+    if (this.ctx.hasSprite(board)) this.ctx.spriteAt(board);
+    else this.drawPlayBoardFallback(theme);
   }
 
   private drawPlayBoardFallback(theme: PondTheme): void {
@@ -3919,7 +3929,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /* ------------------------------- HUD ------------------------------- */
-  private drawHUD(): void {
+  private drawHUD(settledWin = false): void {
     const { ctx, game } = this;
     const lv = game.level;
     const { goal } = lv;
@@ -3933,11 +3943,11 @@ export class Renderer implements GardenKit, RankKit {
     const hookLimited = game.isHookLimited;
     const hooksMax = Math.max(1, game.hooksMax || lv.hookLimit || 1);
     const bonusScore = hookLimited ? Math.max(0, game.hooksLeft) * CONFIG.hookBonusScore : Math.floor(game.timeLeft) * 10;
-    const shownScore = Math.round(this.displayScore + bonusScore * clearK);
+    const shownScore = settledWin ? game.winScore : Math.round(this.displayScore + bonusScore * clearK);
     const shownTime = game.timeLeft * (1 - clearK);
     const shownHooks = Math.max(0, game.hooksLeft) * (1 - clearK);
     const tr = hookLimited ? clamp01(shownHooks / hooksMax) : clamp01(shownTime / lv.time);
-    const urgent = game.clearT <= 0 && (hookLimited ? game.hooksLeft <= 3 : game.timeLeft <= 10);
+    const urgent = !settledWin && game.clearT <= 0 && (hookLimited ? game.hooksLeft <= 3 : game.timeLeft <= 10);
     const tc = urgent ? PAL.danger : PAL.timeInk;
     const pulse = urgent && !REDUCED ? 1 + 0.08 * Math.max(0, Math.sin(game.pondT * 12)) : 1;
     // 连击胶囊：下沿是时间窗倒计时条；狂热时变金色，倒计时条换成狂热剩余时间
@@ -4148,9 +4158,9 @@ export class Renderer implements GardenKit, RankKit {
   /** 迷雾：沿着起伏的雾面逐层淡入 */
   private drawFog(fogY: number): void {
     const { ctx, game } = this;
-    const P = CONFIG.pond, w = P.x1 - P.x0;
+    const P = CONFIG.pond;
     const t = REDUCED ? 0 : game.pondT;
-    const top = (x: number) => fogY + Math.sin(x * 0.045 + t * 0.8) * 5 + Math.sin(x * 0.11 - t * 1.3) * 2.5;
+    const top = (x: number) => fogY + Math.sin(x * 0.028 + t * 0.6) * 1.5;
     // 池塘底角是圆角（半径约 14），雾的底边跟着收一下
     const bottom = (x: number) => {
       const d = Math.min(x - P.x0 - 2, P.x1 - 2 - x);
@@ -4161,11 +4171,12 @@ export class Renderer implements GardenKit, RankKit {
       (_, i) => Math.min(right, left + 12 * i));
     ctx.save();
     ctx.fillStyle = FOG_COLOR;
-    for (let band = 0; band < 10; band++) {
-      ctx.globalAlpha = .075;
+    for (let band = 0; band < 16; band++) {
+      const u = (band + 1) / 17;
+      ctx.globalAlpha = .076 * (4 * u * (1 - u));
       ctx.beginPath();
       for (const [i, x] of points.entries()) {
-        const y = Math.min(bottom(x), top(x) + 3 * band);
+        const y = Math.min(bottom(x), top(x) - 15 + 3 * band);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -4173,14 +4184,6 @@ export class Renderer implements GardenKit, RankKit {
       ctx.closePath();
       ctx.fill();
     }
-    // 雾里漂着几团更亮的雾气
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = '#FFFFFF';
-    [0, 1, 2, 3].forEach(i => {
-      const x = P.x0 + 36 + ((i * 97 + t * (7 + i * 3)) % (w - 72));
-      ctx.beginPath(); ctx.ellipse(x, fogY + 20 + i * 20, 30 - i * 3, 6, 0, 0, 7);
-      ctx.fill();
-    });
     ctx.restore();
   }
 
@@ -4354,7 +4357,7 @@ export class Renderer implements GardenKit, RankKit {
     const cx = CONFIG.W / 2;
     if (this.profileAvatarPicker) {
       uiShell(ctx, 'picker', AVATAR_PANEL, 24, PAL.cream, 6);
-      this.drawProfileBadge(PROFILE_BTN.pickerClose, 20, '#FFF1D8', 800);
+      if (!ctx.hasSprite('ui/shell-picker')) this.drawProfileClose(PROFILE_BTN.pickerClose);
       this.label('更换头像', cx, 132, { size: 24, weight: 800 });
       this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 160, { size: 11.8, weight: 800, color: PAL.ink2 });
       this.profileAvatarChoices.forEach((id, i) => {
@@ -4379,7 +4382,7 @@ export class Renderer implements GardenKit, RankKit {
     const shell = `profile-card-${wechat ? 'wechat' : 'local'}`;
     const baked = ctx.hasSprite(`ui/shell-${shell}`);
     uiShell(ctx, baked ? shell : 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
-    if (!baked) this.drawProfileBadge(PROFILE_BTN.close, 20, '#FFF1D8', 800);
+    if (!baked) this.drawProfileClose(PROFILE_BTN.close);
     ctx.save();
     ctx.translate(184, 278);
     if (this.profileAvatar) ctx.spriteFrame(this.profileAvatar, 56, 56);
@@ -4388,12 +4391,10 @@ export class Renderer implements GardenKit, RankKit {
       this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
     }
     ctx.restore();
-    if (baked) this.label(PROFILE_BTN.close.label, 319.5, 194.5, { size: 20, weight: 800, color: PAL.ink });
     this.label('我的信息', cx, 205, { size: 24, weight: 800 });
     if (!baked) {
       const { x, y, w, h } = PROFILE_BTN.avatar;
-      rounded(ctx, x, y + 2, w, h, 12, '#DEB98A');
-      rounded(ctx, x, y, w, h, 12, '#FFF1CF', '#C3996B');
+      rounded(ctx, x, y, w, h, 12, '#FAE9C7', '#B58865');
     }
     this.label(PROFILE_BTN.avatar.label, 276, 283, { size: 11, weight: 500 });
     const nameSize = Math.min(19, 260 / Math.max(1, textW(profile.nickname, 1)));
@@ -4414,6 +4415,16 @@ export class Renderer implements GardenKit, RankKit {
     this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight });
   }
 
+  private drawProfileClose(b: Button): void {
+    const { ctx } = this;
+    rounded(ctx, b.x, b.y, b.w, b.h, b.h / 2, '#FAE9C7', '#B58865');
+    const x = b.x + b.w / 2, y = b.y + b.h / 2, r = 5;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r);
+    ctx.lineWidth = 1.8; ctx.strokeStyle = '#593C2D'; ctx.stroke();
+  }
+
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */
   drawRoundBtn(r: Rect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key?: string): void {
     const { ctx } = this;
@@ -4430,9 +4441,15 @@ export class Renderer implements GardenKit, RankKit {
       ctx.restore();
       return;
     }
-    ctx.beginPath(); ctx.arc(0, 2, r.w / 2, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
+    const pager = icon === 'prev' || icon === 'next';
+    if (!pager) {
+      ctx.beginPath(); ctx.arc(0, 2, r.w / 2, 0, 7); ctx.fillStyle = PAL.shadow; ctx.fill();
+    }
     ctx.beginPath(); ctx.arc(0, 0, r.w / 2, 0, 7);
-    this.fillStroke(key === 'hubBack' || icon === 'prev' || icon === 'next' ? '#FFE6A7' : PAL.paper, 1.8);
+    if (pager) {
+      ctx.fillStyle = '#FAE9C7'; ctx.fill();
+      ctx.strokeStyle = '#B58865'; ctx.lineWidth = 1; ctx.stroke();
+    } else this.fillStroke(key === 'hubBack' ? '#FFE6A7' : PAL.paper, 1.8);
     if (icon === 'home') {
       ctx.beginPath();
       ctx.moveTo(-8, -0.5); ctx.lineTo(0, -8); ctx.lineTo(8, -0.5);
@@ -4449,7 +4466,7 @@ export class Renderer implements GardenKit, RankKit {
       const d = icon === 'prev' ? 1 : -1;
       ctx.beginPath();
       ctx.moveTo(2.5 * d, -6); ctx.lineTo(-3.5 * d, 0); ctx.lineTo(2.5 * d, 6);
-      ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.ink; ctx.stroke();
+      ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#593C2D'; ctx.stroke();
     }
     ctx.restore();
   }
@@ -4511,10 +4528,11 @@ export class Renderer implements GardenKit, RankKit {
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7);
     ctx.fillStyle = PAL.gold; ctx.fill();
     ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.line; ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, r * .72, 0, 7);
-    ctx.lineWidth = Math.max(.7, r * .1); ctx.strokeStyle = '#BE883F'; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.3, r * 0.18, -0.5, 0, 7);
-    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy - r * .09, r * .74, 0, 7);
+    ctx.fillStyle = '#FFE49A'; ctx.fill();
+    ctx.lineWidth = Math.max(.65, r * .1); ctx.strokeStyle = '#BE883F'; ctx.stroke();
+    this.starPath(cx, cy - r * .07, r * .41);
+    ctx.fillStyle = '#E5A645'; ctx.fill();
   }
 
   /**
@@ -4563,10 +4581,12 @@ export class Renderer implements GardenKit, RankKit {
     for (let i = first; i + 1 < last; i++) {
       const a = mapNodeAt(i, mapH), b = mapNodeAt(i + 1, mapH);
       if (a.y - S < viewTop || b.y - S > footerTop) continue;
-      for (let k = 1; k < 15; k += 2) {
-        const t = k / 15;
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const count = Math.max(1, Math.round(length / 14));
+      for (let k = 1; k < count; k++) {
+        const t = k / count;
         const x = a.x + (b.x - a.x) * t, y = a.y - S + (b.y - a.y) * t;
-        ctx.moveTo(x + 2.2, y); ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.moveTo(x + 2.35, y); ctx.arc(x, y, 2.35, 0, Math.PI * 2);
       }
     }
     ctx.fillStyle = '#B98A61'; ctx.fill();
@@ -4681,15 +4701,16 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx } = this;
     const { screenTop, screenBottom } = this.mapLayout;
     const h = screenBottom - screenTop;
-    ctx.fillStyle = '#FFF1DF';
+    ctx.fillStyle = '#FFF9EF';
     ctx.fillRect(0, screenTop, CONFIG.W, h);
     ctx.beginPath();
-    for (let x = -h; x < CONFIG.W; x += 13) {
-      const a = Math.max(0, x), b = Math.min(CONFIG.W, x + h);
-      ctx.moveTo(a, screenBottom - (a - x));
-      ctx.lineTo(b, screenBottom - (b - x));
+    const slope = 1.9;
+    for (let x = -h / slope; x < CONFIG.W; x += 14) {
+      const a = Math.max(0, x), b = Math.min(CONFIG.W, x + h / slope);
+      ctx.moveTo(a, screenBottom - (a - x) * slope);
+      ctx.lineTo(b, screenBottom - (b - x) * slope);
     }
-    ctx.strokeStyle = '#F5B3BF68'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = '#FFECE2'; ctx.lineWidth = 6.1; ctx.stroke();
   }
 
   private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
@@ -5494,13 +5515,13 @@ export class Renderer implements GardenKit, RankKit {
       rounded(this.ctx, 12, 12, 351, 641, 20, PAL.cream, PAL.line);
     }
     this.drawRoundBtn(COLLECTION_BACK, 'back', backKey);
-    this.label(title, CONFIG.W / 2, 47, { size: 21, weight: 700 });
     if (coins !== undefined) {
-      const label = `金币  ${this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins}`;
-      const w = Math.max(99, textW(label, 11) + 20);
+      const w = 99;
       rounded(this.ctx, 349 - w, 88, w, 24, 12, PAL.butter, '#B88B69');
-      this.label(label, 349 - w / 2, 100, { size: 11, weight: 800 });
+      this.iconCoin(349 - w + 16, 100, 6.5);
+      this.label(String(this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins), 303, 100, { size: 11, weight: 800 });
     }
+    this.label(title, CONFIG.W / 2, 47, { size: 21, weight: 700 });
     return baked;
   }
 
@@ -5529,6 +5550,7 @@ export class Renderer implements GardenKit, RankKit {
     rows((offer, _i, c, cy) => {
       this.iconProp(offer.id, c.x + 25, cy, 12, PAL.ink);
       if (offer.price < PROPS[offer.id].price) rounded(ctx, c.x + c.w - 60, c.y + 6, 50, 18, 9, PAL.butter, '#B88B69');
+      if (!offer.sold) this.iconCoin(c.x + c.w - 18 - textW(String(offer.price), 11), cy, 4.5);
     });
     rows((offer, i, c, cy) => {
       const def = PROPS[offer.id];
@@ -5549,7 +5571,7 @@ export class Renderer implements GardenKit, RankKit {
         this.label('已购', 0, 0, { size: 11, weight: 800 });
         ctx.restore();
       } else {
-        this.label(`${offer.price}币`, c.x + c.w - 11, cy, { size: 11, weight: 800, align: 'right' });
+        this.label(String(offer.price), c.x + c.w - 11, cy, { size: 11, weight: 800, align: 'right' });
       }
     });
     if (!game.shopAdUsed) this.drawCollectionButton(SHOP_AD(hub), 'shopAd', 'shop-ad', 13);

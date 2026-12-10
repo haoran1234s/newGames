@@ -9,7 +9,7 @@ level = import_module('gen-level-shells')
 def home(b,x,y,w,h):
     paper = ui.Image.open(ui.ROOT / 'assets/resources/home-paper.jpg').convert('RGBA')
     b.im.alpha_composite(paper.resize(ui.px(w,h), ui.R.LANCZOS), ui.px(x,y))
-    b.sprite('ui/home-logo',x+182,y+72,1.35)
+    b.sprite('ui/home-logo',x+166,y+84,1.12)
     b.sprite('ui/home-pond',x+w/2,y+355,1.24)
 
 
@@ -17,10 +17,9 @@ def profile(wechat):
     def paint(b,x,y,w,h):
         level.panel(b,x,y,w,h)
         b.tape(x+w/2,y+1)
-        b.ellipse(x+293.5,y+29.5,14.5,14.5,'#FFF1D8','#B88B69')
-        b.rounded(x+208,y+108,84,24,12,'#DEB98A')
-        b.gradient(x+208,y+106,84,24,12,'#FFF9EA','#FFE8BC')
-        b.rounded(x+208,y+106,84,24,12,None,'#C3996B')
+        ui.profile_close(b,x+293.5,y+29.5)
+        b.gradient(x+208,y+106,84,24,12,'#FFFDF7','#F1D6A1')
+        b.rounded(x+208,y+106,84,24,12,None,'#B58865')
         b.button(x+40,y+205,116,38,False)
         b.button(x+167,y+205,116,38,False)
         if wechat:

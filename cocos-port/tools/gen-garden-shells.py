@@ -18,21 +18,21 @@ def main():
 
     ui.save_shell('garden-residence', 323, 321, residence)
 
-    for name, top, bottom in [('map', '#DDF0E2', '#A4D2C7'), ('stage', '#FDFAE6', '#E6D6C1')]:
+    for name, top, bottom in [('map', '#E6F3E8', '#B7DFD2'), ('stage', '#FDFAEE', '#EDE1D0')]:
         def scene(b, x, y, w, h):
             b.panel(x, y, w, h, 18, '#FFFDF7', '#BFE6DF', 4)
             b.gradient(x + 15, y + 14, 305, 211, 14, top, bottom)
         ui.save_shell('garden-' + name, 335, 248, scene, slice_x=47)
 
     for name, w, h, r, top, bottom in [
-        ('locked', 287, 207, 18, '#FFFDF7', '#D9EDE5'),
-        ('locked-lavender', 287, 207, 18, '#FFFDF7', '#E6DDF2'),
-        ('lawn', 287, 172, 17, '#FFFDF7', '#C5DDB1'),
-        ('apartment', 291, 302, 18, '#FFFDF7', '#E9DEF5'),
+        ('locked', 287, 207, 18, '#FAFBF4', '#C9E7DF'),
+        ('locked-lavender', 287, 207, 18, '#FCFAF6', '#E9DFF4'),
+        ('lawn', 287, 172, 17, '#FCFAEF', '#D7EAD6'),
+        ('apartment', 291, 302, 18, '#FCFAF6', '#EDE4F5'),
         *((f'facility-{i}', 305, 43, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#BFE6DF', '#FFE7A8', '#FFB3C1'))),
+          for i, fill in enumerate(('#D1EBE5', '#F8E8BA', '#F9CAD4'))),
         *((f'guide-{i}', 305, 51, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#D6EDE2', '#FAECC3', '#F8D1D8', '#E2D7F3'))),
+          for i, fill in enumerate(('#DAEFE7', '#FAEEC9', '#F9D7DF', '#E9DCF4'))),
         ('tab', 75, 24, 12, '#FFFDF7', '#F3D9A8'),
         ('tab-active', 75, 24, 12, '#FFFDF7', '#FF7A8A'),
     ]:

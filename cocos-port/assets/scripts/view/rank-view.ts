@@ -32,7 +32,6 @@ export interface RankKit {
   washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void;
   drawRoundBtn(r: RankRect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key: string): void;
   drawDoll(d: { typeId: DollId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void;
-  drawCoinPill(rx: number, cy: number, coins: number): void;
   redDot(x: number, y: number): void;
   iconCoin(cx: number, cy: number, r: number): void;
   starPath(cx: number, cy: number, r: number, inner?: number): void;
@@ -610,12 +609,10 @@ export class RankView {
       ctx.fillRect(0, 0, W, CONFIG.H);
     }
 
-    // 顶栏返回与金币
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
-    kit.drawCoinPill(W - 58, 42, game.coins);
     if (game.rankTab === 'daily' || game.rankTab === 'weekly'
       || (game.rankTab === 'friends' && this.friendHost.mode === 'local-sim') || (game.rankTab === 'global' && !this.globalBoard)) {
-      kit.label('本地模拟榜', 64, 42, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+      kit.label('本地模拟榜', 56, 46, { size: 10, weight: 700, align: 'left', color: '#FFF9EF' });
     }
 
     ctx.save();

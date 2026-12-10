@@ -299,6 +299,21 @@ def save_startup(name, im):
     path.with_suffix('.png.meta').write_text(json.dumps(build_meta(rel, *im.size, name), indent=2)+'\n')
 
 
+def profile_close(b, cx, cy):
+    b.gradient(cx-14.5,cy-14.5,29,29,14.5,'#FFFDF7','#F3D9A8')
+    b.ellipse(cx,cy,14.5,14.5,None,'#B58865')
+    draw = ImageDraw.Draw(b.im)
+    for direction in (-1, 1):
+        draw.line(px(cx-5,cy-5*direction,cx+5,cy+5*direction),'#593C2D',round(1.8*S))
+
+
+def profile_picker(b,x,y,w,h):
+    b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
+    b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')
+    b.tape(x+w/2,y+1)
+    profile_close(b,x+293.5,y+29.5)
+
+
 def save_home_shells():
     retry = lambda b,x,y,w,h: b.button(x,y,w,h,True)
     track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#FFF3D9',4)
@@ -325,7 +340,7 @@ def save_home_shells():
         b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')
         b.tape(x+w/2,y+1)
     save_shell('profile',323,313,modal)
-    save_shell('picker',323,493,modal)
+    save_shell('picker',323,493,profile_picker)
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
 
 

@@ -39,8 +39,6 @@ def result_panel(name, kind, w, h, radius, depth, art_top, art_height, top, bott
     if name == 'win-settled':
         b = ui.Surface(375, 667)
         b.im.paste((56, 35, 31, 125), (0, 0, *b.im.size))
-        b.gradient(0, 0, 375, 114, 0, '#9D8574', '#9A8270')
-        b.gradient(0, 581, 375, 86, 0, '#907865', '#8D7562')
         for sx, sy, r in [(47,140,4),(322,147,4),(20,236,4),(353,241,4),
                           (17,440,4),(354,449,4),(49,564,3),(330,560,3)]:
             ui.sparkle(b, sx, sy, r)

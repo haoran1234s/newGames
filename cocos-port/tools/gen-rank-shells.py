@@ -7,11 +7,13 @@ ui = import_module('gen-ui-shells')
 
 def main():
     def backdrop(b, x, y, w, h):
-        b.rounded(x, y, w, h, 0, '#AB9683')
+        b.rounded(x, y, w, h, 0, '#AE9C90')
         d = ui.ImageDraw.Draw(b.im)
-        for i in range(-h, w, 13):
-            a, z = max(0, i), min(w, i+h)
-            d.line(ui.px(x+a, y+h-(a-i), x+z, y+h-(z-i)), '#A58F7B', 2*ui.S)
+        slope = 1.9
+        for i in range(-int(h/slope), w, 14):
+            a, z = max(0, i), min(w, i+h/slope)
+            d.line(ui.px(x+a, y+h-(a-i)*slope, x+z, y+h-(z-i)*slope), '#A7968B', 6*ui.S)
+        b.rounded(x+10,y+10,w-20,h-20,23,None,'#9D8573')
     ui.save_shell('rank-backdrop', 375, 667, backdrop, compact=True)
     for index, tab in enumerate(('friends', 'global', 'daily', 'weekly')):
         def panel(b, x, y, w, h):
@@ -27,10 +29,11 @@ def main():
                 b.panel(x+16, y+104, 187, 24, 12, '#FFFDF7', '#BFE6DF', 1)
         ui.save_shell('rank-card-'+tab, 339, 590, panel, compact=True)
     for h in (34, 44):
-        for key, fill in [('plain', '#F6E7CE'), ('self', '#BFE6DF')]:
-            ui.save_shell(f'rank-row-{h}-{key}', 309, h, lambda b,x,y,w,h:
-                          b.panel(x,y,w,h,11,'#FFFDF7',fill,0,edge='#E78A9B' if key=='self' else '#B99678'),
-                          slice_x=26, compact=True)
+        for key, fill in [('plain', '#F5EADB'), ('self', '#BFE5DE')]:
+            def row(b,x,y,w,h):
+                b.gradient(x,y-1,w,h+2,11,'#FFFDF7',fill)
+                b.rounded(x,y-1,w,h+2,11,None,'#BD9B7D',.9)
+            ui.save_shell(f'rank-row-{h}-{key}', 309, h, row, slice_x=26, compact=True)
     for suffix, color in [('gold','#FFC963'), ('silver','#E4E8EE'), ('bronze','#F3D9A8'), ('promo','#BFE6DF')]:
         ui.save_shell('rank-medal-'+suffix, 22, 22, lambda b,x,y,w,h:
                       b.ellipse(x+11,y+11,10 if suffix=='promo' else 11,10 if suffix=='promo' else 11,color,ui.LINE,1.4),

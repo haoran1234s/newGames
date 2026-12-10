@@ -1267,34 +1267,34 @@ test('the chapter rule badge blocks taps through to an unlocked ticket, but perm
   assert.equal(renderer.hitLevelAt(x, y + 21), ticket);
 });
 
-test('Night and Ice + Night keep the tapered highlight inside the full-depth reveal band at both edges', () => {
+test('Night and Ice + Night taper the outer mask around the claw and clip it at both pond walls', () => {
   const { game, renderer, ctx } = makeRenderer();
   const left = CONFIG.pond.x0 + 2, right = CONFIG.pond.x1 - 2;
   const top = CONFIG.pond.y0 + 2, bottom = CONFIG.pond.y1 - 2;
-  const masks: number[][] = [], highlights: number[][] = [];
-  let path: number[] = [];
+  const masks: number[][] = [], paths: number[][][] = [];
+  let path: number[][] = [];
   ctx.fillRect = (...rect) => { masks.push(rect); };
   ctx.beginPath = () => { path = []; };
-  ctx.moveTo = ctx.lineTo = (x) => { path.push(x); };
-  ctx.fill = () => { highlights.push(path); };
+  ctx.moveTo = ctx.lineTo = (x, y) => { path.push([x, y]); };
+  ctx.fill = () => { paths.push(path); };
   for (const level of [50, 80]) {
     game.startLevel(level);
     game.lightT = 0;
     const night = game.rule('night');
     assert.ok(night);
     const beam = ruleLv(night, RULE_CFG.night.beam);
-    for (const x of [left + 8, right - 8]) {
-      masks.length = highlights.length = 0;
+    for (const x of [left + 8, (left + right) / 2, right - 8]) {
+      masks.length = paths.length = 0;
       game.claws[0].x = x;
       renderer.ruleView.drawNight();
-      const from = Math.max(left, x - beam), to = Math.min(right, x + beam);
-      assert.deepEqual(masks, x < left + beam
-        ? [[to, top, right - to, bottom - top]]
-        : [[left, top, from - left, bottom - top]]);
-      assert.equal(highlights.length, 3);
-      assert.equal(Math.min(...highlights[0]), from);
-      assert.equal(Math.max(...highlights[0]), to);
-      assert.ok(highlights.every(xs => xs.every(px => px >= from && px <= to)));
+      assert.deepEqual(masks, [[left, top, right - left, bottom - top]]);
+      assert.equal(paths.length, 1);
+      for (const [y, half] of [[top, beam * .36], [bottom, beam]]) {
+        const edge = paths[0].filter(([, py]) => py === y).map(([px]) => px);
+        if (x - half > left) assert.ok(edge.includes(x - half));
+        if (x + half < right) assert.ok(edge.includes(x + half));
+      }
+      assert.ok(paths[0].every(([px]) => px >= left && px <= right));
     }
   }
 });
@@ -1627,7 +1627,7 @@ test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN�
 
 test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复结算', t => {
   const { ctx, game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
-  ctx.hasSprite = (name: string) => name === 'ui/shell-result-win-settled';
+  ctx.hasSprite = (name: string) => name === 'ui/shell-result-win-settled' || name === 'ui/shell-play-board-beach';
   const play = t.mock.method(renderer.sfx, 'play', () => {});
   game.startLevel(0);
   game.groupsDone = game.level.goal.n;
@@ -1678,7 +1678,11 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(labels.includes(`+${game.winCoins}`));
   assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
   assert.ok(labels.includes('下一关'));
-  assert.ok(!labels.some(l => /^(目标|分数 )|^秒$/.test(l)), '停稳结算也不重新绘制关内 HUD');
+  assert.ok(labels.some(l => l.startsWith('目标')));
+  assert.ok(labels.includes(`分数 ${game.winScore}`));
+  assert.ok(labels.includes('秒') && labels.includes('强力抓'));
+  assert.equal(sprites.filter(s => s === 'ui/shell-play-board-beach').length, 1);
+  assert.ok(!sprites.includes('claw/carriage'), '停稳结算复用棋盘，不再重画被卡片遮挡的钩爪和池塘物品');
   assert.deepEqual(sprites.filter(s => s.startsWith('ui/shell-result-win')), ['ui/shell-result-win-settled']);
   assert.equal(game.coins, settledCoins);
   game.lastCatch.push({ id: 'cat', tier: 1 });
