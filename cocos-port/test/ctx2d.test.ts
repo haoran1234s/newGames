@@ -159,7 +159,7 @@ test('Ctx2D stretches only sliced shell middles and resets pooled sprites to sim
   const art = {
     frame: () => frame,
     meta: (name: string) => ({ file: 'x.png', w: 186, h: 300, anchorX: .5, anchorY: .5, left: 0, top: 0,
-      ...(name === 'shell' ? { sliceX: 92 } : {}) }),
+      ...(name === 'shell' ? { sliceX: 92 } : name === 'board' ? { w: 375, h: 667, rasterScale: 1 } : {}) }),
     scale: 3,
   };
   const ctx = new Ctx2D(root, art, 375, 667, FONT_FAMILY);
@@ -176,6 +176,9 @@ test('Ctx2D stretches only sliced shell middles and resets pooled sprites to sim
   ctx.begin();
   ctx.sprite('doll');
   assert.equal(s.type, cc.Sprite.Type.SIMPLE);
+  ctx.spriteAt('board');
+  assert.equal(spritePool.items[1].ut.width, 375);
+  assert.equal(spritePool.items[1].ut.height, 667);
   ctx.end();
 });
 

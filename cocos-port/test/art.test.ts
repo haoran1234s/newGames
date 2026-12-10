@@ -118,6 +118,18 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
     art.endFrame();
     assert.equal(frame.refs, 0);
     assert.equal(art.frame('ui/shell-start'), null);
+    art.releaseShells();
+    assert.ok(!calls.includes('art/screen/pond/frame/spriteFrame'));
+    const [beach, ice] = ['beach', 'ice'].map(theme => 'ui/shell-play-board-' + theme);
+    for (const [previous, name] of [[null, beach], [beach, ice]]) {
+      const load = calls.length;
+      const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
+      assert.equal(art.frame(name!), null);
+      art.endFrame();
+      await ready;
+      assert.deepEqual(calls.slice(load), [`art/${manifest.sprites[name!].file.replace(/\.png$/, '')}/spriteFrame`]);
+      if (previous) assert.equal(art.frame(previous), null);
+    }
   } finally {
     hook.deregister();
   }

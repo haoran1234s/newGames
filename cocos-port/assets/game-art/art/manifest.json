@@ -925,16 +925,6 @@
       "left": 12.333,
       "top": 101.333
     },
-    "pond/frame": {
-      "file": "screen/pond/frame.png",
-      "w": 1057,
-      "h": 928,
-      "anchorX": -0.0322,
-      "anchorY": 1.7241,
-      "left": 11.333,
-      "top": 224,
-      "note": "静态：木框 + 渐变水体 + 叶子"
-    },
     "pond/wave": {
       "file": "atlas/pond/wave.png",
       "w": 132,
@@ -5059,46 +5049,6 @@
       "left": 0,
       "top": 0
     },
-    "ui/shell-play-pond": {
-      "file": "shells/play/shell-play-pond.png",
-      "w": 182,
-      "h": 768,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 90
-    },
-    "ui/shell-play-hud": {
-      "file": "shells/play/shell-play-hud.png",
-      "w": 178,
-      "h": 226,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 88
-    },
-    "ui/shell-play-tray": {
-      "file": "shells/play/shell-play-tray.png",
-      "w": 178,
-      "h": 180,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 88
-    },
-    "ui/shell-play-tools": {
-      "file": "shells/play/shell-play-tools.png",
-      "w": 178,
-      "h": 178,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 88
-    },
     "ui/shell-result-pause": {
       "file": "shells/result-pause/shell-result-pause.png",
       "w": 698,
@@ -5780,6 +5730,106 @@
       "left": 0,
       "top": 0,
       "sliceX": 62
+    },
+    "ui/shell-play-board-beach": {
+      "file": "shells/play-board-beach/shell-play-board-beach.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-creek": {
+      "file": "shells/play-board-creek/shell-play-board-creek.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-lotus": {
+      "file": "shells/play-board-lotus/shell-play-board-lotus.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-ice": {
+      "file": "shells/play-board-ice/shell-play-board-ice.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-vortex": {
+      "file": "shells/play-board-vortex/shell-play-board-vortex.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-night": {
+      "file": "shells/play-board-night/shell-play-board-night.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-pier": {
+      "file": "shells/play-board-pier/shell-play-board-pier.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-tide": {
+      "file": "shells/play-board-tide/shell-play-board-tide.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-star": {
+      "file": "shells/play-board-star/shell-play-board-star.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-carnival": {
+      "file": "shells/play-board-carnival/shell-play-board-carnival.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
     }
   }
 }

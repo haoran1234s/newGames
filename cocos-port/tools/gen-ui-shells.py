@@ -192,6 +192,8 @@ def shell_image(w, h, paint):
 
 
 def shell_group(name):
+    if name.startswith('play-board-'):
+        return name
     for group in ('level-map', 'level-ticket', 'level-intro', 'level-prep', 'level-row',
                   'result-win', 'result-fail', 'result-pause'):
         if name.startswith(group):
@@ -214,7 +216,7 @@ def shell_path(name):
     return f'shells/{shell_group(name)}/shell-{name}.png'
 
 
-def shell_atlas(rel):
+def shell_atlas(rel, pack=True):
     folder = (ART / rel).parent
     folder.mkdir(parents=True, exist_ok=True)
     for directory in (folder.parent, folder):
@@ -225,6 +227,10 @@ def shell_atlas(rel):
             'files': [], 'subMetas': {}, 'userData': {},
         }, indent=2) + '\n')
     atlas = folder / 'shells.pac'
+    if not pack:
+        atlas.unlink(missing_ok=True)
+        atlas.with_suffix('.pac.meta').unlink(missing_ok=True)
+        return
     atlas.write_text((ART / 'atlas/art.pac').read_text())
     meta = json.loads((ART / 'atlas/art.pac.meta').read_text())
     meta['uuid'] = str(uuid5(NAMESPACE_URL, f'tuanzi-zhuazhuale/{rel.rsplit("/", 1)[0]}/shells.pac'))

@@ -1287,6 +1287,7 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   const popupBatches: string[] = [];
   const buttons: { icon: string; cached: boolean }[] = [];
   let cached = false;
+  ctx.hasSprite = name => name === 'ui/shell-play-board-beach';
   const textBatch = t.mock.method(ctx, 'drawTextBatch');
   t.mock.method(renderer, 'drawRoundBtn', (_rect, icon) => {
     buttons.push({ icon, cached });
@@ -1317,8 +1318,7 @@ test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落
   const slotXs: number[] = [];
   ctx.roundRect = (x, y) => { if (y === 519) slotXs.push(x); };
   renderer.render();
-  assert.ok(sprites.includes('ui/shell-play-pond') && sprites.includes('ui/shell-play-tray'));
-  assert.ok(sprites.includes('ui/shell-play-hud') && sprites.includes('ui/shell-play-tools'));
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-beach']);
   assert.ok(labels.includes('0') && labels.includes('魔法棒'));
   assert.deepEqual(slotXs, [24, 71, 118, 165, 212, 259, 306]);
   tap(187, PLAY_TAP.y + PLAY_TAP.h + 1);
@@ -2258,8 +2258,7 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
   assert.equal(POND_THEMES[0].tint, null, '第 1 章池塘应复用原生 pond/frame，零额外水体过绘');
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '100');
-  const { game, renderer, sprites } = makeRenderer(storage);
-  // 10 个章节依次入关渲染，确认对应章节贴纸均被绘制
+  const { ctx, game, renderer, sprites } = makeRenderer(storage);
   for (let ch = 0; ch < 10; ch++) {
     sprites.length = 0;
     game.startLevel(ch * 10);
@@ -2269,6 +2268,14 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
       sprites.includes(POND_THEMES[ch].sticker),
       `第 ${ch + 1} 章池塘应绘制角落贴纸 ${POND_THEMES[ch].sticker}`,
     );
+    const board = POND_THEMES[ch].sticker.replace('pond/sticker-', 'ui/shell-play-board-');
+    ctx.hasSprite = name => name === board;
+    sprites.length = 0;
+    renderer.render();
+    assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-board-')), [board]);
+    assert.equal(manifest.sprites[board].rasterScale, 1);
+    assert.ok(!sprites.includes(POND_THEMES[ch].sticker));
+    ctx.hasSprite = () => false;
   }
 
   // 检验新元素（荷叶、礼盒、双胞胎蝴蝶结、变脸星徽、限钩金钩牌、萤火虫）均走图集精灵渲染
@@ -2308,7 +2315,8 @@ test('表现层震屏采用确定性 Trauma 平方正弦曲线，归零后无偏
   const ctx = new Proxy({
     begin: () => { sawPaper = false; prePaperTranslates.length = 0; },
     end: () => {},
-    spriteAt: (name: string) => { if (name === 'bg/paper') sawPaper = true; },
+    hasSprite: (name: string) => name === 'ui/shell-play-board-beach',
+    spriteAt: (name: string) => { if (name === 'ui/shell-play-board-beach') sawPaper = true; },
     translate: (x: number, y: number) => { if (!sawPaper) prePaperTranslates.push([x, y]); },
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),

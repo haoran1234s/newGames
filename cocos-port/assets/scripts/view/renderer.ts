@@ -423,41 +423,23 @@ export const CODEX_PER_PAGE = 12;
 /** 图鉴本页第 i 张卡片的矩形（两列） */
 const CODEX_CELL = (i: number): Rect => ({ x: 20 + (i % 2) * 173, y: 124 + Math.floor(i / 2) * 87, w: 163, h: 70 });
 
-/** 章节池塘主题配置（预烘焙垂直渐变精灵 + 角落贴纸 + 氛围微粒，零额外 Draw Call） */
+/** 章节池塘主题素材 */
 export interface PondTheme {
-  /** 12x96 预烘焙垂直渐变水体叠色精灵（Ch.1 复用原生 pond/frame，null = 零过绘开销） */
   tint: string | null;
-  /** 波纹精灵透明度系数（夜潭/星河更柔和） */
-  waveAlpha: number;
-  /** 池塘木框角落贴纸名 */
   sticker: string;
-  /** 池面漂浮环境微粒色（2-3 色循环） */
-  moteColors: readonly string[];
-  /** 微粒透明度（0 = 不绘制） */
-  moteAlpha: number;
 }
 /** 10 大章节的池塘水体主题（按章节下标循环） */
 export const POND_THEMES: readonly PondTheme[] = [
-  // Ch.1 新手浅滩：复用原生暖阳浅滩水体（零额外过绘与合批开销）
-  { tint: null,                waveAlpha: 0.96, sticker: 'pond/sticker-beach',    moteColors: [],                                   moteAlpha: 0 },
-  // Ch.2 流水小湾：清澈溪湾
-  { tint: 'pond/tint-creek',   waveAlpha: 0.95, sticker: 'pond/sticker-creek',    moteColors: ['#FFFFFF', '#D8FAF5'],               moteAlpha: 0.52 },
-  // Ch.3 荷叶莲池：翡翠荷塘
-  { tint: 'pond/tint-lotus',   waveAlpha: 0.85, sticker: 'pond/sticker-lotus',    moteColors: ['#FFD0DC', '#E6F9E6', '#FFFFFF'],    moteAlpha: 0.58 },
-  // Ch.4 冰糖湖：晶莹冰湖
-  { tint: 'pond/tint-ice',     waveAlpha: 0.92, sticker: 'pond/sticker-ice',      moteColors: ['#FFFFFF', '#DDF3FF'],               moteAlpha: 0.68 },
-  // Ch.5 甜心漩涡：草莓奶昔粉池
-  { tint: 'pond/tint-vortex',  waveAlpha: 0.88, sticker: 'pond/sticker-vortex',   moteColors: ['#FF9FB8', '#FFFFFF', '#FFE399'],    moteAlpha: 0.58 },
-  // Ch.6 萤火夜潭：月色萤火夜潭
-  { tint: 'pond/tint-night',   waveAlpha: 0.52, sticker: 'pond/sticker-night',    moteColors: ['#FFE873', '#FFF6B8', '#C8C2F4'],    moteAlpha: 0.78 },
-  // Ch.7 双子码头：落日杏橘海港
-  { tint: 'pond/tint-pier',    waveAlpha: 0.88, sticker: 'pond/sticker-pier',     moteColors: ['#FFE5B4', '#FFBFA0', '#FFFFFF'],    moteAlpha: 0.54 },
-  // Ch.8 潮汐游园：海沫浅绿泻湖
-  { tint: 'pond/tint-tide',    waveAlpha: 0.92, sticker: 'pond/sticker-tide',     moteColors: ['#FFFFFF', '#CFF7F0', '#FFE8A3'],    moteAlpha: 0.54 },
-  // Ch.9 星河秘境：星辉紫蓝秘境
-  { tint: 'pond/tint-star',    waveAlpha: 0.56, sticker: 'pond/sticker-star',     moteColors: ['#FFE873', '#FFFFFF', '#D8C8FF'],    moteAlpha: 0.80 },
-  // Ch.10 团子嘉年华：蜂蜜香槟庆典
-  { tint: 'pond/tint-carnival', waveAlpha: 0.90, sticker: 'pond/sticker-carnival', moteColors: ['#FF8C9B', '#FFD873', '#7BD4C2'],  moteAlpha: 0.62 },
+  { tint: null,                 sticker: 'pond/sticker-beach' },
+  { tint: 'pond/tint-creek',     sticker: 'pond/sticker-creek' },
+  { tint: 'pond/tint-lotus',     sticker: 'pond/sticker-lotus' },
+  { tint: 'pond/tint-ice',       sticker: 'pond/sticker-ice' },
+  { tint: 'pond/tint-vortex',    sticker: 'pond/sticker-vortex' },
+  { tint: 'pond/tint-night',     sticker: 'pond/sticker-night' },
+  { tint: 'pond/tint-pier',      sticker: 'pond/sticker-pier' },
+  { tint: 'pond/tint-tide',      sticker: 'pond/sticker-tide' },
+  { tint: 'pond/tint-star',      sticker: 'pond/sticker-star' },
+  { tint: 'pond/tint-carnival',  sticker: 'pond/sticker-carnival' },
 ];
 /** 规则 ID → 对应章节主题下标（用于每日挑战等无固定章节的场景） */
 const RULE_TO_CHAPTER: Record<RuleId, number> = {
@@ -1211,10 +1193,7 @@ export class Renderer implements GardenKit, RankKit {
         break;
       }
       case 'crisis':
-        if (e.on) {
-          this.screenFlash = { color: PAL.danger, life: 0.3, maxLife: 0.3, alpha: REDUCED ? 0.1 : 0.22 };
-          this.heartAcc = 9;
-        }
+        if (e.on) this.heartAcc = 9;
         break;
       case 'clear': {
         const last = this.merges[this.merges.length - 1];
@@ -1231,12 +1210,11 @@ export class Renderer implements GardenKit, RankKit {
     }
   }
 
-  /** 进入狂热：金色大字印章 + 全屏金闪 + 池塘两侧金星喷泉 */
+  /** 进入狂热：金色大字印章 + 池塘两侧金星喷泉 */
   private startFeverFx(): void {
     const P = CONFIG.pond;
     const colors = [PAL.gold, PAL.butter, '#FFFFFF'];
     this.stampPraise(PRAISE_SPECIAL.fever);
-    this.screenFlash = { color: PAL.gold, life: 0.32, maxLife: 0.32, alpha: REDUCED ? 0.12 : 0.3 };
     this.spray(P.x0 + 12, P.y1 - 8 + POND_SHIFT_Y, -1.4, -0.9, 240, 430, colors, 12, 'star', 380);
     this.spray(P.x1 - 12, P.y1 - 8 + POND_SHIFT_Y, -2.24, -1.74, 240, 430, colors, 12, 'star', 380);
     this.feverBeatAcc = 0;
@@ -1247,7 +1225,10 @@ export class Renderer implements GardenKit, RankKit {
   private pickPraise(m: Merge): PraiseStyle {
     const special: PraiseSpecial | null = m.rescue ? 'rescue' : m.shiny ? 'shiny' : m.golden ? 'golden'
       : m.source === 'wand' ? 'wand' : m.first && m.mult <= 1 ? 'first' : null;
-    return special ? PRAISE_SPECIAL[special] : PRAISE_TIERS.find(p => m.mult >= p.minCombo) ?? PRAISE_TIERS[PRAISE_TIERS.length - 1];
+    if (special) return PRAISE_SPECIAL[special];
+    const tier = PRAISE_TIERS.find(p => m.mult >= p.minCombo) ?? PRAISE_TIERS[PRAISE_TIERS.length - 1];
+    return { ...tier, labels: [m.mult > 1 ? `连击 ×${m.mult}` : '不错哦'], tilt: 0,
+      bg: m.mult > 1 ? PAL.blush : PAL.butter };
   }
 
   /** 盖一个夸奖印章：随机抽一条文案（不和上一次重复），音效与人声在印章砸落那一刻播放 */
@@ -1929,7 +1910,8 @@ export class Renderer implements GardenKit, RankKit {
       ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
     }
     if (this.hasMapBackdrop) this.drawMapPaper();
-    else if (!this.hasMenuBackdrop) ctx.spriteAt('bg/paper');
+    else if (!this.hasMenuBackdrop && ['stickers', 'shop', 'codex', 'garden', 'rank'].includes(game.scene))
+      ctx.spriteAt('bg/paper');
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
@@ -1944,39 +1926,30 @@ export class Renderer implements GardenKit, RankKit {
       this.rank.render();
     }
     else {
-      uiShell(ctx, 'play-pond', { x: 16, y: 142, w: 343, h: 356 }, 22, '#FAE9CB', 4);
+      const theme = this.currentPondTheme();
+      const board = `ui/shell-play-board-${theme.sticker.slice('pond/sticker-'.length)}`;
+      if (ctx.hasSprite(board)) ctx.spriteAt(board);
+      else this.drawPlayBoardFallback(theme);
       ctx.save(); ctx.translate(0, POND_SHIFT_Y);
-      ctx.spriteAt('pond/frame');
       this.drawPondWater();
       if (game.feverT > 0 && game.scene === 'play') this.drawFeverGlow();
-      ctx.save();
-      ctx.translate(0, PLAY_RAIL_Y - CONFIG.railY);
-      ctx.spriteAt('claw/rail');
-      ctx.restore();
       const showTag = game.scene === 'play' || game.scene === 'fail';
       this.ruleView.drawUnder();
       const sortedItems = [...game.items].sort((a, b) => a.y - b.y);
-      const pairWanted = this.pairWantedSet();
       const night = !!game.rule('night');
-      // 夜里看不见的团子不画同款呼吸圈（否则等于泄露位置）
-      this.drawItemAuras(night ? sortedItems.filter(it => it.state !== 'pond' || game.isLit(it)) : sortedItems, pairWanted);
-      // 角落贴纸紧贴阴影与团子前绘制，与 fx/shadow 共享动态图集合批，零额外 Draw Call
-      this.drawPondCornerStickers();
-      this.drawItemShadows(sortedItems);
+      const visibleItems = night ? sortedItems.filter(it => game.isLit(it)) : sortedItems;
+      this.drawItemAuras(visibleItems, this.pairWantedSet());
       const fogY = game.fogY;
-      if (night) {
-        // 夜晚：先画池里的，再盖夜色（亮着的在遮罩上重画），最后画钩上来 / 在飞的
-        sortedItems.filter(it => it.state === 'pond').forEach(it => this.drawItem(it));
-        this.ruleView.drawNight(sortedItems, it => this.drawItem(it));
-        sortedItems.filter(it => it.state !== 'pond').forEach(it => this.drawItem(it));
-      } else if (fogY === null) sortedItems.forEach(it => this.drawItem(it));
+      if (night) this.ruleView.drawNight();
+      this.drawItemShadows(visibleItems);
+      if (night || fogY === null) visibleItems.forEach(it => this.drawItem(it));
       else {
         // 迷雾：先画池里的，再盖雾，最后画钩上来 / 在飞的（钩出水面才看得清）
         sortedItems.filter(it => it.state === 'pond').forEach(it => this.drawItem(it));
         this.drawFog(fogY);
         sortedItems.filter(it => it.state !== 'pond').forEach(it => this.drawItem(it));
       }
-      this.drawItemFlashes(sortedItems);
+      this.drawItemFlashes(visibleItems);
       game.claws.forEach((c, i) => this.drawClaw(c, i));
       this.ruleView.drawOver();
       this.drawStash();
@@ -2051,7 +2024,8 @@ export class Renderer implements GardenKit, RankKit {
     }
     if (propPopup) this.drawPropPopup(propPopup);
     if (game.scene === 'menu' && this.profileOpen && this.profile) this.drawProfile(this.profile);
-    if (this.toast) this.drawToast();
+    if (this.toast && !(game.crisisT > 0 && game.scene === 'play' && this.toast.text === '槽快满了，试试魔法棒'))
+      this.drawToast();
     if (this.sceneFadeT > 0 && !REDUCED) {
       ctx.save();
       ctx.globalAlpha = clamp01(this.sceneFadeT / 0.2) * 0.42;
@@ -2319,65 +2293,33 @@ export class Renderer implements GardenKit, RankKit {
     return POND_THEMES[idx];
   }
 
-  /** 池塘木框角落的章节主题手账贴纸（左下角主贴纸 + 右上角小伴贴，避开规则标签与托盘角标） */
-  private drawPondCornerStickers(): void {
+  private drawPlayBoardFallback(theme: PondTheme): void {
     const { ctx } = this;
-    const theme = this.currentPondTheme();
+    ctx.drawStaticGraphics('play-board-fallback', () => {
+      ctx.fillStyle = '#FFF6E9';
+      ctx.fillRect(0, 0, CONFIG.W, CONFIG.H);
+      this.levelSurface(16, 142, 343, 356, 22, '#FAE9CB', 4);
+      rounded(ctx, 23, 195, 329, 294, 16, PAL.mint, PAL.mintDeep);
+      rounded(ctx, 13, 141, 349, 15, 6, '#C99773', PAL.line);
+      for (const [box, fill, radius] of [[HUD_FRAME, PAL.paper, 20],
+        [TRAY_FRAME, '#F7E2BA', 16], [TOOL_FRAME, PAL.cream, 14]] as const)
+        this.levelSurface(box.x, box.y, box.w, box.h, radius, fill, 3);
+      for (let i = 0; i < CONFIG.stashSlots; i++)
+        rounded(ctx, stashX(i) - 17, CONFIG.stashY + POND_SHIFT_Y - 14, 34, 28, 8, '#C3E7DE', '#81B9AE');
+    });
     ctx.save();
-    ctx.translate(34, 197 - POND_SHIFT_Y);
+    ctx.translate(34, 197);
     ctx.rotate(-0.16);
     ctx.sprite(theme.sticker, { scale: 0.88 });
-    ctx.restore();
-    ctx.save();
-    ctx.translate(336, 472 - POND_SHIFT_Y);
-    ctx.rotate(0.19);
-    ctx.globalAlpha = 0.95;
-    ctx.sprite(theme.sticker, { scale: 0.9 });
     ctx.restore();
   }
 
   private drawPondWater(): void {
     const { ctx, game } = this;
     const P = CONFIG.pond, w = P.x1 - P.x0, h = P.y1 - P.y0;
-    const theme = this.currentPondTheme();
+    const flowK = Math.abs(game.currentV) / CONFIG.currentSpeed;
+    if (!this.bubbles.length && !this.ripples.length && !this.vortices.length && (flowK <= 0.05 || REDUCED)) return;
     ctx.pushClip(P.x0, P.y0 - 6, w, h + 12);
-    // 1) 章节水体渐变精灵 + 水面波纹精灵（同属动态图集，合批为单次 Draw Call，且仅 1x 过绘）
-    if (theme.tint) {
-      ctx.save();
-      ctx.translate(P.x0 + w / 2, P.y0 + h / 2);
-      // 12x96 @ scale=3 → 逻辑 4x32；略外扩 8px 由 pushClip 裁切，避免动态图集双线性边缘采样渗色
-      ctx.scale((w + 8) / 4, (h + 20) / 32);
-      ctx.sprite(theme.tint);
-      ctx.restore();
-    }
-    [0.28, 0.55, 0.8].forEach((frac, li) => {
-      const baseY = P.y0 + h * frac;
-      const off = (game.pondT * (14 + li * 6)) % 90;
-      Array.from({ length: 6 }, (_, k) => P.x0 - 90 + k * 90 + off + li * 30).forEach((x0, k) => {
-        const bobY = REDUCED ? 0 : Math.sin(game.pondT * (1.6 + li * 0.4) + k * 1.1) * 1.8;
-        ctx.save();
-        ctx.globalAlpha = (REDUCED ? 1 : 0.78 + 0.22 * Math.sin(game.pondT * 1.8 + li + k * 0.9)) * theme.waveAlpha;
-        ctx.translate(x0 + 20, baseY + bobY);
-        ctx.sprite('pond/wave');
-        ctx.restore();
-      });
-    });
-    // 2) 矢量水泡与章节氛围微粒（合并在同一 Graphics 批次，零额外 Draw Call）
-    if (theme.moteAlpha > 0 && theme.moteColors.length > 0) {
-      const t = REDUCED ? 0 : game.pondT;
-      ctx.save();
-      for (let i = 0; i < 5; i++) {
-        const mx = P.x0 + 26 + ((i * 73 + t * (5 + (i % 3) * 2.5)) % (w - 52));
-        const my = P.y0 + 20 + ((i * 59 + Math.sin(t * 1.1 + i * 1.7) * 10) % (h - 40));
-        const pulse = REDUCED ? 0.8 : 0.45 + 0.55 * Math.sin(t * (2.1 + (i % 3) * 0.6) + i * 1.9);
-        ctx.globalAlpha = theme.moteAlpha * pulse;
-        ctx.fillStyle = theme.moteColors[i % theme.moteColors.length];
-        ctx.beginPath();
-        ctx.arc(mx, my, 1.8 + (i % 2) * 0.9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
     this.bubbles.forEach(b => {
       ctx.beginPath(); ctx.arc(b.x + Math.sin(b.ph) * 3, b.y, b.r, 0, 7);
       ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
@@ -2389,7 +2331,6 @@ export class Renderer implements GardenKit, RankKit {
       ctx.globalAlpha = 1;
     });
     // 暗流水纹：几道跟着流速横移的短线，流得越快越长越亮
-    const flowK = Math.abs(game.currentV) / CONFIG.currentSpeed;
     if (flowK > 0.05 && !REDUCED) {
       const dir = Math.sign(game.currentV);
       ctx.save();
@@ -2428,23 +2369,19 @@ export class Renderer implements GardenKit, RankKit {
     ctx.popClip();
   }
 
-  /** 狂热：池塘金色滤镜 + 呼吸金边（结束前半秒淡出） */
+  /** 狂热：池塘呼吸金边（结束前半秒淡出） */
   private drawFeverGlow(): void {
     const { ctx, game } = this;
-    const P = CONFIG.pond, w = P.x1 - P.x0, h = P.y1 - P.y0;
     const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(game.pondT * 9);
     const fade = clamp01(game.feverT / 0.5);
     ctx.save();
-    ctx.globalAlpha = (0.13 + 0.07 * pulse) * fade;
-    ctx.roundRect(P.x0 + 2, P.y0 + 2, w - 4, h - 4, 14);
-    ctx.fillStyle = PAL.gold; ctx.fill();
     ctx.globalAlpha = (0.5 + 0.45 * pulse) * fade;
-    ctx.roundRect(P.x0 + 1.5, P.y0 + 1.5, w - 3, h - 3, 12);
+    ctx.roundRect(23, 195 - POND_SHIFT_Y, 329, 294, 16);
     ctx.lineWidth = 2.5 + pulse * 1.5; ctx.strokeStyle = PAL.gold; ctx.stroke();
     ctx.restore();
   }
 
-  /** 槽满危机时刻：红色呼吸遮罩 + 提示卡与倒计时条 + 魔法棒按钮指引 */
+  /** 槽满危机时刻：池框、提示卡与救场按钮描边 */
   private drawCrisis(): void {
     const { ctx, game } = this;
     const k = clamp01(game.crisisT / CONFIG.crisisTime);
@@ -2470,6 +2407,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.translate(CONFIG.W / 2, 330); ctx.scale(pop, pop); ctx.translate(-CONFIG.W / 2, -330);
     rounded(ctx, 51, 300, 273, 96, 17, PAL.blush, PAL.danger, 1.5);
     rounded(ctx, 51, 296, 273, 96, 17, '#FFF6EA', PAL.danger, 1.5);
+    ctx.roundRect(55, 300, 265, 88, 14);
+    ctx.strokeStyle = '#FFCECF'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.roundRect(66, 369, barW, 9, 4.5); ctx.fillStyle = '#F1D9D5'; ctx.fill();
     if (k > 0) {
       ctx.roundRect(67, 370, Math.max(7, (barW - 2) * k), 7, 3.5);
@@ -2479,19 +2418,12 @@ export class Renderer implements GardenKit, RankKit {
     this.label(tip, CONFIG.W / 2, 351, { size: 12, weight: 700 });
     ctx.restore();
 
-    // 救场道具按钮指引：呼吸描边 + 上方跳动箭头
     const b = PROP_BTN(PROP_IDS.indexOf(guide));
-    const bob = REDUCED ? 0 : Math.abs(Math.sin(game.pondT * 9)) * 6;
     ctx.save();
     ctx.globalAlpha = 0.6 + 0.4 * pulse;
-    ctx.roundRect(b.x - 4 - pulse * 2, b.y - 4 - pulse * 2, b.w + 8 + pulse * 4, b.h + 8 + pulse * 4, 15);
-    ctx.lineWidth = 3; ctx.strokeStyle = PAL.coral; ctx.stroke();
+    ctx.roundRect(b.x - 1, b.y - 4, b.w + 2, b.h + 5, 11);
+    ctx.lineWidth = 2; ctx.strokeStyle = PAL.danger; ctx.stroke();
     ctx.restore();
-    const ax = b.x + b.w / 2, ay = b.y - 8 - bob;
-    ctx.beginPath();
-    ctx.moveTo(ax - 9, ay - 11); ctx.lineTo(ax + 9, ay - 11); ctx.lineTo(ax, ay);
-    ctx.closePath();
-    this.fillStroke(PAL.coral);
   }
 
   private drawTrail(): void {
@@ -2870,8 +2802,7 @@ export class Renderer implements GardenKit, RankKit {
     const lv = Math.max(...rules.map(r => r.lv));
     const boss = rules.some(r => r.boss);
     const text = `${name} · ${hint}`;
-    const x = 30, y = 212, h = 25;
-    const w = Math.min(315, textW(text, 10.5) + 44);
+    const x = 30, y = 212, h = 28, w = 315;
     // Boss 变化快到了：标签变黄跳动
     const live = boss && (
       (!!game.rule('belt') && game.beltFlipT < 1.2)
@@ -2881,7 +2812,8 @@ export class Renderer implements GardenKit, RankKit {
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
-    rounded(ctx, x, y, w, h, h / 2, live ? PAL.butter : PAL.paper, '#B88B69');
+    rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
+    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : PAL.paper, '#B88B69');
     ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5, 0, 7); this.fillStroke(RULE_COLOR[rules[0].id], 1);
     // 强度小点：实心 = 当前强度；有 Boss 变化时第 3 个点换成珊瑚色
     [0, 1, 2].forEach(k => {
@@ -3390,7 +3322,6 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx, game } = this;
     const filled = game.tray.filter(Boolean).length;
     const danger = filled >= 6 && (game.scene === 'play' || game.scene === 'fail');
-    uiShell(ctx, 'play-tray', TRAY_FRAME, 16, '#F7E2BA', 3);
     const counts = game.tray.reduce<Record<string, number>>((m, it) => {
       if (it) m[it.typeId] = (m[it.typeId] ?? 0) + 1;
       return m;
@@ -3450,8 +3381,6 @@ export class Renderer implements GardenKit, RankKit {
   private drawStash(): void {
     const { ctx, game } = this;
     if (!game.stash.some(Boolean) || (game.scene !== 'play' && game.scene !== 'fail')) return;
-    const n = CONFIG.stashSlots;
-    const x0 = stashX(0) - 28, w = stashX(n - 1) - stashX(0) + 56;
     const top = CONFIG.stashY - 29;
     const trayCounts = game.tray.reduce<Record<string, number>>((m, it) => {
       if (it) m[it.typeId] = (m[it.typeId] ?? 0) + 1;
@@ -3462,18 +3391,6 @@ export class Renderer implements GardenKit, RankKit {
       (it.typeId !== 'wild' && (trayCounts[it.typeId] ?? 0) >= 2)
       || (it.typeId === 'wild' && (hasPair || (trayCounts.wild ?? 0) >= 2))
     );
-    // 1) 矢量层：托盘底卡 + 格子
-    this.card(x0, top, w, 58, 16, PAL.mint, 3);
-    game.stash.forEach((it, i) => {
-      const r = { ...STASH_SLOT(i), y: CONFIG.stashY - 21 };
-      const hot = canMatchNow(it);
-      ctx.roundRect(r.x, r.y, r.w, r.h, 11);
-      ctx.fillStyle = hot ? PAL.butter : PAL.paper; ctx.fill();
-      ctx.lineWidth = it ? 2 : 1.4; ctx.strokeStyle = hot ? PAL.coral : it ? PAL.line : 'rgba(107,74,58,0.45)';
-      if (!it) ctx.setLineDash([4, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    });
     this.card(CONFIG.W / 2 - 30, top - 12, 60, 18, 9, PAL.paper, 2);
     // 2) 精灵层：暂存的团子（轻轻上下浮动，提示可以点）
     game.stash.forEach((it, i) => {
@@ -3481,7 +3398,7 @@ export class Renderer implements GardenKit, RankKit {
       const bob = REDUCED ? 0 : Math.sin(game.pondT * 4 + i * 1.3) * 1.5;
       ctx.save();
       ctx.translate(stashX(i), CONFIG.stashY + 3 + bob);
-      ctx.scale(SLOT_R / it.r, SLOT_R / it.r);
+      ctx.scale(16 / it.r, 16 / it.r);
       this.drawDoll(it, canMatchNow(it) ? 'happy' : 'normal', 'dolls-tray');
       ctx.restore();
     });
@@ -3501,7 +3418,6 @@ export class Renderer implements GardenKit, RankKit {
   private drawPropBar(): void {
     const { ctx, game } = this;
     const inv = game.props;
-    uiShell(ctx, 'play-tools', TOOL_FRAME, 14, '#FFFDF6', 3);
     const filled = game.tray.filter(Boolean).length;
     const danger = filled >= 5 && game.scene === 'play';
     const selectedId = this.propPopup?.id;
@@ -3589,10 +3505,10 @@ export class Renderer implements GardenKit, RankKit {
     this.drawRoundBtn(PAUSE_BTN, 'pause');
     ctx.fillStyle = 'rgba(74,46,36,0.46)';
     ctx.fillRect(0, screenTop, CONFIG.W, screenBottom - screenTop);
-    this.card(x, y, w, h, 24, '#FFFDF5', 6);
+    this.levelSurface(x, y, w, h, 24, '#FFF6E9', 6);
     ctx.roundRect(x + 6, y + 6, w - 12, h - 12, 19);
     ctx.lineWidth = 1; ctx.strokeStyle = '#E9C9A4'; ctx.stroke();
-    this.washiTape(cx, y + 1, 94, 20, -0.087, PAL.lavender);
+    this.washiTape(cx, y + 1, 94, 21, -0.087, PAL.lavender);
     rounded(ctx, 305, 337, 29, 29, 14.5, PAL.honey, '#B88B69');
     ctx.beginPath();
     ctx.moveTo(315.5, 347.5); ctx.lineTo(323.5, 355.5);
@@ -3858,13 +3774,15 @@ export class Renderer implements GardenKit, RankKit {
     ctx.save();
     ctx.globalAlpha = outK;
     const clear = this.game.clearT > 0;
-    ctx.translate(CONFIG.W / 2, (clear ? 278 : 318) + liftY);
+    ctx.translate(CONFIG.W / 2, (clear ? 278 : 318.5) + liftY);
     ctx.rotate(p.tilt);
     ctx.scale(inK, inK);
-    const w = Math.max(160, textW(p.text, 23) + 24);
+    const w = Math.max(163, textW(p.text, 23) + 24);
     const h = clear ? 43 : 67;
-    rounded(ctx, -w / 2, 4 - h / 2, w, h, 19, clear || p.small ? PAL.butter : p.bg, PAL.line, 1.4);
-    rounded(ctx, -w / 2, -h / 2, w, h, 19, PAL.paper, PAL.line, 1.4);
+    rounded(ctx, -w / 2, 4 - h / 2, w, h, 19, clear ? PAL.butter : p.bg, PAL.line, 1.4);
+    rounded(ctx, -w / 2, -h / 2, w, h, 19, clear ? PAL.butter : PAL.paper, PAL.line, 1.4);
+    ctx.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 16);
+    ctx.strokeStyle = clear ? PAL.paper : p.bg; ctx.lineWidth = 1; ctx.stroke();
     if (!clear) {
       for (const x of [-25, 0, 25]) {
         this.starPath(x, 37, 6, .48);
@@ -4043,7 +3961,6 @@ export class Renderer implements GardenKit, RankKit {
     const comboK = fever ? clamp01(game.feverT / CONFIG.feverTime) : clamp01(game.comboT / CONFIG.comboWindow);
 
     // 1) 纯矢量层：底卡 + 关卡圆章 + 进度条 + 连击胶囊 + 倒计时圆盘
-    uiShell(ctx, 'play-hud', HUD_FRAME, 20);
     rounded(ctx, 26, 38, 53, 55, 18, PAL.blush, PAL.line, 1.4);
     ctx.roundRect(29, 41, 47, 49, 15);
     ctx.strokeStyle = '#FFD8D8'; ctx.lineWidth = .8; ctx.stroke();
@@ -4223,12 +4140,13 @@ export class Renderer implements GardenKit, RankKit {
     const nameW = textW(name, 12);
     const iconW = goldId ? 20 : 0;
     const x = 34, y = game.rules.length ? 240 : 212, h = 25;
-    const w = 24 + nameW + 8 + iconW + textW(hint, 10.5) + 12;
+    const w = 306;
     const live = game.tideUp;
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
-    rounded(ctx, x, y, w, h, h / 2, live ? PAL.butter : PAL.paper, '#B88B69');
+    rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
+    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : PAL.paper, '#B88B69');
     ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5.5, 0, 7); this.fillStroke(MOD_COLOR[mod], 1.4);
     if (goldId) {
       ctx.save();
@@ -4237,7 +4155,8 @@ export class Renderer implements GardenKit, RankKit {
       ctx.restore();
     }
     this.label(name, x + 24, y + h / 2 + 0.5, { size: 12, weight: 800, align: 'left' });
-    this.label(hint, x + 24 + nameW + 8 + iconW, y + h / 2 + 0.5, { size: 10.5, weight: 600, color: PAL.ink2, align: 'left' });
+    this.label(hint, x + 24 + nameW + 8 + iconW, y + h / 2 + 0.5,
+      { size: Math.min(10.5, (w - 44 - nameW - iconW) / Math.max(1, textW(hint, 1))), weight: 600, color: PAL.ink2, align: 'left' });
     ctx.restore();
   }
 
@@ -4499,7 +4418,8 @@ export class Renderer implements GardenKit, RankKit {
     ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
     ctx.scale(s, s);
     if (icon === 'pause') {
-      this.card(-r.w / 2, -r.h / 2, r.w, r.h, 12, PAL.paper, 2);
+      this.levelSurface(-r.w / 2, -r.h / 2, r.w, r.h, 12, '#FAE6C6', 2);
+      rounded(ctx, -r.w / 2 + 2, -r.h / 2 + 2, r.w - 4, r.h - 5, 10, PAL.paper, '#E9C9A4', .8);
       ctx.fillStyle = PAL.line;
       ctx.roundRect(-5, -7.5, 3, 12, 1); ctx.fill();
       ctx.roundRect(2, -7.5, 3, 12, 1); ctx.fill();

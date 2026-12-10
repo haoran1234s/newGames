@@ -676,7 +676,8 @@ export class Ctx2D {
     const meta = this.art.meta(name) as SpriteMeta;
     const frame = this.art.frame(name);
     if (!frame) return;
-    this.spriteFrame(frame, meta.w / this.art.scale, meta.h / this.art.scale, 0, 1);
+    const scale = meta.rasterScale ?? this.art.scale;
+    this.spriteFrame(frame, meta.w / scale, meta.h / scale, 0, 1);
   }
 
   /** 用当前矩阵设置节点位置/旋转/缩放（矩阵按 T·R·S 分解，保留负缩放镜像符号） */

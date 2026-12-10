@@ -302,7 +302,7 @@ export function auditManifest(opts = {}) {
       if (isAtlas && (stats.width > ATLAS_MAX_DIM || stats.height > ATLAS_MAX_DIM)) {
         problems.push(`图集精灵超 ${ATLAS_MAX_DIM}px 上限（${stats.width}x${stats.height}）`);
       }
-      const requireAlpha = !OPAQUE_ALLOWED.has(name);
+      const requireAlpha = !OPAQUE_ALLOWED.has(name) && !name.startsWith('ui/shell-play-board-');
       if (requireAlpha) {
         if (!stats.hasAlphaChannel) {
           problems.push('缺少透明通道');
