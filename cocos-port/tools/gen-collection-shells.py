@@ -8,6 +8,8 @@ ui = import_module('gen-ui-shells')
 def main():
     for name, w, h in [('shop', 339, 441), ('sign', 323, 425), ('album', 343, 460),
                        ('piggy', 323, 386), ('page', 351, 641)]:
+        if name == 'page' and 'ui/shell-collection-page' in ui.sprites:
+            continue
         if name == 'page':
             def paint(b, x, y, w, h):
                 b.gradient(x, y, w, h, 20, '#FFF6E9', '#F9E8CE')
@@ -25,10 +27,49 @@ def main():
           for width in (65, 139)
           for state, fill in [('done', '#BFE6DF'), ('today', '#FFE7A8'), ('future', '#FFF6E9')]),
     ]:
-        ui.save_shell('collection-' + name, w, h, lambda b, x, y, w, h:
-                      b.panel(x, y, w, h, r, '#FFFDF7', bottom, 3,
-                              edge='#C8394F' if name.endswith('-today') else
-                              '#BD916D' if name in ('owned', 'locked') else ui.LINE))
+        def cell(b, x, y, w, h):
+            b.panel(x, y, w, h, r, '#FFFDF7', bottom, 3,
+                    edge='#C8394F' if name.endswith('-today') else
+                    '#BD916D' if name in ('owned', 'locked') else ui.LINE)
+            if name == 'owned':
+                b.tape(x+w/2,y+3,'#BFE6DF',34,11)
+            elif name == 'locked':
+                b.rounded(x+8,y+13,78,55,11,None,'#CBAA8D')
+        ui.save_shell('collection-' + name, w, h, cell, compact=True)
+    for kind, w, h in [('codex',0,0), ('shop',339,441), ('shop-offers',339,441), ('album',343,460)]:
+        def screen(b,x,y,sw,sh):
+            image = ui.read_art('bg/paper').resize(ui.px(sw,sh), ui.R.LANCZOS)
+            b.im.alpha_composite(image, ui.px(x,y))
+            b.gradient(x+12,y+12,351,641,20,'#FFF6E9','#F9E8CE')
+            b.rounded(x+12,y+12,351,641,20,None,'#E9C9A4')
+            b.rounded(x+17,y+17,341,631,16,None,'#FFF9EB')
+            if w:
+                top = 124 if kind.startswith('shop') else 116
+                b.panel(x+(375-w)/2,y+top,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
+                b.rounded(x+(375-w)/2+6,y+top+6,w-12,h-12,19,None,'#FFF9EB')
+            if kind.startswith('shop'):
+                count, stride, height = (5,70,57) if kind=='shop' else (3,117,93)
+                fills = ('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2')
+                for i in range(count):
+                    ry = y+145+i*stride
+                    b.gradient(x+36,ry,303,height,12,'#FFFDF7',fills[i%4])
+                    b.rounded(x+36,ry,303,height,12,None,'#C9A98A')
+        ui.save_shell(f'collection-{kind}-board',375,667,screen,compact=True)
+    for name in ('codex','shop','album'):
+        entry = ui.sprites.pop('ui/shell-collection-'+name, None)
+        if entry:
+            path = ui.ART / entry['file']
+            path.unlink()
+            path.with_suffix('.png.meta').unlink()
+    for i, fill in enumerate(('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2','#FFD873','#F1E6D6','#FF7A8A')):
+        def codex(b,x,y,w,h):
+            b.panel(x,y,w,h,13,'#FFFDF7','#FFF6E9',3)
+            b.rounded(x+9,y+13,45,47,12,fill)
+            b.rounded(x+110,y-5,46,20,10,fill,'#B88B69')
+        ui.save_shell(f'collection-codex-tile-{i}',163,70,codex,compact=True)
+    for name in list(ui.sprites):
+        if name.startswith('dolls/') and name.endswith(('-normal','-blink')):
+            ui.save_shell_icon('collection-codex-face-'+name.split('/')[1],name,.85)
     for h in (57, 93):
         for i, fill in enumerate(('#BFE6DF', '#FFE7A8', '#FFB3C1', '#CDBCF2')[:4 if h == 57 else 3]):
             def paint_row(b, x, y, w, h):

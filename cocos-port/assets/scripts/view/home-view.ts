@@ -184,7 +184,9 @@ export class HomeView {
     const grabCurve = push === 0 ? 0 : Math.sin(push * Math.PI);
     const liftUp = push <= 0.45 ? 0 : easeOutCubic((push - 0.45) / 0.55);
 
-    this.backdrop();
+    const stage = ctxHomeStage(this.ctx);
+    if (!stage) this.backdrop();
+    else this.ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
 
     // 木轨与微笑云朵钩爪：点击开始时云朵钩爪下探合拢，将池心橘猫轻轻提离水面
     const swayX = REDUCED || push > 0 ? 0 : Math.sin(t * 1.15) * 9;
@@ -192,7 +194,7 @@ export class HomeView {
     const spread = lerp(0.31 + bob * 0.025, 0.28, smooth(clamp01(push / 0.48)));
 
     // 木盆薄荷浅滩后层 + 动态水面微涟漪
-    this.pondBack(t);
+    this.pondBack(t, stage);
 
     // 左右泡水欢呼团子（错峰呼吸与眨眼）
     const rabbitBlink = !REDUCED && (t + 0.9) % 4.1 < 0.12;
@@ -360,8 +362,8 @@ export class HomeView {
     ctx.restore();
   }
 
-  private pondBack(t: number): void {
-    this.spriteAt(POND_BACK, CX, POND_Y, POND_SCALE);
+  private pondBack(t: number, baked = false): void {
+    if (!baked) this.spriteAt(POND_BACK, CX, POND_Y, POND_SCALE);
     if (!REDUCED) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
       this.ctx.save();
@@ -511,8 +513,10 @@ export class HomeView {
         ctx.scale(sc, sc);
         ctx.translate(-cx, -cy);
       }
-      uiShell(ctx, item.key, { x, y, w, h }, 15);
-      this.spriteAt(item.icon, cx, y + 26, item.iconScale);
+      const shell = `home-shortcut-${item.key}`;
+      const baked = ctx.hasSprite(`ui/shell-${shell}`);
+      uiShell(ctx, baked ? shell : item.key, { x, y, w, h }, 15);
+      if (!baked) this.spriteAt(item.icon, cx, y + 26, item.iconScale);
       ctx.text(item.label, cx, y + 58, CARD_LABEL_OPT);
       if (dots[item.key]) this.dot(x + 83, y + 9, 4.8, PAL.coral, PAL.line);
       ctx.restore();
@@ -530,8 +534,8 @@ export class HomeView {
     ctx.save();
     ctx.globalAlpha = alpha;
     this.round(96, y, 183, 22, 11, '#FFF4DF', '#B88B69', 1);
-    ctx.text(this.progressText, 174, y + 11, PILL_OPT);
     this.star(225, y + 11, 5, PAL.gold, '#9A6940');
+    ctx.text(this.progressText, 174, y + 11, PILL_OPT);
     ctx.text(String(stars), 241, y + 11, PILL_OPT);
     ctx.restore();
   }
@@ -577,4 +581,14 @@ export class HomeView {
       ctx.stroke();
     }
   }
+}
+
+function ctxHomeStage(ctx: Ctx2D): boolean {
+  const name = 'ui/shell-home-stage';
+  if (!ctx.hasSprite(name)) return false;
+  ctx.save();
+  ctx.translate(CX, DESIGN_H / 2);
+  ctx.sprite(name);
+  ctx.restore();
+  return true;
 }

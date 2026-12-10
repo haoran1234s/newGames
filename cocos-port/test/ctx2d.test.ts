@@ -179,6 +179,11 @@ test('Ctx2D stretches only sliced shell middles and resets pooled sprites to sim
   ctx.spriteAt('board');
   assert.equal(spritePool.items[1].ut.width, 375);
   assert.equal(spritePool.items[1].ut.height, 667);
+  ctx.sprite('board');
+  assert.equal(spritePool.items[2].ut.width, 375);
+  ctx.spriteSized('board', 90, 60);
+  assert.equal(spritePool.items[3].ut.width, 90);
+  assert.equal(spritePool.items[3].ut.height, 60);
   ctx.end();
 });
 

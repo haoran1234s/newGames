@@ -191,7 +191,9 @@ def shell_image(w, h, paint):
 
 
 def shell_group(name):
-    if name.startswith('play-board-') or name in ('result-fail-rescue', 'result-fail-used', 'result-fail-used-rescue', 'result-win-enter'):
+    if name.startswith(('rank-card-', 'level-intro-card-', 'collection-sign-card-', 'profile-card-')):
+        return name
+    if name.startswith('play-board-') or name in ('result-fail-rescue', 'result-fail-used', 'result-fail-used-rescue', 'result-win-enter', 'result-win-settled'):
         return name
     for group in ('level-map', 'level-ticket', 'level-intro', 'level-prep', 'level-row',
                   'result-win', 'result-fail', 'result-pause'):
@@ -276,6 +278,18 @@ def save_shell(name, w, h, paint, slice_x=None, compact=False):
         sprites[f'ui/shell-{name}']['sliceX'] = inset
     if compact:
         sprites[f'ui/shell-{name}']['rasterScale'] = 1
+
+
+def save_shell_icon(name, source, size):
+    meta = sprites[source]
+    im = read_art(source).resize(tuple(round(meta[k] * size / 3) for k in ('w', 'h')), R.LANCZOS)
+    rel = shell_path(name)
+    shell_atlas(rel)
+    path = ART / rel
+    im.save(path, optimize=True)
+    path.with_suffix('.png.meta').write_text(json.dumps(build_meta(rel, *im.size, path.stem), indent=2)+'\n')
+    sprites[f'ui/shell-{name}'] = dict(file=rel, w=im.width, h=im.height, rasterScale=1,
+                                       anchorX=meta['anchorX'], anchorY=meta['anchorY'], left=0, top=0)
 
 
 def save_startup(name, im):

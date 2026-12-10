@@ -631,8 +631,13 @@ export class Ctx2D {
     const meta = this.art.meta(name);
     const frame = this.art.frame(name);
     if (!meta || !frame) return;
-    const k = (opts.scale ?? 1) / this.art.scale;
+    const k = (opts.scale ?? 1) / (meta.rasterScale ?? this.art.scale);
     this.spriteFrame(frame, meta.w * k, meta.h * k, meta.anchorX, meta.anchorY);
+  }
+
+  spriteSized(name: string, width: number, height: number): void {
+    const frame = this.art.frame(name);
+    if (frame) this.spriteFrame(frame, width, height);
   }
 
   hasSprite(name: string): boolean { return !!this.art.frame(name); }

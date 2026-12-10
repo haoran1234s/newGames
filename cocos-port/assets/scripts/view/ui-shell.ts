@@ -9,7 +9,7 @@ export function uiShell(ctx: Ctx2D, name: string, { x, y, w, h }: Box,
   if (ctx.hasSprite(sprite)) {
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2);
-    if (!ctx.slicedSprite(sprite, w + 28, h + 28)) ctx.sprite(sprite, { scale: 1.5 });
+    if (!ctx.slicedSprite(sprite, w + 28, h + 28)) ctx.spriteSized(sprite, w + 28, h + 28);
     ctx.restore();
     return;
   }

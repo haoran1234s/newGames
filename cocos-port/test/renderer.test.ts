@@ -108,6 +108,7 @@ function makeRenderer(
     text: (label: string) => labels.push(label),
     drawTextBatch: (runs: { text: string }[]) => labels.push(...runs.map(run => run.text)),
     sprite: (name: string) => sprites.push(name),
+    spriteSized: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
     drawStaticGraphics: (_key: string) => {},
     setLineDash: (d: number[]) => dashes.push([...d]),
@@ -1364,6 +1365,21 @@ test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显�
   assert.equal(game.props.undo, 0);
 });
 
+test('排行榜只提交当前榜单的合成外壳，不再绘制选关票据', () => {
+  const { ctx, game, renderer, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
+  game.goRank('friends');
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-rank-backdrop'));
+  assert.ok(sprites.includes('ui/shell-rank-card-friends'));
+  assert.ok(!sprites.some(name => /^ui\/shell-(level-map|level-ticket|rank-tab)/.test(name)));
+  sprites.length = 0;
+  game.rankTab = 'daily';
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-rank-card-daily'));
+  assert.ok(!sprites.includes('ui/shell-rank-card-friends'));
+});
+
 test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保持一致', () => {
   const { ctx, game, renderer, view, tapRect, labels, sprites } = makePropView();
   ctx.hasSprite = () => true;
@@ -1400,7 +1416,9 @@ test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保�
   game.goPiggy();
   render();
   assert.equal(buttons().piggyOpen.label, '攒到 200 可砸开');
-  assert.ok(['shop', 'sign', 'codex', 'album', 'piggy'].every(id => sprites.includes(`ui/shell-collection-${id}`)));
+  assert.ok(['shop-board', 'sign-card-0-1', 'codex-board', 'album-board', 'piggy']
+    .every(id => sprites.includes(`ui/shell-collection-${id}`)));
+  assert.ok(!sprites.some(id => /^ui\/shell-collection-(row-|sign-(65|139)-|page$)/.test(id)));
 });
 
 test('短提示使用共用纸卡并避开结算按钮', () => {
@@ -1501,7 +1519,8 @@ test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN�
 });
 
 test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复结算', t => {
-  const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  const { ctx, game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  ctx.hasSprite = (name: string) => name === 'ui/shell-result-win-settled';
   const play = t.mock.method(renderer.sfx, 'play', () => {});
   game.startLevel(0);
   game.groupsDone = game.level.goal.n;
@@ -1552,6 +1571,8 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(labels.includes(`+${game.winCoins}`));
   assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
   assert.ok(labels.includes('下一关'));
+  assert.ok(!labels.some(l => /^(目标|分数 )|^秒$/.test(l)), '停稳结算也不重新绘制关内 HUD');
+  assert.deepEqual(sprites.filter(s => s.startsWith('ui/shell-result-win')), ['ui/shell-result-win-settled']);
   assert.equal(game.coins, settledCoins);
   game.lastCatch.push({ id: 'cat', tier: 1 });
   drawAfter(0);

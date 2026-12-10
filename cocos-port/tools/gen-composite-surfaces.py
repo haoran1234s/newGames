@@ -1,0 +1,78 @@
+"""Build the text-free home, profile, tutorial and check-in composites."""
+import json
+from importlib import import_module
+
+ui = import_module('gen-ui-shells')
+level = import_module('gen-level-shells')
+
+
+def home(b,x,y,w,h):
+    paper = ui.Image.open(ui.ROOT / 'assets/resources/home-paper.jpg').convert('RGBA')
+    b.im.alpha_composite(paper.resize(ui.px(w,h), ui.R.LANCZOS), ui.px(x,y))
+    b.sprite('ui/home-logo',x+182,y+72,1.35)
+    b.sprite('ui/home-pond',x+w/2,y+355,1.24)
+
+
+def profile(wechat):
+    def paint(b,x,y,w,h):
+        level.panel(b,x,y,w,h)
+        b.tape(x+w/2,y+1)
+        b.ellipse(x+293.5,y+29.5,14.5,14.5,'#FFFDF5','#B88B69')
+        b.panel(x+208,y+106,84,24,12,'#FFFDF5','#FFF2DB',0,edge='#B88B69')
+        b.button(x+40,y+205,116,38,False)
+        b.button(x+167,y+205,116,38,False)
+        if wechat:
+            b.button(x+40,y+255,243,33,False)
+    return paint
+
+
+def intro(n, stride, height):
+    def paint(b,x,y,w,h):
+        level.panel(b,x,y,w,h)
+        b.tape(x+w/2,y+1,'#BFE6DF')
+        b.rounded(x+100,y+88,123,24,12,'#BFE6DF','#B88B69')
+        for i in range(n):
+            row_y = y+135+i*stride
+            row_h = stride-5
+            level.row(b,x+21,row_y,281,row_h,('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2')[i%4])
+            b.rounded(x+30,row_y+row_h/2-11,30,22,11,'#FFE7A8','#B88B69')
+        b.button(x+31,y+height-106,261,49,True)
+    return paint
+
+
+def sign(days, can):
+    def paint(b,x,y,w,h):
+        level.panel(b,x,y,w,h)
+        b.tape(x+w/2,y+1)
+        for i in range(7):
+            color = '#BFE6DF' if i < days else '#FFE7A8' if can and i == days else '#FFF6E9'
+            b.panel(x+16+(i%4)*74,y+94+(i//4)*90,139 if i==6 else 65,76,12,'#FFFDF7',color,3,
+                    edge='#C8394F' if can and i==days else ui.LINE)
+        if can:
+            b.button(x+31,y+294,261,48,True)
+        b.button(x+93,y+362,137,36,False)
+    return paint
+
+
+def main():
+    save = ui.save_shell
+    save('home-stage',375,667,home,compact=True)
+    for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
+        def shortcut(b,x,y,w,h):
+            b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4')
+            b.sprite('ui/home-icon-'+name,x+w/2,y+26,.70)
+        save('home-shortcut-'+name,101,74,shortcut,compact=True)
+    for show in (False,True):
+        save('profile-card-'+('wechat' if show else 'local'),323,313,profile(show),compact=True)
+    for n in range(10):
+        stride = 44 if n > 5 else 53
+        h = 388+max(0,n*stride-147)
+        save(f'level-intro-card-{n}',323,h,intro(n,stride,h),compact=True)
+    for days in range(8):
+        for can in (False,True) if days < 7 else (False,):
+            save(f'collection-sign-card-{days}-{int(can)}',323,425,sign(days,can),compact=True)
+    ui.manifest_path.write_text(json.dumps(ui.manifest, ensure_ascii=False, indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    main()
