@@ -4,13 +4,14 @@
  * 约定：
  *  - 只读 ClawGame 的状态，不改逻辑；规则特效事件（type: 'rule'）由 renderer 转发到 onRuleFx
  *  - 荷叶、萤火虫等元素使用图集精灵（items/lotus-leaf、items/firefly、fx/clock-glow 等），减少 Graphics 合批打断
- *  - Ctx2D 不支持渐变、合成模式和任意形状裁剪：夜色遮罩用「竖条拼接」挖出光柱，亮着的物品在遮罩上再画一遍
+ *  - 夜色遮罩沿锥形光柱拼接；亮物品按关卡规则另行绘制
  */
 import type { Ctx2D } from './ctx2d';
 import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
 import type { ClawGame, DollId, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
 import { PAL, REF_R } from './theme';
 import { clamp01, rand, REDUCED } from './ease';
+import { PLAY_RAIL_Y } from './play-layout';
 
 /** 规则在标签、胶囊、规则卡上的代表色 */
 export const RULE_COLOR: Record<RuleId, string> = {
@@ -144,9 +145,10 @@ export class RuleView {
     game.beltLanes.forEach((y, i) => {
       const dir = game.beltDirs[i] ?? 1;
       ctx.save();
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = 0.48;
       ctx.roundRect(P.x0 + 4, y - 22, P.x1 - P.x0 - 8, 44, 18);
-      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.fillStyle = '#DDF5EE'; ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = '#81B9AE'; ctx.stroke();
       ctx.restore();
       // 顺流小箭头
       const step = 46;
@@ -157,7 +159,7 @@ export class RuleView {
       ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
       Array.from({ length: Math.ceil((P.x1 - P.x0) / step) + 2 }, (_, k) => P.x0 - step + k * step + off).forEach(x => {
-        ctx.moveTo(x - 4 * dir, y + 27 - 4); ctx.lineTo(x + 2 * dir, y + 27); ctx.lineTo(x - 4 * dir, y + 27 + 4);
+        ctx.moveTo(x - 4 * dir, y - 4); ctx.lineTo(x + 2 * dir, y); ctx.lineTo(x - 4 * dir, y + 4);
       });
       ctx.stroke();
       ctx.restore();
@@ -189,23 +191,23 @@ export class RuleView {
       {
         rx: outerRx, ry: outerRy,
         spd: ruleLv(vortex, RULE_CFG.vortex.outerSpd) * game.vortexDir,
-        trackColor: '#FFFFFF', dashColor: '#6CC7B7', arrowColor: PAL.mintDeep, dash: [8, 6], count: 6,
+        trackColor: '#FFF2C6', dashColor: '#FFE29B', arrowColor: '#E8BD69', dash: [8, 6], count: 6,
       },
       {
         rx: innerRx, ry: innerRy,
         spd: ruleLv(vortex, RULE_CFG.vortex.innerSpd) * game.vortexDir,
-        trackColor: '#FFE8EE', dashColor: '#F097AB', arrowColor: '#E68FA3', dash: [6, 5], count: 4,
+        trackColor: '#FFF2C6', dashColor: '#FFE29B', arrowColor: '#E8BD69', dash: [6, 5], count: 4,
       },
     ];
 
     rings.forEach(({ rx, ry, spd, trackColor, dashColor, arrowColor, dash, count }) => {
       ctx.save();
-      ctx.globalAlpha = 0.22;
+      ctx.globalAlpha = 0.39;
       ctx.strokeStyle = trackColor;
       ctx.lineWidth = 7;
       ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
 
-      ctx.globalAlpha = 0.62;
+      ctx.globalAlpha = 0.83;
       ctx.setLineDash(dash);
       ctx.strokeStyle = warn ? PAL.coral : dashColor;
       ctx.lineWidth = 2;
@@ -311,67 +313,44 @@ export class RuleView {
     ctx.restore();
   }
 
-  /** 画在所有池塘物品上面、钩子下面的：夜色遮罩（返回需要在遮罩上重画的亮物品） */
-  drawNight(items: PondItem[], redraw: (it: PondItem) => void): void {
+  drawNight(): void {
     const { ctx, game } = this;
     const night = game.rule('night');
     if (!night) return;
     const P = CONFIG.pond;
     const dark = 0.86 * (1 - game.lightK);
-    // 池塘四角圆角（半径 14）：收束夜色竖条上下沿，防止直角探出圆角池框
-    const cornerInset = (x: number) => {
-      const d = Math.min(x - (P.x0 + 2), (P.x1 - 2) - x);
-      return d < 14 ? 14 - Math.sqrt(Math.max(0, 196 - (14 - d) ** 2)) : 0;
-    };
-    const topY = (x: number) => P.y0 + 2 + cornerInset(x);
-    const botY = (x: number) => P.y1 - 2 - cornerInset(x);
     if (dark > 0.01) {
       const beam = ruleLv(night, RULE_CFG.night.beam);
-      // 光柱：遮罩按竖条拼，6 档透明度让光柱边缘过渡更柔和
-      const step = 5;
-      const xStart = P.x0 + 2;
-      const xEnd = P.x1 - 2;
-      const cols = Math.ceil((xEnd - xStart) / step);
+      const left = P.x0 + 2, right = P.x1 - 2;
+      const top = P.y0 + 2, bottom = P.y1 - 2;
       ctx.save();
+      const xAt = (x: number) => Math.max(left, Math.min(right, x));
+      const centers = game.claws.map(cl => cl.x).sort((a, b) => a - b);
       ctx.fillStyle = NIGHT_INK;
-      const levels = [1, 0.84, 0.64, 0.42, 0.22, 0.08];
-      levels.forEach((lvAlpha, li) => {
-        ctx.globalAlpha = dark * lvAlpha;
-        ctx.beginPath();
-        for (let c = 0; c < cols; c++) {
-          const x0 = xStart + c * step;
-          const x1 = Math.min(xEnd, x0 + step);
-          const cx = (x0 + x1) * 0.5;
-          const d = Math.min(...game.claws.map(cl => Math.abs(cx - cl.x)));
-          const k = d >= beam ? 0 : d >= beam * 0.84 ? 1 : d >= beam * 0.68 ? 2 : d >= beam * 0.5 ? 3 : d >= beam * 0.3 ? 4 : 5;
-          if (k !== li) continue;
-          ctx.moveTo(x0, topY(x0)); ctx.lineTo(x1, topY(x1)); ctx.lineTo(x1, botY(x1)); ctx.lineTo(x0, botY(x0));
+      ctx.globalAlpha = dark * .24;
+      ctx.fillRect(left, top, right - left, bottom - top);
+      const near = beam * .36;
+      const yAt = (half: number) => top + (bottom - top) * (half - near) / (beam - near);
+      ctx.globalAlpha = dark * .82;
+      ctx.beginPath();
+      for (let i = 0; i <= centers.length; i++) {
+        const a = centers[i - 1], b = centers[i];
+        const from = (half: number) => i === 0 ? left : xAt(a + half);
+        const to = (half: number) => i === centers.length ? right : xAt(b - half);
+        const cuts = [near, left - a, right - a, b - left, b - right, (b - a) / 2, beam]
+          .filter(half => half >= near && half <= beam).sort((a, b) => a - b);
+        for (let j = 1; j < cuts.length; j++) {
+          const lo = cuts[j - 1], hi = cuts[j];
+          if (lo === hi || to(lo) <= from(lo)) continue;
+          ctx.moveTo(from(lo), yAt(lo));
+          ctx.lineTo(to(lo), yAt(lo));
+          ctx.lineTo(to(hi), yAt(hi));
+          ctx.lineTo(from(hi), yAt(hi));
           ctx.closePath();
         }
-        ctx.fill();
-      });
-      // 提灯投射在水面上沿的柔暖光晕
-      game.claws.forEach(cl => {
-        const lx = Math.max(P.x0 + 24, Math.min(P.x1 - 24, cl.x));
-        ctx.globalAlpha = dark * 0.14;
-        ctx.fillStyle = '#FFF3B0';
-        ctx.beginPath(); ctx.ellipse(lx, P.y0 + 18, beam * 0.72, 22, 0, 0, 7); ctx.fill();
-      });
+      }
+      ctx.fill();
       ctx.restore();
-      // 亮着的物品（自己闪光 / 槽里差一只 / 萤火虫）在遮罩上再画一遍；光柱里的本来就透出来了
-      items
-        .filter(it => it.state === 'pond' && game.isLit(it) && !game.claws.some(c => Math.abs(it.x - c.x) < beam * 0.45))
-        .forEach(it => {
-          const flash = game.flashOn(it);
-          if (flash && it.type.kind !== 'firefly') {
-            ctx.save();
-            ctx.globalAlpha = 0.5;
-            ctx.beginPath(); ctx.arc(it.x, it.y, it.r + 6, 0, 7);
-            ctx.fillStyle = '#FFF2C6'; ctx.fill();
-            ctx.restore();
-          }
-          redraw(it);
-        });
     }
     if (this.lightPop > 0) {
       ctx.save();
@@ -440,7 +419,7 @@ export class RuleView {
       ctx.globalAlpha = clamp01(this.swapT / RULE_CFG.twin.swapTime);
       ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       // 放在滑轨下方空白处，避免被顶部 HUD 卡片遮住
-      const y = CONFIG.railY + 20;
+      const y = PLAY_RAIL_Y + 20;
       const [a, b] = RULE_CFG.twin.centers;
       ctx.beginPath();
       ctx.moveTo(a + 10, y); ctx.lineTo(b - 10, y);
@@ -630,63 +609,6 @@ export class RuleView {
     ctx.restore();
   }
 
-  /** 开局规则卡演示动画小图标（半径约 13px 圆框内绘制） */
-  drawCardIcon(id: RuleId, cx: number, cy: number, t: number): void {
-    const { ctx } = this;
-    const phase = REDUCED ? 0 : t;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (id === 'lotus') {
-      const bob = Math.sin(phase * 4) * 1.2;
-      ctx.save();
-      ctx.translate(0, 1 + bob * 0.4);
-      ctx.rotate(Math.sin(phase * 3) * 0.14);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, 8, 0.35, Math.PI * 2 - 0.35);
-      ctx.closePath();
-      ctx.fillStyle = RULE_COLOR.lotus; ctx.fill();
-      ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
-      ctx.restore();
-      // 小掀叶箭头
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(0, -10 + bob); ctx.lineTo(0, -5 + bob);
-      ctx.moveTo(-3, -7.5 + bob); ctx.lineTo(0, -5 + bob); ctx.lineTo(3, -7.5 + bob);
-      ctx.stroke();
-    } else if (id === 'vortex') {
-      ctx.save();
-      ctx.rotate(phase * 1.4);
-      ctx.strokeStyle = PAL.mintDeep; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.ellipse(0, 0, 8.5, 6, 0, 0.2, Math.PI * 1.7); ctx.stroke();
-      ctx.restore();
-      ctx.save();
-      ctx.rotate(-phase * 2.1);
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 3.2, 0, 0.4, Math.PI * 1.8); ctx.stroke();
-      ctx.restore();
-    } else if (id === 'belt') {
-      const dx = ((phase * 10) % 6) - 3;
-      ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.6;
-      [-4, 2].forEach(ox => {
-        ctx.beginPath(); ctx.moveTo(ox + dx - 2, -3); ctx.lineTo(ox + dx + 1.5, 0); ctx.lineTo(ox + dx - 2, 3); ctx.stroke();
-      });
-    } else if (id === 'ice') {
-      ctx.fillStyle = RULE_COLOR.ice; ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.4;
-      ctx.roundRect(-5.5, -5.5, 11, 11, 2.5); ctx.fill(); ctx.stroke();
-    } else if (id === 'night') {
-      ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, 7);
-      ctx.fillStyle = RULE_COLOR.night; ctx.fill();
-      ctx.beginPath(); ctx.arc(2, -1, 2.3, 0, 7);
-      ctx.fillStyle = PAL.gold; ctx.fill();
-    } else {
-      [-3.5, 3.5].forEach((ox, k) => {
-        ctx.beginPath(); ctx.arc(ox, (k ? -1 : 1) * Math.sin(phase * 4) * 1.2, 2.8, 0, 7);
-        ctx.fillStyle = k ? PAL.coral : PAL.line; ctx.fill();
-      });
-    }
-    ctx.restore();
-  }
 
   /** 一小团粒子 */
   private burst(x: number, y: number, colors: string[], n: number, size: number): void {

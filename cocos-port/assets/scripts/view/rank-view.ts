@@ -16,9 +16,10 @@ import type {
   RankingProvider, WeeklyLeagueState, WeeklyTier,
 } from '../core/ranking';
 import type { Sfx } from './audio';
-import { PAL } from './theme';
+import { PAL, REF_R } from './theme';
 import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
 import type { ShareCard } from './share-card';
+import { rounded, uiShell } from './ui-shell';
 
 export interface RankRect { x: number; y: number; w: number; h: number }
 export interface RankButton extends RankRect { label: string; icon?: 'tv' }
@@ -29,10 +30,8 @@ export interface RankKit {
   label(text: string, x: number, y: number, o?: TextOpts): void;
   fillStroke(fill: string, lw?: number): void;
   washiTape(cx: number, cy: number, w: number, h: number, rot: number, color: string): void;
-  drawButton(b: RankButton, primary?: boolean, kickKey?: string): void;
   drawRoundBtn(r: RankRect, icon: 'home' | 'back' | 'prev' | 'next' | 'pause', key: string): void;
   drawDoll(d: { typeId: DollId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void;
-  drawCoinPill(rx: number, cy: number, coins: number): void;
   redDot(x: number, y: number): void;
   iconCoin(cx: number, cy: number, r: number): void;
   starPath(cx: number, cy: number, r: number, inner?: number): void;
@@ -48,33 +47,38 @@ export interface RankKit {
 
 const W = CONFIG.W;
 const BACK_BTN_RECT: RankRect = { x: 13, y: 24, w: 36, h: 36 };
-const CARD_RECT: RankRect = { x: 18, y: 74, w: 339, h: 572 };
-export const RANK_CLOSE_BTN: RankRect = { x: 320, y: 82, w: 28, h: 28 };
-export const RANK_SHARE_BTN: RankButton = { x: 29, y: 81, w: 64, h: 31, label: '分享卡' };
+const CARD_RECT: RankRect = { x: 18, y: 54, w: 339, h: 590 };
+const LIST_BOTTOM = 582;
+export const RANK_CLOSE_BTN: RankRect = { x: 313, y: 68, w: 27, h: 27 };
+export const RANK_SHARE_BTN: RankButton = { x: 116, y: 592, w: 143, h: 33, label: '分享卡' };
 export const RANK_TABS: readonly { tab: RankBoardType; label: string; rect: RankRect }[] = [
-  { tab: 'friends', label: '好友榜', rect: { x: 28, y: 114, w: 76, h: 32 } },
-  { tab: 'global', label: '全服榜', rect: { x: 109, y: 114, w: 76, h: 32 } },
-  { tab: 'daily', label: '每日挑战', rect: { x: 190, y: 114, w: 76, h: 32 } },
-  { tab: 'weekly', label: '手账周赛', rect: { x: 271, y: 114, w: 76, h: 32 } },
+  { tab: 'friends', label: '好友榜', rect: { x: 28, y: 113, w: 75, h: 29 } },
+  { tab: 'global', label: '全服榜', rect: { x: 108, y: 113, w: 75, h: 29 } },
+  { tab: 'daily', label: '每日挑战', rect: { x: 188, y: 113, w: 75, h: 29 } },
+  { tab: 'weekly', label: '手账周赛', rect: { x: 268, y: 113, w: 75, h: 29 } },
 ];
-export const FRIEND_TAB_RECT: RankRect = { x: 28, y: 198, w: 319, h: 416 };
+export const FRIEND_TAB_RECT: RankRect = { x: 31, y: 201, w: 313, h: LIST_BOTTOM - 201 };
 const GLOBAL_LIST_RECT = FRIEND_TAB_RECT;
-export const DAILY_PLAY_BTN: RankButton = { x: 232, y: 186, w: 104, h: 42, label: '立即挑战' };
-export const DAILY_CLAIM_BTN: RankRect = { x: 28, y: 274, w: 319, h: 42 };
-export const WEEKLY_CLAIM_BTN: RankRect = { x: 28, y: 250, w: 319, h: 44 };
-export const RANK_RETRY_BTN: RankRect = { x: 88, y: 384, w: 199, h: 46 };
+export const DAILY_PLAY_BTN: RankButton = { x: 241, y: 177, w: 91, h: 32, label: '立即挑战' };
+export const DAILY_CLAIM_BTN: RankRect = { x: 35, y: 278, w: 305, h: 35 };
+export const WEEKLY_CLAIM_BTN: RankRect = { x: 35, y: 200, w: 305, h: 35 };
+export const RANK_RETRY_BTN: RankRect = { x: 88, y: 428, w: 199, h: 40 };
+const DAILY_LIST_Y = 274, WEEKLY_LIST_Y = 201, CLAIM_GAP = 45;
 
 const WEEKLY_REQUIRED_CLEAR = 10;
 const WEEKLY_LOCK_MESSAGE = `通过第 ${WEEKLY_REQUIRED_CLEAR} 关解锁手账周赛`;
 const TIER_COLORS: readonly string[] = [PAL.mint, PAL.blush, PAL.lavender, PAL.gold, PAL.coral];
 interface RankRowStyle {
-  height: number; step: number; radius: number; outline: number;
-  rankX: number; avatarX: number; avatarRadius: number; blinkStep: number;
+  height: number; step: number;
+  avatarRadius: number; blinkStep: number;
   daily?: boolean; promoGap?: number;
 }
-const FRIEND_ROWS: RankRowStyle = { height: 52, step: 58, radius: 14, outline: 2.2, rankX: 22, avatarX: 56, avatarRadius: 15, blinkStep: 0.6 };
-const DAILY_ROWS: RankRowStyle = { height: 42, step: 47, radius: 12, outline: 2, rankX: 20, avatarX: 46, avatarRadius: 12, blinkStep: 0.4, daily: true };
-const WEEKLY_ROWS: RankRowStyle = { height: 34, step: 38, radius: 11, outline: 2, rankX: 20, avatarX: 46, avatarRadius: 10, blinkStep: 0.35, promoGap: 20 };
+const FRIEND_ROWS: RankRowStyle = { height: 44, step: 53, avatarRadius: 12, blinkStep: 0.6 };
+const DAILY_ROWS: RankRowStyle = { height: 44, step: 53, avatarRadius: 12, blinkStep: 0.4, daily: true };
+const WEEKLY_ROWS: RankRowStyle = { height: 34, step: 38, avatarRadius: 10, blinkStep: 0.35, promoGap: 20 };
+const ROW_BADGE_X = 12;
+const ROW_AVATAR_X = 25;
+const ROW_NAME_X = 49;
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 const textW = (s: string, size: number) =>
@@ -139,6 +143,7 @@ export class RankView {
   private globalBoard: GlobalBoard | null = null;
   private simGlobal: GlobalBoard;
   private globalLoading = false;
+  private globalError = false;
   private selfName = '我';
   private selfDoll: DollId = 'cat';
   private selfAvatarFrame: SpriteFrame | null = null;
@@ -265,11 +270,14 @@ export class RankView {
     this.kit.invalidate();
     if (!this.loadGlobal || this.globalLoading) return;
     this.globalLoading = true;
+    this.globalError = false;
+    this.kit.invalidate();
     try {
       const board = await this.loadGlobal();
       this.globalBoard = board.rows.length ? board : null;
     } catch {
       this.globalBoard = null;
+      this.globalError = true;
     } finally {
       this.globalLoading = false;
       this.kit.invalidate();
@@ -278,15 +286,16 @@ export class RankView {
 
   private retryBannerRect(): RankRect | null {
     const tab = this.game.rankTab;
+    if (tab === 'global') return this.globalError ? RANK_RETRY_BTN : null;
     if (!this.loadError) return null;
     if (tab === 'daily') {
       if (this.dailyEntries.length === 0) return RANK_RETRY_BTN;
-      const top = this.unclaimedDaily ? 322 : 276;
+      const top = DAILY_LIST_Y + (this.unclaimedDaily ? CLAIM_GAP : 0);
       return { x: 28, y: top, w: 319, h: 32 };
     }
     if (tab === 'weekly' && this.weeklyUnlocked) {
       if (!this.weeklyState) return RANK_RETRY_BTN;
-      const top = this.weeklyState.pendingSettle ? 300 : 250;
+      const top = WEEKLY_LIST_Y + (this.weeklyState.pendingSettle ? CLAIM_GAP : 0);
       return { x: 28, y: top, w: 319, h: 32 };
     }
     return null;
@@ -297,19 +306,45 @@ export class RankView {
     const sc = kit.btnScale('rankRetry');
     const cx = r.x + r.w / 2;
     const cy = r.y + r.h / 2;
-    if (!compact) {
-      kit.label('暂时无法获取榜单数据', W / 2, r.y - 20, { size: 11.5, weight: 700, color: PAL.ink2 });
-    }
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sc, sc);
     ctx.translate(-cx, -cy);
-    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, PAL.butter, compact ? 1.5 : 2);
+    kit.card(r.x, r.y, r.w, r.h, compact ? 10 : 14, '#FFF3DC', compact ? 1.5 : 2);
     kit.label('加载失败，点击重试', cx, cy + 0.5, {
       size: compact ? 11.5 : 13,
       weight: 800,
       color: PAL.btnInk,
     });
+    ctx.restore();
+  }
+
+  private shellButton(b: RankButton, key: string, primary: boolean): void {
+    const { ctx, kit } = this;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const scale = kit.btnScale(key);
+    ctx.save();
+    ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
+    const share = key === 'rankShare';
+    const shell = share ? 'rank-share' : primary ? 'rank-tab-active' : 'rank-tab';
+    uiShell(ctx, shell, b, share ? 13 : b.h / 2, share ? PAL.cream : primary ? PAL.coral : PAL.honey, share ? 3 : 1);
+    kit.label(b.label, cx, cy, { size: share ? 15 : 11, weight: 800 });
+    ctx.restore();
+  }
+
+  private statusPanel(text: string, y: number, retry = false): void {
+    const { ctx, kit } = this;
+    uiShell(ctx, 'rank-status', { x: 34, y, w: 307, h: 247 }, 16, PAL.cream, 0);
+    this.rankIcon(326, 1.09);
+    kit.label(text, W / 2, 390, { size: 13, weight: 800 });
+    if (retry) this.drawRetryControl(RANK_RETRY_BTN, false);
+  }
+
+  private rankIcon(y: number, scale: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(W / 2, y);
+    ctx.sprite('ui/home-icon-rank', { scale });
     ctx.restore();
   }
 
@@ -327,14 +362,14 @@ export class RankView {
     if (tab === 'friends') return FRIEND_TAB_RECT;
     if (tab === 'global') return GLOBAL_LIST_RECT;
     if (tab === 'daily') {
-      const baseTop = this.unclaimedDaily ? 322 : 276;
+      const baseTop = DAILY_LIST_Y + (this.unclaimedDaily ? CLAIM_GAP : 0);
       const top = this.loadError && this.dailyEntries.length > 0 ? baseTop + 38 : baseTop;
-      return { x: 28, y: top, w: 319, h: 634 - top };
+      return { x: 31, y: top, w: 313, h: LIST_BOTTOM - top };
     }
     if (tab === 'weekly' && this.weeklyUnlocked) {
-      const baseTop = this.weeklyState?.pendingSettle ? 300 : 250;
+      const baseTop = WEEKLY_LIST_Y + (this.weeklyState?.pendingSettle ? CLAIM_GAP : 0);
       const top = this.loadError && this.weeklyState ? baseTop + 38 : baseTop;
-      return { x: 28, y: top, w: 319, h: 634 - top };
+      return { x: 31, y: top, w: 313, h: LIST_BOTTOM - top };
     }
     return null;
   }
@@ -344,8 +379,31 @@ export class RankView {
     if (retry && hit(x, y, retry)) return false;
     if (this.game.rankTab === 'daily' && this.dailyEntries.length === 0) return false;
     if (this.game.rankTab === 'weekly' && !this.weeklyState) return false;
+    if (this.game.rankTab === 'global' && (this.globalError || this.globalLoading && !this.globalBoard)) return false;
     const r = this.listRect();
     return r !== null && hit(x, y, r);
+  }
+
+  get controls(): Record<string, RankButton> {
+    const controls: Record<string, RankButton> = {
+      rankBack: { ...BACK_BTN_RECT, label: '返回' },
+      rankClose: { ...RANK_CLOSE_BTN, label: '关闭' },
+    };
+    for (const { tab, rect, label } of RANK_TABS) controls['rankTab_' + tab] = { ...rect, label };
+    if (this.onShare) controls.rankShare = RANK_SHARE_BTN;
+    const retry = this.retryBannerRect();
+    if (retry) controls.rankRetry = { ...retry, label: '加载失败，点击重试' };
+    if (this.game.rankTab === 'daily') {
+      controls.dailyPlay = this.dailyPlayButton;
+      if (this.unclaimedDaily) controls.dailyClaim = { ...DAILY_CLAIM_BTN, label: '领取昨日奖励' };
+    }
+    if (this.game.rankTab === 'weekly' && this.weeklyUnlocked && this.weeklyState?.pendingSettle)
+      controls.weeklyClaim = { ...WEEKLY_CLAIM_BTN, label: '领取周赛奖励' };
+    return controls;
+  }
+
+  private get dailyPlayButton(): RankButton {
+    return this.game.dailyUnlocked ? DAILY_PLAY_BTN : { ...DAILY_PLAY_BTN, label: `第 ${DAILY_UNLOCK_LEVEL} 关解锁` };
   }
 
   onDrag(dy: number): void {
@@ -369,7 +427,7 @@ export class RankView {
           value: `#${sim.rank}`,
           caption: '我的模拟排名',
           detail: `最高通关得分 ${sim.score} · 不计入全服榜`,
-          accent: 'coral',
+          accent: 'lavender',
         };
       }
       const self = this.globalBoard.self;
@@ -379,7 +437,7 @@ export class RankView {
         value: self ? `#${self.rank}` : String(unlock),
         caption: self ? '我的全服排名' : '当前解锁关卡',
         detail: self ? `最高通关得分 ${self.score}` : '通关后可参加全服排行',
-        accent: 'coral',
+        accent: 'lavender',
       };
     }
     if (tab === 'friends' && this.friendHost.mode !== 'local-sim') {
@@ -399,7 +457,7 @@ export class RankView {
         value: String(unlock),
         caption: '当前解锁关卡',
         detail: WEEKLY_LOCK_MESSAGE,
-        accent: 'lavender',
+        accent: 'coral',
       };
     }
     const entries = tab === 'friends' ? this.friendHost.getSimEntries?.()
@@ -413,7 +471,7 @@ export class RankView {
       value: i >= 0 ? `#${i + 1}` : String(this.game.unlock),
       caption: i >= 0 ? '我的模拟排名' : '当前解锁关卡',
       detail: score === null ? '来捞团子，记录你的闯关进度' : `${unit} ${score} · 本地模拟排名`,
-      accent: tab === 'friends' ? 'mint' : tab === 'daily' ? 'coral' : 'lavender',
+      accent: tab === 'friends' ? 'mint' : tab === 'daily' ? 'butter' : 'coral',
     };
   }
 
@@ -452,7 +510,8 @@ export class RankView {
     const retryRect = this.retryBannerRect();
     if (retryRect && hit(x, y, retryRect)) {
       kit.pressBtn('rankRetry', retryRect.x + retryRect.w / 2, retryRect.y + retryRect.h / 2);
-      void this.refresh();
+      if (game.rankTab === 'global') void this.refreshGlobal();
+      else void this.refresh();
       return true;
     }
 
@@ -544,13 +603,21 @@ export class RankView {
   render(): void {
     const { ctx, game, kit } = this;
     const pop = REDUCED ? 1 : easeOutBack(clamp01(this.openT / 0.26));
+    const backdrop = 'ui/shell-rank-backdrop';
+    if (ctx.hasSprite(backdrop)) {
+      ctx.save();
+      ctx.translate(W / 2, CONFIG.H / 2);
+      ctx.sprite(backdrop);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#AB9683';
+      ctx.fillRect(0, 0, W, CONFIG.H);
+    }
 
-    // 顶栏返回与金币
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');
-    kit.drawCoinPill(W - 58, 42, game.coins);
     if (game.rankTab === 'daily' || game.rankTab === 'weekly'
       || (game.rankTab === 'friends' && this.friendHost.mode === 'local-sim') || (game.rankTab === 'global' && !this.globalBoard)) {
-      kit.label('本地模拟榜', 64, 42, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+      kit.label('本地模拟榜', 56, 46, { size: 10, weight: 700, align: 'left', color: '#FFF9EF' });
     }
 
     ctx.save();
@@ -559,13 +626,17 @@ export class RankView {
     ctx.translate(-W / 2, -(CARD_RECT.y + CARD_RECT.h / 2));
 
     // 主卡片与纸胶带
-    kit.card(CARD_RECT.x, CARD_RECT.y, CARD_RECT.w, CARD_RECT.h, 22, PAL.paper, 4);
-    kit.washiTape(W / 2, CARD_RECT.y + 2, 120, 22, -0.03, PAL.coral);
-    kit.label('手账排行榜', W / 2, CARD_RECT.y + 24, { size: 20, weight: 800 });
-
-    // 右上角关闭圆章
-    this.drawCloseBtn();
-    if (this.onShare) kit.drawButton(RANK_SHARE_BTN, false, 'rankShare');
+    const shell = `rank-card-${game.rankTab}`;
+    const baked = ctx.hasSprite(`ui/shell-${shell}`);
+    uiShell(ctx, shell, CARD_RECT, 24, PAL.paper, 4);
+    if (!baked) {
+      kit.washiTape(W / 2, CARD_RECT.y + 2, 120, 18, -0.03, PAL.blush);
+      for (const { tab, rect } of RANK_TABS)
+        rounded(ctx, rect.x, rect.y, rect.w, rect.h, 14, game.rankTab === tab ? PAL.coral : PAL.honey, PAL.line);
+    }
+    this.drawCloseBtn(baked);
+    kit.label('手账排行榜', W / 2, 84, { size: 22, weight: 800 });
+    if (this.onShare) this.shellButton(RANK_SHARE_BTN, 'rankShare', false);
 
     // 顶部 Tab 胶囊
     RANK_TABS.forEach(item => {
@@ -577,9 +648,8 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.card(item.rect.x, item.rect.y, item.rect.w, item.rect.h, 14, active ? PAL.coral : PAL.cream, active ? 2 : 1);
-      kit.label(item.label, cx, cy + 1, {
-        size: 13,
+      kit.label(item.label, cx, cy, {
+        size: 11,
         weight: 800,
         color: active ? PAL.btnInk : PAL.ink2,
       });
@@ -592,13 +662,13 @@ export class RankView {
     });
 
     if (game.rankTab === 'friends') {
-      this.drawFriendsTab();
+      this.drawFriendsTab(baked);
     } else if (game.rankTab === 'global') {
       this.clearFriendHost();
       this.drawGlobalTab();
     } else if (game.rankTab === 'daily') {
       this.clearFriendHost();
-      this.drawDailyTab();
+      this.drawDailyTab(baked);
     } else {
       this.clearFriendHost();
       this.drawWeeklyTab();
@@ -607,7 +677,7 @@ export class RankView {
     ctx.restore();
   }
 
-  private drawCloseBtn(): void {
+  private drawCloseBtn(baked: boolean): void {
     const { ctx, kit } = this;
     const r = RANK_CLOSE_BTN;
     const cx = r.x + r.w / 2;
@@ -616,13 +686,15 @@ export class RankView {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(s, s);
-    ctx.beginPath();
-    ctx.arc(0, 2, r.w / 2, 0, 7);
-    ctx.fillStyle = PAL.shadow;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, 0, r.w / 2, 0, 7);
-    kit.fillStroke(PAL.cream, 1.8);
+    if (!baked) {
+      ctx.beginPath();
+      ctx.arc(0, 2, r.w / 2, 0, 7);
+      ctx.fillStyle = PAL.shadow;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r.w / 2, 0, 7);
+      kit.fillStroke(PAL.honey, 1.8);
+    }
     ctx.beginPath();
     ctx.moveTo(-4.5, -4.5);
     ctx.lineTo(4.5, 4.5);
@@ -636,13 +708,13 @@ export class RankView {
   }
 
   /** Tab 1：好友进度榜（1A 固定槽位） */
-  private drawFriendsTab(): void {
+  private drawFriendsTab(baked: boolean): void {
     const { ctx, game, kit } = this;
     const totalStars = Object.values(game.stars).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
     const cos = game.cosmetics;
 
     // 个人进度 + 2A 荣誉摘要条
-    kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
+    if (!baked) kit.card(34, 158, 187, 24, 12, PAL.mint, 1);
     kit.label(`我的进度：第 ${game.unlock} 关 · ★ ${totalStars}`, 40, 172, {
       size: 12,
       weight: 800,
@@ -667,7 +739,6 @@ export class RankView {
     const entries = this.friendHost.getSimEntries?.() ?? null;
     if (entries === null) {
       this.maxScroll = 0;
-      kit.label('微信好友榜按解锁关数与总星数排序', W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
       return;
     }
 
@@ -675,11 +746,11 @@ export class RankView {
     this.drawListRows(entries, FRIEND_TAB_RECT, FRIEND_ROWS, (entry, rx, ry, rw) => {
       const label = entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name;
       const progress = `第 ${entry.score} 关 · ★ ${entry.subScore ?? 0}`;
-      const singleLineW = rw - 108 - textW(progress, 12);
+      const singleLineW = rw - ROW_NAME_X - 26 - textW(progress, 12);
       const stacked = textW(label, 13.5) > singleLineW;
-      const name = fitText(label, stacked ? rw - 96 : singleLineW, 13.5);
+      const name = fitText(label, stacked ? rw - ROW_NAME_X - 14 : singleLineW, 13.5);
       const cy = ry + FRIEND_ROWS.height / 2;
-      kit.label(name.text, rx + 82, cy - (stacked ? 9 : 0), {
+      kit.label(name.text, rx + ROW_NAME_X, cy - (stacked ? 9 : 0), {
         size: name.size,
         weight: 800,
         align: 'left',
@@ -694,23 +765,26 @@ export class RankView {
     });
     this.drawListFade(FRIEND_TAB_RECT);
     ctx.popClip();
-    const caption = this.friendHost.mode === 'local-sim' ? '好友榜按解锁关数与总星数排序' : '本地模拟榜 · 按解锁关数与总星数排序';
-    kit.label(caption, W / 2, 626, { size: 10.5, weight: 600, color: PAL.ink2 });
   }
 
   private drawGlobalTab(): void {
     const { ctx, kit } = this;
     const board = this.globalBoard ?? this.simGlobal;
     const self = board.self;
-    kit.card(28, 154, 319, 36, 12, PAL.cream, 2);
     const summary = fitText(self
       ? `${self.name ? `${self.name} · ` : '我的排名：'}第 ${self.rank} 名 · 最高得分 ${self.score}`
       : '按最高通关得分排名', 295, 12);
+    kit.card(34, 158, clamp(textW(summary.text, summary.size) + 17, 166, 307), 24, 12, PAL.butter, 1);
     kit.label(summary.text, 40, 172, {
       size: summary.size, weight: 800, align: 'left', color: PAL.ink,
     });
+    if (this.globalError || this.globalLoading && !this.globalBoard) {
+      this.maxScroll = 0;
+      this.statusPanel(this.globalError ? '排行榜加载失败，请点击重试' : '全服榜加载中…', 215, this.globalError);
+      return;
+    }
     const rect = GLOBAL_LIST_RECT;
-    const step = 47;
+    const step = 53;
     this.maxScroll = Math.max(0, board.rows.length * step - rect.h);
     this.scroll = clamp(this.scroll, 0, this.maxScroll);
     ctx.pushClip(rect.x, rect.y, rect.w, rect.h);
@@ -718,32 +792,57 @@ export class RankView {
     const end = Math.min(board.rows.length, Math.ceil((this.scroll + rect.h) / step));
     for (let i = start; i < end; i++) {
       const y = rect.y + i * step - this.scroll;
-      kit.card(rect.x, y, rect.w, 42, 12, board.rows[i].isSelf ? PAL.butter : PAL.cream, 0);
+      this.drawRowSurface(rect.x, y + 4, rect.w, 44, board.rows[i].isSelf);
     }
     for (let i = start; i < end; i++) {
       const row = board.rows[i];
       const id = row.isSelf ? this.selfDoll : row.avatarId;
       ctx.save();
-      ctx.translate(rect.x + 63, rect.y + i * step - this.scroll + 21);
+      ctx.translate(rect.x + ROW_AVATAR_X, rect.y + i * step - this.scroll + 26);
       this.drawRowAvatar(id && DOLL_IDS.includes(id) ? id : 'cat', row.isSelf, 12, i * 0.4);
       ctx.restore();
     }
     for (let i = start; i < end; i++) {
+      const y = rect.y + i * step - this.scroll + 4;
+      this.drawRankBadge(rect.x + ROW_BADGE_X, y + 12, false);
+    }
+    for (let i = start; i < end; i++) {
       const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
-      kit.label(`#${row.rank}`, rect.x + 28, y + 21, { size: 13, weight: 800 });
+      this.drawRankNumber(row.rank, rect.x + ROW_BADGE_X, y + 16);
       const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13);
-      kit.label(name.text, rect.x + 83, y + 21, { size: name.size, weight: 800, align: 'left' });
-      kit.label(String(row.score), rect.x + rect.w - 15, y + 21, { size: 13, weight: 800, align: 'right' });
+      kit.label(name.text, rect.x + ROW_NAME_X, y + 26, { size: name.size, weight: 800, align: 'left' });
+      kit.label(String(row.score), rect.x + rect.w - 15, y + 26, { size: 13, weight: 800, align: 'right' });
     }
     this.drawListFade(rect);
     ctx.popClip();
-    kit.label(this.globalBoard ? '全服前 20 · 同分并列' : '模拟排名 · 不计入全服榜', W / 2, 626, { size: 10.5, color: PAL.ink2 });
   }
 
   private drawRowAvatar(id: DollId, isSelf: boolean, radius: number, blinkOffset: number): void {
     if (isSelf && this.selfAvatarFrame) this.ctx.spriteFrame(this.selfAvatarFrame, radius * 2, radius * 2, 0.5, 0.5);
-    else this.kit.drawDoll({ typeId: id, r: radius, blink: this.t + blinkOffset }, isSelf ? 'happy' : 'normal', 'dolls');
+    else {
+      const blink = this.t + blinkOffset;
+      const face = isSelf ? 'happy' : blink % 3 < 0.12 ? 'blink' : 'normal';
+      const icon = `ui/shell-rank-face-${id}-${face}`;
+      if (this.ctx.hasSprite(icon)) this.ctx.sprite(icon, { scale: radius / (REF_R * 0.62) });
+      else this.kit.drawDoll({ typeId: id, r: radius, blink }, isSelf ? 'happy' : 'normal', 'dolls');
+    }
+  }
+
+  private drawRowSurface(x: number, y: number, w: number, h: number, self: boolean): void {
+    const name = `rank-row-${h}-${self ? 'self' : 'plain'}`;
+    const radius = h === 34 ? 11 : 12;
+    if (this.ctx.hasSprite(`ui/shell-${name}`)) {
+      uiShell(this.ctx, name, { x, y, w, h }, radius);
+    } else {
+      this.kit.card(x, y, w, h, radius, self ? PAL.mint : '#F6E7CE', 1);
+      if (self) {
+        this.ctx.roundRect(x, y, w, h, radius);
+        this.ctx.lineWidth = h === 34 ? 2 : 1;
+        this.ctx.strokeStyle = PAL.coral;
+        this.ctx.stroke();
+      }
+    }
   }
 
   private drawListRows(
@@ -751,7 +850,8 @@ export class RankView {
     drawText: (entry: RankEntry, x: number, y: number, w: number) => void,
   ): void {
     const { ctx, kit } = this;
-    const { height, step, radius, outline, rankX, avatarX, avatarRadius, blinkStep, daily, promoGap } = style;
+    const { height, step, avatarRadius, blinkStep, daily, promoGap } = style;
+    const badgeY = height === 34 ? 10 : 12;
     const gap = entries.length > 8 ? promoGap ?? 0 : 0;
     const x = rect.x + 2, w = rect.w - 4;
     this.maxScroll = Math.max(0, entries.length * step + gap + 4 - rect.h);
@@ -765,33 +865,24 @@ export class RankView {
       });
     };
 
-    forEachVisible((entry, i, y, cy) => {
-      kit.card(x, y, w, height, radius, entry.isSelf ? PAL.butter : PAL.paper, 2);
-      if (entry.isSelf) {
-        ctx.roundRect(x, y, w, height, radius);
-        ctx.lineWidth = outline;
-        ctx.strokeStyle = PAL.coral;
-        ctx.stroke();
-      }
-      this.drawRankBadge(x + rankX, cy, i + 1, promoGap !== undefined && i < 8);
-      if (daily && entry.noProp) {
-        kit.starPath(x + 72, y + 31, 5.2);
-        kit.fillStroke(PAL.gold, 1.2);
-      }
-    });
+    forEachVisible((entry, _i, y) => this.drawRowSurface(x, y, w, height, entry.isSelf));
     forEachVisible((entry, i, _y, cy) => {
       ctx.save();
-      ctx.translate(x + avatarX, cy);
+      ctx.translate(x + ROW_AVATAR_X, cy);
       this.drawRowAvatar(entry.avatarDoll, entry.isSelf, avatarRadius, i * blinkStep);
       ctx.restore();
     });
-    forEachVisible((entry, i, y, cy) => {
-      const promoted = promoGap !== undefined && i < 8;
-      kit.label(String(i + 1), x + rankX, cy + 0.5, {
-        size: promoted && i >= 3 ? 10.5 : 11.5,
-        weight: 800,
-        color: i < 3 || promoted ? PAL.btnInk : PAL.ink2,
-      });
+    forEachVisible((_entry, i, y) => {
+      this.drawRankBadge(x + ROW_BADGE_X, y + badgeY, promoGap !== undefined && i < 8);
+    });
+    forEachVisible((entry, _i, y) => {
+      if (daily && entry.noProp) {
+        kit.starPath(x + ROW_NAME_X + 6, y + 31, 5.2);
+        kit.fillStroke(PAL.gold, 1.2);
+      }
+    });
+    forEachVisible((entry, i, y) => {
+      this.drawRankNumber(i + 1, x + ROW_BADGE_X, y + badgeY);
       drawText(entry, x, y, w);
     });
   }
@@ -814,23 +905,22 @@ export class RankView {
   }
 
   /** Tab 2：每日挑战预览 + 昨日领奖条 + 21 人日榜 */
-  private drawDailyTab(): void {
+  private drawDailyTab(baked: boolean): void {
     const { ctx, kit } = this;
     const preview = this.getDailyPreview();
     const claim = this.unclaimedDaily;
 
     // 今日挑战预览小卡
-    kit.card(28, 156, 319, 112, 16, PAL.cream, 3);
+    if (!baked) kit.card(32, 156, 311, 102, 13, PAL.mint, 2);
     const modTag = preview.mod ? ` · ${MODS[preview.mod].name}` : '';
     const hookTag = preview.hookLimit ? ` · 限${preview.hookLimit}钩` : '';
-    kit.label(`今日挑战 · ${preview.day}`, 40, 174, { size: 13, weight: 800, align: 'left' });
-    kit.label(`${goalSummary(preview.goal)}${hookTag}${modTag}`, 40, 195, { size: 11.5, weight: 700, align: 'left', color: PAL.ink });
-    kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'}`, 40, 216, { size: 11.5, weight: 800, align: 'left', color: PAL.scoreInk });
-    kit.label(`纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 40, 235, { size: 11, weight: 700, align: 'left', color: PAL.timeInk });
-    kit.label('全员同配置 · 不用道具拿金星', 40, 253, { size: 10, weight: 600, align: 'left', color: PAL.ink2 });
-    kit.drawButton(this.game.dailyUnlocked ? DAILY_PLAY_BTN : {
-      ...DAILY_PLAY_BTN, label: `第 ${DAILY_UNLOCK_LEVEL} 关解锁`,
-    }, this.game.dailyUnlocked, 'dailyPlay');
+    kit.label(`今日挑战 · ${preview.day}`, 48, 178, { size: 13, weight: 800, align: 'left' });
+    const goal = fitText(`${goalSummary(preview.goal)}${hookTag}${modTag}`, DAILY_PLAY_BTN.x - 55, 10.5);
+    kit.label(goal.text, 48, 199, { size: goal.size, weight: 700, align: 'left' });
+    kit.label(`今日最佳 ${preview.best > 0 ? preview.best : '未挑战'} · 纯手打最佳 ${preview.noPropBest > 0 ? preview.noPropBest : '暂无'}`, 48, 218,
+      { size: 10.5, weight: 800, align: 'left' });
+    kit.label('全员同配置 · 不用道具拿金星', 48, 242, { size: 9, weight: 600, align: 'left', color: PAL.ink2 });
+    this.shellButton(this.dailyPlayButton, 'dailyPlay', this.game.dailyUnlocked);
 
     // 昨日未领奖励条
     if (claim) {
@@ -841,7 +931,7 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.card(DAILY_CLAIM_BTN.x, DAILY_CLAIM_BTN.y, DAILY_CLAIM_BTN.w, DAILY_CLAIM_BTN.h, 13, PAL.mint, 2);
+      uiShell(ctx, 'rank-claim', DAILY_CLAIM_BTN, 13, PAL.butter, 2);
       const stampText = claim.reward.badgeId ? ' + 邮戳' : '';
       kit.label(`领取昨日第 ${claim.rank} 名奖励（+${claim.reward.coins}币${stampText}）`, 40, cy + 0.5, {
         size: 11.5,
@@ -859,7 +949,7 @@ export class RankView {
     if (entries.length === 0) {
       this.maxScroll = 0;
       if (this.loadError) {
-        this.drawRetryControl(RANK_RETRY_BTN, false);
+        this.statusPanel('排行榜加载失败，请点击重试', 274, true);
         return;
       }
       if (!this.autoLoadTriggered && !this.loading) {
@@ -867,9 +957,9 @@ export class RankView {
         void this.refresh();
       }
       if (this.loading || !this.autoLoadTriggered) {
-        kit.label('今日全服榜加载中…', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+        this.statusPanel('今日全服榜加载中…', 274);
       } else {
-        kit.label('今日暂无上榜记录，快来抢占首榜！', W / 2, listRect.y + 80, { size: 12.5, weight: 700, color: PAL.ink2 });
+        this.statusPanel('今日暂无上榜记录，快来抢占首榜！', 274);
       }
       return;
     }
@@ -880,14 +970,14 @@ export class RankView {
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(entries, listRect, DAILY_ROWS, (entry, rx, ry, rw) => {
       const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 159, 12.5);
-      kit.label(name.text, rx + 66, ry + (entry.noProp ? 14 : 21), {
+      kit.label(name.text, rx + ROW_NAME_X, ry + (entry.noProp ? 14 : 21), {
         size: name.size,
         weight: 800,
         align: 'left',
         color: PAL.ink,
       });
       if (entry.noProp) {
-        kit.label('纯手打', rx + 81, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
+        kit.label('纯手打', rx + ROW_NAME_X + 15, ry + 31.5, { size: 9.5, weight: 800, align: 'left', color: PAL.scoreInk });
       }
       kit.label(`${entry.score} 分`, rx + rw - 12, ry + 14, {
         size: 12.5,
@@ -922,25 +1012,8 @@ export class RankView {
     const { ctx, game, kit } = this;
     if (!this.weeklyUnlocked) {
       this.maxScroll = 0;
-      kit.card(34, 174, 307, 368, 18, PAL.cream, 3);
-      // 段位徽章与小锁图标
-      ctx.beginPath();
-      ctx.arc(W / 2, 266, 36, 0, 7);
-      kit.fillStroke(PAL.butter, 2);
-      ctx.beginPath();
-      ctx.arc(W / 2, 260, 12, Math.PI, 0);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = PAL.ink2;
-      ctx.stroke();
-      ctx.roundRect(W / 2 - 16, 260, 32, 22, 6);
-      ctx.fillStyle = PAL.ink2;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(W / 2, 270, 3.2, 0, 7);
-      ctx.fillStyle = PAL.paper;
-      ctx.fill();
-
-      kit.label(WEEKLY_LOCK_MESSAGE, W / 2, 340, { size: 17, weight: 800 });
+      this.rankIcon(276, 1.38);
+      kit.label(WEEKLY_LOCK_MESSAGE, W / 2, 343, { size: 17, weight: 800 });
       kit.label(`当前进度：第 ${game.unlock} / ${WEEKLY_REQUIRED_CLEAR} 关`, W / 2, 372, { size: 13, weight: 800, color: PAL.scoreInk });
       kit.label('每周 30 人温和小组 · 前 8 名晋级 · 永不掉段', W / 2, 408, { size: 11.5, weight: 700, color: PAL.ink2 });
       kit.label('主线过关与每日挑战均可累计周赛积分', W / 2, 432, { size: 11, weight: 600, color: PAL.ink2 });
@@ -951,14 +1024,19 @@ export class RankView {
     if (!state) {
       this.maxScroll = 0;
       if (this.loadError) {
-        this.drawRetryControl(RANK_RETRY_BTN, false);
+        this.statusPanel('排行榜加载失败，请点击重试', 215, true);
         return;
       }
       if (!this.autoLoadTriggered && !this.loading) {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
-      kit.label('周赛小组数据加载中…', W / 2, 260, { size: 13, weight: 700, color: PAL.ink2 });
+      rounded(ctx, 34, 215, 307, 247, 16, '#FCF0DE');
+      kit.card(35, 157, 142, 33, 16, PAL.blush, 1);
+      kit.label('段位加载中…', 106, 173, { size: 12, weight: 800 });
+      kit.label('前 8 名晋级 · 永不掉段', 190, 173, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+      this.rankIcon(326, 1.09);
+      kit.label('周赛小组数据加载中…', W / 2, 390, { size: 13, weight: 800 });
       return;
     }
 
@@ -969,20 +1047,20 @@ export class RankView {
     const selfEntry = state.entries.find(e => e.isSelf);
 
     // 周赛顶部段位卡（展示段位徽章图标、称号、荣耀连冠数、永不掉段说明）
-    kit.card(28, 156, 319, 88, 16, PAL.cream, 3);
-    this.drawTierBadge(58, 198, tier);
-    kit.label(tierName, 92, 177, { size: 16, weight: 800, align: 'left' });
-    kit.label(`第 ${state.selfRank} 名 · ${selfEntry?.score ?? 0} 分`, 335, 177, {
+    kit.card(35, 157, 142, 33, 16, '#F9CED9', 1);
+    this.drawTierBadge(52, 173, tier);
+    kit.label(tierName, 115, 173, { size: 12, weight: 800 });
+    kit.label(`第 ${state.selfRank} 名 · ${selfEntry?.score ?? 0} 分`, 335, 190, {
       size: 12,
       weight: 800,
       align: 'right',
       color: PAL.scoreInk,
     });
-    kit.label('前 8 名晋级 · 永不掉段', 92, 199, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
+    kit.label('前 8 名晋级 · 永不掉段', 190, 173, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
     const crownTag = state.crowns > 0 ? ` · 连冠×${state.crowns}` : '';
     const stampTag = cos.badges.includes('stamp_100') ? ' · 百关邮戳' : '';
-    const titleFit = fitText(`称号：${activeTitle}${crownTag}${stampTag}`, 240, 10.5, 8);
-    kit.label(titleFit.text, 92, 221, {
+    const titleFit = fitText(`称号：${activeTitle}${crownTag}${stampTag}`, 170, 9, 8);
+    kit.label(titleFit.text, 40, 196, {
       size: titleFit.size,
       weight: 800,
       align: 'left',
@@ -999,7 +1077,7 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.card(WEEKLY_CLAIM_BTN.x, WEEKLY_CLAIM_BTN.y, WEEKLY_CLAIM_BTN.w, WEEKLY_CLAIM_BTN.h, 13, PAL.butter, 2);
+      uiShell(ctx, 'rank-claim', WEEKLY_CLAIM_BTN, 13, PAL.butter, 2);
       const propPart = settle.reward.prop ? ` + ${PROPS[settle.reward.prop].name}×${settle.reward.propCount ?? 1}` : '';
       kit.label(`上周第 ${settle.prevRank} 名${settle.promoted ? '晋级！' : '结算'} +${settle.reward.coins}币${propPart}`, 40, cy + 0.5, {
         size: 11.5,
@@ -1007,7 +1085,7 @@ export class RankView {
         align: 'left',
         color: PAL.ink,
       });
-      kit.card(284, WEEKLY_CLAIM_BTN.y + 9, 52, 26, 13, PAL.coral, 1);
+      kit.card(284, cy - 12.5, 52, 25, 13, PAL.butter, 1);
       kit.label('领奖', 310, cy + 0.5, { size: 11.5, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
@@ -1020,7 +1098,7 @@ export class RankView {
     ctx.pushClip(listRect.x, listRect.y, listRect.w, listRect.h);
     this.drawListRows(state.entries, listRect, WEEKLY_ROWS, (entry, rx, ry, rw) => {
       const name = fitText(entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name, rw - 147, 12);
-      kit.label(name.text, rx + 65, ry + WEEKLY_ROWS.height / 2, {
+      kit.label(name.text, rx + ROW_NAME_X, ry + WEEKLY_ROWS.height / 2, {
         size: name.size,
         weight: 800,
         align: 'left',
@@ -1039,14 +1117,14 @@ export class RankView {
       if (promoY >= listRect.y - 12 && promoY <= listRect.y + listRect.h + 12) {
         ctx.save();
         ctx.beginPath();
-        ctx.setLineDash([5, 4]);
+        ctx.setLineDash([3, 5]);
         ctx.moveTo(listRect.x + 8, promoY);
         ctx.lineTo(listRect.x + listRect.w - 8, promoY);
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = PAL.coral;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#CF9D91';
         ctx.stroke();
         ctx.setLineDash([]);
-        kit.card(W / 2 - 58, promoY - 9, 116, 18, 9, PAL.paper, 0);
+        rounded(ctx, W / 2 - 58, promoY - 8, 116, 16, 8, '#F9EAD2');
         kit.label('▲ 前 8 名晋级线 ▲', W / 2, promoY + 0.5, { size: 9.5, weight: 800, color: PAL.danger });
         ctx.restore();
       }
@@ -1101,18 +1179,24 @@ export class RankView {
     });
   }
 
-  private drawRankBadge(cx: number, cy: number, rank: number, promoteZone: boolean): void {
-    const { ctx, kit } = this;
-    if (rank <= 3) {
-      const bg = rank === 1 ? PAL.gold : rank === 2 ? '#E4E8EE' : PAL.honey;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 11, 0, 7);
-      kit.fillStroke(bg, 1.4);
-    } else if (promoteZone) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 10, 0, 7);
-      kit.fillStroke(PAL.mint, 1.2);
+  private drawRankBadge(cx: number, cy: number, promoteZone: boolean): void {
+    const { ctx } = this;
+    const shell = promoteZone ? 'ui/shell-rank-medal-promo' : 'ui/shell-rank-medal-gold';
+    if (ctx.hasSprite(shell)) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.sprite(shell);
+      ctx.restore();
+      return;
     }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fillStyle = promoteZone ? PAL.mint : '#FFF2CB'; ctx.fill();
+    ctx.strokeStyle = '#BA8C61'; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  private drawRankNumber(rank: number, cx: number, cy: number): void {
+    this.kit.label(String(rank), cx, cy + 0.5, { size: rank < 10 ? 9.5 : 8, weight: 800, color: PAL.btnInk });
   }
 
   private drawTierBadge(cx: number, cy: number, tier: WeeklyTier): void {
@@ -1120,6 +1204,7 @@ export class RankView {
     const fill = TIER_COLORS[tier] ?? PAL.mint;
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.scale(.44, .44);
     // 手账盾形/圆章段位徽章
     ctx.beginPath();
     ctx.arc(0, 2, 22, 0, 7);

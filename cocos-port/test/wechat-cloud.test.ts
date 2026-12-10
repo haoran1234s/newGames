@@ -16,6 +16,24 @@ const functionConfig = new URL('../cloudfunctions/gameAccount/config.json', impo
 const openData = new URL('../wechat/open-data-context/index.js', import.meta.url);
 const prepare = new URL('../tools/prepare-wechat-cloud.js', import.meta.url);
 
+test('WeChat first screen requests a stencil buffer on the shared canvas', async () => {
+  const source = readFileSync(new URL('../build-templates/wechatgame/first-screen.js', import.meta.url), 'utf8');
+  for (const [useWebgl2, expected] of [['false', ['webgl']], ['true', ['webgl2', 'webgl']]] as const) {
+    const module = { exports: { start: async (_alpha: string, _aa: string, _webgl2: string) => {} } };
+    const calls: string[] = [];
+    runInNewContext(source, {
+      module,
+      window: { canvas: { getContext(type: string, options: WebGLContextAttributes) {
+        calls.push(type);
+        assert.equal(options.stencil, true);
+        return null;
+      } } },
+    });
+    await module.exports.start('default', 'default', useWebgl2);
+    assert.deepEqual(calls, expected);
+  }
+});
+
 test('微信云客户端初始化已配置的小游戏云环境', () => {
   const root = globalThis as typeof globalThis & { wx?: object };
   const previous = root.wx;
@@ -237,7 +255,21 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
   let receive: (message: object) => void;
   let deliver: (data: object) => void;
   let painted = 0;
-  const ctx = { fillRect() { painted++; }, clearRect() {}, fillText() {} };
+  let clipTop = 0;
+  let clipBottom = 0;
+  const ranks: number[] = [];
+  const ctx = {
+    rect(_x: number, y: number, _w: number, h: number) { painted++; clipTop = y; clipBottom = y + h; },
+    arcTo(_x1: number, y1: number, _x2: number, y2: number) {
+      for (const y of [y1, y2]) assert.ok(y - 0.575 >= clipTop && y + 0.575 <= clipBottom);
+    },
+    arc() {},
+    clearRect() { ranks.length = 0; },
+    fillText(text: string) { if (/^\d+$/.test(text)) ranks.push(Number(text)); },
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, clip() {}, closePath() {},
+    fill() { painted++; }, stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+  };
   const wx = {
     getSharedCanvas: () => ({ width: 319, height: 514, getContext: () => ctx }),
     onMessage: (cb: typeof receive) => { receive = cb; },
@@ -252,10 +284,18 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
   const data = Array.from({ length: 100 }, (_, i) => ({
     nickname: '好友', KVDataList: [{ key: 'tuanzi_progress_v1', value: JSON.stringify({ level: i + 1, stars: i }) }],
   }));
+  receive!({ type: 'simulation', rows: Array.from({ length: 8 }, () => ({ nickname: '模拟好友', level: 1, stars: 0 })) });
+  assert.deepEqual(ranks, [1, 2, 3, 4, 5, 6], '模拟榜标题下方只画完整的行');
+  painted = 1;
   deliver!({ data });
-  assert.equal(painted, 11, '1 张背景 + 9 行，避免绘制屏幕之外好友');
-  receive!({ type: 'scroll', pixels: -120 });
-  assert.ok(painted <= 22, '滑动只重绘当前页');
+  assert.equal(painted, 16, '每次渲染一个裁剪区，且仅为 7 个完整行绘制卡片和名次徽章');
+  receive!({ type: 'scroll', pixels: -20 });
+  assert.equal(painted, 16, '小幅滑动不重绘');
+  receive!({ type: 'scroll', pixels: -20 });
+  assert.equal(painted, 31, '滑动只重绘当前页');
+  assert.deepEqual(ranks, [2, 3, 4, 5, 6, 7, 8]);
+  receive!({ type: 'scroll', pixels: -10000 });
+  assert.deepEqual(ranks, [94, 95, 96, 97, 98, 99, 100]);
   const before = painted;
   receive!({ type: 'refresh' });
   receive!({ type: 'hide' });
@@ -295,8 +335,14 @@ test('微信好友榜先显示含本人的模拟榜，查询为空或失败时�
   const labels: string[] = [];
   const image = { src: '', onload: () => {} };
   const avatars: string[] = [];
+  const shapes: string[] = [];
   const ctx = {
-    fillRect(_x: number, _y: number, _w: number, h: number) { if (h === 514) labels.length = 0; },
+    clearRect() { labels.length = shapes.length = 0; },
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, rect() {}, clip() {}, closePath() {},
+    arcTo() { shapes.push('corner'); },
+    arc() { shapes.push('badge'); },
+    fill() {}, stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
     fillText(text: string) { labels.push(text); },
     drawImage(img: typeof image) { avatars.push(img.src); },
   };
@@ -313,10 +359,12 @@ test('微信好友榜先显示含本人的模拟榜，查询为空或失败时�
   assert.ok(labels.includes('本地模拟榜'));
   assert.ok(labels.includes('我'));
   assert.ok(labels.includes('第 12 关 · ★ 30'));
+  assert.deepEqual(shapes, ['corner', 'corner', 'corner', 'corner', 'badge']);
   image.onload();
   assert.equal(avatars.at(-1), 'open-data-context/avatars/strawberry-normal.png');
   handlers!.success({ data });
   assert.ok(labels.includes('真实好友'));
+  assert.deepEqual(shapes, ['corner', 'corner', 'corner', 'corner', 'badge']);
   assert.ok(!labels.includes('本地模拟榜'));
   receive!({ type: 'simulation', rows: [{ ...local, level: 13 }] });
   assert.ok(labels.includes('真实好友'));

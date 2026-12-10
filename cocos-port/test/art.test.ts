@@ -34,7 +34,9 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
 
   const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
   const startupPngs = readdirSync(startupDir).filter(name => name.endsWith('.png'));
-  assert.equal(startupPngs.length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
+  const startupUi = ['load-fill.png', 'shell-load.png', 'shell-retry.png'];
+  assert.equal(startupPngs.filter(name => !startupUi.includes(name)).length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
+  for (const name of startupUi) assert.ok(startupPngs.includes(name), `缺少加载界面精灵: ${name}`);
   let totalStartupBytes = 0;
   for (const png of startupPngs) {
     const pngUrl = new URL(png, startupDir);
@@ -45,20 +47,46 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
   assert.ok(totalStartupBytes < 220 * 1024, `启动精灵总大小须小于 220KB，当前 ${(totalStartupBytes / 1024).toFixed(1)}KB`);
 });
 
-test('art opens the game-art bundle before loading every manifest sprite', async () => {
+test('ranking row sprites retain both rounded ends as unsliced cards in the shared atlas', () => {
+  const { sprites } = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  for (const height of [34, 44]) for (const variant of ['plain', 'self']) {
+    const entry = sprites[`ui/shell-rank-row-${height}-${variant}`];
+    assert.match(entry.file, /^shells\/rank\//);
+    assert.equal(entry.sliceX, undefined);
+    const file = new URL(`../assets/game-art/art/${entry.file}`, import.meta.url);
+    const png = readFileSync(file);
+    assert.equal(png.readUInt32BE(16), 309 + 28);
+    assert.equal(png.readUInt32BE(20), height + 28);
+    const { subMetas } = JSON.parse(readFileSync(new URL(file.href + '.meta'), 'utf8'));
+    assert.equal(subMetas.f9941.userData.borderLeft, 0);
+    assert.equal(subMetas.f9941.userData.borderRight, 0);
+  }
+});
+
+test('art loads core sprites at boot and retains shell atlas groups only while drawn', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const mock = `
+    export class ImageAsset {}
     export class JsonAsset {}
-    export class SpriteFrame {}
+    export class SpriteFrame {
+      refs = 0;
+      addRef() { this.refs++; }
+      decRef() { this.refs--; }
+    }
     export const calls = [];
-    export const resources = {};
+    export const resources = {
+      load(path, type, done) {
+        calls.push(path);
+        done(null, { path });
+      },
+    };
     export const assetManager = {
       loadBundle(name, callback) {
         calls.push(name);
         callback(null, {
           load(path, type, done) {
             calls.push(path);
-            done(null, type === JsonAsset ? { json: ${JSON.stringify(manifest)} } : { path });
+            done(null, type === JsonAsset ? { json: ${JSON.stringify(manifest)} } : new SpriteFrame());
           },
         });
       },
@@ -79,15 +107,48 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     const progress: number[] = [];
     await art.load(p => progress.push(p));
     assert.deepEqual(calls.slice(0, 2), ['game-art', 'art/manifest']);
-    const sprites = Object.entries(manifest.sprites) as [string, { file: string }][];
-    assert.deepEqual(calls.slice(2), sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`));
+    const sprites = (Object.entries(manifest.sprites) as [string, { file: string }][])
+      .filter(([, meta]) => !meta.file.startsWith('shells/'));
+    assert.deepEqual(calls.slice(2), [
+      ...sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`),
+      'home-paper/spriteFrame',
+    ]);
+    assert.ok(art.frame('ui/home-paper'));
+    assert.equal(art.meta('ui/home-paper')?.h, 2001);
     assert.equal(art.scale, manifest.scale);
     assert.equal(art.refR, manifest.refR);
     assert.equal(progress.length, sprites.length);
     assert.equal(progress.at(-1), 1);
+    await art.loadShareImage('ui/home-logo');
+    await art.loadShareImage('dolls/cat-happy');
+    assert.deepEqual(calls.slice(-2), ['home-loading/home-logo', 'art/screen/share-cat']);
     for (const [name, meta] of sprites) {
       assert.deepEqual(art.meta(name), meta);
       assert.ok(art.frame(name));
+    }
+    assert.equal(art.frame('ui/shell-start'), null);
+    const start = calls.length;
+    const shellReady = new Promise<void>(resolve => { art.onShellReady = resolve; });
+    art.endFrame();
+    await shellReady;
+    assert.ok(calls.slice(start).every(path => path.startsWith('art/shells/home/')));
+    const frame = art.frame('ui/shell-start') as unknown as { refs: number };
+    assert.equal(frame.refs, 1);
+    art.endFrame();
+    art.endFrame();
+    assert.equal(frame.refs, 0);
+    assert.equal(art.frame('ui/shell-start'), null);
+    art.releaseShells();
+    assert.ok(!calls.includes('art/screen/pond/frame/spriteFrame'));
+    const [beach, ice] = ['beach', 'ice'].map(theme => 'ui/shell-play-board-' + theme);
+    for (const [previous, name] of [[null, beach], [beach, ice]]) {
+      const load = calls.length;
+      const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
+      assert.equal(art.frame(name!), null);
+      art.endFrame();
+      await ready;
+      assert.deepEqual(calls.slice(load), [`art/${manifest.sprites[name!].file.replace(/\.png$/, '')}/spriteFrame`]);
+      if (previous) assert.equal(art.frame(previous), null);
     }
   } finally {
     hook.deregister();

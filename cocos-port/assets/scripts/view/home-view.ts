@@ -1,32 +1,26 @@
 /**
- * 首页与启动加载视图（方案 B · 治愈手账浅滩池塘）：
- *  - 顶部和纸胶带标题牌 + 圆角木轨与微笑云朵抓爪 + 木盆睡莲贝壳薄荷浅滩（前后景深双层）
- *  - 加载页与微信首屏（tuanzi-first-screen.jpg）1:1 同机位，进度满后橘猫落入池心、进度槽原地弹性展开为主按钮
- *  - 首页底部承载「开始游戏 / 继续闯关」主按钮、三张手账快捷卡（团子乐园 / 每日签到 / 排行榜）及进度胶囊
+ * 首页与启动加载：共用浅滩舞台，真进度和存档状态由调用方提供。
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
 import { clamp01, easeOutBack, easeOutCubic, REDUCED } from './ease';
 import { DESIGN_H, DESIGN_W, PAL } from './theme';
+import { uiShell } from './ui-shell';
 
 const CX = DESIGN_W / 2;
 const TITLE_TEXT = '团子抓抓乐';
 const HOME_CAPTION = '放钩抓团子 · 凑齐三只就消除';
 const TIP_PLAY = '小提示：凑齐三只就能消除';
-const TIP_LOAD = '正在把软糯团子放进浅滩…';
-const HEALTH_NOTICE = '健康游戏忠告：抵制不良游戏，拒绝盗版游戏';
 const LOAD_FAILED = '游戏素材加载失败，请检查网络后重试';
 
 const LOGO_FALLBACK: TextOpts = { size: 36, weight: 900, color: PAL.butter, outline: PAL.line };
-const SUBTITLE_TEXT: TextOpts = { size: 13, weight: 800, color: PAL.ink };
-const PERCENT_OPT: TextOpts = { size: 16, weight: 900, color: PAL.ink };
-const LOAD_TIP_OPT: TextOpts = { size: 13.5, weight: 800, color: PAL.ink };
-const LEGAL_OPT: TextOpts = { size: 10, weight: 600, color: PAL.ink2 };
-const FAIL_OPT: TextOpts = { size: 13.5, weight: 800, color: PAL.ink };
+const SUBTITLE_TEXT: TextOpts = { size: 13.3, weight: 800, color: PAL.ink };
+const PERCENT_OPT: TextOpts = { size: 13, weight: 800, color: PAL.ink };
+const LOAD_TIP_OPT: TextOpts = { size: 13, weight: 800, color: PAL.ink };
+const FAIL_OPT: TextOpts = LOAD_TIP_OPT;
 /** 主按钮严格遵循 DESIGN.md：深可可字 btnInk (#4A2E24) 压珊瑚底，禁止白字压珊瑚 */
-const CTA_OPT: TextOpts = { size: 22, weight: 900, color: PAL.btnInk };
-const RETRY_OPT: TextOpts = { size: 15, weight: 800, color: PAL.btnInk };
-const CARD_LABEL_OPT: TextOpts = { size: 11.5, weight: 800, color: PAL.ink };
-const PILL_OPT: TextOpts = { size: 12, weight: 800, color: PAL.ink };
+const CTA_OPT: TextOpts = { size: 24, weight: 800, color: PAL.btnInk };
+const CARD_LABEL_OPT: TextOpts = { size: 14, weight: 800, color: PAL.ink };
+const PILL_OPT: TextOpts = { size: 11, weight: 800, color: PAL.ink };
 
 const LOGO_SPRITE = 'ui/home-logo';
 const RAIL_SPRITE = 'ui/home-rail';
@@ -41,25 +35,51 @@ const RABBIT_BLINK = 'ui/home-rabbit-wade-blink';
 const BEAR_WADE = 'ui/home-bear-wade';
 const BEAR_BLINK = 'ui/home-bear-wade-blink';
 const CAT_WADE = 'ui/home-cat-wade';
-const CAT_BLINK = 'ui/home-cat-wade-blink';
 const CAT_LIFT = 'ui/home-cat-lift';
 
-const RAIL_Y = 169;
-const POND_Y = 362;
-const POND_SCALE = 1.34;
-const RAIL_SCALE = 1.53;
+const RAIL_Y = 193;
+const POND_Y = 355;
+const POND_SCALE = 1.24;
+const RAIL_SCALE = 1.46;
 const CLOUD_SCALE = 0.86;
 const PERCENT_TEXT = Array.from({ length: 101 }, (_, i) => `${i}%`);
 
 /** 加载页外层奶油托盘与内层进度槽（与 first-screen.js 着色器坐标严格对齐） */
-const LOAD_TRAY = { x: 38, y: 486, w: DESIGN_W - 76, h: 44 };
-const LOAD_BAR = { x: 46, y: 494, w: 240, h: 28 };
+const LOAD_TRAY = { x: 45, y: 477, w: 285, h: 41 };
+const LOAD_BAR = { x: 51, y: 483, w: 237, h: 28 };
 
 export const HOME_RELEASE_TIME = 0.2;
 export const HOME_HANDOFF_TIME = 0.48;
 export const HOME_START_TIME = 0.36;
-export const HOME_START = { x: 52, y: 468, w: DESIGN_W - 104, h: 58, label: '开始游戏' };
-export const HOME_RETRY = { x: 107, y: 522, w: DESIGN_W - 214, h: 44, label: '重新加载' };
+export const HOME_START = { x: 45, y: 468, w: 285, h: 59, label: '开始游戏' };
+export const HOME_RETRY = { x: 57, y: 535, w: 261, h: 54, label: '重新加载' };
+export const HOME_MUTE = { x: 327, y: 23, w: 30, h: 30 };
+export const homeMuteTop = (capsuleBottom: number | null): number =>
+  capsuleBottom === null ? HOME_MUTE.y : Math.max(124, capsuleBottom + 8);
+
+export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.roundRect(-15, -13, 30, 30, 15);
+  ctx.fillStyle = '#C99773'; ctx.fill();
+  ctx.roundRect(-15, -15, 30, 30, 15);
+  ctx.fillStyle = '#FAE7CC'; ctx.fill();
+  ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.roundRect(-12, -12, 24, 24, 12);
+  ctx.strokeStyle = '#F3DFC3'; ctx.lineWidth = .8; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-7, -3); ctx.lineTo(-3, -3); ctx.lineTo(1, -7);
+  ctx.lineTo(1, 7); ctx.lineTo(-3, 3); ctx.lineTo(-7, 3); ctx.closePath();
+  ctx.fillStyle = PAL.honey; ctx.fill();
+  ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.45; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(3.5, 0, 5.5, 6, 0, -.925, .925); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(6.5, 0, 7.5, 9, 0, -.855, .855); ctx.stroke();
+  if (muted) {
+    ctx.beginPath(); ctx.moveTo(-9, 7); ctx.lineTo(8, -7);
+    ctx.strokeStyle = '#765443'; ctx.lineWidth = 1.9; ctx.stroke();
+  }
+  ctx.restore();
+}
 
 /** 首页底部三张手账快捷卡定义 */
 export type HomeShortcutKey = 'garden' | 'sign' | 'rank';
@@ -71,14 +91,13 @@ export interface HomeShortcut {
   rect: { x: number; y: number; w: number; h: number };
 }
 export const HOME_SHORTCUTS: readonly HomeShortcut[] = [
-  { key: 'garden', label: '团子乐园', icon: 'ui/home-icon-garden', iconScale: 0.56, rect: { x: 26, y: 538, w: 101, h: 58 } },
-  { key: 'sign',   label: '每日签到', icon: 'ui/home-icon-sign',   iconScale: 0.62, rect: { x: 137, y: 538, w: 101, h: 58 } },
-  { key: 'rank',   label: '排行榜',   icon: 'ui/home-icon-rank',   iconScale: 0.62, rect: { x: 248, y: 538, w: 101, h: 58 } },
+  { key: 'garden', label: '团子乐园', icon: 'ui/home-icon-garden', iconScale: 0.70, rect: { x: 28, y: 548, w: 101, h: 74 } },
+  { key: 'sign',   label: '每日签到', icon: 'ui/home-icon-sign',   iconScale: 0.70, rect: { x: 137, y: 548, w: 101, h: 74 } },
+  { key: 'rank',   label: '排行榜',   icon: 'ui/home-icon-rank',   iconScale: 0.70, rect: { x: 246, y: 548, w: 101, h: 74 } },
 ];
 
 /** 首页动态角标与按压回弹状态 */
 export interface HomeMenuBadges {
-  gardenOpen?: boolean;
   gardenDot?: boolean;
   signDot?: boolean;
   rankDot?: boolean;
@@ -154,7 +173,6 @@ export class HomeLoadingState {
 
 export class HomeView {
   private progressLevel = -1;
-  private progressStars = -1;
   private progressText = '';
 
   constructor(private readonly ctx: Ctx2D) {}
@@ -166,105 +184,103 @@ export class HomeView {
     const grabCurve = push === 0 ? 0 : Math.sin(push * Math.PI);
     const liftUp = push <= 0.45 ? 0 : easeOutCubic((push - 0.45) / 0.55);
 
-    this.ambientDecor(t, 1);
-    this.header(72, 1.18);
-    this.subtitle(1);
+    const stage = ctxHomeStage(this.ctx);
+    if (!stage) this.backdrop(1);
+    else this.ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
 
     // 木轨与微笑云朵钩爪：点击开始时云朵钩爪下探合拢，将池心橘猫轻轻提离水面
     const swayX = REDUCED || push > 0 ? 0 : Math.sin(t * 1.15) * 9;
-    const cloudY = 224 + bob * 1.8 + grabCurve * 26 - liftUp * 14;
-    const spread = lerp(0.44 + bob * 0.025, 0.28, smooth(clamp01(push / 0.48)));
-    this.railAndStem(CX + swayX, cloudY);
+    const cloudY = 245 + bob * 1.8 + grabCurve * 26 - liftUp * 14;
+    const spread = lerp(0.31 + bob * 0.025, 0.28, smooth(clamp01(push / 0.48)));
 
     // 木盆薄荷浅滩后层 + 动态水面微涟漪
-    this.pondBack(t);
+    this.pondBack(t, stage);
 
     // 左右泡水欢呼团子（错峰呼吸与眨眼）
     const rabbitBlink = !REDUCED && (t + 0.9) % 4.1 < 0.12;
     const bearBlink = !REDUCED && (t + 2.5) % 4.3 < 0.12;
-    const catBlink = !REDUCED && (t + 1.7) % 4.6 < 0.12;
-    this.spriteAt(rabbitBlink ? RABBIT_BLINK : RABBIT_WADE, 96, 354 + bob * 1.8, 1.08);
-    this.spriteAt(bearBlink ? BEAR_BLINK : BEAR_WADE, 279, 360 - bob * 1.8, 1.12);
+    this.spriteAt(rabbitBlink ? RABBIT_BLINK : RABBIT_WADE, 98, 349 + bob * 1.8, 1);
+    this.spriteAt(bearBlink ? BEAR_BLINK : BEAR_WADE, 278, 356 - bob * 1.8, 1.10);
 
     // 池心清澈圆眼橘猫：平时泡在浅水里眨眼呼吸，点击开始后切换为带小爪提姿并溅起水滴
-    if (liftUp > 0.08) {
-      const catY = lerp(338, 306, liftUp);
+    if (push > 0) {
+      const catY = 307 + grabCurve * 18 - liftUp * 12;
       this.waterDimple(CX, 358, 0.85 * (1 - liftUp * 0.25));
       this.splashes(CX, catY + 10, liftUp);
       this.spriteAt(CAT_LIFT, CX, catY, 0.78);
     } else {
-      this.spriteAt(catBlink ? CAT_BLINK : CAT_WADE, CX, 340 - bob * 1.6, 0.76);
+      this.spriteAt(CAT_LIFT, CX, 307 - bob * 1.6, 0.78);
     }
 
     // 云朵钩爪双臂置顶于橘猫前方两侧，从左右自然包夹，杜绝穿到猫头背后
-    this.cloudClaw(CX + swayX, cloudY, spread, REDUCED ? 0 : Math.sin(t * 1.15) * 0.03 * (1 - clamp01(push * 3)));
     this.pondFront();
+    this.pondSparkles();
+    this.railAndStem(CX + swayX, cloudY);
+    this.cloudClaw(CX + swayX, cloudY, spread, REDUCED ? 0 : Math.sin(t * 1.15) * 0.03 * (1 - clamp01(push * 3)));
 
-    this.ctaButton(level, t, badges?.startScale ?? (1 + 0.012 * bob), 1);
+    this.ctaButton(level, badges?.startScale ?? 1, 1);
     this.shortcuts(1, 0, badges);
     this.progressPill(level, stars, 1, 0);
   }
 
   /** 绘制启动加载与 100% 原地展开到首页的无跳变交接帧 */
-  drawLoading(state: HomeLoadingState, level: number, stars: number, badges?: HomeMenuBadges): void {
+  drawLoading(state: HomeLoadingState, level: number, stars: number, badges?: HomeMenuBadges, muteTop = HOME_MUTE.y): void {
     const completion = Math.max(0, state.handoff);
     const p = smooth(clamp01((completion - 0.18) / 0.82));
     const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(Math.PI * clamp01(completion / 0.58));
-    const release = smooth(Math.max(0, state.release));
+    const release = state.failed ? 0 : smooth(Math.max(0, state.release));
     const t = REDUCED || state.failed ? 0 : state.age;
 
     // 1) 手账奶油点阵底纸（与 bg/paper 及微信首屏图色调一致）
-    this.ctx.drawStaticGraphics('loading-paper', this.paper);
-    this.ambientDecor(t, 1);
-
-    // 2) 顶部和纸胶带标题牌（从 y=82 微收至 y=72，给副标题与木轨滑套留足呼吸空间）
-    this.header(lerp(82, 72, p), lerp(1.22, 1.18, p));
-    if (p > 0.2) this.subtitle(smooth((p - 0.2) / 0.8));
+    this.backdrop(p);
+    this.ctx.drawStaticGraphics('loading-home-mute', this.loadingMute, 0, muteTop - HOME_MUTE.y);
 
     // 3) 木轨与微笑云朵钩爪：加载时轻提橘猫上下呼吸，释放后张开双臂回到待机高度
     const bobCycle = Math.sin(t * 2.3);
-    const loadCloudY = 226 + bobCycle * 3.5 * (1 - release);
-    const cloudY = lerp(loadCloudY, 224, p);
+    const loadCloudY = 245 + bobCycle * 3.5 * (1 - release);
+    const cloudY = lerp(loadCloudY, 245, p);
     const swing = Math.sin(t * 1.8) * 0.03 * (1 - release) * (1 - p);
-    const spread = lerp(0.31, 0.44, Math.max(release, p));
-    this.railAndStem(CX, cloudY);
+    const spread = .31 + cheer * .08;
 
     // 4) 木盆薄荷浅滩后层 + 小兔小熊欢呼跳跃
     this.pondBack(t);
-    this.spriteAt(RABBIT_WADE, 96, 354 - cheer * 9, 1.08 + cheer * 0.04);
-    this.spriteAt(BEAR_WADE, 279, 360 - cheer * 8, 1.12 + cheer * 0.04);
+    this.spriteAt(RABBIT_WADE, 98, 349 - cheer * 9, 1 + cheer * 0.04);
+    this.spriteAt(BEAR_WADE, 278, 356 - cheer * 8, 1.10 + cheer * 0.04);
 
     // 5) 橘猫从钩爪怀里欢快落入池心（easeOutBack 弹性入水 + 庆祝星花水珠）
     const dropK = state.handoff < 0 ? release * 0.22 : clamp01(0.22 + easeOutBack(clamp01(completion / 0.68)) * 0.78);
-    if (dropK < 0.82) {
+    if (state.failed) {
+      this.spriteAt(this.ctx.hasSprite(CAT_LIFT) ? CAT_LIFT : CAT_WADE, CX, 307, .78);
+    } else if (dropK < 0.82) {
       const liftBob = bobCycle * 3.5 * (1 - release);
-      const catY = lerp(306 + liftBob, 340, dropK);
-      this.waterDimple(CX, 358, 1 - dropK * 0.7);
-      if (!state.failed) this.splashes(CX, 312 + liftBob * 0.5, 1 - dropK * 0.85);
+      const catY = lerp(307 + liftBob, 340, dropK);
+      if (release > 0) this.splashes(CX, 312 + liftBob * 0.5, 1 - dropK * 0.85);
       this.spriteAt(CAT_LIFT, CX, catY, lerp(0.78, 0.76, dropK));
-    } else {
+    } else if (p < .96) {
       const settleBounce = cheer * 6;
       this.spriteAt(CAT_WADE, CX, 340 - settleBounce, 0.76 + cheer * 0.03);
-    }
+    } else this.spriteAt(CAT_LIFT, CX, 307, .78);
 
     // 6) 前层云朵钩爪 + 池塘睡莲贝壳前框 + 100% 欢呼星芒
+    this.pondFront();
+    this.pondSparkles();
+    this.railAndStem(CX, cloudY);
     this.cloudClaw(CX, cloudY, spread, swing);
     if (cheer > 0.02) {
       const s = 1 + cheer * 0.18;
       this.ctx.drawStaticGraphics('loading-cheer', this.cheerGeometry, 0, -cheer * 12, s, s);
     }
-    this.pondFront();
 
     // 7) 异常态：展示错误说明与可点击「重新加载」按钮
     if (state.failed) {
-      this.ctx.text(LOAD_FAILED, CX, 496, FAIL_OPT);
+      this.ctx.text(LOAD_FAILED, CX, 490, FAIL_OPT);
       this.retryButton();
       return;
     }
 
     // 8) 进度条原地平滑变形为首页主按钮，同时三张快捷卡与进度胶囊柔和浮现
-    if (p < 1) this.loadingBarMorph(state.displayed, p, t, state.handoff >= 0, level);
-    else this.ctaButton(level, t, 1, 1);
+    if (p < 1) this.loadingBarMorph(state.displayed, p, state.handoff >= 0, level);
+    else this.ctaButton(level, 1, 1);
 
     if (p > 0.28) {
       const reveal = smooth((p - 0.28) / 0.72);
@@ -274,86 +290,41 @@ export class HomeView {
     }
   }
 
-  /** 标题牌：优先渲染精绘和纸胶带字牌，同时输出可访问隐藏语义或回退文字 */
-  private header(y: number, scale: number): void {
+  private backdrop(menuBlend: number): void {
     const { ctx } = this;
-    ctx.save();
-    ctx.translate(CX, y);
-    ctx.scale(scale, scale);
-    ctx.sprite(LOGO_SPRITE);
-    ctx.restore();
-    // 保持语义标题与单测可读性（极小透明锚文本不产生视觉重影，若精灵尚未就绪则展示清晰标题）
-    ctx.save();
-    ctx.globalAlpha = 0.004;
-    ctx.text(TITLE_TEXT, CX, y + 4, LOGO_FALLBACK);
-    ctx.restore();
+    if (ctx.hasSprite('ui/home-paper')) ctx.spriteAt('ui/home-paper');
+    else ctx.drawStaticGraphics('loading-paper', this.paper);
+    const logoX = 182 - 16 * menuBlend, logoY = 72 + 12 * menuBlend;
+    this.spriteAt(LOGO_SPRITE, logoX, logoY, 1.35 - .23 * menuBlend);
+    if (!ctx.hasSprite(LOGO_SPRITE)) ctx.text(TITLE_TEXT, logoX, logoY, LOGO_FALLBACK);
+    ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
   }
 
-  private subtitle(alpha: number): void {
-    if (alpha <= 0) return;
-    const { ctx } = this;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.drawStaticGraphics('home-subtitle-stars', this.subtitleStars);
-    ctx.text(HOME_CAPTION, CX, 136, SUBTITLE_TEXT);
-    ctx.restore();
+  private readonly loadingMute = (): void => drawHomeMute(this.ctx, 342, 38, false);
+
+  private pondSparkles(): void {
+    this.sparkle(142, 334, 5);
+    this.sparkle(231, 330, 6);
+    this.sparkle(127, 302, 4);
+    this.sparkle(246, 304, 5, true);
+    this.sparkle(61, 403, 4);
+    this.sparkle(315, 408, 4);
   }
 
-  private readonly subtitleStars = (): void => {
-    this.star(63, 136, 5.5, PAL.butter, '#C69A5B');
-    this.star(312, 136, 5.5, PAL.butter, '#C69A5B');
-  };
-
-  private ambientDecor(t: number, alpha: number): void {
-    const float = REDUCED ? 0 : Math.sin(t * 1.3) * 3;
-    this.ctx.save();
-    this.ctx.globalAlpha = alpha;
-    this.ctx.drawStaticGraphics('home-pond-decor', this.decorGeometry, 0, float);
-    this.ctx.restore();
-  }
-
-  private readonly decorGeometry = (): void => {
-    // 两侧柔和嫩叶与手账四角小星点缀，复刻方案 B 清新手账边角氛围
-    this.leafPair(18, 250, 1, '#BEE4C8', '#7BAE88');
-    this.leafPair(357, 256, -1, '#BEE4C8', '#7BAE88');
-    this.leafPair(22, 628, 1, '#BEE4C8', '#7BAE88');
-    this.leafPair(353, 628, -1, '#BEE4C8', '#7BAE88');
-    this.star(33, 92, 6, PAL.butter, '#C69A5B');
-    this.star(343, 98, 5, PAL.butter, '#C69A5B');
-    this.star(34, 212, 5, PAL.butter, '#C69A5B');
-    this.star(340, 218, 5.5, PAL.butter, '#C69A5B');
-  };
-
-  private leafPair(x: number, y: number, dir: number, fill: string, stroke: string): void {
-    const { ctx } = this;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(dir, 1);
-    ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.quadraticCurveTo(-2, -6, 9, -12);
-    ctx.quadraticCurveTo(13, 1, 0, 10);
-    ctx.closePath();
-    this.paint(fill, stroke, 1.3);
-    ctx.beginPath();
-    ctx.moveTo(2, 11);
-    ctx.quadraticCurveTo(10, 2, 17, 5);
-    ctx.quadraticCurveTo(12, 14, 2, 11);
-    ctx.closePath();
-    this.paint('#D4F0DA', stroke, 1.2);
-    ctx.restore();
+  private sparkle(x: number, y: number, r: number, coral = false): void {
+    this.spriteAt(coral ? 'fx/sparkle-coral' : 'fx/sparkle-gold', x, y, r / 8.66);
   }
 
   private railAndStem(clawX: number, cloudY: number): void {
-    const stemTop = RAIL_Y + 16;
-    const stemH = Math.max(6, cloudY - 20 - stemTop);
+    const stemTop = RAIL_Y;
+    const stemH = Math.max(6, cloudY - 27 - stemTop);
     this.round(clawX - 3, stemTop, 6, stemH, 2, '#E6DDD0', PAL.line, 1.6);
     this.spriteAt(RAIL_SPRITE, CX, RAIL_Y, RAIL_SCALE);
     // 抱轨暖金手账滑套扣 + 下沿连接耳座 + 高光与中心铆钉（随云朵钩爪同步滑动）
-    this.round(clawX - 5.5, RAIL_Y + 18.5, 11, 6, 2.5, '#E4BE7E', PAL.line, 1.6);
-    this.round(clawX - 10.5, RAIL_Y - 20.5, 21, 41, 5.5, '#F6D79A', PAL.line, 1.9);
-    this.round(clawX - 7.2, RAIL_Y - 17.2, 14.4, 5.4, 2.5, '#FFF7E2');
-    this.round(clawX - 7.2, RAIL_Y + 13, 14.4, 4.5, 2, '#DFB16D');
+    this.round(clawX - 5.5, RAIL_Y + 14, 11, 6, 2.5, '#E4BE7E', PAL.line, 1.6);
+    this.round(clawX - 10.5, RAIL_Y - 17, 21, 38, 5.5, '#F6D79A', PAL.line, 1.9);
+    this.round(clawX - 7.5, RAIL_Y - 14, 15, 5, 2.5, '#FFF7E2');
+    this.round(clawX - 7.5, RAIL_Y + 12, 15, 4, 2.5, '#DFB16D');
     this.ctx.beginPath();
     this.ctx.arc(clawX, RAIL_Y, 2.6, 0, Math.PI * 2);
     this.paint(PAL.paper, PAL.line, 1.3);
@@ -394,8 +365,8 @@ export class HomeView {
     ctx.restore();
   }
 
-  private pondBack(t: number): void {
-    this.spriteAt(POND_BACK, CX, POND_Y, POND_SCALE);
+  private pondBack(t: number, baked = false): void {
+    if (!baked) this.spriteAt(POND_BACK, CX, POND_Y, POND_SCALE);
     if (!REDUCED) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
       this.ctx.save();
@@ -481,80 +452,35 @@ export class HomeView {
     ctx.stroke();
   }
 
-  /** 加载进度条原地展开变形为主 CTA 按钮，无额外中间闪现按钮 */
-  private loadingBarMorph(displayed: number, p: number, t: number, finished: boolean, level: number): void {
+  private loadingBarMorph(displayed: number, p: number, finished: boolean, level: number): void {
     const { ctx } = this;
-    const fadeOut = 1 - clamp01(p / 0.36);
-
-    // 外层奶油托盘随变形柔和收隐
-    if (fadeOut > 0) {
-      ctx.save();
-      ctx.globalAlpha = fadeOut;
-      this.round(LOAD_TRAY.x, LOAD_TRAY.y, LOAD_TRAY.w, LOAD_TRAY.h, LOAD_TRAY.h / 2, '#F6EAD9', '#E0CCB3', 1.5);
-      ctx.restore();
-    }
-
-    const x = lerp(LOAD_BAR.x, HOME_START.x, p);
-    const y = lerp(LOAD_BAR.y, HOME_START.y, p);
-    const w = lerp(LOAD_BAR.w, HOME_START.w, p);
-    const h = lerp(LOAD_BAR.h, HOME_START.h, p);
-    const r = h / 2;
-
-    if (p > 0.05) {
-      ctx.save();
-      ctx.globalAlpha = p;
-      this.round(x, y + 4, w, h, r, PAL.shadow);
-      ctx.restore();
-    }
-
-    // 轨道与珊瑚填充平滑合一
-    if (p < 0.98) {
-      this.round(x, y, w, h, r, PAL.paper, PAL.line, lerp(2.0, 2.4, p));
-    }
-    const fillRatio = lerp(clamp01(displayed), 1, p);
-    const pad = lerp(3, 0, p);
-    const fillW = Math.max(0, (w - pad * 2) * fillRatio);
-    if (fillW > 2) {
-      const fh = h - pad * 2;
-      this.round(x + pad, y + pad, fillW, fh, fh / 2, PAL.coral, p >= 0.98 ? PAL.line : undefined, 2.4);
-      if (fillW > 18) {
-        this.round(x + pad + 10, y + pad + 4, fillW - 20, Math.max(4, fh * 0.24), fh * 0.12, 'rgba(255,255,255,0.34)');
+    const { x, y, w, h } = LOAD_BAR;
+    ctx.save();
+    ctx.globalAlpha = 1 - p;
+    uiShell(ctx, 'load', LOAD_TRAY, 18, '#FFF3D9', 4);
+    const width = w * displayed;
+    if (width > 0) {
+      if (ctx.hasSprite('ui/load-fill')) {
+        ctx.save();
+        ctx.translate(x + width / 2, y + h / 2);
+        ctx.scale(displayed, 1);
+        ctx.sprite('ui/load-fill', { scale: 1.5 });
+        ctx.restore();
+      } else {
+        this.round(x, y, width, h, Math.min(14, width / 2), PAL.mintDeep);
+        this.round(x, y + 2, width, 7, Math.min(3.5, width / 2), '#D6F3E8');
       }
     }
-
-    // 百分比、水滴猫爪滑块、提示语与健康游戏忠告
-    if (fadeOut > 0) {
-      ctx.save();
-      ctx.globalAlpha = fadeOut;
-      const pct = PERCENT_TEXT[Math.round(clamp01(displayed) * 100)];
-      ctx.text(pct, 311, LOAD_TRAY.y + LOAD_TRAY.h / 2 + 1, PERCENT_OPT);
-      const sliderX = clamp(LOAD_BAR.x + 14 + (LOAD_BAR.w - 28) * clamp01(displayed), LOAD_BAR.x + 14, LOAD_BAR.x + LOAD_BAR.w - 10);
-      this.spriteAt(DROP_PAW, sliderX, LOAD_BAR.y + LOAD_BAR.h / 2 - 2, 0.84);
-
-      if (!finished) {
-        const tip = !REDUCED && Math.floor(t / 3.0) % 2 ? TIP_LOAD : TIP_PLAY;
-        this.pawPads(68, 558, '#F2B5BE');
-        this.pawPads(307, 558, '#F2B5BE');
-        ctx.text(tip, CX, 558, LOAD_TIP_OPT);
-      }
-      ctx.text(HEALTH_NOTICE, CX, 634, LEGAL_OPT);
-      ctx.restore();
-    }
-
-    // 主按钮文案随展开平滑显现
-    if (p > 0.22) {
-      ctx.save();
-      ctx.globalAlpha = smooth((p - 0.22) / 0.78);
-      ctx.text(level > 1 ? '继续闯关' : HOME_START.label, CX, y + h / 2 + 1, CTA_OPT);
-      ctx.restore();
-    }
+    this.spriteAt(DROP_PAW, 68 + 219 * displayed, 497, .54);
+    ctx.text(PERCENT_TEXT[Math.round(displayed * 100)], 307, 497, PERCENT_OPT);
+    if (!finished) ctx.text(TIP_PLAY, CX, 574, LOAD_TIP_OPT);
+    ctx.restore();
+    if (p > .22) this.ctaButton(level, 1, smooth((p - .22) / .78));
   }
 
-  /** 首页主行动按钮（严格深可可字压珊瑚底 + 糖衣高光 + 周期流光） */
-  private ctaButton(level: number, t: number, scale: number, alpha: number): void {
+  private ctaButton(level: number, scale: number, alpha: number): void {
     const { ctx } = this;
-    const { x, y, w, h } = HOME_START;
-    const cy = y + h / 2;
+    const cy = HOME_START.y + HOME_START.h / 2;
     ctx.save();
     ctx.globalAlpha = alpha;
     if (scale !== 1) {
@@ -562,105 +488,59 @@ export class HomeView {
       ctx.scale(scale, scale);
       ctx.translate(-CX, -cy);
     }
-    this.round(x, y + 4, w, h, h / 2, PAL.shadow);
-    this.round(x, y, w, h, h / 2, PAL.coral, PAL.line, 2.4);
-    this.round(x + 14, y + 6, w - 28, h * 0.28, h * 0.14, 'rgba(255,255,255,0.32)');
-
-    // 每 3.2 秒掠过一道柔和糖果高光，保持与全游戏主按钮一致的呼吸召唤感
-    if (!REDUCED) {
-      const cycle = t % 3.2;
-      if (cycle < 0.48) {
-        const k = easeOutCubic(cycle / 0.48);
-        const sw = 36;
-        const sx = x + h / 2 + Math.max(0, w - h - sw) * k;
-        ctx.save();
-        ctx.globalAlpha = alpha * Math.sin(k * Math.PI) * 0.34;
-        this.round(sx, y + 5, sw, h - 10, (h - 10) / 2, '#FFFFFF');
-        ctx.restore();
-      }
-    }
-
-    ctx.text(level > 1 ? '继续闯关' : HOME_START.label, CX, cy + 1, CTA_OPT);
+    uiShell(ctx, 'start', HOME_START, HOME_START.h * .4, PAL.coral, 5);
+    this.sparkle(74, 498, 8);
+    this.sparkle(301, 498, 8);
+    ctx.text(level > 1 ? '继续闯关' : HOME_START.label, CX, cy, CTA_OPT);
     ctx.restore();
   }
 
   private retryButton(): void {
-    const { x, y, w, h, label } = HOME_RETRY;
-    this.round(x, y + 3, w, h, h / 2, PAL.shadow);
-    this.round(x, y, w, h, h / 2, PAL.coral, PAL.line, 2.2);
-    this.round(x + 10, y + 5, w - 20, h * 0.28, h * 0.14, 'rgba(255,255,255,0.32)');
-    this.ctx.text(label, CX, y + h / 2 + 1, RETRY_OPT);
+    uiShell(this.ctx, 'retry', HOME_RETRY, HOME_RETRY.h * .4, PAL.berry, 5);
+    this.ctx.text(HOME_RETRY.label, CX, HOME_RETRY.y + HOME_RETRY.h / 2, CTA_OPT);
   }
 
-  /** 底部三张手账快捷卡（团子乐园 / 每日签到 / 排行榜） */
   private shortcuts(alpha: number, dy: number, badges?: HomeMenuBadges): void {
     const { ctx } = this;
-    const gardenLocked = badges?.gardenOpen === false;
-    const dots: Record<HomeShortcutKey, boolean> = {
-      garden: !!badges?.gardenDot,
-      sign: !!badges?.signDot,
-      rank: !!badges?.rankDot,
-    };
-
+    const dots = { garden: badges?.gardenDot, sign: badges?.signDot, rank: badges?.rankDot };
     ctx.save();
     ctx.globalAlpha = alpha;
     for (const item of HOME_SHORTCUTS) {
       const { x, y: baseY, w, h } = item.rect;
       const y = baseY + dy;
-      const cx = x + w / 2;
-      const cy = y + h / 2;
+      const cx = x + w / 2, cy = y + h / 2;
       const sc = badges?.shortcutScale?.(item.key) ?? 1;
-      const locked = item.key === 'garden' && gardenLocked;
-
       ctx.save();
       if (sc !== 1) {
         ctx.translate(cx, cy);
         ctx.scale(sc, sc);
         ctx.translate(-cx, -cy);
       }
-      this.round(x, y + 3, w, h, 14, PAL.shadow);
-      this.round(x, y, w, h, 14, locked ? '#F8F1E5' : PAL.paper, '#9A7862', 1.8);
-      this.round(x + 4, y + 3, w - 8, 12, 6, 'rgba(255,246,233,0.75)');
-
-      ctx.save();
-      if (locked) ctx.globalAlpha *= 0.68;
-      this.spriteAt(item.icon, cx, y + 22, item.iconScale);
-      ctx.restore();
-
-      ctx.text(item.label, cx, y + 45, { ...CARD_LABEL_OPT, color: locked ? PAL.ink2 : PAL.ink });
-      if (dots[item.key]) {
-        this.dot(x + w - 9, y + 9, 5.2, PAL.coral, PAL.paper, 1.5);
-      }
+      const shell = `home-shortcut-${item.key}`;
+      const baked = ctx.hasSprite(`ui/shell-${shell}`);
+      uiShell(ctx, baked ? shell : item.key, { x, y, w, h }, 15);
+      if (!baked) this.spriteAt(item.icon, cx, y + 26, item.iconScale);
+      ctx.text(item.label, cx, y + 58, CARD_LABEL_OPT);
+      if (dots[item.key]) this.dot(x + 83, y + 9, 4.8, PAL.coral, PAL.line);
       ctx.restore();
     }
     ctx.restore();
   }
 
-  /** 底部手账进度胶囊：新玩家首进展示温和欢迎语，解锁后展示关卡与总星数 */
   private progressPill(level: number, stars: number, alpha: number, dy: number): void {
     const { ctx } = this;
-    if (level !== this.progressLevel || stars !== this.progressStars) {
+    if (level !== this.progressLevel) {
       this.progressLevel = level;
-      this.progressStars = stars;
-      this.progressText = level <= 1 && stars <= 0
-        ? '第 1 章 · 新手浅滩开启啦'
-        : `已解锁 第 ${level} 关 · ★ ${stars}`;
+      this.progressText = `已解锁 第 ${level} 关`;
     }
-    const y = 609 + dy;
+    const y = 633 + dy;
     ctx.save();
     ctx.globalAlpha = alpha;
-    this.round(CX - 108, y + 2, 216, 26, 13, 'rgba(107,74,58,0.08)');
-    this.round(CX - 108, y, 216, 26, 13, '#FFFDF7', '#D9C3A9', 1.4);
-    ctx.text(this.progressText, CX, y + 13.5, PILL_OPT);
+    this.round(96, y, 183, 22, 11, '#FFF4DF', '#B88B69', 1);
+    this.star(225, y + 11, 5, PAL.gold, '#9A6940');
+    ctx.text(this.progressText, 174, y + 11, PILL_OPT);
+    ctx.text(String(stars), 241, y + 11, PILL_OPT);
     ctx.restore();
-  }
-
-  private pawPads(x: number, y: number, color: string): void {
-    this.oval(x, y + 2.2, 3.4, 2.5, color);
-    this.dot(x - 3.6, y - 1.6, 1.3, color);
-    this.dot(x - 1.2, y - 3.5, 1.25, color);
-    this.dot(x + 1.4, y - 3.5, 1.25, color);
-    this.dot(x + 3.8, y - 1.6, 1.3, color);
   }
 
   private dot(x: number, y: number, r: number, fill: string, line?: string, lw?: number): void {
@@ -706,6 +586,12 @@ export class HomeView {
   }
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
+function ctxHomeStage(ctx: Ctx2D): boolean {
+  const name = 'ui/shell-home-stage';
+  if (!ctx.hasSprite(name)) return false;
+  ctx.save();
+  ctx.translate(CX, DESIGN_H / 2);
+  ctx.sprite(name);
+  ctx.restore();
+  return true;
 }

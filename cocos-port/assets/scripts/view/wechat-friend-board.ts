@@ -126,7 +126,7 @@ export class WeChatFriendBoard implements FriendBoardHost {
   private simulationRows() {
     return this.sim.getSimEntries().map(entry => ({
       nickname: entry.isSelf && entry.name !== '我' ? `${entry.name}（我）` : entry.name,
-      level: entry.score, stars: entry.subScore ?? 0, avatarId: entry.avatarDoll,
+      level: entry.score, stars: entry.subScore ?? 0, avatarId: entry.avatarDoll, isSelf: entry.isSelf,
     }));
   }
 

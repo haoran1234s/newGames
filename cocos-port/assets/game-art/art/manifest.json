@@ -925,16 +925,6 @@
       "left": 12.333,
       "top": 101.333
     },
-    "pond/frame": {
-      "file": "screen/pond/frame.png",
-      "w": 1057,
-      "h": 928,
-      "anchorX": -0.0322,
-      "anchorY": 1.7241,
-      "left": 11.333,
-      "top": 224,
-      "note": "静态：木框 + 渐变水体 + 叶子"
-    },
     "pond/wave": {
       "file": "atlas/pond/wave.png",
       "w": 132,
@@ -4765,6 +4755,3637 @@
       "anchorY": 0.4715,
       "left": -70.667,
       "top": -58.667
+    },
+    "ui/shell-start": {
+      "file": "shells/home/shell-start.png",
+      "w": 626,
+      "h": 174,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-retry": {
+      "file": "shells/home/shell-retry.png",
+      "w": 578,
+      "h": 164,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-action": {
+      "file": "shells/profile/shell-profile-action.png",
+      "w": 288,
+      "h": 132,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-wechat": {
+      "file": "shells/profile/shell-profile-wechat.png",
+      "w": 542,
+      "h": 122,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-picker-back": {
+      "file": "shells/profile/shell-picker-back.png",
+      "w": 322,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-entry": {
+      "file": "shells/profile/shell-profile-entry.png",
+      "w": 202,
+      "h": 100,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden": {
+      "file": "shells/home/shell-garden.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-sign": {
+      "file": "shells/home/shell-sign.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank": {
+      "file": "shells/home/shell-rank.png",
+      "w": 258,
+      "h": 204,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-load": {
+      "file": "shells/home/shell-load.png",
+      "w": 626,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-avatar-active": {
+      "file": "shells/profile/shell-avatar-active.png",
+      "w": 184,
+      "h": 200,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-avatar-locked": {
+      "file": "shells/profile/shell-avatar-locked.png",
+      "w": 184,
+      "h": 200,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile": {
+      "file": "shells/profile/shell-profile.png",
+      "w": 702,
+      "h": 682,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-picker": {
+      "file": "shells/profile/shell-picker.png",
+      "w": 702,
+      "h": 1042,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-intro": {
+      "file": "shells/level-intro/shell-level-intro.png",
+      "w": 178,
+      "h": 832,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 88
+    },
+    "ui/shell-level-prep": {
+      "file": "shells/level-prep/shell-level-prep.png",
+      "w": 178,
+      "h": 938,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 88
+    },
+    "ui/shell-level-map-beach": {
+      "file": "shells/level-map/shell-level-map-beach.png",
+      "w": 178,
+      "h": 860,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 88
+    },
+    "ui/shell-level-map-creek": {
+      "file": "shells/level-map/shell-level-map-creek.png",
+      "w": 178,
+      "h": 860,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 88
+    },
+    "ui/shell-level-row-mint": {
+      "file": "shells/level-row/shell-level-row-mint.png",
+      "w": 309,
+      "h": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-row-butter": {
+      "file": "shells/level-row/shell-level-row-butter.png",
+      "w": 61,
+      "h": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 30,
+      "rasterScale": 1
+    },
+    "ui/shell-level-row-pink": {
+      "file": "shells/level-row/shell-level-row-pink.png",
+      "w": 61,
+      "h": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 30,
+      "rasterScale": 1
+    },
+    "ui/shell-level-row-lavender": {
+      "file": "shells/level-row/shell-level-row-lavender.png",
+      "w": 61,
+      "h": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 30,
+      "rasterScale": 1
+    },
+    "ui/shell-level-row-honey": {
+      "file": "shells/level-row/shell-level-row-honey.png",
+      "w": 309,
+      "h": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-ticket-current": {
+      "file": "shells/level-map/shell-level-ticket-current.png",
+      "w": 272,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-ticket-passed": {
+      "file": "shells/level-map/shell-level-ticket-passed.png",
+      "w": 198,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-ticket-locked": {
+      "file": "shells/level-map/shell-level-ticket-locked.png",
+      "w": 178,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-continue": {
+      "file": "shells/level-map/shell-level-continue.png",
+      "w": 480,
+      "h": 134,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-daily": {
+      "file": "shells/level-map/shell-level-daily.png",
+      "w": 290,
+      "h": 134,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-intro-start": {
+      "file": "shells/level-intro/shell-level-intro-start.png",
+      "w": 578,
+      "h": 154,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-prep-start": {
+      "file": "shells/level-prep/shell-level-prep-start.png",
+      "w": 602,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-level-prep-back": {
+      "file": "shells/level-prep/shell-level-prep-back.png",
+      "w": 330,
+      "h": 124,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-pause": {
+      "file": "shells/result-pause/shell-result-pause.png",
+      "w": 698,
+      "h": 766,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-fail": {
+      "file": "shells/result-fail/shell-result-fail.png",
+      "w": 702,
+      "h": 1030,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-fail-rescue": {
+      "file": "shells/result-fail-rescue/shell-result-fail-rescue.png",
+      "w": 702,
+      "h": 1030,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-toast": {
+      "file": "shells/result/shell-result-toast.png",
+      "w": 666,
+      "h": 132,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign": {
+      "file": "shells/collection-sign/shell-collection-sign.png",
+      "w": 186,
+      "h": 906,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 92
+    },
+    "ui/shell-collection-piggy": {
+      "file": "shells/collection-piggy/shell-collection-piggy.png",
+      "w": 186,
+      "h": 828,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 92
+    },
+    "ui/shell-collection-owned": {
+      "file": "shells/collection-album/shell-collection-owned.png",
+      "w": 122,
+      "h": 139,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-locked": {
+      "file": "shells/collection-album/shell-collection-locked.png",
+      "w": 122,
+      "h": 139,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-65-done": {
+      "file": "shells/collection-sign/shell-collection-sign-65-done.png",
+      "w": 93,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-65-today": {
+      "file": "shells/collection-sign/shell-collection-sign-65-today.png",
+      "w": 93,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-65-future": {
+      "file": "shells/collection-sign/shell-collection-sign-65-future.png",
+      "w": 93,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-139-done": {
+      "file": "shells/collection-sign/shell-collection-sign-139-done.png",
+      "w": 167,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-139-today": {
+      "file": "shells/collection-sign/shell-collection-sign-139-today.png",
+      "w": 167,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-139-future": {
+      "file": "shells/collection-sign/shell-collection-sign-139-future.png",
+      "w": 167,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-row-57-0": {
+      "file": "shells/collection-shop/shell-collection-row-57-0.png",
+      "w": 118,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-57-1": {
+      "file": "shells/collection-shop/shell-collection-row-57-1.png",
+      "w": 118,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-57-2": {
+      "file": "shells/collection-shop/shell-collection-row-57-2.png",
+      "w": 118,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-57-3": {
+      "file": "shells/collection-shop/shell-collection-row-57-3.png",
+      "w": 118,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-93-0": {
+      "file": "shells/collection-shop/shell-collection-row-93-0.png",
+      "w": 118,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-93-1": {
+      "file": "shells/collection-shop/shell-collection-row-93-1.png",
+      "w": 118,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-row-93-2": {
+      "file": "shells/collection-shop/shell-collection-row-93-2.png",
+      "w": 118,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 58
+    },
+    "ui/shell-collection-shop-ad": {
+      "file": "shells/collection-shop/shell-collection-shop-ad.png",
+      "w": 530,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-shop-start": {
+      "file": "shells/collection-shop/shell-collection-shop-start.png",
+      "w": 618,
+      "h": 150,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-claim": {
+      "file": "shells/collection-sign/shell-collection-sign-claim.png",
+      "w": 578,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-close": {
+      "file": "shells/collection-sign/shell-collection-sign-close.png",
+      "w": 330,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-album-claim": {
+      "file": "shells/collection-album/shell-collection-album-claim.png",
+      "w": 418,
+      "h": 130,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-album-idle": {
+      "file": "shells/collection-album/shell-collection-album-idle.png",
+      "w": 418,
+      "h": 130,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-open": {
+      "file": "shells/collection-piggy/shell-collection-piggy-open.png",
+      "w": 578,
+      "h": 148,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-wait": {
+      "file": "shells/collection-piggy/shell-collection-piggy-wait.png",
+      "w": 578,
+      "h": 148,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-close": {
+      "file": "shells/collection-piggy/shell-collection-piggy-close.png",
+      "w": 338,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-avatar": {
+      "file": "shells/profile/shell-profile-avatar.png",
+      "w": 224,
+      "h": 104,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden-paper": {
+      "file": "shells/garden/shell-garden-paper.png",
+      "w": 186,
+      "h": 992,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 92
+    },
+    "ui/shell-garden-residence": {
+      "file": "shells/garden/shell-garden-residence.png",
+      "w": 702,
+      "h": 698,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden-map": {
+      "file": "shells/garden/shell-garden-map.png",
+      "w": 190,
+      "h": 552,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 94
+    },
+    "ui/shell-garden-stage": {
+      "file": "shells/garden/shell-garden-stage.png",
+      "w": 190,
+      "h": 552,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 94
+    },
+    "ui/shell-garden-locked": {
+      "file": "shells/garden/shell-garden-locked.png",
+      "w": 142,
+      "h": 470,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-garden-locked-lavender": {
+      "file": "shells/garden/shell-garden-locked-lavender.png",
+      "w": 142,
+      "h": 470,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-garden-lawn": {
+      "file": "shells/garden/shell-garden-lawn.png",
+      "w": 138,
+      "h": 400,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 68
+    },
+    "ui/shell-garden-apartment": {
+      "file": "shells/garden/shell-garden-apartment.png",
+      "w": 142,
+      "h": 660,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-garden-facility-0": {
+      "file": "shells/garden/shell-garden-facility-0.png",
+      "w": 333,
+      "h": 71,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-facility-1": {
+      "file": "shells/garden/shell-garden-facility-1.png",
+      "w": 333,
+      "h": 71,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-facility-2": {
+      "file": "shells/garden/shell-garden-facility-2.png",
+      "w": 333,
+      "h": 71,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-guide-0": {
+      "file": "shells/garden/shell-garden-guide-0.png",
+      "w": 333,
+      "h": 79,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-guide-1": {
+      "file": "shells/garden/shell-garden-guide-1.png",
+      "w": 333,
+      "h": 79,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-guide-2": {
+      "file": "shells/garden/shell-garden-guide-2.png",
+      "w": 333,
+      "h": 79,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-guide-3": {
+      "file": "shells/garden/shell-garden-guide-3.png",
+      "w": 333,
+      "h": 79,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-tab": {
+      "file": "shells/garden/shell-garden-tab.png",
+      "w": 103,
+      "h": 52,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-tab-active": {
+      "file": "shells/garden/shell-garden-tab-active.png",
+      "w": 103,
+      "h": 52,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-board": {
+      "file": "shells/garden/shell-garden-board.png",
+      "w": 142,
+      "h": 374,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-garden-resident": {
+      "file": "shells/garden/shell-garden-resident.png",
+      "w": 174,
+      "h": 244,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden-play": {
+      "file": "shells/garden/shell-garden-play.png",
+      "w": 654,
+      "h": 132,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden-unlock": {
+      "file": "shells/garden/shell-garden-unlock.png",
+      "w": 586,
+      "h": 142,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-garden-floor": {
+      "file": "shells/garden/shell-garden-floor.png",
+      "w": 586,
+      "h": 142,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-status": {
+      "file": "shells/rank/shell-rank-status.png",
+      "w": 142,
+      "h": 550,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 70
+    },
+    "ui/shell-rank-tab": {
+      "file": "shells/rank/shell-rank-tab.png",
+      "w": 63,
+      "h": 57,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 31,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-tab-active": {
+      "file": "shells/rank/shell-rank-tab-active.png",
+      "w": 63,
+      "h": 57,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 31,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-beach": {
+      "file": "shells/play-board-beach/shell-play-board-beach.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-creek": {
+      "file": "shells/play-board-creek/shell-play-board-creek.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-lotus": {
+      "file": "shells/play-board-lotus/shell-play-board-lotus.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-ice": {
+      "file": "shells/play-board-ice/shell-play-board-ice.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-vortex": {
+      "file": "shells/play-board-vortex/shell-play-board-vortex.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-night": {
+      "file": "shells/play-board-night/shell-play-board-night.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-pier": {
+      "file": "shells/play-board-pier/shell-play-board-pier.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-tide": {
+      "file": "shells/play-board-tide/shell-play-board-tide.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-star": {
+      "file": "shells/play-board-star/shell-play-board-star.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-play-board-carnival": {
+      "file": "shells/play-board-carnival/shell-play-board-carnival.png",
+      "w": 375,
+      "h": 667,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-result-win-enter": {
+      "file": "shells/result-win-enter/shell-result-win-enter.png",
+      "w": 698,
+      "h": 878,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-fail-used": {
+      "file": "shells/result-fail-used/shell-result-fail-used.png",
+      "w": 702,
+      "h": 1030,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-result-fail-used-rescue": {
+      "file": "shells/result-fail-used-rescue/shell-result-fail-used-rescue.png",
+      "w": 702,
+      "h": 1030,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-backdrop": {
+      "file": "shells/rank/shell-rank-backdrop.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-card-friends": {
+      "file": "shells/rank-card-friends/shell-rank-card-friends.png",
+      "w": 367,
+      "h": 618,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-card-global": {
+      "file": "shells/rank-card-global/shell-rank-card-global.png",
+      "w": 367,
+      "h": 618,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-card-daily": {
+      "file": "shells/rank-card-daily/shell-rank-card-daily.png",
+      "w": 367,
+      "h": 618,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-card-weekly": {
+      "file": "shells/rank-card-weekly/shell-rank-card-weekly.png",
+      "w": 367,
+      "h": 618,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-row-34-plain": {
+      "file": "shells/rank/shell-rank-row-34-plain.png",
+      "w": 337,
+      "h": 62,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-row-34-self": {
+      "file": "shells/rank/shell-rank-row-34-self.png",
+      "w": 337,
+      "h": 62,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-row-44-plain": {
+      "file": "shells/rank/shell-rank-row-44-plain.png",
+      "w": 337,
+      "h": 72,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-row-44-self": {
+      "file": "shells/rank/shell-rank-row-44-self.png",
+      "w": 337,
+      "h": 72,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-medal-gold": {
+      "file": "shells/rank/shell-rank-medal-gold.png",
+      "w": 50,
+      "h": 50,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-medal-promo": {
+      "file": "shells/rank/shell-rank-medal-promo.png",
+      "w": 50,
+      "h": 50,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-face-cat-normal": {
+      "file": "shells/rank/shell-rank-face-cat-normal.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4974,
+      "anchorY": 0.4642,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cat-blink": {
+      "file": "shells/rank/shell-rank-face-cat-blink.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4967,
+      "anchorY": 0.4659,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cat-happy": {
+      "file": "shells/rank/shell-rank-face-cat-happy.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4985,
+      "anchorY": 0.4644,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-rabbit-normal": {
+      "file": "shells/rank/shell-rank-face-rabbit-normal.png",
+      "w": 31,
+      "h": 35,
+      "rasterScale": 1,
+      "anchorX": 0.4896,
+      "anchorY": 0.3866,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-rabbit-blink": {
+      "file": "shells/rank/shell-rank-face-rabbit-blink.png",
+      "w": 31,
+      "h": 35,
+      "rasterScale": 1,
+      "anchorX": 0.4977,
+      "anchorY": 0.3877,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-rabbit-happy": {
+      "file": "shells/rank/shell-rank-face-rabbit-happy.png",
+      "w": 31,
+      "h": 35,
+      "rasterScale": 1,
+      "anchorX": 0.4917,
+      "anchorY": 0.3865,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bear-normal": {
+      "file": "shells/rank/shell-rank-face-bear-normal.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4912,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bear-blink": {
+      "file": "shells/rank/shell-rank-face-bear-blink.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4935,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bear-happy": {
+      "file": "shells/rank/shell-rank-face-bear-happy.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4946,
+      "anchorY": 0.4859,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-strawberry-normal": {
+      "file": "shells/rank/shell-rank-face-strawberry-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4958,
+      "anchorY": 0.4608,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-strawberry-blink": {
+      "file": "shells/rank/shell-rank-face-strawberry-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4958,
+      "anchorY": 0.4608,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-strawberry-happy": {
+      "file": "shells/rank/shell-rank-face-strawberry-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4963,
+      "anchorY": 0.4629,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-shiba-normal": {
+      "file": "shells/rank/shell-rank-face-shiba-normal.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4987,
+      "anchorY": 0.4744,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-shiba-blink": {
+      "file": "shells/rank/shell-rank-face-shiba-blink.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4923,
+      "anchorY": 0.4732,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-shiba-happy": {
+      "file": "shells/rank/shell-rank-face-shiba-happy.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4963,
+      "anchorY": 0.4733,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-unicorn-normal": {
+      "file": "shells/rank/shell-rank-face-unicorn-normal.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.5099,
+      "anchorY": 0.4391,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-unicorn-blink": {
+      "file": "shells/rank/shell-rank-face-unicorn-blink.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.5127,
+      "anchorY": 0.4361,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-unicorn-happy": {
+      "file": "shells/rank/shell-rank-face-unicorn-happy.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.5142,
+      "anchorY": 0.4369,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-wild-normal": {
+      "file": "shells/rank/shell-rank-face-wild-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4919,
+      "anchorY": 0.4872,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-wild-blink": {
+      "file": "shells/rank/shell-rank-face-wild-blink.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4954,
+      "anchorY": 0.4861,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-wild-happy": {
+      "file": "shells/rank/shell-rank-face-wild-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4972,
+      "anchorY": 0.4856,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-puffer-normal": {
+      "file": "shells/rank/shell-rank-face-puffer-normal.png",
+      "w": 32,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4436,
+      "anchorY": 0.4634,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-puffer-blink": {
+      "file": "shells/rank/shell-rank-face-puffer-blink.png",
+      "w": 31,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4442,
+      "anchorY": 0.4659,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-puffer-happy": {
+      "file": "shells/rank/shell-rank-face-puffer-happy.png",
+      "w": 32,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4436,
+      "anchorY": 0.4634,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bubble-normal": {
+      "file": "shells/rank/shell-rank-face-bubble-normal.png",
+      "w": 31,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4925,
+      "anchorY": 0.5197,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bubble-blink": {
+      "file": "shells/rank/shell-rank-face-bubble-blink.png",
+      "w": 30,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4936,
+      "anchorY": 0.5195,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-bubble-happy": {
+      "file": "shells/rank/shell-rank-face-bubble-happy.png",
+      "w": 30,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4971,
+      "anchorY": 0.5192,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pig-normal": {
+      "file": "shells/rank/shell-rank-face-pig-normal.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5038,
+      "anchorY": 0.4906,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pig-blink": {
+      "file": "shells/rank/shell-rank-face-pig-blink.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5021,
+      "anchorY": 0.4938,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pig-happy": {
+      "file": "shells/rank/shell-rank-face-pig-happy.png",
+      "w": 30,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4986,
+      "anchorY": 0.4926,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-sheep-normal": {
+      "file": "shells/rank/shell-rank-face-sheep-normal.png",
+      "w": 31,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5029,
+      "anchorY": 0.4986,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-sheep-blink": {
+      "file": "shells/rank/shell-rank-face-sheep-blink.png",
+      "w": 31,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5001,
+      "anchorY": 0.498,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-sheep-happy": {
+      "file": "shells/rank/shell-rank-face-sheep-happy.png",
+      "w": 31,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5053,
+      "anchorY": 0.4986,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mouse-normal": {
+      "file": "shells/rank/shell-rank-face-mouse-normal.png",
+      "w": 33,
+      "h": 33,
+      "rasterScale": 1,
+      "anchorX": 0.5327,
+      "anchorY": 0.4042,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mouse-blink": {
+      "file": "shells/rank/shell-rank-face-mouse-blink.png",
+      "w": 33,
+      "h": 33,
+      "rasterScale": 1,
+      "anchorX": 0.4929,
+      "anchorY": 0.4025,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mouse-happy": {
+      "file": "shells/rank/shell-rank-face-mouse-happy.png",
+      "w": 34,
+      "h": 33,
+      "rasterScale": 1,
+      "anchorX": 0.5293,
+      "anchorY": 0.4053,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus-normal": {
+      "file": "shells/rank/shell-rank-face-octopus-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5024,
+      "anchorY": 0.5255,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus-blink": {
+      "file": "shells/rank/shell-rank-face-octopus-blink.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5051,
+      "anchorY": 0.5255,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus-happy": {
+      "file": "shells/rank/shell-rank-face-octopus-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5031,
+      "anchorY": 0.5277,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-blueberry-normal": {
+      "file": "shells/rank/shell-rank-face-blueberry-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4962,
+      "anchorY": 0.4764,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-blueberry-blink": {
+      "file": "shells/rank/shell-rank-face-blueberry-blink.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4971,
+      "anchorY": 0.4754,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-blueberry-happy": {
+      "file": "shells/rank/shell-rank-face-blueberry-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5018,
+      "anchorY": 0.4745,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cheese-normal": {
+      "file": "shells/rank/shell-rank-face-cheese-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5,
+      "anchorY": 0.4677,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cheese-blink": {
+      "file": "shells/rank/shell-rank-face-cheese-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.507,
+      "anchorY": 0.4655,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cheese-happy": {
+      "file": "shells/rank/shell-rank-face-cheese-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5086,
+      "anchorY": 0.469,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-potato-normal": {
+      "file": "shells/rank/shell-rank-face-potato-normal.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4982,
+      "anchorY": 0.5042,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-potato-blink": {
+      "file": "shells/rank/shell-rank-face-potato-blink.png",
+      "w": 27,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4978,
+      "anchorY": 0.4996,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-potato-happy": {
+      "file": "shells/rank/shell-rank-face-potato-happy.png",
+      "w": 27,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5012,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-avocado-normal": {
+      "file": "shells/rank/shell-rank-face-avocado-normal.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5018,
+      "anchorY": 0.4956,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-avocado-blink": {
+      "file": "shells/rank/shell-rank-face-avocado-blink.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5003,
+      "anchorY": 0.4959,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-avocado-happy": {
+      "file": "shells/rank/shell-rank-face-avocado-happy.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4952,
+      "anchorY": 0.4935,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-onion-normal": {
+      "file": "shells/rank/shell-rank-face-onion-normal.png",
+      "w": 29,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.5042,
+      "anchorY": 0.4368,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-onion-blink": {
+      "file": "shells/rank/shell-rank-face-onion-blink.png",
+      "w": 29,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.4988,
+      "anchorY": 0.4349,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-onion-happy": {
+      "file": "shells/rank/shell-rank-face-onion-happy.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.4956,
+      "anchorY": 0.4383,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus2-normal": {
+      "file": "shells/rank/shell-rank-face-octopus2-normal.png",
+      "w": 30,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4977,
+      "anchorY": 0.5249,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus2-blink": {
+      "file": "shells/rank/shell-rank-face-octopus2-blink.png",
+      "w": 30,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5013,
+      "anchorY": 0.5221,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-octopus2-happy": {
+      "file": "shells/rank/shell-rank-face-octopus2-happy.png",
+      "w": 30,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.5018,
+      "anchorY": 0.5224,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-eggplant-normal": {
+      "file": "shells/rank/shell-rank-face-eggplant-normal.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4944,
+      "anchorY": 0.4417,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-eggplant-blink": {
+      "file": "shells/rank/shell-rank-face-eggplant-blink.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4902,
+      "anchorY": 0.4402,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-eggplant-happy": {
+      "file": "shells/rank/shell-rank-face-eggplant-happy.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.5023,
+      "anchorY": 0.4411,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-corn-normal": {
+      "file": "shells/rank/shell-rank-face-corn-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5021,
+      "anchorY": 0.4594,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-corn-blink": {
+      "file": "shells/rank/shell-rank-face-corn-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5037,
+      "anchorY": 0.4564,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-corn-happy": {
+      "file": "shells/rank/shell-rank-face-corn-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5028,
+      "anchorY": 0.4569,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-watermelon-normal": {
+      "file": "shells/rank/shell-rank-face-watermelon-normal.png",
+      "w": 28,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4892,
+      "anchorY": 0.4733,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-watermelon-blink": {
+      "file": "shells/rank/shell-rank-face-watermelon-blink.png",
+      "w": 28,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4967,
+      "anchorY": 0.4747,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-watermelon-happy": {
+      "file": "shells/rank/shell-rank-face-watermelon-happy.png",
+      "w": 28,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4851,
+      "anchorY": 0.4748,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-persimmon-normal": {
+      "file": "shells/rank/shell-rank-face-persimmon-normal.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4969,
+      "anchorY": 0.4622,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-persimmon-blink": {
+      "file": "shells/rank/shell-rank-face-persimmon-blink.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5063,
+      "anchorY": 0.4626,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-persimmon-happy": {
+      "file": "shells/rank/shell-rank-face-persimmon-happy.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5015,
+      "anchorY": 0.4611,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-kiwi-normal": {
+      "file": "shells/rank/shell-rank-face-kiwi-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4942,
+      "anchorY": 0.4835,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-kiwi-blink": {
+      "file": "shells/rank/shell-rank-face-kiwi-blink.png",
+      "w": 28,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4978,
+      "anchorY": 0.4835,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-kiwi-happy": {
+      "file": "shells/rank/shell-rank-face-kiwi-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4946,
+      "anchorY": 0.4844,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tangyuan-normal": {
+      "file": "shells/rank/shell-rank-face-tangyuan-normal.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4929,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tangyuan-blink": {
+      "file": "shells/rank/shell-rank-face-tangyuan-blink.png",
+      "w": 29,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4901,
+      "anchorY": 0.4889,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tangyuan-happy": {
+      "file": "shells/rank/shell-rank-face-tangyuan-happy.png",
+      "w": 29,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4992,
+      "anchorY": 0.4899,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chocolate-normal": {
+      "file": "shells/rank/shell-rank-face-chocolate-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4934,
+      "anchorY": 0.4678,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chocolate-blink": {
+      "file": "shells/rank/shell-rank-face-chocolate-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4956,
+      "anchorY": 0.472,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chocolate-happy": {
+      "file": "shells/rank/shell-rank-face-chocolate-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4928,
+      "anchorY": 0.471,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pomegranate-normal": {
+      "file": "shells/rank/shell-rank-face-pomegranate-normal.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4487,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pomegranate-blink": {
+      "file": "shells/rank/shell-rank-face-pomegranate-blink.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4487,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pomegranate-happy": {
+      "file": "shells/rank/shell-rank-face-pomegranate-happy.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4946,
+      "anchorY": 0.4471,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-donut-normal": {
+      "file": "shells/rank/shell-rank-face-donut-normal.png",
+      "w": 27,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4941,
+      "anchorY": 0.5008,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-donut-blink": {
+      "file": "shells/rank/shell-rank-face-donut-blink.png",
+      "w": 27,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4941,
+      "anchorY": 0.5008,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-donut-happy": {
+      "file": "shells/rank/shell-rank-face-donut-happy.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.5027,
+      "anchorY": 0.4985,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-durian-normal": {
+      "file": "shells/rank/shell-rank-face-durian-normal.png",
+      "w": 31,
+      "h": 32,
+      "rasterScale": 1,
+      "anchorX": 0.4997,
+      "anchorY": 0.4627,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-durian-blink": {
+      "file": "shells/rank/shell-rank-face-durian-blink.png",
+      "w": 31,
+      "h": 32,
+      "rasterScale": 1,
+      "anchorX": 0.498,
+      "anchorY": 0.4653,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-durian-happy": {
+      "file": "shells/rank/shell-rank-face-durian-happy.png",
+      "w": 31,
+      "h": 32,
+      "rasterScale": 1,
+      "anchorX": 0.499,
+      "anchorY": 0.466,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-carrot-normal": {
+      "file": "shells/rank/shell-rank-face-carrot-normal.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.4922,
+      "anchorY": 0.4275,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-carrot-blink": {
+      "file": "shells/rank/shell-rank-face-carrot-blink.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.4922,
+      "anchorY": 0.4299,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-carrot-happy": {
+      "file": "shells/rank/shell-rank-face-carrot-happy.png",
+      "w": 30,
+      "h": 31,
+      "rasterScale": 1,
+      "anchorX": 0.4974,
+      "anchorY": 0.4326,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cucumber-normal": {
+      "file": "shells/rank/shell-rank-face-cucumber-normal.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.485,
+      "anchorY": 0.4516,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cucumber-blink": {
+      "file": "shells/rank/shell-rank-face-cucumber-blink.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4983,
+      "anchorY": 0.4541,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cucumber-happy": {
+      "file": "shells/rank/shell-rank-face-cucumber-happy.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4897,
+      "anchorY": 0.4525,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-broccoli-normal": {
+      "file": "shells/rank/shell-rank-face-broccoli-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4927,
+      "anchorY": 0.469,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-broccoli-blink": {
+      "file": "shells/rank/shell-rank-face-broccoli-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4962,
+      "anchorY": 0.4679,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-broccoli-happy": {
+      "file": "shells/rank/shell-rank-face-broccoli-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4997,
+      "anchorY": 0.4679,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chestnut-normal": {
+      "file": "shells/rank/shell-rank-face-chestnut-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.496,
+      "anchorY": 0.4679,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chestnut-blink": {
+      "file": "shells/rank/shell-rank-face-chestnut-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4955,
+      "anchorY": 0.4685,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-chestnut-happy": {
+      "file": "shells/rank/shell-rank-face-chestnut-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4972,
+      "anchorY": 0.4716,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tomato-normal": {
+      "file": "shells/rank/shell-rank-face-tomato-normal.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4987,
+      "anchorY": 0.4615,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tomato-blink": {
+      "file": "shells/rank/shell-rank-face-tomato-blink.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5012,
+      "anchorY": 0.4615,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-tomato-happy": {
+      "file": "shells/rank/shell-rank-face-tomato-happy.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5038,
+      "anchorY": 0.4614,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mushroom-normal": {
+      "file": "shells/rank/shell-rank-face-mushroom-normal.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5033,
+      "anchorY": 0.5352,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mushroom-blink": {
+      "file": "shells/rank/shell-rank-face-mushroom-blink.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.504,
+      "anchorY": 0.5373,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-mushroom-happy": {
+      "file": "shells/rank/shell-rank-face-mushroom-happy.png",
+      "w": 30,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5038,
+      "anchorY": 0.5307,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pineapple-normal": {
+      "file": "shells/rank/shell-rank-face-pineapple-normal.png",
+      "w": 29,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4945,
+      "anchorY": 0.455,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pineapple-blink": {
+      "file": "shells/rank/shell-rank-face-pineapple-blink.png",
+      "w": 29,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4997,
+      "anchorY": 0.4524,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pineapple-happy": {
+      "file": "shells/rank/shell-rank-face-pineapple-happy.png",
+      "w": 29,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4939,
+      "anchorY": 0.4551,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pumpkin-normal": {
+      "file": "shells/rank/shell-rank-face-pumpkin-normal.png",
+      "w": 31,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4908,
+      "anchorY": 0.4447,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pumpkin-blink": {
+      "file": "shells/rank/shell-rank-face-pumpkin-blink.png",
+      "w": 31,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.4933,
+      "anchorY": 0.4447,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-pumpkin-happy": {
+      "file": "shells/rank/shell-rank-face-pumpkin-happy.png",
+      "w": 30,
+      "h": 30,
+      "rasterScale": 1,
+      "anchorX": 0.5019,
+      "anchorY": 0.4482,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-lotus-normal": {
+      "file": "shells/rank/shell-rank-face-lotus-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4782,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-lotus-blink": {
+      "file": "shells/rank/shell-rank-face-lotus-blink.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4981,
+      "anchorY": 0.4783,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-lotus-happy": {
+      "file": "shells/rank/shell-rank-face-lotus-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4984,
+      "anchorY": 0.4793,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cookie-normal": {
+      "file": "shells/rank/shell-rank-face-cookie-normal.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4926,
+      "anchorY": 0.4976,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cookie-blink": {
+      "file": "shells/rank/shell-rank-face-cookie-blink.png",
+      "w": 28,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4926,
+      "anchorY": 0.4976,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-cookie-happy": {
+      "file": "shells/rank/shell-rank-face-cookie-happy.png",
+      "w": 29,
+      "h": 27,
+      "rasterScale": 1,
+      "anchorX": 0.4899,
+      "anchorY": 0.4957,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-coconut-normal": {
+      "file": "shells/rank/shell-rank-face-coconut-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4905,
+      "anchorY": 0.4617,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-coconut-blink": {
+      "file": "shells/rank/shell-rank-face-coconut-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4953,
+      "anchorY": 0.4644,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-coconut-happy": {
+      "file": "shells/rank/shell-rank-face-coconut-happy.png",
+      "w": 28,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.4985,
+      "anchorY": 0.4602,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-matcha-normal": {
+      "file": "shells/rank/shell-rank-face-matcha-normal.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4912,
+      "anchorY": 0.4815,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-matcha-blink": {
+      "file": "shells/rank/shell-rank-face-matcha-blink.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.489,
+      "anchorY": 0.4812,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-matcha-happy": {
+      "file": "shells/rank/shell-rank-face-matcha-happy.png",
+      "w": 29,
+      "h": 28,
+      "rasterScale": 1,
+      "anchorX": 0.4913,
+      "anchorY": 0.4802,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-melon-normal": {
+      "file": "shells/rank/shell-rank-face-melon-normal.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5044,
+      "anchorY": 0.4633,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-melon-blink": {
+      "file": "shells/rank/shell-rank-face-melon-blink.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5044,
+      "anchorY": 0.4633,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-rank-face-melon-happy": {
+      "file": "shells/rank/shell-rank-face-melon-happy.png",
+      "w": 29,
+      "h": 29,
+      "rasterScale": 1,
+      "anchorX": 0.5099,
+      "anchorY": 0.459,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-board": {
+      "file": "shells/collection-codex/shell-collection-codex-board.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-shop-board": {
+      "file": "shells/collection-shop/shell-collection-shop-board.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-shop-offers-board": {
+      "file": "shells/collection-shop/shell-collection-shop-offers-board.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-album-board": {
+      "file": "shells/collection-album/shell-collection-album-board.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-0": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-0.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-1": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-1.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-2": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-2.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-3": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-3.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-4": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-4.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-5": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-5.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-tile-6": {
+      "file": "shells/collection-codex/shell-collection-codex-tile-6.png",
+      "w": 191,
+      "h": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-codex-face-cat-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cat-normal.png",
+      "w": 41,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4974,
+      "anchorY": 0.4642,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cat-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cat-blink.png",
+      "w": 41,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4967,
+      "anchorY": 0.4659,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-rabbit-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-rabbit-normal.png",
+      "w": 43,
+      "h": 47,
+      "rasterScale": 1,
+      "anchorX": 0.4896,
+      "anchorY": 0.3866,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-rabbit-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-rabbit-blink.png",
+      "w": 43,
+      "h": 48,
+      "rasterScale": 1,
+      "anchorX": 0.4977,
+      "anchorY": 0.3877,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-bear-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-bear-normal.png",
+      "w": 41,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4912,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-bear-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-bear-blink.png",
+      "w": 41,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4935,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-strawberry-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-strawberry-normal.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4958,
+      "anchorY": 0.4608,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-strawberry-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-strawberry-blink.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4958,
+      "anchorY": 0.4608,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-shiba-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-shiba-normal.png",
+      "w": 41,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4987,
+      "anchorY": 0.4744,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-shiba-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-shiba-blink.png",
+      "w": 41,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4923,
+      "anchorY": 0.4732,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-unicorn-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-unicorn-normal.png",
+      "w": 42,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.5099,
+      "anchorY": 0.4391,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-unicorn-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-unicorn-blink.png",
+      "w": 41,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.5127,
+      "anchorY": 0.4361,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-wild-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-wild-normal.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4919,
+      "anchorY": 0.4872,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-wild-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-wild-blink.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4954,
+      "anchorY": 0.4861,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-puffer-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-puffer-normal.png",
+      "w": 43,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4436,
+      "anchorY": 0.4634,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-puffer-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-puffer-blink.png",
+      "w": 43,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4442,
+      "anchorY": 0.4659,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-bubble-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-bubble-normal.png",
+      "w": 42,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4925,
+      "anchorY": 0.5197,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-bubble-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-bubble-blink.png",
+      "w": 42,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4936,
+      "anchorY": 0.5195,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pig-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pig-normal.png",
+      "w": 41,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.5038,
+      "anchorY": 0.4906,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pig-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pig-blink.png",
+      "w": 41,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.5021,
+      "anchorY": 0.4938,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-sheep-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-sheep-normal.png",
+      "w": 42,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5029,
+      "anchorY": 0.4986,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-sheep-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-sheep-blink.png",
+      "w": 42,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5001,
+      "anchorY": 0.498,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-mouse-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-mouse-normal.png",
+      "w": 46,
+      "h": 46,
+      "rasterScale": 1,
+      "anchorX": 0.5327,
+      "anchorY": 0.4042,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-mouse-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-mouse-blink.png",
+      "w": 46,
+      "h": 45,
+      "rasterScale": 1,
+      "anchorX": 0.4929,
+      "anchorY": 0.4025,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-octopus-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-octopus-normal.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5024,
+      "anchorY": 0.5255,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-octopus-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-octopus-blink.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5051,
+      "anchorY": 0.5255,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-blueberry-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-blueberry-normal.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4962,
+      "anchorY": 0.4764,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-blueberry-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-blueberry-blink.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4971,
+      "anchorY": 0.4754,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cheese-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cheese-normal.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5,
+      "anchorY": 0.4677,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cheese-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cheese-blink.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.507,
+      "anchorY": 0.4655,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-potato-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-potato-normal.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4982,
+      "anchorY": 0.5042,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-potato-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-potato-blink.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4978,
+      "anchorY": 0.4996,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-avocado-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-avocado-normal.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.5018,
+      "anchorY": 0.4956,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-avocado-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-avocado-blink.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.5003,
+      "anchorY": 0.4959,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-onion-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-onion-normal.png",
+      "w": 40,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.5042,
+      "anchorY": 0.4368,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-onion-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-onion-blink.png",
+      "w": 40,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.4988,
+      "anchorY": 0.4349,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-octopus2-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-octopus2-normal.png",
+      "w": 41,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4977,
+      "anchorY": 0.5249,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-octopus2-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-octopus2-blink.png",
+      "w": 41,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.5013,
+      "anchorY": 0.5221,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-eggplant-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-eggplant-normal.png",
+      "w": 41,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.4944,
+      "anchorY": 0.4417,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-eggplant-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-eggplant-blink.png",
+      "w": 42,
+      "h": 42,
+      "rasterScale": 1,
+      "anchorX": 0.4902,
+      "anchorY": 0.4402,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-corn-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-corn-normal.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5021,
+      "anchorY": 0.4594,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-corn-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-corn-blink.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5037,
+      "anchorY": 0.4564,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-watermelon-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-watermelon-normal.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4892,
+      "anchorY": 0.4733,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-watermelon-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-watermelon-blink.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4967,
+      "anchorY": 0.4747,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-persimmon-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-persimmon-normal.png",
+      "w": 41,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4969,
+      "anchorY": 0.4622,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-persimmon-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-persimmon-blink.png",
+      "w": 41,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5063,
+      "anchorY": 0.4626,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-kiwi-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-kiwi-normal.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4942,
+      "anchorY": 0.4835,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-kiwi-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-kiwi-blink.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4978,
+      "anchorY": 0.4835,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-tangyuan-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-tangyuan-normal.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4929,
+      "anchorY": 0.4898,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-tangyuan-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-tangyuan-blink.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4901,
+      "anchorY": 0.4889,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-chocolate-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-chocolate-normal.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4934,
+      "anchorY": 0.4678,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-chocolate-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-chocolate-blink.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4956,
+      "anchorY": 0.472,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pomegranate-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pomegranate-normal.png",
+      "w": 41,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4487,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pomegranate-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pomegranate-blink.png",
+      "w": 41,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4487,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-donut-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-donut-normal.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4941,
+      "anchorY": 0.5008,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-donut-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-donut-blink.png",
+      "w": 38,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4941,
+      "anchorY": 0.5008,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-durian-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-durian-normal.png",
+      "w": 43,
+      "h": 44,
+      "rasterScale": 1,
+      "anchorX": 0.4997,
+      "anchorY": 0.4627,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-durian-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-durian-blink.png",
+      "w": 42,
+      "h": 44,
+      "rasterScale": 1,
+      "anchorX": 0.498,
+      "anchorY": 0.4653,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-carrot-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-carrot-normal.png",
+      "w": 41,
+      "h": 43,
+      "rasterScale": 1,
+      "anchorX": 0.4922,
+      "anchorY": 0.4275,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-carrot-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-carrot-blink.png",
+      "w": 41,
+      "h": 43,
+      "rasterScale": 1,
+      "anchorX": 0.4922,
+      "anchorY": 0.4299,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cucumber-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cucumber-normal.png",
+      "w": 41,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.485,
+      "anchorY": 0.4516,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cucumber-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cucumber-blink.png",
+      "w": 41,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4983,
+      "anchorY": 0.4541,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-broccoli-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-broccoli-normal.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4927,
+      "anchorY": 0.469,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-broccoli-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-broccoli-blink.png",
+      "w": 40,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4962,
+      "anchorY": 0.4679,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-chestnut-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-chestnut-normal.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.496,
+      "anchorY": 0.4679,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-chestnut-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-chestnut-blink.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4955,
+      "anchorY": 0.4685,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-tomato-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-tomato-normal.png",
+      "w": 41,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4987,
+      "anchorY": 0.4615,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-tomato-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-tomato-blink.png",
+      "w": 41,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5012,
+      "anchorY": 0.4615,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-mushroom-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-mushroom-normal.png",
+      "w": 41,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.5033,
+      "anchorY": 0.5352,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-mushroom-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-mushroom-blink.png",
+      "w": 42,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.504,
+      "anchorY": 0.5373,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pineapple-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pineapple-normal.png",
+      "w": 40,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4945,
+      "anchorY": 0.455,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pineapple-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pineapple-blink.png",
+      "w": 40,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4997,
+      "anchorY": 0.4524,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pumpkin-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pumpkin-normal.png",
+      "w": 42,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4908,
+      "anchorY": 0.4447,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-pumpkin-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-pumpkin-blink.png",
+      "w": 42,
+      "h": 41,
+      "rasterScale": 1,
+      "anchorX": 0.4933,
+      "anchorY": 0.4447,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-lotus-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-lotus-normal.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4932,
+      "anchorY": 0.4782,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-lotus-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-lotus-blink.png",
+      "w": 39,
+      "h": 39,
+      "rasterScale": 1,
+      "anchorX": 0.4981,
+      "anchorY": 0.4783,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cookie-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cookie-normal.png",
+      "w": 39,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4926,
+      "anchorY": 0.4976,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-cookie-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-cookie-blink.png",
+      "w": 39,
+      "h": 37,
+      "rasterScale": 1,
+      "anchorX": 0.4926,
+      "anchorY": 0.4976,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-coconut-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-coconut-normal.png",
+      "w": 39,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4905,
+      "anchorY": 0.4617,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-coconut-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-coconut-blink.png",
+      "w": 39,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.4953,
+      "anchorY": 0.4644,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-matcha-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-matcha-normal.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.4912,
+      "anchorY": 0.4815,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-matcha-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-matcha-blink.png",
+      "w": 39,
+      "h": 38,
+      "rasterScale": 1,
+      "anchorX": 0.489,
+      "anchorY": 0.4812,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-melon-normal": {
+      "file": "shells/collection-codex/shell-collection-codex-face-melon-normal.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5044,
+      "anchorY": 0.4633,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex-face-melon-blink": {
+      "file": "shells/collection-codex/shell-collection-codex-face-melon-blink.png",
+      "w": 40,
+      "h": 40,
+      "rasterScale": 1,
+      "anchorX": 0.5044,
+      "anchorY": 0.4633,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-home-stage": {
+      "file": "shells/home/shell-home-stage.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-home-shortcut-garden": {
+      "file": "shells/home/shell-home-shortcut-garden.png",
+      "w": 129,
+      "h": 102,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-home-shortcut-sign": {
+      "file": "shells/home/shell-home-shortcut-sign.png",
+      "w": 129,
+      "h": 102,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-home-shortcut-rank": {
+      "file": "shells/home/shell-home-shortcut-rank.png",
+      "w": 129,
+      "h": 102,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-profile-card-local": {
+      "file": "shells/profile-card-local/shell-profile-card-local.png",
+      "w": 351,
+      "h": 341,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-profile-card-wechat": {
+      "file": "shells/profile-card-wechat/shell-profile-card-wechat.png",
+      "w": 351,
+      "h": 341,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-0": {
+      "file": "shells/level-intro-card-0/shell-level-intro-card-0.png",
+      "w": 351,
+      "h": 416,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-1": {
+      "file": "shells/level-intro-card-1/shell-level-intro-card-1.png",
+      "w": 351,
+      "h": 416,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-2": {
+      "file": "shells/level-intro-card-2/shell-level-intro-card-2.png",
+      "w": 351,
+      "h": 416,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-3": {
+      "file": "shells/level-intro-card-3/shell-level-intro-card-3.png",
+      "w": 351,
+      "h": 428,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-4": {
+      "file": "shells/level-intro-card-4/shell-level-intro-card-4.png",
+      "w": 351,
+      "h": 481,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-5": {
+      "file": "shells/level-intro-card-5/shell-level-intro-card-5.png",
+      "w": 351,
+      "h": 534,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-6": {
+      "file": "shells/level-intro-card-6/shell-level-intro-card-6.png",
+      "w": 351,
+      "h": 533,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-7": {
+      "file": "shells/level-intro-card-7/shell-level-intro-card-7.png",
+      "w": 351,
+      "h": 577,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-8": {
+      "file": "shells/level-intro-card-8/shell-level-intro-card-8.png",
+      "w": 351,
+      "h": 621,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-level-intro-card-9": {
+      "file": "shells/level-intro-card-9/shell-level-intro-card-9.png",
+      "w": 351,
+      "h": 665,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-0-0": {
+      "file": "shells/collection-sign-card-0-0/shell-collection-sign-card-0-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-0-1": {
+      "file": "shells/collection-sign-card-0-1/shell-collection-sign-card-0-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-1-0": {
+      "file": "shells/collection-sign-card-1-0/shell-collection-sign-card-1-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-1-1": {
+      "file": "shells/collection-sign-card-1-1/shell-collection-sign-card-1-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-2-0": {
+      "file": "shells/collection-sign-card-2-0/shell-collection-sign-card-2-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-2-1": {
+      "file": "shells/collection-sign-card-2-1/shell-collection-sign-card-2-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-3-0": {
+      "file": "shells/collection-sign-card-3-0/shell-collection-sign-card-3-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-3-1": {
+      "file": "shells/collection-sign-card-3-1/shell-collection-sign-card-3-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-4-0": {
+      "file": "shells/collection-sign-card-4-0/shell-collection-sign-card-4-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-4-1": {
+      "file": "shells/collection-sign-card-4-1/shell-collection-sign-card-4-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-5-0": {
+      "file": "shells/collection-sign-card-5-0/shell-collection-sign-card-5-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-5-1": {
+      "file": "shells/collection-sign-card-5-1/shell-collection-sign-card-5-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-6-0": {
+      "file": "shells/collection-sign-card-6-0/shell-collection-sign-card-6-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-6-1": {
+      "file": "shells/collection-sign-card-6-1/shell-collection-sign-card-6-1.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-sign-card-7-0": {
+      "file": "shells/collection-sign-card-7-0/shell-collection-sign-card-7-0.png",
+      "w": 351,
+      "h": 453,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-collection-page": {
+      "file": "shells/collection-common/shell-collection-page.png",
+      "w": 186,
+      "h": 1338,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "sliceX": 92
+    },
+    "ui/shell-result-win-settled": {
+      "file": "shells/result-win-settled/shell-result-win-settled.png",
+      "w": 403,
+      "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-claim": {
+      "file": "shells/rank/shell-rank-claim.png",
+      "w": 333,
+      "h": 63,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-share": {
+      "file": "shells/rank/shell-rank-share.png",
+      "w": 171,
+      "h": 61,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
     }
   }
 }

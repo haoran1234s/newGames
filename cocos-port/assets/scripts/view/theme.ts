@@ -59,7 +59,7 @@ export const PRAISE_TIERS: PraiseTier[] = [
   { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: [],
     bg: PAL.butter, tilt: 0.04, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
   { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: [],
-    bg: PAL.paper, tilt: 0.03, sound: { name: 'praise', arg: 1 }, small: true, dur: 0.75 },
+    bg: PAL.butter, tilt: 0.03, sound: { name: 'praise', arg: 1 }, small: true, dur: 0.75 },
 ];
 
 /** 特殊时刻印章（优先于连击档位，见 renderer 的 pickPraise） */

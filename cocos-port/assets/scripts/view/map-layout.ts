@@ -2,13 +2,11 @@
 export const CHAPTER_SIZE = 10;
 /** 默认基础章节数（前 10 章 = 100 关） */
 export const BASE_CHAPTERS = 10;
-/** 地图排版：相邻两关的竖向间距 / 每章额外留给章节横幅的高度 / 地图顶部与底部留白 */
-export const MAP_GAP = 96;
-export const MAP_HEADER = 170;
 export const MAP_TOP_PAD = 190;
-export const MAP_BOTTOM_PAD = 200;
-/** 每章在地图上的高度 */
-export const CHAPTER_H = CHAPTER_SIZE * MAP_GAP + MAP_HEADER;
+export const MAP_BOTTOM_PAD = 205;
+const TICKET_POSITIONS = [[92, 0], [196, 51], [115, 109], [231, 168], [147, 224]] as const;
+const TICKET_GROUP_H = 350;
+export const CHAPTER_H = 2 * TICKET_GROUP_H;
 /** 默认 10 章总高度（兼容旧 MAP_H 引用） */
 export const MAP_H = MAP_TOP_PAD + BASE_CHAPTERS * CHAPTER_H + MAP_BOTTOM_PAD;
 
@@ -29,20 +27,32 @@ export function calcMapHeight(unlock: number): number {
   return mapHeightForChapters(visibleChaptersForUnlock(unlock));
 }
 
+export function mapNodeAt(index: number, mapHeight: number) {
+  const chapter = Math.floor(index / CHAPTER_SIZE);
+  const within = index % CHAPTER_SIZE;
+  const [x, dy] = TICKET_POSITIONS[within % TICKET_POSITIONS.length];
+  return { x, y: mapHeight - MAP_BOTTOM_PAD - chapter * CHAPTER_H -
+    Math.floor(within / TICKET_POSITIONS.length) * TICKET_GROUP_H - dy };
+}
+
+export function mapGroupBase(index: number, mapHeight: number) {
+  return mapNodeAt(index - index % TICKET_POSITIONS.length, mapHeight).y;
+}
+
 export function createMapLayout(
   designHeight: number, mapHeight: number,
   screenTop = 0, screenBottom = designHeight,
   safeTop = screenTop, safeBottom = screenBottom, capsuleBottom = screenTop,
 ) {
   const topOffset = Math.max(screenTop, safeTop, capsuleBottom - 16);
-  const bottomOffset = Math.min(screenBottom, safeBottom) - designHeight + 15;
-  const viewTop = 92 + topOffset;
-  const footerTop = 518 + bottomOffset;
+  const bottomOffset = Math.min(screenBottom, safeBottom) - designHeight;
+  const viewTop = 127 + topOffset;
+  const footerTop = 515 + bottomOffset;
   const minScroll = -topOffset;
   return {
     screenTop, screenBottom, topOffset, bottomOffset, viewTop, footerTop,
     minScroll, maxScroll: Math.max(minScroll, mapHeight - designHeight - bottomOffset),
-    centerY: designHeight * 0.5 + (topOffset + bottomOffset) * 0.5,
-    focusY: designHeight * 0.55 + topOffset * 0.45 + bottomOffset * 0.55,
+    centerY: (viewTop + footerTop) / 2,
+    focusY: footerTop - 53,
   };
 }

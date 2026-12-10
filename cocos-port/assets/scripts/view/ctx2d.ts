@@ -16,6 +16,8 @@ import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, Sprite
 export interface SpriteMeta {
   file: string; w: number; h: number; anchorX: number; anchorY: number;
   left: number; top: number; refR?: number; refSize?: number; displayR?: number;
+  sliceX?: number;
+  rasterScale?: number;
 }
 
 /** 素材查询接口 */
@@ -23,6 +25,7 @@ export interface ArtSource {
   frame(name: string): SpriteFrame | null;
   meta(name: string): SpriteMeta | undefined;
   readonly scale: number;
+  endFrame?(): void;
 }
 
 /** 仿射矩阵 [a, b, c, d, e, f]：x' = a·x + c·y + e，y' = b·x + d·y + f */
@@ -251,7 +254,10 @@ export class Ctx2D {
         g.node.active = false;
       }
     });
-    this.spritePool.forUnused(({ s }) => { s.node.active = false; });
+    this.spritePool.forUnused(({ s }) => {
+      s.node.active = false;
+      s.spriteFrame = null;
+    });
     this.labelPool.forUnused(({ l }) => { l.node.active = false; });
     this.clipPool.forUnused(({ n }) => { n.active = false; });
     // 同一父节点下按出现顺序排列；顺序未变时 setSiblingIndex 不会产生开销
@@ -263,6 +269,7 @@ export class Ctx2D {
       if (n.getSiblingIndex() !== idx) n.setSiblingIndex(idx);
     });
     counters.clear();
+    this.art.endFrame?.();
   }
 
   /** 切页或页面稳定后释放上一场景剩余的矢量、精灵、文字与遮罩节点，并压缩多张动态图集 */
@@ -624,14 +631,34 @@ export class Ctx2D {
     const meta = this.art.meta(name);
     const frame = this.art.frame(name);
     if (!meta || !frame) return;
-    const k = (opts.scale ?? 1) / this.art.scale;
+    const k = (opts.scale ?? 1) / (meta.rasterScale ?? this.art.scale);
     this.spriteFrame(frame, meta.w * k, meta.h * k, meta.anchorX, meta.anchorY);
   }
 
-  spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5): void {
+  spriteSized(name: string, width: number, height: number): void {
+    const frame = this.art.frame(name);
+    if (frame) this.spriteFrame(frame, width, height);
+  }
+
+  hasSprite(name: string): boolean { return !!this.art.frame(name); }
+
+  slicedSprite(name: string, width: number, height: number): boolean {
+    const meta = this.art.meta(name), frame = this.art.frame(name);
+    if (!meta?.sliceX || !frame) return false;
+    this.save();
+    const rasterScale = meta.rasterScale ?? 2;
+    this.scale(1 / rasterScale, height / meta.h);
+    this.spriteFrame(frame, width * rasterScale, meta.h, .5, .5, true);
+    this.restore();
+    return true;
+  }
+
+  spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5, sliced = false): void {
     this.activeGfx = null;
     const { s, ut } = this.spritePool.take();
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
+    const type = sliced ? Sprite.Type.SLICED : Sprite.Type.SIMPLE;
+    if (s.type !== type) s.type = type;
     const n = s.node;
     ut.setContentSize(width, height);
     ut.setAnchorPoint(anchorX, anchorY);
@@ -654,15 +681,8 @@ export class Ctx2D {
     const meta = this.art.meta(name) as SpriteMeta;
     const frame = this.art.frame(name);
     if (!frame) return;
-    this.activeGfx = null;
-    const { s, ut } = this.spritePool.take();
-    if (s.spriteFrame !== frame) s.spriteFrame = frame;
-    ut.setContentSize(meta.w / this.art.scale, meta.h / this.art.scale);
-    ut.setAnchorPoint(0, 1);
-    this.placeNode(s.node);
-    const sc = ccColor('#FFFFFF', this.st.alpha);
-    if (!s.color.equals(sc)) s.color = sc;
-    this.attach(s.node);
+    const scale = meta.rasterScale ?? this.art.scale;
+    this.spriteFrame(frame, meta.w / scale, meta.h / scale, 0, 1);
   }
 
   /** 用当前矩阵设置节点位置/旋转/缩放（矩阵按 T·R·S 分解，保留负缩放镜像符号） */

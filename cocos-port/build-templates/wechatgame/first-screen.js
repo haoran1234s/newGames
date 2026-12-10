@@ -8,6 +8,7 @@ let gl;
 let program;
 let buffer;
 let texture;
+let progressTexture;
 let uniform;
 let position;
 let ready = false;
@@ -33,25 +34,45 @@ function setup(modern) {
       gl_Position = vec4(point, 0.0, 1.0);
     }
   `);
-  // 填充 tuanzi-first-screen.jpg 中的内层白底进度槽（逻辑坐标 x:46..286, y:494..522 -> 2x 坐标 x:92..572, y:988..1044）
+  // 750×1334: x=102, y=966, w=474, h=56
   // 引擎启动阶段推进至 30%，随后无缝移交给 Cocos LoadingScreen(0.30) 继续推进至 100%
   const fragment = shader(gl.FRAGMENT_SHADER, prefix + `
     precision mediump float;
     ${modern ? 'in' : 'varying'} vec2 uv;
     ${modern ? 'out vec4 pixel;' : ''}
     uniform sampler2D cover;
+    uniform sampler2D glyphs;
+    uniform bool glyphsReady;
     uniform float progress;
+    vec4 mark(vec2 pos, vec2 size, vec2 origin) {
+      if (min(pos.x, pos.y) < 0.0 || any(greaterThanEqual(pos, size))) return vec4(0.0);
+      return ${modern ? 'texture' : 'texture2D'}(glyphs, (pos + origin) / vec2(286.0, 81.0));
+    }
     void main() {
       vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, uv);
       vec2 p = uv * vec2(750.0, 1334.0);
-      float barP = 0.04 + 0.26 * clamp(progress, 0.0, 1.0);
-      float start = 116.0;
-      float stop = start + 432.0 * barP;
-      float d = length(p - vec2(clamp(p.x, start, stop), 1016.0));
-      float mask = (1.0 - smoothstep(20.5, 22.0, d)) * step(0.001, progress);
-      float sheen = (1.0 - smoothstep(6.0, 10.0, abs(p.y - 1004.0))) * step(start - 10.0, p.x) * step(p.x, stop + 10.0);
-      vec3 fillCol = mix(vec3(1.0, 0.478, 0.541), vec3(1.0, 0.72, 0.76), sheen * 0.55);
-      ${modern ? 'pixel' : 'gl_FragColor'} = mix(art, vec4(fillCol, 1.0), mask);
+      float w = 474.0 * 0.3 * clamp(progress, 0.0, 1.0);
+      float r = min(28.0, w * 0.5);
+      vec2 delta = abs(p - vec2(102.0 + w * 0.5, 994.0)) - vec2(w * 0.5 - r, 28.0 - r);
+      float d = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0) - r;
+      float mask = 1.0 - smoothstep(-0.5, 0.5, d);
+      vec3 fillCol = mix(vec3(0.839, 0.953, 0.910), vec3(0.553, 0.796, 0.753), clamp((p.y-966.0)/56.0, 0.0, 1.0));
+      art = mix(art, vec4(fillCol, 1.0), mask);
+      if (glyphsReady) {
+        float ratio = w / 474.0;
+        vec4 paw = mark(p - vec2(115.0 + 438.0*ratio, 969.5), vec2(42.0,49.0), vec2(0.0,32.0));
+        art = mix(art, vec4(paw.rgb, 1.0), paw.a);
+        float n = floor(ratio * 100.0 + 0.5);
+        float start = n < 10.0 ? 595.0 : 587.0;
+        float i = floor((p.x-start)/18.0);
+        float glyph = n < 10.0 ? (i == 0.0 ? n : 10.0)
+          : (i == 0.0 ? floor(n/10.0) : i == 1.0 ? mod(n,10.0) : 10.0);
+        if (i >= 0.0 && i < (n < 10.0 ? 2.0 : 3.0)) {
+          vec4 text = mark(vec2(mod(p.x-start,18.0)+4.0,p.y-978.0), vec2(26.0,32.0), vec2(glyph*26.0,0.0));
+          art = mix(art, vec4(text.rgb, 1.0), text.a);
+        }
+      }
+      ${modern ? 'pixel' : 'gl_FragColor'} = art;
     }
   `);
   if (!vertex || !fragment) {
@@ -90,6 +111,10 @@ function draw() {
   gl.useProgram(program);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, progressTexture || texture);
+  gl.uniform1i(gl.getUniformLocation(program, 'glyphs'), 1);
+  gl.uniform1i(gl.getUniformLocation(program, 'glyphsReady'), progressTexture ? 1 : 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
@@ -98,6 +123,8 @@ function draw() {
   gl.disableVertexAttribArray(position);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, null);
   gl.useProgram(null);
   gl.viewport(0, 0, w, h);
 }
@@ -105,26 +132,26 @@ function draw() {
 function start(alpha, antialias, useWebgl2) {
   const id = ++generation;
   const surface = window.canvas;
-  const options = { alpha: alpha === 'true', antialias: antialias !== 'false' };
+  const options = { alpha: alpha === 'true', antialias: antialias !== 'false', stencil: true };
   const modern = useWebgl2 === 'true' && surface.getContext('webgl2', options);
   window.WebGL2RenderingContext = Boolean(modern);
   gl = modern || surface.getContext('webgl', options);
   progress = 0.02;
   draw();
   if (!gl || !setup(Boolean(modern))) return Promise.resolve();
+  const progressImage = wx.createImage();
+  progressImage.onload = () => {
+    if (id !== generation || !gl) return;
+    progressTexture = uploadTexture(progressImage);
+    draw();
+  };
+  progressImage.src = 'tuanzi-first-progress.png';
   return new Promise(resolve => {
     const image = wx.createImage();
     const time = setTimeout(resolve, 450);
     image.onload = () => {
       if (id === generation && gl) {
-        texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-        gl.bindTexture(gl.TEXTURE_2D, null);
+        texture = uploadTexture(image);
         ready = true;
         draw();
       }
@@ -139,6 +166,18 @@ function start(alpha, antialias, useWebgl2) {
   });
 }
 
+function uploadTexture(image) {
+  const result = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, result);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return result;
+}
+
 function setProgress(value) {
   progress = Math.max(progress, Math.min(1, Number(value) || 0));
   draw();
@@ -149,11 +188,12 @@ function end() {
   generation++;
   if (gl) {
     if (texture) gl.deleteTexture(texture);
+    if (progressTexture) gl.deleteTexture(progressTexture);
     if (buffer) gl.deleteBuffer(buffer);
     if (program) gl.deleteProgram(program);
   }
   ready = false;
-  gl = program = buffer = texture = null;
+  gl = program = buffer = texture = progressTexture = null;
   return Promise.resolve();
 }
 

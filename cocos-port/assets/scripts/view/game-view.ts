@@ -15,13 +15,14 @@ import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
-  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, profileAvatarCell,
+  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, HUB_TABS, SHOP_CARD,
+  SHOP_AD, COLLECTION_BACK, CODEX_PAGE_BTN, CODEX_PAGES, ALBUM_PAGE_BTN,
+  STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
-import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS } from './home-view';
+import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
 import { ShareCards } from './share-card';
 import type { ShareCard } from './share-card';
 
@@ -94,11 +95,25 @@ interface BootUI {
   fail?: (detail?: string, title?: string) => void;
 }
 
+function homeCapsuleBottom(): number | null {
+  const wx = (globalThis as { wx?: {
+    getMenuButtonBoundingClientRect?: () => { bottom: number };
+    getWindowInfo?: () => { windowWidth: number; windowHeight: number };
+  } }).wx;
+  if (!wx) return null;
+  const menuBottom = wx.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
+  const win = wx.getWindowInfo?.();
+  if (!win || !(menuBottom > 0 && menuBottom < win.windowHeight)) return 0;
+  const scale = Math.min(win.windowWidth / DESIGN_W, win.windowHeight / DESIGN_H);
+  return scale > 0 ? DESIGN_H / 2 + (menuBottom - win.windowHeight / 2) / scale : 0;
+}
+
 class LoadingScreen {
   readonly state: HomeLoadingState;
   private readonly art = new StartupArt();
   private readonly ctx: Ctx2D;
   private readonly artwork: HomeView;
+  private readonly muteTop = homeMuteTop(homeCapsuleBottom());
 
   constructor(private readonly node: Node, initialProgress = 0) {
     this.state = new HomeLoadingState(initialProgress);
@@ -113,7 +128,7 @@ class LoadingScreen {
   draw(renderer: Renderer | null): void {
     this.ctx.begin();
     if (renderer) renderer.drawHomeHandoff(this.state, this.artwork);
-    else this.artwork.drawLoading(this.state, 1, 0);
+    else this.artwork.drawLoading(this.state, 1, 0, undefined, this.muteTop);
     this.ctx.end();
   }
 
@@ -139,6 +154,7 @@ export class GameView extends Component {
   private avatarTexture?: Texture2D;
   private audio?: WeChatPlayback;
   private readonly shareCards = new ShareCards();
+  private art?: Art;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
   /** 排行榜列表纵向轻滑状态 */
@@ -236,6 +252,32 @@ export class GameView extends Component {
       renderer.garden.onPlay = () => this.enterLevel(Math.max(0, game.unlock - 1));
       this.game = game;
       this.renderer = renderer;
+      this.art = art;
+      art.onShellReady = () => renderer.invalidate();
+      const shareImage = (name: string) => {
+        const frame = art.frame(name);
+        if (!frame || !(frame.texture instanceof Texture2D)) return null;
+        const image = frame.texture.image?.data;
+        if (!image || ArrayBuffer.isView(image)) return null;
+        const { x, y, width, height } = frame.rect;
+        return { image, x, y, width, height };
+      };
+      const logo = shareImage('ui/home-logo');
+      const cat = shareImage('dolls/cat-happy');
+      this.shareCards.setArtwork(name => name === 'ui/home-logo' ? logo : cat);
+      if (isWeChat) {
+        const names = ['ui/home-logo', 'dolls/cat-happy'] as const;
+        const sources = { 'ui/home-logo': logo, 'dolls/cat-happy': cat };
+        for (const name of names) {
+          void art.loadShareImage(name)?.then(asset => {
+            if (!this.isValid) return;
+            const image = asset.data;
+            if (!image || ArrayBuffer.isView(image)) return;
+            sources[name] = { image, x: 0, y: 0, width: asset.width, height: asset.height };
+            this.shareCards.setArtwork(key => sources[key]);
+          }).catch(() => {});
+        }
+      }
       renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
       if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
       this.ranking = ranking;
@@ -299,6 +341,7 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.art?.releaseShells();
     this.loading?.destroy();
     this.loading = null;
     this.cloudSave?.dispose();
@@ -352,9 +395,7 @@ export class GameView extends Component {
     const screenTop = (DESIGN_H - frameHeight / scale) / 2;
     const screenBottom = DESIGN_H - screenTop;
     const safe = sys.getSafeAreaRect(false);
-    const wx = (globalThis as { wx?: { getMenuButtonBoundingClientRect?: () => { bottom: number } } }).wx;
-    const menuBottom = wx?.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
-    const capsuleBottom = menuBottom > 0 && menuBottom < frameHeight ? screenTop + menuBottom / scale : screenTop;
+    const capsuleBottom = homeCapsuleBottom();
     this.renderer.setHomeMuteTop(capsuleBottom);
     if (this.mapDrag) {
       this.mapDrag = null;
@@ -363,7 +404,7 @@ export class GameView extends Component {
     this.rankDrag = null;
     this.lastUnlockForLayout = this.game?.unlock ?? this.lastUnlockForLayout;
     this.renderer.setMapLayout(createMapLayout(
-      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom,
+      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom || screenTop,
     ));
     if (this.renderer.profileOpen) this.syncProfileButton();
   }
@@ -450,6 +491,7 @@ export class GameView extends Component {
     const { profileCloud, renderer } = this;
     if (!profileCloud || !renderer || this.profileSynced || renderer.profileBusy) return;
     renderer.profileBusy = true;
+    this.destroyProfileButton();
     try {
       const profile = await profileCloud.login();
       if (this.isValid && renderer === this.renderer) {
@@ -461,6 +503,7 @@ export class GameView extends Component {
     } finally {
       renderer.profileBusy = false;
       renderer.invalidate();
+      if (renderer.profileOpen) this.syncProfileButton();
     }
   }
 
@@ -469,6 +512,7 @@ export class GameView extends Component {
     const current = renderer?.profile;
     if (!renderer || !current || renderer.profileBusy || !renderer.profileOpen) return;
     renderer.profileBusy = true;
+    this.destroyProfileButton();
     renderer.invalidate();
     try {
       let profile: PlayerProfile;
@@ -553,7 +597,7 @@ export class GameView extends Component {
   private syncProfileButton(): void {
     this.destroyProfileButton();
     if (this.hidden || this.closeProfileKeyboard || !this.renderer?.profileOpen
-        || this.renderer.profileAvatarPicker || !this.renderer.profileWeChat) return;
+        || this.renderer.profileAvatarPicker || this.renderer.profileBusy || !this.renderer.profileWeChat) return;
     const wx = wxProfileInput();
     if (!wx?.createUserInfoButton) return;
     const scale = view.getScaleY() / view.getDevicePixelRatio();
@@ -691,7 +735,10 @@ export class GameView extends Component {
           delete buttons.mute;
           if (renderer.profileAvatarPicker) {
             buttons.profileAvatarBack = semBtn(PROFILE_BTN.pickerBack, PROFILE_BTN.pickerBack.label);
-            if (!renderer.profileBusy) DOLL_IDS.forEach((id, i) => {
+            buttons.profileAvatarClose = semBtn(PROFILE_BTN.pickerClose, '关闭');
+            if (renderer.profileAvatarPage > 0) buttons.profileAvatarPrev = semBtn(PROFILE_BTN.pickerPrev, '上一页');
+            if (renderer.profileAvatarPage + 1 < AVATAR_PAGES) buttons.profileAvatarNext = semBtn(PROFILE_BTN.pickerNext, '下一页');
+            if (!renderer.profileBusy) renderer.profileAvatarChoices.forEach((id, i) => {
               if (renderer.isProfileAvatarUnlocked(id)) buttons[`avatar_${id}`] = semBtn(profileAvatarCell(i));
             });
             break;
@@ -739,8 +786,8 @@ export class GameView extends Component {
           buttons.propPopupCancel = semBtn(PROP_POPUP.cancel, '取消');
           buttons.propPopupConfirm = semBtn(PROP_POPUP.confirm, renderer.propPopup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE);
         } else {
-          if (game.clearT <= 0) buttons.pause = semBtn(PAUSE_HIT, '暂停');
-          buttons.pondTap = semBtn({ x: 0, y: 96, w: DESIGN_W, h: CONFIG.pond.y1 - 96 }, '放钩区域');
+          if (game.clearT <= 0) buttons.pause = semBtn(renderer.playPauseHit, '暂停');
+          buttons.pondTap = semBtn(renderer.playTapRect, '放钩区域');
           PROP_IDS.forEach((id, i) => { buttons[`prop_${id}`] = semBtn(PROP_BTN(i), id); });
           if (game.stash.some(Boolean)) {
             game.stash.forEach((it, i) => {
@@ -750,13 +797,13 @@ export class GameView extends Component {
         }
         break;
       case 'win':
-        buttons.next = semBtn(BTN.next, BTN.next.label);
+        buttons.next = semBtn(BTN.next, game.daily ? BTN.winMenu.label : BTN.next.label);
         buttons.retry = semBtn(BTN.retry, BTN.retry.label);
         buttons.winShare = semBtn(BTN.winShare, BTN.winShare.label);
         if (!game.daily) buttons.winMenu = semBtn(BTN.winMenu, BTN.winMenu.label);
         break;
       case 'fail':
-        if (game.rescueProp()) buttons.rescueWand = semBtn(BTN.rescueWand, BTN.rescueWand.label);
+        if (renderer.failRescueLabel) buttons.rescueWand = semBtn(BTN.rescueWand, renderer.failRescueLabel);
         if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, BTN.revive.label);
         buttons.failRetry = semBtn(BTN.failRetry, BTN.failRetry.label);
         buttons.failMenu = semBtn(BTN.failMenu, BTN.failMenu.label);
@@ -765,30 +812,36 @@ export class GameView extends Component {
       case 'shop': {
         const count = game.shopOffers.length;
         game.shopOffers.forEach((_, i) => { buttons[`shop_${i}`] = semBtn(SHOP_CARD(i, count), `商品${i + 1}`); });
-        if (!game.shopAdUsed) buttons.shopAd = semBtn(BTN.shopAd, BTN.shopAd.label);
-        buttons.shopStart = semBtn(BTN.shopStart, BTN.shopStart.label);
+        buttons.shopBack = semBtn(COLLECTION_BACK, '返回');
+        if (!game.shopAdUsed) buttons.shopAd = semBtn(SHOP_AD(game.shopFrom === 'hub'), BTN.shopAd.label);
+        buttons.shopStart = semBtn(BTN.shopStart, renderer.shopStartLabel);
         break;
       }
+      case 'rank':
+        for (const [key, rect] of Object.entries(renderer.rank.controls)) buttons[key] = semBtn(rect, rect.label);
+        break;
+      case 'garden':
+        for (const [key, rect] of Object.entries(renderer.garden.controls)) buttons[key] = semBtn(rect, rect.label);
+        break;
       case 'codex':
-        buttons.codexBack = semBtn(BACK_BTN, '返回');
-        buttons.codexPrev = semBtn(PAGE_BTN(-1), '上一页');
-        buttons.codexNext = semBtn(PAGE_BTN(1), '下一页');
+        buttons.codexBack = semBtn(COLLECTION_BACK, '返回');
+        if (renderer.codexPg > 0) buttons.codexPrev = semBtn(CODEX_PAGE_BTN(-1), '上一页');
+        if (renderer.codexPg < CODEX_PAGES - 1) buttons.codexNext = semBtn(CODEX_PAGE_BTN(1), '下一页');
         break;
       case 'sign':
         if (game.canSign) buttons.signClaim = semBtn(BTN.signClaim, BTN.signClaim.label);
         buttons.signClose = semBtn(BTN.signClose, BTN.signClose.label);
         break;
       case 'piggy':
-        buttons.piggyOpen = semBtn(BTN.piggyOpen, BTN.piggyOpen.label);
+        buttons.piggyOpen = semBtn(BTN.piggyOpen, renderer.piggyActionLabel);
         buttons.piggyClose = semBtn(BTN.piggyClose, BTN.piggyClose.label);
         break;
       case 'stickers':
         for (let i = 0; i < STICKERS_PER_PAGE; i++) buttons[`sticker_${i}`] = semBtn(STICKER_CELL(i), `贴纸${i + 1}`);
-        buttons.stickerPrev = semBtn(PAGE_BTN(-1), '上一页');
-        buttons.stickerNext = semBtn(PAGE_BTN(1), '下一页');
+        if (renderer.stickerPg > 0) buttons.stickerPrev = semBtn(ALBUM_PAGE_BTN(-1), '上一页');
+        if (renderer.stickerPg < game.visibleStickerPages - 1) buttons.stickerNext = semBtn(ALBUM_PAGE_BTN(1), '下一页');
         buttons.stickerClaim = semBtn(BTN.stickerClaim, BTN.stickerClaim.label);
-        buttons.stickerBack = semBtn(BTN.stickerBack, BTN.stickerBack.label);
-        buttons.stickerTopBack = semBtn(BACK_BTN, '返回');
+        buttons.stickerTopBack = semBtn(COLLECTION_BACK, '返回');
         break;
     }
 
@@ -960,24 +1013,30 @@ export class GameView extends Component {
     if (!game || !renderer) return;
     renderer.invalidate();
     void renderer.sfx.resume();
+    const muteRect = renderer.muteRect;
     if (game.scene === 'win') renderer.skipWinAnimation();
     if (game.scene === 'menu' && renderer.profileOpen) {
       if (renderer.profileAvatarPicker) {
-        if (hitRect(x, y, PROFILE_BTN.pickerBack)) {
+        if (hitRect(x, y, PROFILE_BTN.pickerBack) || hitRect(x, y, PROFILE_BTN.pickerClose)) {
           renderer.profileAvatarPicker = false;
           this.syncProfileButton();
+        } else if (renderer.profileAvatarPage > 0 && hitRect(x, y, PROFILE_BTN.pickerPrev)) {
+          renderer.profileAvatarPage--;
+        } else if (renderer.profileAvatarPage + 1 < AVATAR_PAGES && hitRect(x, y, PROFILE_BTN.pickerNext)) {
+          renderer.profileAvatarPage++;
         } else if (!renderer.profileBusy) {
-          const id = DOLL_IDS.find((_, i) => hitRect(x, y, profileAvatarCell(i)));
+          const id = renderer.profileAvatarChoices.find((_, i) => hitRect(x, y, profileAvatarCell(i)));
           if (id && renderer.isProfileAvatarUnlocked(id)) void this.saveProfile({ avatarId: id });
           else if (id) renderer.showToast('在乐园把这款团子合成到 3 级后解锁');
         }
-      } else if (hitRect(x, y, PROFILE_BTN.close) || x < 39 || x > 336 || y < 171 || y > (renderer.profileWeChat ? 482 : 431)) {
+      } else if (hitRect(x, y, PROFILE_BTN.close) || !hitRect(x, y, PROFILE_PANEL)) {
         this.closeProfile();
       } else if (!renderer.profileBusy) {
         if (hitRect(x, y, PROFILE_BTN.edit)) this.editProfileName();
         else if (hitRect(x, y, PROFILE_BTN.random)) void this.saveProfile({ nameSource: 'random' });
         else if (hitRect(x, y, PROFILE_BTN.avatar)) {
           renderer.profileAvatarPicker = true;
+          renderer.profileAvatarPage = 0;
           this.destroyProfileButton();
         } else if (renderer.profileWeChat && !this.profileButton && hitRect(x, y, PROFILE_BTN.wechat)) {
           renderer.showToast('当前无法获取微信头像昵称，可手动改名');
@@ -985,7 +1044,6 @@ export class GameView extends Component {
       }
       return;
     }
-    const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {
       renderer.sfx.toggleMute();
       renderer.pressBtn('mute', muteRect.x + muteRect.w / 2, muteRect.y + muteRect.h / 2, true);
@@ -1104,11 +1162,11 @@ export class GameView extends Component {
         break;
       }
       case 'codex':
-        if (hitBtn('codexBack', BACK_BTN)) game.leaveCodex();
+        if (hitBtn('codexBack', COLLECTION_BACK)) game.leaveCodex();
         else {
           // 图鉴左右翻页
-          const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
-          if (dir !== undefined && renderer.turnCodexPage(dir)) hitBtn(dir < 0 ? 'codexPrev' : 'codexNext', PAGE_BTN(dir));
+          const dir = ([-1, 1] as const).find(d => hitRect(x, y, CODEX_PAGE_BTN(d)));
+          if (dir !== undefined && renderer.turnCodexPage(dir)) hitBtn(dir < 0 ? 'codexPrev' : 'codexNext', CODEX_PAGE_BTN(dir));
         }
         break;
       case 'garden':
@@ -1146,12 +1204,12 @@ export class GameView extends Component {
           break;
         }
         renderer.disarmSticker();
-        const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
+        const dir = ([-1, 1] as const).find(d => hitRect(x, y, ALBUM_PAGE_BTN(d)));
         if (dir !== undefined) {
-          if (renderer.turnStickerPage(dir)) hitBtn(dir < 0 ? 'stickerPrev' : 'stickerNext', PAGE_BTN(dir));
+          if (renderer.turnStickerPage(dir)) hitBtn(dir < 0 ? 'stickerPrev' : 'stickerNext', ALBUM_PAGE_BTN(dir));
         } else if (hitBtn('stickerClaim', BTN.stickerClaim, true)) {
           game.claimPage(page);
-        } else if (hitBtn('stickerBack', BACK_BTN) || hitBtn('stickerBackBtn', BTN.stickerBack)) {
+        } else if (hitBtn('stickerBack', COLLECTION_BACK)) {
           game.goLevels();
         }
         break;
@@ -1184,20 +1242,19 @@ export class GameView extends Component {
           break;
         }
         // HUD 里的暂停圆章（过关收尾时不显示，也不拦截点击）
-        if (game.clearT <= 0 && hitRect(x, y, PAUSE_HIT)) {
-          if (game.pause()) hitBtn('pause', PAUSE_BTN);
+        if (game.clearT <= 0 && hitRect(x, y, renderer.playPauseHit)) {
+          if (game.pause()) hitBtn('pause', renderer.playPauseButton);
           break;
         }
-        // 暂存区有团子时：整块托盘都拦截点击，避免点到暂存空格/边框误放钩
-        if (game.stash.some(Boolean) && hitRect(x, y, STASH_BOX)) {
-          const stashIdx = game.stash.findIndex((it, i) => !!it && hitRect(x, y, STASH_SLOT(i)));
-          if (stashIdx >= 0) game.unstash(stashIdx);
+        const stashIdx = game.stash.findIndex((_, i) => hitRect(x, y, STASH_SLOT(i)));
+        if (stashIdx >= 0 || (game.stash.some(Boolean) && hitRect(x, y, STASH_BOX))) {
+          if (stashIdx >= 0 && game.stash[stashIdx]) game.unstash(stashIdx);
           break;
         }
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
           // 只有点在 HUD 以下、池塘底以上的有效操作区才放钩，防误触
-          if (y >= 96 && y <= CONFIG.pond.y1 && x >= 0 && x <= DESIGN_W) {
+          if (hitRect(x, y, renderer.playTapRect)) {
             // 双钩关：点左半屏放左钩、右半屏放右钩；真正放出钩子才播半屏闪光
             if (game.tap(x)) renderer.ruleView.onTwinTap(x);
           }
@@ -1229,13 +1286,14 @@ export class GameView extends Component {
         break;
       }
       case 'shop': {
+        if (hitBtn('shopBack', COLLECTION_BACK)) { game.goLevels(); break; }
         const count = game.shopOffers.length;
         const offerIdx = game.shopOffers.findIndex((_, i) => hitRect(x, y, SHOP_CARD(i, count)));
         if (offerIdx >= 0) {
           const c = SHOP_CARD(offerIdx, count);
           renderer.pressBtn(`shop_${offerIdx}`, c.x + c.w / 2, c.y + c.h / 2, true);
           game.buyOffer(offerIdx);
-        } else if (!game.shopAdUsed && hitBtn('shopAd', BTN.shopAd, true)) {
+        } else if (!game.shopAdUsed && hitBtn('shopAd', SHOP_AD(game.shopFrom === 'hub'), true)) {
           game.adReward();
         } else if (hitBtn('shopStart', BTN.shopStart)) {
           // 常驻小卖部回选关页；关后小卖部直接开下一关

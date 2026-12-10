@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_IDS, seededRandom } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
@@ -21,7 +21,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Node { layer = 0; active = true; isValid = true; addComponent(C) { return new C(); } addChild() {} setParent() {} getSiblingIndex() { return 0; } setSiblingIndex() {} destroy() {} }
   export class Label { string = ''; color = null; }
   export class Graphics { node = new Node(); clear() {} }
-  export class Sprite { node = new Node(); static SizeMode = { CUSTOM: 0 }; }
+  export class Sprite { node = new Node(); static SizeMode = { CUSTOM: 0 }; static Type = { SIMPLE: 0, SLICED: 1 }; }
   export class UITransform {}
   export class SpriteFrame {}
   export class ImageAsset {}
@@ -70,12 +70,12 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES, STASH_SLOT },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
   { ShareCards },
-  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
+  { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_MUTE, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
   { Renderer: ReducedMotionRenderer },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
@@ -108,6 +108,7 @@ function makeRenderer(
     text: (label: string) => labels.push(label),
     drawTextBatch: (runs: { text: string }[]) => labels.push(...runs.map(run => run.text)),
     sprite: (name: string) => sprites.push(name),
+    spriteSized: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
     drawStaticGraphics: (_key: string) => {},
     setLineDash: (d: number[]) => dashes.push([...d]),
@@ -163,6 +164,11 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   renderer.render();
   assert.ok(labels.includes('更换头像') && labels.includes('未解锁') && labels.includes('使用中'));
   const { buttons } = JSON.parse(view.renderGameToText());
+  tap(buttons.profileAvatarNext);
+  assert.equal(renderer.profileAvatarPage, 1);
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.avatar_strawberry, undefined);
+  tap(JSON.parse(view.renderGameToText()).buttons.profileAvatarPrev);
+  assert.equal(renderer.profileAvatarPage, 0);
   assert.ok(buttons.avatar_strawberry);
   assert.ok(!buttons.avatar_shiba);
   tap(profileAvatarCell(DOLL_IDS.indexOf('shiba')));
@@ -189,48 +195,37 @@ test('我的信息在 Web 可改名和切换已解锁头像，资料同步到模
   labels.length = 0;
   renderer.rank.render();
   assert.ok(labels.includes(`${name}（我）`));
-  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 15));
+  assert.ok(drawDoll.mock.calls.some(c => c.arguments[0]?.typeId === 'strawberry' && c.arguments[1] === 'happy' && c.arguments[0]?.r === 12));
 });
 
-test('the map renders three ticket states, leaving side room for the boat and hitting the ticket edges', () => {
+test('map tickets follow the mockup route and retain their distinct hit targets, stars, and locks', () => {
   const storage = new MemoryStorage();
-  storage.setItem('tt_unlock', '13');
-  storage.setItem('tt_stars', '{"10":3,"11":2}');
-  const { ctx, game, renderer, labels, sprites, dashes } = makeRenderer(storage);
-  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740));
+  storage.setItem('tt_unlock', '3');
+  storage.setItem('tt_stars', '{"0":3,"1":2}');
+  const { ctx, game, renderer, labels, sprites } = makeRenderer(storage);
   game.goLevels();
   renderer.update(0.6, 0.6);
-  renderer.focusLevel(12);
+  renderer.focusLevel(2);
   const fills: string[] = [];
-  const strokes: string[] = [];
-  const rounded: number[][] = [];
-  const curves: number[][] = [];
   ctx.fill = () => { fills.push(ctx.fillStyle); };
-  ctx.stroke = () => { strokes.push(ctx.strokeStyle); };
-  ctx.roundRect = (...args) => { rounded.push(args); };
-  ctx.bezierCurveTo = (...args) => { curves.push(args); };
   renderer.render();
-  const passed = renderer.nodeOnScreen(11), current = renderer.nodeOnScreen(12), locked = renderer.nodeOnScreen(13);
+  const tickets = Array.from({ length: 5 }, (_, i) => renderer.nodeOnScreen(i));
+  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[92, 462], [196, 411], [115, 353], [231, 294], [147, 238]]);
+  const [passed, , current, locked] = tickets;
   assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
   assert.ok(current.w > passed.w && passed.w > locked.w);
-  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 11, 'tap the portrait stub');
-  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 12);
-  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 13, 'locked tickets still route to the unlock hint');
-  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'boat and route are not tappable');
-  assert.ok(['12', '13', '14', '当前关', '订单 4 组'].every(text => labels.includes(text)));
-  assert.ok(!labels.includes('1100 分') && !labels.includes('寻宝 2 个') && !labels.includes('冲鸭！'));
-  assert.ok(sprites.includes('dolls/rabbit-happy'), 'passed level draws a chapter roster portrait');
-  assert.ok(sprites.includes('dolls/sheep-happy'), 'current level draws the chapter mascot portrait');
-  assert.ok(sprites.includes('dolls/cat-happy') && fills.includes('#F3B0B3'), 'cat and boat hull are drawn');
-  assert.ok(fills.includes('#FFF1C3'), 'the current ticket is highlighted');
-  assert.ok(!sprites.some(name => name.startsWith('pond/sticker-')), 'no scatter stickers in the map');
-  assert.ok(strokes.includes('#FFE3E7') && dashes.some(d => d[0] === 3 && d[1] === 6), 'pink ribbon and stitched route');
-  assert.ok(dashes.some(d => d[0] === 3 && d[1] === 4), 'locked ticket has a dashed outline');
-  const lockX = -locked.w / 4;
-  assert.ok(rounded.some(([x, y, w, h, r]) => x + w / 2 === lockX && y < 0 && y + h > 0 && w > h && r < h / 3),
-    'the lock has a distinct, wide rectangular body');
-  assert.ok(curves.some(([x1, y1, x2, y2, x, y]) => x1 < lockX && x === x2 && x2 > lockX && y1 === y2 && y1 < y && y < -2),
-    'an arched shackle rises visibly above the body');
+  assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 0, 'tap the edge of the passed ticket');
+  assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 2);
+  assert.equal(renderer.hitLevelAt(locked.x, locked.y), 3, 'locked tickets still route to the unlock hint');
+  assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'route decoration is not tappable');
+  assert.ok(['第 1 关', '第 3 关', '第 5 关', '总星数  5'].every(text => labels.includes(text)));
+  assert.ok(sprites.includes('dolls/cat-normal') && sprites.includes('pond/sticker-beach'));
+  assert.ok(sprites.lastIndexOf('ui/shell-level-ticket-locked') < sprites.indexOf('dolls/cat-normal'), 'ticket shells are drawn before ticket art');
+  assert.ok(fills.includes('#FFD873') && fills.includes('#C9AB94'));
+  assert.ok(!renderer.showMapCurBtn);
+  renderer.focusLevel(10);
+  renderer.render();
+  assert.ok(renderer.showMapCurBtn && labels.includes('回到当前关') && labels.includes('流水小湾'));
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
@@ -337,7 +332,15 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
   await friendHost.submitFriendProgress(24, 51);
   const sent: { title: string; imageUrl?: string }[] = [];
   const drawn: string[] = [];
-  const ctx = new Proxy({ fillText: (s: string) => drawn.push(s) }, {
+  const images: CanvasImageSource[] = [];
+  const logo = {} as CanvasImageSource;
+  const cat = {} as CanvasImageSource;
+  const ctx = new Proxy({
+    fillText: (s: string) => drawn.push(s),
+    drawImage: (img: CanvasImageSource) => images.push(img),
+    measureText: (s: string) => ({ width: s.length * 16 }),
+    createLinearGradient: () => ({ addColorStop() {} }),
+  }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
   }) as unknown as CanvasRenderingContext2D;
   let menu: (() => { title: string; imageUrl?: string }) | undefined;
@@ -348,16 +351,20 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
     shareAppMessage: message => sent.push(message),
     onShareAppMessage: callback => { menu = callback; },
     offShareAppMessage: () => { menu = undefined; },
-  } });
+  } }, name => ({ image: name === 'ui/home-logo' ? logo : cat, x: 20, y: 12, width: 250, height: 100 }));
   share.attachMenu(() => renderer.rank.shareCard());
   renderer.rank.onShare = card => share.share(card);
   renderer.render();
   assert.ok(labels.includes('本地模拟榜') && labels.includes('分享卡'));
   assert.deepEqual(drawn, [], '不在绘制普通排行榜帧时生成分享图片');
-  renderer.rank.onTap(RANK_SHARE_BTN.x + 4, RANK_SHARE_BTN.y + 4);
+  const view = Object.assign(new GameView(), { game, renderer });
+  const button = JSON.parse(view.renderGameToText()).buttons.rankShare;
+  assert.equal(button.y, RANK_SHARE_BTN.y);
+  renderer.rank.onTap(button.cx, button.cy);
   assert.match(sent[0].title, /模拟榜第 \d+ 名/);
   assert.equal(sent[0].imageUrl, 'wxfile://card.png');
   assert.ok(drawn.includes('已解锁关卡 24 · 本地模拟排名'));
+  assert.deepEqual(images, [logo, cat]);
   const calls = drawn.length;
   assert.deepEqual(menu?.(), sent[0]);
   assert.equal(drawn.length, calls);
@@ -418,7 +425,7 @@ test('全服榜无配置、查询为空或失败时显示本人模拟排名，�
   await renderer.rank.refresh();
   renderer.rank.render();
   assert.ok(labels.includes('我的排名：第 32 名 · 最高得分 1200'));
-  assert.equal(labels.filter(label => label === '#1').length, 2);
+  assert.equal(labels.filter(label => label === '1').length, 2);
   assert.equal(renderer.rank.shareCard().value, '#32');
   assert.ok(!labels.includes('本地模拟榜'));
   for (const emptyOrFailed of [
@@ -433,6 +440,14 @@ test('全服榜无配置、查询为空或失败时显示本人模拟排名，�
     assert.ok(labels.some(label => label.endsWith('最高得分 1200')));
     assert.equal(renderer.rank.shareCard().tag, '全服榜 · 模拟榜');
   }
+  assert.ok(labels.includes('加载失败，点击重试'));
+  renderer.rank.loadGlobal = async () => ({ rows: [{ name: '恢复', score: 7000, rank: 1, isSelf: false }], self: null });
+  assert.equal(renderer.rank.onTap(RANK_RETRY_BTN.x + 2, RANK_RETRY_BTN.y + 2), true);
+  await Promise.resolve();
+  labels.length = 0;
+  renderer.rank.render();
+  assert.ok(labels.includes('恢复'));
+  assert.ok(!labels.includes('加载失败，点击重试'));
 });
 
 test('平台不能生成图片时仍分享文字；网页无 API 时给出提示', () => {
@@ -458,7 +473,7 @@ test('main menu shows the current game name', () => {
 test('home draws the pond journal scene with claw arms in front of the cat, places mute below the capsule, and opens levels after its cue', () => {
   const { game, renderer, labels, sprites } = makeRenderer();
   renderer.setHomeMuteTop(48);
-  assert.equal(renderer.muteRect?.y, 56);
+  assert.equal(renderer.muteRect?.y, 124);
   renderer.render();
   assert.ok(labels.includes('开始游戏'));
   assert.ok(labels.includes('团子乐园') && labels.includes('每日签到') && labels.includes('排行榜'));
@@ -467,7 +482,7 @@ test('home draws the pond journal scene with claw arms in front of the cat, plac
   assert.ok(sprites.includes('ui/home-pond-front'));
   assert.ok(sprites.includes('ui/home-arm-left'));
   assert.ok(sprites.includes('ui/home-arm-right'));
-  const catIdx = sprites.indexOf('ui/home-cat-wade');
+  const catIdx = sprites.indexOf('ui/home-cat-lift');
   const armIdx = sprites.indexOf('ui/home-arm-left');
   const frontIdx = sprites.indexOf('ui/home-pond-front');
   assert.ok(catIdx >= 0 && armIdx > catIdx && frontIdx > catIdx, '云朵爪臂与前景池沿应位于橘猫图层前方，避免穿插到猫背后');
@@ -488,7 +503,7 @@ test('home shortcuts respect level-1 garden lock, retain menu backdrop for sign 
   // 从首页打开签到：背景仍保持首页浅滩池塘（不闪切选关页），关闭后原路回到首页
   game.goSign();
   assert.equal(game.hubReturnScene, 'menu');
-  assert.equal(renderer.muteRect?.y, 24);
+  assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
   sprites.length = 0;
   labels.length = 0;
   renderer.render();
@@ -529,7 +544,13 @@ test('home uses distinct cached mute graphics and moves its badge without redraw
   const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
   assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
   assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
-  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 32);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 124 - HOME_MUTE.y);
+  assert.equal(renderer.muteRect?.y, 124);
+  assert.ok(renderer.profileHomeButton.y >= 633);
+  renderer.setHomeMuteTop(136);
+  assert.equal(renderer.muteRect?.y, 144);
+  renderer.setHomeMuteTop(null);
+  assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
 });
 
 test('loading draws from initial progress, advances monotonically, and hands off only once at 100%', () => {
@@ -544,6 +565,10 @@ test('loading draws from initial progress, advances monotonically, and hands off
   assert.equal(loading.tick(1), false);
   loading.progress(0.2);
   assert.equal(loading.displayed, 0.6);
+  ctx.hasSprite = () => true;
+  artwork.drawLoading(loading, 1, 0, undefined, 124);
+  assert.ok(sprites.includes('ui/shell-load'));
+  assert.ok(sprites.includes('ui/load-fill'));
   loading.finish();
   assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
   assert.equal(loading.handoff, -1);
@@ -557,7 +582,8 @@ test('loading draws from initial progress, advances monotonically, and hands off
 });
 
 test('failed loading does not complete, hides percentage, and renders retry CTA', () => {
-  const { ctx, labels } = makeRenderer();
+  const { ctx, labels, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
   const loading = new HomeLoadingState();
   loading.fail();
   loading.progress(0.7);
@@ -569,6 +595,8 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
   new HomeView(ctx).drawLoading(loading, 1, 0);
   assert.ok(labels.includes('游戏素材加载失败，请检查网络后重试'));
   assert.ok(labels.includes(HOME_RETRY.label));
+  assert.ok(sprites.includes('ui/shell-retry'));
+  assert.ok(sprites.includes('ui/home-cat-lift'));
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
@@ -586,7 +614,7 @@ test('loading morphs the progress bar smoothly into the home CTA and reveals sho
   artwork.drawLoading(loading, 12, 8);
   assert.ok(labels.includes('继续闯关'));
   assert.ok(labels.includes('团子乐园'));
-  assert.ok(labels.includes('已解锁 第 12 关 · ★ 8'));
+  assert.ok(labels.includes('已解锁 第 12 关') && labels.includes('8'));
   assert.equal(loading.tick(0.02), true);
 });
 
@@ -613,50 +641,68 @@ test('loading celebrates completion with the pond trio before settling into the 
   artwork.drawLoading(loading, 1, 0);
   assert.ok(sprites.includes('ui/home-cat-wade'));
   assert.ok(labels.includes('开始游戏'));
-  assert.ok(labels.includes('第 1 章 · 新手浅滩开启啦'));
+  assert.ok(labels.includes('已解锁 第 1 关') && labels.includes('0'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
-  const { game, renderer, labels } = makeRenderer(new WeChatStorage());
+  const storage = new WeChatStorage();
+  const { game, renderer, labels } = makeRenderer(storage);
   game.goGarden();
   renderer.update(1 / 60, 1 / 60);
   const garden = renderer.garden;
+  const view = Object.assign(new GameView(), { game, renderer });
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
   const tap = (x: number, y: number) => { garden.touchStart(x, y, 1); garden.touchEnd(1); };
+  const tapButton = (name: string) => { const { cx, cy } = buttons()[name]; tap(cx, cy); };
   const draw = (...expected: string[]) => {
     labels.length = 0;
     garden.draw();
     for (const name of expected) assert.ok(labels.includes(name), name);
   };
-  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子 3 只 · 放入');
+  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子  3');
   draw('在岛上游园，在工坊合成开地块', '0 / 4 位');
   tap(28, 429);
   assert.equal(game.gardenBasket.length, 3);
-  tap(116, 580);
-  tap(43, 463);
+  const coins = game.coins;
+  storage.setItem('tt_garden', JSON.stringify({ ...JSON.parse(storage.getItem('tt_garden')!), pending: 24 }));
+  draw('+24 领取');
+  tapButton('gardenCoin');
+  assert.equal(game.coins, coins + 24);
+  assert.equal(buttons().gardenCoin, undefined);
+  tapButton('gardenBasket');
+  tapButton('gardenDoll_0');
   draw('入住小岛', '草莓花园   ·   0/4 位');
-  tap(150, 263);
+  assert.equal(buttons().mute, undefined);
+  assert.equal(buttons().gardenPlay, undefined);
+  tapButton('gardenResidenceClose');
+  assert.ok(buttons().gardenPlay);
+  tapButton('gardenDoll_0');
+  tapButton('gardenResidence_strawberry');
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
-  tap(269, 325);
-  draw('草莓花园', '摆设施', '园区 Lv.1');
+  tap(245, 315);
+  draw('草莓花园', '摆设施', '园区容量 1/4');
   game.coins = 0;
-  tap(74, 530);
+  tap(180, 397);
   assert.equal(game.gardenZone('strawberry').capacity, 4);
   game.coins = 1000;
-  tap(74, 530);
+  tap(180, 397);
   assert.equal(game.gardenZone('strawberry').capacity, 8);
   renderer.render();
   assert.ok(labels.includes('摆好了藤蔓秋千！'));
-  tap(57, 28);
-  tap(233, 386);
-  draw('团子公寓尚未开放');
-  tap(180, 502);
-  tap(171, 376);
-  draw('第2层  甜品店');
-  tap(57, 28);
-  tap(140, 386);
-  draw('明星表演台', '合成工坊');
-  tap(57, 28);
-  tap(134, 27);
+  tapButton('gardenApartment');
+  draw('团子公寓', '未开放');
+  tapButton('gardenUnlock');
+  assert.equal(game.gardenZone('apartment').floors, 1);
+  tapButton('gardenBuild');
+  draw('第 2 层 · 甜品店');
+  tapButton('gardenMap');
+  tap(251, 205);
+  draw('团子公寓', '第 2 层 · 甜品店');
+  tap(34, 43);
+  tap(140, 378);
+  draw('合成工坊', '明星团子在台上表演，订单奖励带回小岛');
+  tap(34, 43);
+  tap(292, 37);
   draw('玩法循环', '增加容量、产金币');
 });
 
@@ -666,7 +712,7 @@ for (const [name, storage] of [['standard', new MemoryStorage()], ['WeChat', new
     game.goLevels();
     renderer.update(1 / 60, 1 / 60);
     renderer.render();
-    assert.ok(labels.includes('第 1 章 · 新手浅滩'));
+    assert.ok(labels.includes('新手浅滩'));
     assert.ok(labels.includes('继续闯关 · 第 1 关'));
     assert.deepEqual(frames, ['begin', 'end']);
   });
@@ -799,6 +845,31 @@ test('局前准备卡在限钩关动态展示加钩文案与连胜钩数奖励',
   assert.ok(!labels.includes('加时 +10 秒'));
 });
 
+test('prep mockup price follows the selected boost and intro uses the approved start bounds', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_coins', '380');
+  const { game, renderer, labels } = makeRenderer(storage, { rendererType: ReducedMotionRenderer });
+  game.openPrep(4);
+  renderer.update(0.6, 0.6);
+  renderer.render();
+  assert.ok(labels.includes('开始'));
+  assert.ok(game.togglePrepBoost('wild'));
+  labels.length = 0;
+  renderer.render();
+  assert.ok(labels.includes('开始（花 60 币）'));
+  game.confirmPrep();
+  assert.equal(game.coins, 320);
+
+  game.startLevel(0);
+  game.intro = true;
+  renderer.update(0.6, 0.6);
+  labels.length = 0;
+  renderer.render();
+  const { top, h, btn } = renderer.introLayout();
+  assert.deepEqual({ top, h, btn }, { top: 139, h: 388, btn: { x: 57, y: 421, w: 261, h: 49, label: '开始' } });
+  assert.ok(labels.includes('怎么玩') && labels.includes('准备好了再点，点了才开始计时'));
+});
+
 test('RULE_COLOR 覆盖全部 6 条章节规则', () => {
   for (const id of RULE_IDS) {
     assert.match(RULE_COLOR[id], /^#[0-9A-Fa-f]{6}$/, `RULE_COLOR.${id} 应为标准色值`);
@@ -829,7 +900,7 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     renderer.render();
     assert.ok(labels.includes('3') && labels.includes('钩'), '限钩 HUD 应显示剩余钩数与钩单位');
     assert.ok(labels.includes(`+${CONFIG.starHooks}钩`), '限钩关 star 应绘制金钩牌');
-    assert.ok(labels.includes(`瞄准×${CONFIG.boostAimHooks}`), '滑轨旁应显示精准虚线剩余钩数角标');
+    assert.ok(labels.includes(`精准虚线 ×${CONFIG.boostAimHooks}`), '滑轨旁应显示精准虚线剩余钩数角标');
     assert.ok(dashes.some(d => d.length >= 2), 'SWING 状态且 aimGuideLeft>0 应绘制瞄准虚线');
     assert.ok(labels.includes(`双倍分 +${CONFIG.goldenHooks} 钩`), '词条标签应显示限钩金色时刻提示');
 
@@ -941,11 +1012,11 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   assert.ok(labels.includes('继续闯关 · 第 350 关'));
   assert.ok(!labels.includes('第 1 章 · 新手浅滩'), '滚到第 35 章时第 1 章不得进入渲染窗口');
   assert.ok(labels.some(l => l.includes('· II') || l.includes('· IV') || l.includes('· III')), '11+ 章标题应带季次后缀');
-  assert.ok(labels.includes('排行'), '选关页应绘制常驻奖杯排行按钮');
+  assert.ok(renderer.mapControls.rank.w > 0, '选关页应保留常驻奖杯排行入口');
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
 });
 
-test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt 无限关命中无异常', t => {
+test('选关页保留章节主题及 hitLevelAt 无限关命中', t => {
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');
@@ -953,13 +1024,13 @@ test('选关页当前困难关保留目标类型、10 章主题及 hitLevelAt �
   game.goLevels();
   renderer.update(0.6, 0.6);
 
-  // 逐章将困难关设为当前关，目标仅在当前票面绘制
+  // 逐章将困难关设为当前关，保持章节主题与当前票面编号
   for (let ch = 1; ch < 10; ch++) {
     labels.length = 0;
     game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
-    assert.ok(labels.some(l => l.startsWith('困难 · ')), `第 ${ch + 1} 章应渲染困难关标牌`);
+    assert.ok(labels.includes(`第 ${ch * 10 + 5} 关`), `第 ${ch + 1} 章应渲染当前关票`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中
@@ -994,23 +1065,29 @@ test('活页贴纸册在 unlock=115 时可翻到第 11~12 页且无渲染异常'
 });
 
 test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日领奖与单位区分、Tab 3 锁定/30人晋级/跨周领奖音效', async t => {
-  const report = t.mock.method(console, 'error', () => {});
+  const errors: unknown[][] = [];
+  const error = console.error.bind(console);
+  t.mock.method(console, 'error', (...args: unknown[]) => {
+    if (String(args[0]).startsWith('绘制失败 (')) errors.push(args);
+    else error(...args);
+  });
   let today = '2026-12-03';
   let now = Date.UTC(2026, 11, 3, 12);
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '10');
   const ranking = new LocalSimRankingProvider(storage, () => today, () => now);
   const friendHost = new LocalFriendBoardHost(storage);
-  const { game, renderer, labels, dashes } = makeRenderer(storage, {
+  const { ctx, game, renderer, labels, dashes, sprites } = makeRenderer(storage, {
     today: () => today,
     now: () => now,
     ranking,
     friendHost,
   });
+  ctx.hasSprite = name => name === 'ui/shell-rank-claim';
 
   // 先预置昨日日榜成绩，确保存在昨日可领奖 + 红点（2026-12-03 为非限钩日，同时验证 hooks 与 time 单位区分）
   await ranking.submitDailyScore('2026-12-01', 9999, 25, 'time', true);
-  await ranking.submitDailyScore('2026-12-03', 4200, 7, 'hooks', true);
+  await ranking.submitDailyScore('2026-12-03', 6500, 7, 'hooks', true);
   await friendHost.submitFriendProgress(10, 24);
   await renderer.rank.refresh();
   assert.equal(renderer.rank.hasRedDot, true, '有未领昨日日榜奖时 hasRedDot 必须为 true');
@@ -1037,6 +1114,7 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   renderer.render();
   assert.ok(labels.includes('立即挑战'));
   assert.ok(labels.some(l => l.includes('领取昨日第')));
+  assert.ok(sprites.includes('ui/shell-rank-claim'));
   assert.ok(labels.includes('余7钩'), 'subScoreType === hooks 时必须渲染 余7钩');
   assert.ok(labels.some(l => /^余\d+秒$/.test(l)), 'subScoreType === time 时必须渲染 余X秒');
   assert.ok(labels.includes('纯手打'), 'noProp === true 时必须渲染纯手打金星标记');
@@ -1063,12 +1141,14 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   const playSpy = t.mock.method(renderer.sfx, 'play', () => {});
   labels.length = 0;
   dashes.length = 0;
+  sprites.length = 0;
   renderer.update(0.1, 0.1);
   renderer.render();
   assert.ok(labels.includes(WEEKLY_TIER_NAMES[0]));
   assert.ok(labels.includes('前 8 名晋级 · 永不掉段'));
   assert.ok(dashes.some(d => d.length >= 2), '第 8 名下方必须画晋级虚线');
   assert.ok(labels.some(l => l.includes('上周第')));
+  assert.ok(sprites.includes('ui/shell-rank-claim'));
 
   // 支持列表滑动
   renderer.rank.onDrag(-160);
@@ -1093,7 +1173,7 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   p2.game.goRank('friends');
   await p2.renderer.rank.refresh();
   assert.doesNotThrow(() => p2.renderer.render());
-  assert.equal(report.mock.callCount(), 0);
+  assert.deepEqual(errors, []);
 });
 
 test('rank lists batch row cards, avatars, and rank labels within the clip', async t => {
@@ -1104,12 +1184,12 @@ test('rank lists batch row cards, avatars, and rank labels within the clip', asy
   const card = renderer.card.bind(renderer);
   const label = renderer.label.bind(renderer);
   t.mock.method(renderer, 'card', (...args: Parameters<typeof card>) => {
-    if (args[0] === 30 && (args[3] === 52 || args[3] === 42 || args[3] === 34)) order.push('card');
+    if (args[0] === 33 && (args[3] === 44 || args[3] === 34)) order.push('card');
     card(...args);
   });
   t.mock.method(renderer, 'drawDoll', () => order.push('avatar'));
   t.mock.method(renderer, 'label', (...args: Parameters<typeof label>) => {
-    if (/^[1-9]\d*$/.test(args[0]) && [50, 52].includes(args[1])) order.push('rank');
+    if (/^[1-9]\d*$/.test(args[0]) && args[1] === 45) order.push('rank');
     label(...args);
   });
 
@@ -1145,6 +1225,98 @@ function makePropView() {
   const tapRect = (r: { x: number; y: number; w: number; h: number }) => tap(r.x + r.w / 2, r.y + r.h / 2);
   return { ...scene, view, tap, tapRect };
 }
+
+test('tapping a visible empty stash pocket does not spend a hook', () => {
+  const { game, tap, tapRect } = makePropView();
+  game.startLevel(6);
+  game.beginPlay();
+  const hooks = game.hooksLeft;
+  assert.ok(hooks > 0 && game.isHookLimited);
+  tapRect(STASH_SLOT(1));
+  assert.equal(game.hooksLeft, hooks);
+  tap(188, 400);
+  assert.equal(game.hooksLeft, hooks - 1);
+});
+
+test('tapping the future victory mute target during the intro only skips the animation', () => {
+  const { game, renderer, tap, view } = makePropView();
+  (game as unknown as { endWin(): void }).endWin();
+  renderer.update(.05, .05);
+  const muted = renderer.sfx.muted;
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.mute, undefined);
+  tap(317, 170);
+  assert.equal(renderer.sfx.muted, muted);
+  assert.ok(JSON.parse(view.renderGameToText()).buttons.mute);
+  tap(317, 170);
+  assert.equal(renderer.sfx.muted, !muted);
+});
+
+test('the chapter rule badge blocks taps through to an unlocked ticket, but permits dragging', () => {
+  const { game, renderer } = makeRenderer();
+  game.unlock = 20;
+  game.goLevels();
+  renderer.update(.6, .6);
+  const ticket = 16;
+  const y = 127 + 49 + 9;
+  renderer.dragMap(y - renderer.nodeOnScreen(ticket).y);
+  assert.equal(renderer.page, 1);
+  const { x } = renderer.nodeOnScreen(ticket);
+  assert.ok(renderer.isMapPoint(x, y));
+  assert.equal(renderer.hitLevelAt(x, y), -1);
+  renderer.dragMap(21);
+  assert.equal(renderer.hitLevelAt(x, y + 21), ticket);
+});
+
+test('Night and Ice + Night taper the outer mask around the claw and clip it at both pond walls', () => {
+  const { game, renderer, ctx } = makeRenderer();
+  const left = CONFIG.pond.x0 + 2, right = CONFIG.pond.x1 - 2;
+  const top = CONFIG.pond.y0 + 2, bottom = CONFIG.pond.y1 - 2;
+  const masks: number[][] = [], paths: number[][][] = [];
+  let path: number[][] = [];
+  ctx.fillRect = (...rect) => { masks.push(rect); };
+  ctx.beginPath = () => { path = []; };
+  ctx.moveTo = ctx.lineTo = (x, y) => { path.push([x, y]); };
+  ctx.fill = () => { paths.push(path); };
+  for (const level of [50, 80]) {
+    game.startLevel(level);
+    game.lightT = 0;
+    const night = game.rule('night');
+    assert.ok(night);
+    const beam = ruleLv(night, RULE_CFG.night.beam);
+    for (const x of [left + 8, (left + right) / 2, right - 8]) {
+      masks.length = paths.length = 0;
+      game.claws[0].x = x;
+      renderer.ruleView.drawNight();
+      assert.deepEqual(masks, [[left, top, right - left, bottom - top]]);
+      assert.equal(paths.length, 1);
+      for (const [y, half] of [[top, beam * .36], [bottom, beam]]) {
+        const edge = paths[0].filter(([, py]) => py === y).map(([px]) => px);
+        if (x - half > left) assert.ok(edge.includes(x - half));
+        if (x + half < right) assert.ok(edge.includes(x + half));
+      }
+      assert.ok(paths[0].every(([px]) => px >= left && px <= right));
+    }
+  }
+});
+
+test('garden detail draws residents beyond the first four slots', t => {
+  const storage = new WeChatStorage();
+  const { game, renderer } = makeRenderer(storage);
+  game.goGarden();
+  game.coins = 1000;
+  assert.ok(game.gardenBuyFacility('strawberry', 0));
+  for (const id of ['cat', 'rabbit', 'bear', 'cat', 'rabbit']) {
+    const save = JSON.parse(storage.getItem('tt_garden')!);
+    save.slots[0] = { id, tier: 1 };
+    storage.setItem('tt_garden', JSON.stringify(save));
+    assert.equal(game.gardenHouseDoll(0, 'strawberry'), 'strawberry');
+  }
+  const dolls = t.mock.method(renderer, 'drawDoll', () => {});
+  renderer.garden.touchStart(245, 315, 1);
+  renderer.garden.touchEnd(1);
+  renderer.garden.draw();
+  assert.deepEqual(dolls.mock.calls.map(call => call.arguments[0].typeId), ['cat', 'rabbit', 'bear', 'cat', 'rabbit']);
+});
 
 test('道具弹框：计时和摆爪继续，取消和点遮罩不消耗，也不放钩', () => {
   const { game, renderer, view, tap, tapRect, labels } = makePropView();
@@ -1217,6 +1389,7 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   const popupBatches: string[] = [];
   const buttons: { icon: string; cached: boolean }[] = [];
   let cached = false;
+  ctx.hasSprite = name => name === 'ui/shell-play-board-beach';
   const textBatch = t.mock.method(ctx, 'drawTextBatch');
   t.mock.method(renderer, 'drawRoundBtn', (_rect, icon) => {
     buttons.push({ icon, cached });
@@ -1235,6 +1408,223 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   assert.equal(textBatch.mock.callCount(), 1);
   assert.equal(textBatch.mock.calls[0].arguments[0].length, 5);
   assert.equal(textBatch.mock.calls[0].arguments[0][4].text, '使用');
+  const rows = textBatch.mock.calls[0].arguments[0];
+  assert.deepEqual(rows.slice(0, 3).map(r => [r.x, r.y]), [[187.5, 362], [187.5, 449], [187.5, 476]]);
+});
+
+test('gameplay HUD and pause hit target clear the WeChat capsule without a second board sprite', t => {
+  const { ctx, game, renderer, tap, sprites } = makePropView();
+  game.startLevel(50);
+  game.intro = false;
+  ctx.hasSprite = name => name === 'ui/shell-play-board-night';
+  ctx.roundRect = () => {};
+  ctx.translate = () => {};
+  const geometry = t.mock.method(ctx, 'roundRect');
+  const translations = t.mock.method(ctx, 'translate');
+  const standardPause = renderer.playPauseHit;
+  const capsuleBottom = 42;
+  renderer.setHomeMuteTop(capsuleBottom);
+  renderer.render();
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-night']);
+  assert.ok(geometry.mock.calls.some(({ arguments: [x, y, w, h] }) => x === 16 && y === 24 && w === 343 && h === 85));
+  const hudScale = renderer.playPauseHit.h / standardPause.h;
+  assert.equal(hudScale, 1, 'the HUD stays full-height on the sampled WeChat layout');
+  assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
+    x === 0 && Math.abs(y + 24 * hudScale - (capsuleBottom + 6)) < 0.01));
+  assert.ok(renderer.playPauseHit.y > standardPause.y);
+  tap(339, 48);
+  assert.equal(game.paused, false);
+  const pause = renderer.playPauseHit;
+  tap(pause.x + pause.w / 2, pause.y + pause.h / 2);
+  assert.equal(game.paused, true);
+  renderer.setHomeMuteTop(null);
+  assert.deepEqual(renderer.playPauseHit, standardPause);
+});
+
+test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落点对齐新槽位', async () => {
+  const { PLAY_TAP, TRAY_CENTER_Y, trayCenterX, deliveryOffset } = await import('../assets/scripts/view/play-layout.ts');
+  const { ctx, game, renderer, tap, labels, sprites } = makePropView();
+  game.props = { power: 2, shuffle: 1, undo: 2, wand: 0, hammer: 1 };
+  ctx.hasSprite = () => true;
+  const slotXs: number[] = [];
+  ctx.roundRect = (x, y) => { if (y === 519) slotXs.push(x); };
+  renderer.render();
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-beach']);
+  assert.ok(labels.includes('0') && labels.includes('魔法棒'));
+  assert.deepEqual(slotXs, [24, 71, 118, 165, 212, 259, 306]);
+  tap(187, PLAY_TAP.y + PLAY_TAP.h + 1);
+  assert.equal(game.claw.state, 'SWING');
+  tap(187, PLAY_TAP.y + PLAY_TAP.h - 1);
+  assert.equal(game.claw.state, 'DROP');
+  for (let i = 0; i < CONFIG.traySlots; i++) {
+    const [x, y] = deliveryOffset(i, 1);
+    assert.equal(slotX(i) + x, trayCenterX(i));
+    assert.equal(CONFIG.trayY + y, TRAY_CENTER_Y);
+  }
+});
+
+test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显示实际可用的暂存格', () => {
+  const { ctx, game, renderer, tap, tapRect, view, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  assert.equal(game.pause(), true);
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-result-')), ['ui/shell-result-pause']);
+  const pause = JSON.parse(view.renderGameToText()).buttons;
+  assert.deepEqual(pause.pauseResume, { ...BTN.pauseResume, cx: 187.5, cy: 362 });
+  assert.deepEqual(pause.mute, { x: 302, y: 167, w: 30, h: 30, cx: 317, cy: 182, label: '静音' });
+  const muted = renderer.sfx.muted;
+  tapRect(pause.mute);
+  assert.equal(renderer.sfx.muted, !muted);
+  tap(187, 320);
+  assert.equal(game.paused, true);
+  tapRect(pause.pauseResume);
+  assert.equal(game.paused, false);
+
+  game.props = { power: 0, shuffle: 0, undo: 1, wand: 0, hammer: 0 };
+  game.tray[0] = new PondItem('cat', 0, 0, 20);
+  game.stash[0] = new PondItem('rabbit', 0, 0, 20);
+  (game as unknown as { endFail(reason: 'full'): void }).endFail('full');
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-result-fail')), ['ui/shell-result-fail-rescue']);
+  const fail = JSON.parse(view.renderGameToText()).buttons;
+  assert.equal(fail.rescueWand.label, '挪一挪腾 2 格 ×1');
+  tapRect(fail.rescueWand);
+  assert.equal(game.scene, 'play');
+  assert.equal(game.props.undo, 0);
+});
+
+test('排行榜只提交当前榜单的合成外壳，不再绘制选关票据', () => {
+  const { ctx, game, renderer, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
+  game.goRank('friends');
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-rank-backdrop'));
+  assert.ok(sprites.includes('ui/shell-rank-card-friends'));
+  assert.ok(!sprites.some(name => /^ui\/shell-(level-map|level-ticket|rank-tab)/.test(name)));
+  sprites.length = 0;
+  game.rankTab = 'daily';
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-rank-card-daily'));
+  assert.ok(!sprites.includes('ui/shell-rank-card-friends'));
+});
+
+test('local ranking rows layer the corner badges over portraits and leave the share footer clear', () => {
+  const { ctx, game, renderer, labels, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
+  renderer.rank.onShare = () => {};
+  for (const tab of ['friends', 'global'] as const) {
+    sprites.length = labels.length = 0;
+    game.goRank(tab);
+    renderer.render();
+    const firstMedal = sprites.indexOf('ui/shell-rank-medal-gold');
+    const portraits = sprites.filter(name => name.startsWith('ui/shell-rank-face-'));
+    assert.ok(portraits.length > 3);
+    assert.equal(sprites.filter(name => name === 'ui/shell-rank-medal-gold').length, portraits.length);
+    assert.ok(sprites.slice(firstMedal).every(name => !name.startsWith('ui/shell-rank-face-')));
+    assert.ok(sprites.includes('ui/shell-rank-share'));
+    assert.ok(!labels.some(label => /总星数排序|全服前 20|模拟排名 · 不计入/.test(label)));
+  }
+});
+
+test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保持一致', () => {
+  const { ctx, game, renderer, view, tapRect, labels, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
+  const render = () => { renderer.update(0.6, 0.6); renderer.render(); };
+  game.coins = 380;
+  game.openShop();
+  render();
+  assert.equal(buttons().shop_4.y, 425);
+  assert.equal(buttons().shopAd.y, 507);
+  tapRect(buttons().shop_0);
+  assert.equal(game.coins, 320);
+  tapRect(buttons().shopBack);
+  renderer.setHomeMuteTop(48);
+  game.goSign();
+  render();
+  assert.ok(renderer.muteRect && renderer.muteRect.y >= 48 &&
+    (renderer.muteRect.y + renderer.muteRect.h < 122 || renderer.muteRect.y > 553));
+  tapRect(buttons().signClaim);
+  assert.equal(game.signDays, 1);
+  assert.equal(buttons().signClaim, undefined);
+  tapRect(buttons().signClose);
+  game.goCodex();
+  render();
+  assert.ok(labels.includes('？？？'));
+  tapRect(buttons().codexNext);
+  assert.equal(renderer.codexPg, 1);
+  tapRect(buttons().codexBack);
+  game.goStickers();
+  render();
+  tapRect(buttons().sticker_0);
+  render();
+  assert.ok(labels.includes('再点确认'));
+  tapRect(buttons().sticker_0);
+  assert.ok(game.stickerOwned(0));
+  tapRect(buttons().stickerTopBack);
+  game.goPiggy();
+  render();
+  assert.equal(buttons().piggyOpen.label, '攒到 200 可砸开');
+  assert.ok(['shop-board', 'sign-card-0-1', 'codex-board', 'album-board', 'piggy']
+    .every(id => sprites.includes(`ui/shell-collection-${id}`)));
+  assert.ok(!sprites.some(id => /^ui\/shell-collection-(row-|sign-(65|139)-|page$)/.test(id)));
+});
+
+test('短提示使用共用纸卡并避开结算按钮', () => {
+  const { ctx, game, renderer, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  const notices: { text: string; x: number; y: number }[] = [];
+  ctx.text = (text, x, y) => { if (text === '测试提示' || text.startsWith('演示：看完广告获得')) notices.push({ text, x, y }); };
+  renderer.showToast('测试提示');
+  renderer.render();
+  (game as unknown as { endWin(): void }).endWin();
+  renderer.update(2.2, 2.2);
+  renderer.skipWinAnimation();
+  renderer.showToast('测试提示');
+  renderer.render();
+  game.openShop();
+  renderer.showToast('测试提示');
+  renderer.render();
+  game.shopAdUsed = true;
+  renderer.showToast('演示：看完广告获得 1 个强力抓');
+  renderer.render();
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 495], [187.5, 524.5]]);
+  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 4);
+});
+
+test('garden facility feedback is anchored to the purchased row', () => {
+  const { ctx, game, renderer } = makePropView();
+  game.coins = 1000;
+  game.goGarden();
+  renderer.garden.enter();
+  const facilities = renderer.garden.controls.gardenFacilities;
+  renderer.garden.touchStart(facilities.x + 4, facilities.y + 4);
+  const row = renderer.garden.controls.gardenFacility_0;
+  assert.ok(row);
+  const receiptY: number[] = [];
+  ctx.text = (label, _x, y) => { if (label.startsWith('摆好了')) receiptY.push(y); };
+  renderer.garden.touchStart(row.x + 4, row.y + 4);
+  renderer.render();
+  assert.deepEqual(receiptY, [row.y + row.h / 2]);
+});
+
+test('the apartment floor button uses pink only when the floor is affordable', () => {
+  const { ctx, game, renderer, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  game.coins = 1000;
+  game.goGarden();
+  assert.equal(game.gardenUnlockZone('apartment'), true);
+  renderer.garden.enter();
+  const tab = renderer.garden.controls.gardenApartment;
+  renderer.garden.touchStart(tab.x + tab.w / 2, tab.y + tab.h / 2);
+  for (const [coins, shell] of [[0, 'garden-floor'], [game.gardenZone('apartment').floorCost, 'garden-unlock']] as const) {
+    game.coins = coins;
+    sprites.length = 0;
+    renderer.render();
+    assert.deepEqual(sprites.filter(id => /^ui\/shell-garden-(floor|unlock)$/.test(id)), ['ui/shell-' + shell]);
+  }
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
@@ -1316,7 +1706,8 @@ test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN�
 });
 
 test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复结算', t => {
-  const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  const { ctx, game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  ctx.hasSprite = (name: string) => name === 'ui/shell-result-win-settled' || name === 'ui/shell-play-board-beach';
   const play = t.mock.method(renderer.sfx, 'play', () => {});
   game.startLevel(0);
   game.groupsDone = game.level.goal.n;
@@ -1367,7 +1758,19 @@ test('过关按顺序揭晓邮戳、团子、星星和首通奖励，不重复�
   assert.ok(labels.includes(`+${game.winCoins}`));
   assert.ok(!labels.some(l => /本关得分|剩余时间|最高连击|带回乐园|存钱罐|金币/.test(l)));
   assert.ok(labels.includes('下一关'));
+  assert.ok(labels.some(l => l.startsWith('目标')));
+  assert.ok(labels.includes(`分数 ${game.winScore}`));
+  assert.ok(labels.includes('秒') && labels.includes('强力抓'));
+  assert.equal(sprites.filter(s => s === 'ui/shell-play-board-beach').length, 1);
+  assert.ok(!sprites.includes('claw/carriage'), '停稳结算复用棋盘，不再重画被卡片遮挡的钩爪和池塘物品');
+  assert.deepEqual(sprites.filter(s => s.startsWith('ui/shell-result-win')), ['ui/shell-result-win-settled']);
   assert.equal(game.coins, settledCoins);
+  game.lastCatch.push({ id: 'cat', tier: 1 });
+  drawAfter(0);
+  assert.ok(labels.includes('+3'));
+  game.lastCatch = [];
+  drawAfter(0);
+  assert.ok(labels.includes('+0'));
 });
 
 test('减少动态效果时立刻展示结算，仍为每颗获得的星播放音效', t => {
@@ -1641,7 +2044,7 @@ test('RankingProvider 查询失败时不产生未捕获异常并渲染重试提�
     renderer.render();
     assert.ok(labels.includes('加载失败，点击重试'), '已有数据时 refresh 失败也应展示重试提示');
     shouldFail = false;
-    const retryTopY = 264;
+    const retryTopY = renderer.rank.controls.rankRetry.y + 16;
     assert.equal(renderer.rank.isListPoint(188, retryTopY), false, '顶部重试条不应被误判为列表拖拽区');
     assert.equal(renderer.rank.onTap(188, retryTopY), true);
     await new Promise(resolve => setTimeout(resolve, 15));
@@ -1839,11 +2242,11 @@ test('C1/I2/I3/I4/I5/I6/I7 回归：限钩复活文案、每日返回选关视�
     const n = game.level.goal.n;
     assert.ok(labels.includes(`0 / ${n}`), '寻宝 HUD 右侧应显示 0 / n');
     assert.ok(!labels.some(l => l.includes('已救')), '寻宝 HUD 不应再带 已救 前缀');
-    const boxPos = translations.find(([, y]) => y === 30);
-    assert.ok(boxPos, '应绘制 y=30 的迷你礼盒图标');
+    const boxPos = translations.find(([, y]) => y === 45);
+    assert.ok(boxPos, '应绘制 y=45 的迷你礼盒图标');
     const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
-    const leftRightEdge = 82 + textW('目标  打捞大礼盒', 12);
-    const rightLeftEdge = 262 - textW(`0 / ${n}`, 12);
+    const leftRightEdge = 93 + textW('目标  打捞大礼盒', 11.5);
+    const rightLeftEdge = 257 - textW(`0 / ${n}`, 13);
     assert.ok((boxPos![0] - 5) - leftRightEdge >= 6, '礼盒左边缘与目标文案间距应 >= 6px');
     assert.ok(rightLeftEdge - (boxPos![0] + 5) >= 6, '礼盒右边缘与进度计数间距应 >= 6px');
   }
@@ -2076,8 +2479,7 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
   assert.equal(POND_THEMES[0].tint, null, '第 1 章池塘应复用原生 pond/frame，零额外水体过绘');
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '100');
-  const { game, renderer, sprites } = makeRenderer(storage);
-  // 10 个章节依次入关渲染，确认对应章节贴纸均被绘制
+  const { ctx, game, renderer, sprites } = makeRenderer(storage);
   for (let ch = 0; ch < 10; ch++) {
     sprites.length = 0;
     game.startLevel(ch * 10);
@@ -2087,6 +2489,14 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
       sprites.includes(POND_THEMES[ch].sticker),
       `第 ${ch + 1} 章池塘应绘制角落贴纸 ${POND_THEMES[ch].sticker}`,
     );
+    const board = POND_THEMES[ch].sticker.replace('pond/sticker-', 'ui/shell-play-board-');
+    ctx.hasSprite = name => name === board;
+    sprites.length = 0;
+    renderer.render();
+    assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-board-')), [board]);
+    assert.equal(manifest.sprites[board].rasterScale, 1);
+    assert.ok(!sprites.includes(POND_THEMES[ch].sticker));
+    ctx.hasSprite = () => false;
   }
 
   // 检验新元素（荷叶、礼盒、双胞胎蝴蝶结、变脸星徽、限钩金钩牌、萤火虫）均走图集精灵渲染
@@ -2126,7 +2536,8 @@ test('表现层震屏采用确定性 Trauma 平方正弦曲线，归零后无偏
   const ctx = new Proxy({
     begin: () => { sawPaper = false; prePaperTranslates.length = 0; },
     end: () => {},
-    spriteAt: (name: string) => { if (name === 'bg/paper') sawPaper = true; },
+    hasSprite: (name: string) => name === 'ui/shell-play-board-beach',
+    spriteAt: (name: string) => { if (name === 'ui/shell-play-board-beach') sawPaper = true; },
     translate: (x: number, y: number) => { if (!sawPaper) prePaperTranslates.push([x, y]); },
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),

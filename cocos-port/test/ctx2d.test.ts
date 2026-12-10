@@ -40,6 +40,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   }
   export class Sprite {
     static SizeMode = { CUSTOM: 0 };
+    static Type = { SIMPLE: 0, SLICED: 1 };
     node = null; spriteFrame = null; sizeMode = 0; trim = false;
     _color = new Color();
     get color() { return this._color; }
@@ -150,6 +151,40 @@ test('Ctx2D.text 统一使用 CacheMode.BITMAP、居中基线、1.32x 行高、�
 
   assert.deepEqual(plain.writes, w1Plain, '静态帧复用普通 Label 不应冗余写入属性');
   assert.deepEqual(outlined.writes, w1Outlined, '静态帧复用描边 Label 不应冗余写入属性');
+});
+
+test('Ctx2D stretches only sliced shell middles and resets pooled sprites to simple', () => {
+  const root = new cc.Node('root');
+  const frame = new cc.SpriteFrame();
+  const art = {
+    frame: () => frame,
+    meta: (name: string) => ({ file: 'x.png', w: 186, h: 300, anchorX: .5, anchorY: .5, left: 0, top: 0,
+      ...(name === 'shell' ? { sliceX: 92 } : name === 'board' ? { w: 375, h: 667, rasterScale: 1 } : {}) }),
+    scale: 3,
+  };
+  const ctx = new Ctx2D(root, art, 375, 667, FONT_FAMILY);
+  ctx.begin();
+  assert.equal(ctx.slicedSprite('doll', 363, 150), false);
+  assert.equal(ctx.slicedSprite('shell', 363, 150), true);
+  const { spritePool } = ctx as unknown as { spritePool: { items: Array<{ s: InstanceType<typeof cc.Sprite>; ut: InstanceType<typeof cc.UITransform> }> } };
+  const { s, ut } = spritePool.items[0];
+  assert.equal(s.type, cc.Sprite.Type.SLICED);
+  assert.equal(ut.width, 726);
+  assert.equal(ut.height, 300);
+  assert.deepEqual(s.node.scale, [.5, .5, 1]);
+  ctx.end();
+  ctx.begin();
+  ctx.sprite('doll');
+  assert.equal(s.type, cc.Sprite.Type.SIMPLE);
+  ctx.spriteAt('board');
+  assert.equal(spritePool.items[1].ut.width, 375);
+  assert.equal(spritePool.items[1].ut.height, 667);
+  ctx.sprite('board');
+  assert.equal(spritePool.items[2].ut.width, 375);
+  ctx.spriteSized('board', 90, 60);
+  assert.equal(spritePool.items[3].ut.width, 90);
+  assert.equal(spritePool.items[3].ut.height, 60);
+  ctx.end();
 });
 
 test('Ctx2D.releaseUnusedGraphics 回收闲置 Label/Sprite/Clip/Graphics 并在多张动态图集时压缩重排', () => {

@@ -36,172 +36,53 @@
       position: fixed;
       inset: 0;
       z-index: 9999;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background-color: #FFF6E9;
-      background-image:
-        radial-gradient(#EFDCC1 1.1px, transparent 1.1px),
-        radial-gradient(#EFDCC1 1.1px, #FFF6E9 1.1px);
-      background-size: 34px 34px;
-      background-position: 0 0, 17px 17px;
+      display: grid;
+      place-items: center;
+      background: #FFF6E9;
       color: #5A3D31;
       font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
-      transition: opacity 0.28s ease;
+      transition: opacity .28s ease;
     }
-    #boot-overlay.boot-hide {
-      opacity: 0;
-      pointer-events: none;
-    }
+    #boot-overlay.boot-hide { opacity: 0; pointer-events: none; }
     .boot-stage {
-      width: min(375px, 94vw);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 16px 12px;
-      box-sizing: border-box;
+      position: relative;
+      width: min(100vw, 56.221889vh);
+      aspect-ratio: 750 / 1334;
+      container-type: inline-size;
+      background: url('./tuanzi-first-screen.jpg') center / 100% 100% no-repeat;
+      font-size: 3.467cqw;
+      font-weight: 800;
       text-align: center;
     }
-    .boot-plaque-wrap {
-      position: relative;
-      margin-bottom: 12px;
-      transform: rotate(-2deg);
-    }
-    .boot-tape {
-      width: 66px;
-      height: 18px;
-      margin: 0 auto -9px;
-      position: relative;
-      z-index: 2;
-      border-radius: 3px;
-      border: 1.5px solid #D97A88;
-      background: repeating-linear-gradient(
-        -45deg,
-        #FFB8C3,
-        #FFB8C3 6px,
-        #FFFDF7 6px,
-        #FFFDF7 12px
-      );
-    }
-    .boot-plaque {
-      padding: 12px 26px 10px;
-      border-radius: 16px;
-      background: #FFFDF7;
-      border: 2px solid #6B4A3A;
-      box-shadow: 0 4px 0 rgba(107, 74, 58, 0.16);
-    }
-    .boot-title {
-      margin: 0;
-      font-size: 30px;
-      font-weight: 900;
-      letter-spacing: 2px;
-      color: #FFE7A8;
-      -webkit-text-stroke: 5px #6B4A3A;
-      paint-order: stroke fill;
-      text-shadow: 0 3px 0 #6B4A3A;
-    }
-    .boot-scene {
-      width: min(320px, 86vw);
-      height: auto;
-      margin: 2px 0 10px;
-      overflow: visible;
-    }
-    .boot-cloud-bob {
-      animation: bootCloudBob 2.4s ease-in-out infinite;
-      transform-origin: 187.5px 70px;
-    }
-    @keyframes bootCloudBob {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(5px); }
-    }
     .boot-tray {
-      width: min(302px, 86vw);
-      height: 44px;
-      padding: 0 12px 0 8px;
-      border-radius: 999px;
-      background: #F6EAD9;
-      border: 1.5px solid #E0CCB3;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      box-sizing: border-box;
-    }
-    .boot-track {
-      position: relative;
-      flex: 1;
-      height: 28px;
-      border-radius: 999px;
-      background: #FFFDF7;
-      border: 2px solid #6B4A3A;
-      box-sizing: border-box;
+      position: absolute; inset: 71.514% 12% 22.339%;
     }
     .boot-bar {
-      width: 12%;
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(180deg, #FF9AA8 0%, #FF7A8A 45%, #FF7A8A 100%);
-      transition: width 0.22s ease;
+      position: absolute; left: 2.105%; top: 14.634%; height: 68.293%;
+      border-radius: 100px;
+      background: linear-gradient(#D6F3E8, #9FD6CC);
+      transition: width .22s ease;
     }
     .boot-drop {
-      position: absolute;
-      top: 50%;
-      left: 12%;
-      width: 28px;
-      height: 32px;
-      transform: translate(-50%, -54%);
-      transition: left 0.22s ease;
-      pointer-events: none;
+      position: absolute; top: 48.78%; width: 7.31%;
+      transform: translate(-50%, -50%);
+      transition: left .22s ease;
     }
-    .boot-pct {
-      min-width: 42px;
-      font-size: 15px;
-      font-weight: 900;
-      color: #5A3D31;
-      text-align: right;
-    }
-    .boot-status {
-      margin: 12px 0 0;
-      font-size: 13.5px;
-      font-weight: 800;
-      line-height: 1.5;
-      color: #5A3D31;
-      word-break: break-word;
-    }
-    .boot-legal {
-      margin: 22px 0 0;
-      font-size: 10.5px;
-      color: #8A6A5A;
-    }
-    .boot-err {
-      display: none;
-      width: min(302px, 86vw);
-      margin: 12px 0 0;
-      padding: 8px 10px;
-      border-radius: 12px;
-      background: #FFF1F2;
-      border: 1px solid #F3B6BE;
-      color: #A62B3E;
-      font-size: 11px;
-      line-height: 1.45;
-      text-align: left;
-      word-break: break-all;
-      max-height: 120px;
-      overflow-y: auto;
-      box-sizing: border-box;
-    }
+    .boot-pct { position: absolute; left: 91.93%; top: 48.78%; transform: translate(-50%, -50%); }
+    .boot-status { display: none; position: absolute; top: 73.46%; left: 5%; width: 90%; transform: translateY(-50%); margin: 0; }
+    .boot-err { display: none; position: absolute; top: 76%; bottom: 20.5%; left: 12%; width: 76%; font-size: 2.8cqw; overflow-wrap: anywhere; overflow-y: auto; }
     .boot-retry {
-      display: none;
-      margin: 14px auto 0;
-      padding: 10px 26px;
-      border-radius: 999px;
-      border: 2px solid #6B4A3A;
-      background: #FF7A8A;
-      box-shadow: 0 3px 0 rgba(107, 74, 58, 0.22);
-      color: #4A2E24;
-      font-size: 14px;
-      font-weight: 900;
-      cursor: pointer;
+      position: absolute; display: none; left: 15.2%; top: 80.21%;
+      width: 69.6%; height: 8.1%; border-radius: 5.76cqw;
+      border: .4cqw solid #6B4A3A;
+      background: linear-gradient(#FFB5BE, #FF7A8A);
+      box-shadow: 0 1.33cqw #C99773, inset 0 0 0 .5cqw #FFD6CE;
+      color: #4A2E24; font: inherit; font-size: 6.4cqw; cursor: pointer;
     }
+    .boot-failed .boot-stage { background-image: url('./tuanzi-first-error.jpg'); }
+    .boot-failed .boot-status { display: block; }
+    .boot-failed .boot-tray { display: none; }
+
   </style>
 </head>
 <body>
@@ -211,101 +92,16 @@
       </div>
     </div>
 
-  <!-- 启动加载与异常兜底浮层：首帧即渲染浅滩池塘主题手账画面，零外部图片等待 -->
   <div id="boot-overlay" role="status" aria-live="polite">
     <div class="boot-stage">
-      <div class="boot-plaque-wrap">
-        <div class="boot-tape"></div>
-        <div class="boot-plaque">
-          <h1 class="boot-title">团子抓抓乐</h1>
-        </div>
-      </div>
-
-      <svg class="boot-scene" viewBox="0 0 375 268" aria-hidden="true">
-        <!-- 圆角蜂蜜木滑轨 + 抱轨暖金滑套扣 -->
-        <rect x="184.5" y="32" width="6" height="22" rx="2" fill="#E6DDD0" stroke="#6B4A3A" stroke-width="1.6"/>
-        <rect x="20" y="10" width="335" height="24" rx="12" fill="#EAB776" stroke="#6B4A3A" stroke-width="2.5"/>
-        <rect x="30" y="14" width="315" height="6" rx="3" fill="#F8D89E" opacity="0.7"/>
-        <rect x="182" y="33" width="11" height="5.5" rx="2.5" fill="#E4BE7E" stroke="#6B4A3A" stroke-width="1.6"/>
-        <rect x="177.5" y="7.5" width="20" height="29" rx="5" fill="#F6D79A" stroke="#6B4A3A" stroke-width="1.9"/>
-        <rect x="180.5" y="10" width="14" height="4.5" rx="2" fill="#FFF7E2"/>
-        <circle cx="187.5" cy="22" r="2.4" fill="#FFFDF7" stroke="#6B4A3A" stroke-width="1.3"/>
-        <!-- 木盆薄荷浅滩 -->
-        <ellipse cx="187.5" cy="186" rx="164" ry="74" fill="#E8B878" stroke="#6B4A3A" stroke-width="2.6"/>
-        <ellipse cx="187.5" cy="181" rx="148" ry="60" fill="#B6ECE1" stroke="#85B89E" stroke-width="1.5"/>
-        <ellipse cx="187.5" cy="185" rx="32" ry="8" fill="#7AC8B9" opacity="0.45"/>
-        <!-- 泡水白兔与粉熊 -->
-        <g transform="translate(98,178)">
-          <circle cx="0" cy="-6" r="25" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.4"/>
-          <ellipse cx="-9" cy="-32" rx="6.5" ry="14" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.3"/>
-          <ellipse cx="9" cy="-32" rx="6.5" ry="14" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.3"/>
-          <path d="M-10,-9 Q-6,-13 -2,-9 M2,-9 Q6,-13 10,-9" fill="none" stroke="#5A3D31" stroke-width="2.2" stroke-linecap="round"/>
-          <path d="M-4,-3 Q0,4 4,-3 Z" fill="#FF8FA3" stroke="#5A3D31" stroke-width="1.6"/>
-          <path d="M-28,10 Q0,18 28,10" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-        </g>
-        <g transform="translate(277,182)">
-          <circle cx="-15" cy="-22" r="7" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.3"/>
-          <circle cx="15" cy="-22" r="7" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.3"/>
-          <circle cx="0" cy="-5" r="24" fill="#FCB6C4" stroke="#6B4A3A" stroke-width="2.4"/>
-          <circle cx="-8" cy="-8" r="2.6" fill="#5A3D31"/>
-          <circle cx="8" cy="-8" r="2.6" fill="#5A3D31"/>
-          <path d="M-4,-2 Q0,5 4,-2 Z" fill="#E8647C" stroke="#5A3D31" stroke-width="1.6"/>
-          <path d="M-27,10 Q0,18 27,10" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-        </g>
-        <!-- 微笑云朵钩爪与被提起的清澈双高光圆眼橘猫 -->
-        <g class="boot-cloud-bob">
-          <g transform="translate(187.5,127)">
-            <polygon points="-24,-22 -14,-38 -2,-25" fill="#F8AD55" stroke="#6B4A3A" stroke-width="2.4" stroke-linejoin="round"/>
-            <polygon points="24,-22 14,-38 2,-25" fill="#F8AD55" stroke="#6B4A3A" stroke-width="2.4" stroke-linejoin="round"/>
-            <circle cx="0" cy="0" r="32" fill="#FBB45C" stroke="#6B4A3A" stroke-width="2.5"/>
-            <ellipse cx="-12" cy="-14" rx="7" ry="4" transform="rotate(-28 -12 -14)" fill="#FFFDF7" opacity="0.85"/>
-            <ellipse cx="0" cy="11" rx="19" ry="15" fill="#FFF8EC"/>
-            <ellipse cx="-16" cy="5" rx="5.5" ry="3.2" fill="#FFA4AD" opacity="0.85"/>
-            <ellipse cx="16" cy="5" rx="5.5" ry="3.2" fill="#FFA4AD" opacity="0.85"/>
-            <circle cx="-10.5" cy="-1.5" r="5" fill="#4C2E22"/>
-            <circle cx="-12" cy="-3.2" r="1.7" fill="#FFFDF8"/>
-            <circle cx="-8.8" cy="0.2" r="0.9" fill="#FFFDF8"/>
-            <circle cx="10.5" cy="-1.5" r="5" fill="#4C2E22"/>
-            <circle cx="9" cy="-3.2" r="1.7" fill="#FFFDF8"/>
-            <circle cx="12.2" cy="0.2" r="0.9" fill="#FFFDF8"/>
-            <path d="M-6,5.5 Q0,16 6,5.5 Z" fill="#FF7C8E" stroke="#4C2E22" stroke-width="1.8" stroke-linejoin="round"/>
-          </g>
-          <path d="M155,77 L136,99 L153,121" fill="none" stroke="#6B4A3A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M155,77 L136,99 L153,121" fill="none" stroke="#EFE6DA" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M220,77 L239,99 L222,121" fill="none" stroke="#6B4A3A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M220,77 L239,99 L222,121" fill="none" stroke="#EFE6DA" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="187.5" cy="43" r="4.6" fill="#F6D79A" stroke="#6B4A3A" stroke-width="1.7"/>
-          <circle cx="187.5" cy="43" r="1.8" fill="#FFF6E9" stroke="#6B4A3A" stroke-width="1.1"/>
-          <path d="M148,82 C136,82 134,65 146,62 C149,50 164,48 171,54 C179,44 197,44 204,54 C212,48 226,50 229,62 C241,65 239,82 227,82 Z" fill="#FFFDF9" stroke="#6B4A3A" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M174,66 Q178,61 182,66 M193,66 Q197,61 201,66 M183,70 Q187.5,75 192,70" fill="none" stroke="#5A3D31" stroke-width="2.1" stroke-linecap="round"/>
-          <ellipse cx="169" cy="70" rx="5" ry="3" fill="#FFB3C1"/>
-          <ellipse cx="206" cy="70" rx="5" ry="3" fill="#FFB3C1"/>
-        </g>
-        <!-- 左下睡莲与右下珍珠贝壳点缀 -->
-        <ellipse cx="64" cy="216" rx="22" ry="13" fill="#9BD49B" stroke="#6B4A3A" stroke-width="2"/>
-        <circle cx="80" cy="214" r="12" fill="#FFB3C1" stroke="#6B4A3A" stroke-width="1.8"/>
-        <circle cx="305" cy="216" r="14" fill="#FFF7EB" stroke="#6B4A3A" stroke-width="2"/>
-      </svg>
-
       <div id="boot-tray" class="boot-tray">
-        <div id="boot-track" class="boot-track">
-          <div id="boot-bar" class="boot-bar"></div>
-          <svg id="boot-drop" class="boot-drop" viewBox="0 0 32 36" aria-hidden="true">
-            <path d="M16,2 C22,11 28,17 28,23 A12,12 0 1,1 4,23 C4,17 10,11 16,2 Z" fill="#9FE0D4" stroke="#6B4A3A" stroke-width="2.2"/>
-            <ellipse cx="16" cy="24.5" rx="4.2" ry="3.2" fill="#FFB3C1"/>
-            <circle cx="11.5" cy="19.5" r="1.7" fill="#FFB3C1"/>
-            <circle cx="14.5" cy="17.5" r="1.7" fill="#FFB3C1"/>
-            <circle cx="17.7" cy="17.5" r="1.7" fill="#FFB3C1"/>
-            <circle cx="20.6" cy="19.5" r="1.7" fill="#FFB3C1"/>
-          </svg>
-        </div>
+        <div id="boot-bar" class="boot-bar" style="width:9.98%"></div>
+        <img id="boot-drop" class="boot-drop" src="./tuanzi-first-paw.png" alt="" style="left:17.3%">
         <span id="boot-pct" class="boot-pct">12%</span>
       </div>
-
-      <p id="boot-status" class="boot-status">小提示：凑齐三只就能消除</p>
-      <div id="boot-err" class="boot-err"></div>
+      <p id="boot-status" class="boot-status"></p>
+      <div id="boot-err" class="boot-err" tabindex="0"></div>
       <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
-      <p class="boot-legal">健康游戏忠告：抵制不良游戏，拒绝盗版游戏</p>
     </div>
   </div>
 
@@ -325,8 +121,8 @@
 
       function applyPct(p) {
         curPct = Math.max(curPct, Math.min(100, Math.round(p)));
-        barEl.style.width = curPct + '%';
-        if (dropEl) dropEl.style.left = Math.max(8, Math.min(94, curPct)) + '%';
+        barEl.style.width = (237 / 285 * curPct) + '%';
+        if (dropEl) dropEl.style.left = ((23 + 219 * curPct / 100) / 285 * 100) + '%';
         if (pctEl) pctEl.textContent = curPct + '%';
       }
 
@@ -341,6 +137,7 @@
       // 超过 15 秒未就绪时提示网络较慢并提供手动刷新按钮（不中断加载）
       var slowTimer = setTimeout(function () {
         if (finished || failed) return;
+        statusEl.style.display = 'block';
         statusEl.textContent = '网络加载较慢，仍在努力装填团子…';
         retryEl.style.display = 'inline-block';
       }, 15000);
@@ -365,7 +162,8 @@
         failed = true;
         clearInterval(creepTimer);
         clearTimeout(slowTimer);
-        statusEl.textContent = title || '游戏加载失败，请点击下方按钮重试';
+        overlay.classList.add('boot-failed');
+        statusEl.textContent = title || '游戏素材加载失败，请检查网络后重试';
         if (trayEl) trayEl.style.display = 'none';
         if (detail) {
           errEl.textContent = String(detail).slice(0, 260);
@@ -432,8 +230,8 @@
             if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
           }, 300);
         },
-        fail: function (detail, title) {
-          showFail(title || '游戏素材加载失败，请点击重试', detail);
+        fail: function (detail) {
+          showFail('游戏素材加载失败，请检查网络后重试', detail);
         }
       };
     })();
