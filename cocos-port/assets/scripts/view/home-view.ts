@@ -228,7 +228,7 @@ export class HomeView {
     const completion = Math.max(0, state.handoff);
     const p = smooth(clamp01((completion - 0.18) / 0.82));
     const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(Math.PI * clamp01(completion / 0.58));
-    const release = smooth(Math.max(0, state.release));
+    const release = state.failed ? 0 : smooth(Math.max(0, state.release));
     const t = REDUCED || state.failed ? 0 : state.age;
 
     // 1) 手账奶油点阵底纸（与 bg/paper 及微信首屏图色调一致）
@@ -249,7 +249,9 @@ export class HomeView {
 
     // 5) 橘猫从钩爪怀里欢快落入池心（easeOutBack 弹性入水 + 庆祝星花水珠）
     const dropK = state.handoff < 0 ? release * 0.22 : clamp01(0.22 + easeOutBack(clamp01(completion / 0.68)) * 0.78);
-    if (dropK < 0.82) {
+    if (state.failed) {
+      this.spriteAt(this.ctx.hasSprite(CAT_LIFT) ? CAT_LIFT : CAT_WADE, CX, 307, .78);
+    } else if (dropK < 0.82) {
       const liftBob = bobCycle * 3.5 * (1 - release);
       const catY = lerp(307 + liftBob, 340, dropK);
       if (release > 0) this.splashes(CX, 312 + liftBob * 0.5, 1 - dropK * 0.85);

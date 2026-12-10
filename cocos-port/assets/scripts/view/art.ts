@@ -2,7 +2,7 @@
  * 素材库：读取 game-art 包内的 art/manifest.json，并按完整路径加载全部 SpriteFrame
  * （不同目录下有同名文件，如 dolls/cat-normal 与 dolls-tray/cat-normal，因此不能按文件名索引）
  */
-import { assetManager, JsonAsset, resources, SpriteFrame } from 'cc';
+import { assetManager, ImageAsset, JsonAsset, resources, SpriteFrame } from 'cc';
 import type { Asset, AssetManager } from 'cc';
 import type { ArtSource, SpriteMeta } from './ctx2d';
 
@@ -147,6 +147,14 @@ export class Art implements ArtSource {
   }
 
   meta(name: string): SpriteMeta | undefined { return name === HOME_PAPER ? homePaper : this.metas[name]; }
+
+  loadShareImage(name: 'ui/home-logo' | 'dolls/cat-happy'): Promise<ImageAsset> | undefined {
+    if (name === 'ui/home-logo') {
+      return new Promise((resolve, reject) => resources.load('home-loading/home-logo', ImageAsset,
+        (error, image) => error ? reject(error) : resolve(image)));
+    }
+    if (this.bundle) return loadAsset(this.bundle, 'art/screen/share-cat', ImageAsset);
+  }
 }
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {

@@ -325,20 +325,27 @@ export class RuleView {
       const top = P.y0 + 2, bottom = P.y1 - 2;
       ctx.save();
       ctx.globalAlpha = dark;
+      const xAt = (x: number) => Math.max(left, Math.min(right, x));
+      const bands = game.claws.map(cl => [xAt(cl.x - beam), xAt(cl.x + beam)])
+        .sort((a, b) => a[0] - b[0]);
       ctx.fillStyle = NIGHT_INK;
-      ctx.roundRect(left, top, right-left, bottom-top, 14);
-      ctx.fill();
+      let cursor = left;
+      for (const [from, to] of bands) {
+        if (from > cursor) ctx.fillRect(cursor, top, from - cursor, bottom - top);
+        cursor = Math.max(cursor, to);
+      }
+      if (cursor < right) ctx.fillRect(cursor, top, right - cursor, bottom - top);
       ctx.fillStyle = '#FFF2C6';
       for (const cl of game.claws) {
-        for (const [width, alpha] of [[1, .12], [.78, .20], [.55, .28]]) {
+        for (const [width, alpha] of [[1, .20], [.78, .13], [.55, .09]]) {
           const half = beam * width;
-          const x = (dx: number) => Math.max(left + 5, Math.min(right - 5, cl.x + dx));
+          const x = (dx: number) => xAt(cl.x + dx);
           ctx.globalAlpha = dark * alpha;
           ctx.beginPath();
-          ctx.moveTo(x(-half * .28), top + 3);
-          ctx.lineTo(x(half * .28), top + 3);
-          ctx.lineTo(x(half), bottom - 6);
-          ctx.lineTo(x(-half), bottom - 6);
+          ctx.moveTo(x(-half * .42), top);
+          ctx.lineTo(x(half * .42), top);
+          ctx.lineTo(x(half), bottom);
+          ctx.lineTo(x(-half), bottom);
           ctx.closePath();
           ctx.fill();
         }

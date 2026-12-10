@@ -5426,93 +5426,93 @@
     },
     "ui/shell-garden-facility-0": {
       "file": "shells/garden/shell-garden-facility-0.png",
-      "w": 118,
-      "h": 142,
+      "w": 333,
+      "h": 71,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-facility-1": {
       "file": "shells/garden/shell-garden-facility-1.png",
-      "w": 118,
-      "h": 142,
+      "w": 333,
+      "h": 71,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-facility-2": {
       "file": "shells/garden/shell-garden-facility-2.png",
-      "w": 118,
-      "h": 142,
+      "w": 333,
+      "h": 71,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-guide-0": {
       "file": "shells/garden/shell-garden-guide-0.png",
-      "w": 118,
-      "h": 158,
+      "w": 333,
+      "h": 79,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-guide-1": {
       "file": "shells/garden/shell-garden-guide-1.png",
-      "w": 118,
-      "h": 158,
+      "w": 333,
+      "h": 79,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-guide-2": {
       "file": "shells/garden/shell-garden-guide-2.png",
-      "w": 118,
-      "h": 158,
+      "w": 333,
+      "h": 79,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-guide-3": {
       "file": "shells/garden/shell-garden-guide-3.png",
-      "w": 118,
-      "h": 158,
+      "w": 333,
+      "h": 79,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-tab": {
       "file": "shells/garden/shell-garden-tab.png",
-      "w": 118,
-      "h": 104,
+      "w": 103,
+      "h": 52,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-tab-active": {
       "file": "shells/garden/shell-garden-tab-active.png",
-      "w": 118,
-      "h": 104,
+      "w": 103,
+      "h": 52,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
       "top": 0,
-      "sliceX": 58
+      "rasterScale": 1
     },
     "ui/shell-garden-board": {
       "file": "shells/garden/shell-garden-board.png",
@@ -8387,6 +8387,16 @@
       "file": "shells/result-win-settled/shell-result-win-settled.png",
       "w": 403,
       "h": 695,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-rank-claim": {
+      "file": "shells/rank/shell-rank-claim.png",
+      "w": 333,
+      "h": 63,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,

@@ -43,6 +43,8 @@ def main():
                       b.panel(x, y, w, h, 14, '#FFFDF7', fill, 1), slice_x=31, compact=True)
     ui.save_shell('rank-status', 307, 247, lambda b, x, y, w, h:
                   b.gradient(x, y, w, h, 16, '#FFF8EA', '#F6E5CC'), slice_x=35)
+    ui.save_shell('rank-claim', 305, 35, lambda b, x, y, w, h:
+                  b.panel(x, y, w, h, 13, '#FFFDF5', '#F6D994', 2), compact=True)
     for suffix in ('paper', 'daily'):
         entry = ui.sprites.pop('ui/shell-rank-'+suffix, None)
         if entry:

@@ -40,7 +40,8 @@ def main():
             b.gradient(x, y, w, h, r, top, bottom)
             if name.startswith(('guide', 'facility', 'tab')):
                 b.rounded(x, y, w, h, r, None, '#B88B69')
-        ui.save_shell('garden-' + name, w, h, tint, slice_x=r + 17)
+        fitted = name.startswith(('guide', 'facility', 'tab'))
+        ui.save_shell('garden-' + name, w, h, tint, slice_x=None if fitted else r + 17, compact=fitted)
 
     for name, w, h, r, bottom, dep in [
         ('board', 335, 159, 16, '#F3DFC1', 3),

@@ -266,6 +266,19 @@ export class GameView extends Component {
       const logo = shareImage('ui/home-logo');
       const cat = shareImage('dolls/cat-happy');
       this.shareCards.setArtwork(name => name === 'ui/home-logo' ? logo : cat);
+      if (isWeChat) {
+        const names = ['ui/home-logo', 'dolls/cat-happy'] as const;
+        const sources = { 'ui/home-logo': logo, 'dolls/cat-happy': cat };
+        for (const name of names) {
+          void art.loadShareImage(name)?.then(asset => {
+            if (!this.isValid) return;
+            const image = asset.data;
+            if (!image || ArrayBuffer.isView(image)) return;
+            sources[name] = { image, x: 0, y: 0, width: asset.width, height: asset.height };
+            this.shareCards.setArtwork(key => sources[key]);
+          }).catch(() => {});
+        }
+      }
       renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
       if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
       this.ranking = ranking;

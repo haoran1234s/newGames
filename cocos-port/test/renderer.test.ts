@@ -595,6 +595,7 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
   assert.ok(labels.includes('游戏素材加载失败，请检查网络后重试'));
   assert.ok(labels.includes(HOME_RETRY.label));
   assert.ok(sprites.includes('ui/shell-retry'));
+  assert.ok(sprites.includes('ui/home-cat-lift'));
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
@@ -1072,12 +1073,13 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   storage.setItem('tt_unlock', '10');
   const ranking = new LocalSimRankingProvider(storage, () => today, () => now);
   const friendHost = new LocalFriendBoardHost(storage);
-  const { game, renderer, labels, dashes } = makeRenderer(storage, {
+  const { ctx, game, renderer, labels, dashes, sprites } = makeRenderer(storage, {
     today: () => today,
     now: () => now,
     ranking,
     friendHost,
   });
+  ctx.hasSprite = name => name === 'ui/shell-rank-claim';
 
   // 先预置昨日日榜成绩，确保存在昨日可领奖 + 红点（2026-12-03 为非限钩日，同时验证 hooks 与 time 单位区分）
   await ranking.submitDailyScore('2026-12-01', 9999, 25, 'time', true);
@@ -1108,6 +1110,7 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   renderer.render();
   assert.ok(labels.includes('立即挑战'));
   assert.ok(labels.some(l => l.includes('领取昨日第')));
+  assert.ok(sprites.includes('ui/shell-rank-claim'));
   assert.ok(labels.includes('余7钩'), 'subScoreType === hooks 时必须渲染 余7钩');
   assert.ok(labels.some(l => /^余\d+秒$/.test(l)), 'subScoreType === time 时必须渲染 余X秒');
   assert.ok(labels.includes('纯手打'), 'noProp === true 时必须渲染纯手打金星标记');
@@ -1134,12 +1137,14 @@ test('RankView 三层排行榜：Tab 1 好友槽位/二期留白、Tab 2 昨日�
   const playSpy = t.mock.method(renderer.sfx, 'play', () => {});
   labels.length = 0;
   dashes.length = 0;
+  sprites.length = 0;
   renderer.update(0.1, 0.1);
   renderer.render();
   assert.ok(labels.includes(WEEKLY_TIER_NAMES[0]));
   assert.ok(labels.includes('前 8 名晋级 · 永不掉段'));
   assert.ok(dashes.some(d => d.length >= 2), '第 8 名下方必须画晋级虚线');
   assert.ok(labels.some(l => l.includes('上周第')));
+  assert.ok(sprites.includes('ui/shell-rank-claim'));
 
   // 支持列表滑动
   renderer.rank.onDrag(-160);
@@ -1393,8 +1398,11 @@ test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保�
   tapRect(buttons().shop_0);
   assert.equal(game.coins, 320);
   tapRect(buttons().shopBack);
+  renderer.setHomeMuteTop(48);
   game.goSign();
   render();
+  assert.ok(renderer.muteRect && renderer.muteRect.y >= 48 &&
+    (renderer.muteRect.y + renderer.muteRect.h < 122 || renderer.muteRect.y > 553));
   tapRect(buttons().signClaim);
   assert.equal(game.signDays, 1);
   assert.equal(buttons().signClaim, undefined);
@@ -1436,7 +1444,7 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   game.openShop();
   renderer.showToast('测试提示');
   renderer.render();
-  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 566]]);
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 482]]);
   assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 3);
 });
 

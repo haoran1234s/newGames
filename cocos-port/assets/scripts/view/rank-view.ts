@@ -933,7 +933,7 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.card(DAILY_CLAIM_BTN.x, DAILY_CLAIM_BTN.y, DAILY_CLAIM_BTN.w, DAILY_CLAIM_BTN.h, 13, PAL.mint, 2);
+      uiShell(ctx, 'rank-claim', DAILY_CLAIM_BTN, 13, PAL.butter, 2);
       const stampText = claim.reward.badgeId ? ' + 邮戳' : '';
       kit.label(`领取昨日第 ${claim.rank} 名奖励（+${claim.reward.coins}币${stampText}）`, 40, cy + 0.5, {
         size: 11.5,
@@ -1074,7 +1074,7 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.card(WEEKLY_CLAIM_BTN.x, WEEKLY_CLAIM_BTN.y, WEEKLY_CLAIM_BTN.w, WEEKLY_CLAIM_BTN.h, 13, PAL.butter, 2);
+      uiShell(ctx, 'rank-claim', WEEKLY_CLAIM_BTN, 13, PAL.butter, 2);
       const propPart = settle.reward.prop ? ` + ${PROPS[settle.reward.prop].name}×${settle.reward.propCount ?? 1}` : '';
       kit.label(`上周第 ${settle.prevRank} 名${settle.promoted ? '晋级！' : '结算'} +${settle.reward.coins}币${propPart}`, 40, cy + 0.5, {
         size: 11.5,

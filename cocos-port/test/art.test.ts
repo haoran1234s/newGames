@@ -50,6 +50,7 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
 test('art loads core sprites at boot and retains shell atlas groups only while drawn', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const mock = `
+    export class ImageAsset {}
     export class JsonAsset {}
     export class SpriteFrame {
       refs = 0;
@@ -102,6 +103,9 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
     assert.equal(art.refR, manifest.refR);
     assert.equal(progress.length, sprites.length);
     assert.equal(progress.at(-1), 1);
+    await art.loadShareImage('ui/home-logo');
+    await art.loadShareImage('dolls/cat-happy');
+    assert.deepEqual(calls.slice(-2), ['home-loading/home-logo', 'art/screen/share-cat']);
     for (const [name, meta] of sprites) {
       assert.deepEqual(art.meta(name), meta);
       assert.ok(art.frame(name));

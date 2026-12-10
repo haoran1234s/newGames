@@ -17,8 +17,8 @@ def profile(wechat):
     def paint(b,x,y,w,h):
         level.panel(b,x,y,w,h)
         b.tape(x+w/2,y+1)
-        b.ellipse(x+293.5,y+29.5,14.5,14.5,'#FFFDF5','#B88B69')
-        b.panel(x+208,y+106,84,24,12,'#FFFDF5','#FFF2DB',0,edge='#B88B69')
+        b.ellipse(x+293.5,y+29.5,14.5,14.5,'#F3D9A8','#B88B69')
+        b.panel(x+208,y+106,84,24,12,'#FFF8DE','#E6BF80',0,edge='#B88B69')
         b.button(x+40,y+205,116,38,False)
         b.button(x+167,y+205,116,38,False)
         if wechat:
@@ -56,6 +56,11 @@ def sign(days, can):
 
 def main():
     save = ui.save_shell
+    cat = ui.read_art('dolls/cat-happy').resize((119, 114), ui.R.LANCZOS)
+    path = ui.ART / 'screen/share-cat.png'
+    cat.save(path, optimize=True)
+    path.with_suffix('.png.meta').write_text(json.dumps(
+        ui.build_meta('screen/share-cat.png', *cat.size, path.stem), indent=2) + '\n')
     save('home-stage',375,667,home,compact=True)
     for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
         def shortcut(b,x,y,w,h):
