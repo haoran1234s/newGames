@@ -151,7 +151,10 @@ const WIN_CONFETTI_AT = 0.9;
 const WIN_STAR_TIMES = [0.96, 1.16, 1.36] as const;
 const WIN_REWARDS_AT = 1.5;
 const WIN_SETTLED_AT = 2.2;
-const WIN_STARS = [[-72, 222, 25], [0, 210, 32], [72, 222, 25]] as const;
+const WIN_STARS = [[-63, 265, 23], [0, 253, 30], [63, 265, 23]] as const;
+const PAUSE_PANEL = { x: 27, y: 155, w: 321, h: 355 };
+const WIN_PANEL = { x: 27, y: 139, w: 321, h: 411 };
+const FAIL_PANEL = { x: 26, y: 122, w: 323, h: 487 };
 
 /** 词条标签的色点颜色 */
 const MOD_COLOR: Record<ModId, string> = {
@@ -321,9 +324,9 @@ export const BACK_BTN: Rect = { x: 13, y: 24, w: 36, h: 36 };
  * 对局进行中不显示（返回 null，位置让给暂停圆章）
  */
 export const MUTE_BTN = (scene: SceneName, paused = false): Rect | null => {
-  if (scene === 'play') return paused ? { x: 291, y: 162, w: 36, h: 36 } : null;
-  // 结算页静音章收到弹窗右上角内侧，避免骑在卡片边框外显得错位
-  if (scene === 'win' || scene === 'fail') return { x: 291, y: 136, w: 34, h: 34 };
+  if (scene === 'play') return paused ? { x: 302, y: 167, w: 30, h: 30 } : null;
+  if (scene === 'win') return { x: 302, y: 155, w: 30, h: 30 };
+  if (scene === 'fail') return { x: 305, y: 133, w: 30, h: 30 };
   return { x: 326, y: 24, w: 36, h: 36 };
 };
 /** 小卖部第 i 张报价卡片矩形（n 为货架上的报价数：关后 3 张大卡，常驻货架 5 张紧凑卡） */
@@ -339,22 +342,22 @@ export const BTN: Record<string, Button> = {
   stickerBack: { x: CONFIG.W / 2 - 70, y: 532, w: 140, h: 40, label: '返回选关' },
   piggyOpen: { x: CONFIG.W / 2 - 100, y: 402, w: 200, h: 50, label: '看广告砸开', icon: 'tv' },
   piggyClose: { x: CONFIG.W / 2 - 70, y: 464, w: 140, h: 40, label: '关闭' },
-  failShare: { x: CONFIG.W / 2 - 90, y: 554, w: 180, h: 34, label: '分享求助 · 送挪一挪' },
-  pauseResume: { x: CONFIG.W / 2 - 90, y: 318, w: 180, h: 50, label: '继续游戏' },
-  pauseRetry: { x: CONFIG.W / 2 - 90, y: 380, w: 180, h: 44, label: '重新开始' },
-  pauseLevels: { x: CONFIG.W / 2 - 90, y: 434, w: 180, h: 44, label: '返回选关' },
+  failShare: { x: 171, y: 516, w: 142, h: 34, label: '分享求助 · 送挪一挪' },
+  pauseResume: { x: 61, y: 338, w: 253, h: 48, label: '继续游戏' },
+  pauseRetry: { x: 61, y: 405, w: 122, h: 37, label: '重新开始' },
+  pauseLevels: { x: 192, y: 405, w: 122, h: 37, label: '返回选关' },
   signClaim: { x: CONFIG.W / 2 - 90, y: 392, w: 180, h: 50, label: '签到领取' },
   signClose: { x: CONFIG.W / 2 - 70, y: 454, w: 140, h: 40, label: '关闭' },
-  next: { x: CONFIG.W / 2 - 90, y: 355, w: 180, h: 46, label: '下一关' },
-  retry: { x: 56, y: 409, w: 126, h: 40, label: '重玩本关' },
-  winShare: { x: 193, y: 409, w: 126, h: 40, label: '分享战绩' },
-  winMenu: { x: CONFIG.W / 2 - 90, y: 455, w: 180, h: 38, label: '选关' },
-  revive: { x: CONFIG.W / 2 - 90, y: 386, w: 180, h: 50, label: '看广告复活', icon: 'tv' },
-  failRetry: { x: CONFIG.W / 2 - 90, y: 448, w: 180, h: 44, label: '重新开始' },
-  failMenu: { x: CONFIG.W / 2 - 90, y: 502, w: 180, h: 40, label: '选关' },
+  next: { x: 58, y: 403, w: 259, h: 47, label: '下一关' },
+  retry: { x: 58, y: 466, w: 125, h: 35, label: '重玩本关' },
+  winShare: { x: 192, y: 466, w: 125, h: 35, label: '分享战绩' },
+  winMenu: { x: 97.5, y: 510, w: 180, h: 34, label: '返回选关' },
+  revive: { x: 53, y: 390, w: 269, h: 44, label: '看广告复活' },
+  failRetry: { x: 62, y: 454, w: 251, h: 40, label: '重新开始' },
+  failMenu: { x: 62, y: 516, w: 95, h: 34, label: '选关' },
   shopAd: { x: CONFIG.W / 2 - 110, y: 478, w: 220, h: 44, label: '看广告免费领 1 个', icon: 'tv' },
   shopStart: { x: CONFIG.W / 2 - 90, y: 534, w: 180, h: 50, label: '开始下一关' },
-  rescueWand: { x: CONFIG.W / 2 - 90, y: 332, w: 180, h: 42, label: '用魔法棒消一组' },
+  rescueWand: { x: 63, y: 338, w: 249, h: 37, label: '用魔法棒消一组' },
   prepStart: { x: 51, y: 451, w: 273, h: 48, label: '开始' },
   prepClose: { x: 119, y: 516, w: 137, h: 34, label: '返回' },
 };
@@ -1968,7 +1971,8 @@ export class Renderer implements GardenKit, RankKit {
         this.drawItemBody(it);
         if (it.shiny) this.drawMovingShinyAura(it);
       }
-      if (game.scene === 'play' || game.scene === 'fail') this.drawPropBar();
+      if (game.scene === 'play' || game.scene === 'fail' || (game.scene === 'win' && this.winTime >= WIN_REWARDS_AT))
+        this.drawPropBar();
       this.drawMerges();
       // 集中绘制纯矢量特效层，减少 Graphics 与 Sprite 交替打断合批
       this.drawWandTargetRings();
@@ -1987,7 +1991,9 @@ export class Renderer implements GardenKit, RankKit {
         ctx.restore();
       }
       if (!overlayFx) this.particles.forEach(p => this.drawParticle(p));
-      const hudOpacity = game.scene === 'win' ? 1 - clamp01((this.winTime - 0.16) / 0.38) : 1;
+      const hudOpacity = game.scene === 'win'
+        ? Math.max(1 - clamp01((this.winTime - 0.16) / 0.38), clamp01((this.winTime - 1.5) / 0.55))
+        : 1;
       if (hudOpacity > 0) {
         ctx.save();
         ctx.globalAlpha *= hudOpacity;
@@ -2000,6 +2006,8 @@ export class Renderer implements GardenKit, RankKit {
       if (this.praise && game.scene !== 'win') this.drawPraise();
       if (game.slipBanner > 0) this.drawSlipBanner();
       if (this.screenFlash) this.drawScreenFlash();
+      if (game.paused || game.scene === 'fail' || (game.scene === 'win' && this.winTime >= WIN_REWARDS_AT))
+        this.drawRoundBtn(PAUSE_BTN, 'pause');
       if (game.scene === 'win') this.drawWinPanel();
       if (game.scene === 'fail') this.drawFailPanel();
       if (game.intro && game.scene === 'play') this.drawIntroPanel();
@@ -2019,7 +2027,7 @@ export class Renderer implements GardenKit, RankKit {
     const propPopup = this.propPopup;
     if (game.scene === 'play' && !game.paused) {
       if (game.clearT <= 0 && !game.intro && !propPopup) this.drawRoundBtn(PAUSE_BTN, 'pause', 'pause');
-    } else {
+    } else if (!this.game.paused && this.game.scene !== 'win' && this.game.scene !== 'fail') {
       this.drawMuteButton();
     }
     if (propPopup) this.drawPropPopup(propPopup);
@@ -3590,15 +3598,24 @@ export class Renderer implements GardenKit, RankKit {
   releaseTextBatch(): void { this.ctx.releaseTextBatch(); }
 
   private drawToast(): void {
-    const { ctx, toast } = this;
+    const { ctx, game, toast } = this;
     if (!toast) return;
     ctx.save();
     ctx.globalAlpha = clamp01(toast.life * 2);
-    const playNotice = this.game.scene === 'play' && (toast.text === '最后一钩！' || toast.text === '槽快满了，试试魔法棒');
-    const y = playNotice ? 112 : 218;
-    const h = playNotice ? 28 : 36;
-    this.card(58, y, CONFIG.W - 116, h, h / 2, PAL.butter, 3);
-    this.label(toast.text, CONFIG.W / 2, y + h / 2, { size: 13, weight: 800 });
+    const playNotice = game.scene === 'play' && !game.paused &&
+      (toast.text === '最后一钩！' || toast.text === '槽快满了，试试魔法棒');
+    const y = playNotice ? 127
+      : game.scene === 'play' ? (game.paused ? 548 : 486)
+      : game.scene === 'win' ? 580
+      : game.scene === 'fail' ? 636
+      : game.scene === 'shop' ? 477
+      : game.scene === 'garden' ? 360
+      : game.scene === 'sign' ? 591
+      : game.scene === 'menu' && this.profileOpen ? (this.profileAvatarPicker ? 615 : 548)
+      : 218;
+    uiShell(ctx, 'result-toast', { x: 35, y: y - 19, w: 305, h: 38 }, 15, '#FFF3D8');
+    const size = Math.min(13, 275 / Math.max(1, textW(toast.text, 1)));
+    this.label(toast.text, CONFIG.W / 2, y, { size, weight: 800 });
     ctx.restore();
   }
 
@@ -4749,22 +4766,53 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx, game } = this;
     const { cur, n } = game.goalProgress();
     ctx.save();
-    this.panelIn(335, this.pauseT);
-    this.card(36, 150, CONFIG.W - 72, 370, 24);
-    this.washiTape(CONFIG.W / 2, 152, 110, 24, 0.03, PAL.butter);
-    this.label('休息一下', CONFIG.W / 2, 198, { size: 26, weight: 800 });
+    this.panelIn(332.5, this.pauseT, 160 / 255, '#38231F');
+    uiShell(ctx, 'result-pause', PAUSE_PANEL, 26, PAL.cream, 7);
+    this.washiTape(CONFIG.W / 2, 157, 98, 22, -Math.PI / 36, PAL.butter);
+    this.drawMuteButton();
+    this.label('休息一下', CONFIG.W / 2, 195, { size: 26, weight: 800 });
     const leftText = game.isHookLimited ? `还剩 ${game.hooksLeft} 钩` : `还剩 ${Math.ceil(game.timeLeft)} 秒`;
-    this.label(`${game.levelLabel} · 进度 ${cur} / ${n} · ${leftText}`, CONFIG.W / 2, 226, { size: 12, weight: 600, color: PAL.ink2 });
+    this.label(`${game.levelLabel} · 进度 ${cur} / ${n} · ${leftText}`, CONFIG.W / 2, 224, { size: 13, weight: 800 });
+    this.drawResultSparkles([[112, 267, 4.5], [261, 267, 4], [133, 299, 3], [242, 305, 2.5]]);
     ctx.save();
-    ctx.translate(CONFIG.W / 2, 272);
+    ctx.translate(CONFIG.W / 2, 282);
+    ctx.scale(0.88, 0.88);
     if (!REDUCED) ctx.rotate(Math.sin(this.pauseT * 2.4) * 0.05);
     this.drawUiDoll('ui/levels-bear-normal', this.pauseT + 1);
     ctx.restore();
-    this.drawButton(BTN.pauseResume, true, 'pauseResume');
-    this.drawButton(BTN.pauseRetry, false, 'pauseRetry');
-    this.drawButton(BTN.pauseLevels, false, 'pauseLevels');
-    this.label('重新开始或返回选关，已用掉的道具不会退回', CONFIG.W / 2, 499, { size: 11, weight: 600, color: PAL.ink2 });
+    this.drawResultButton('pauseResume', 'pause-main', 24);
+    this.drawResultButton('pauseRetry', 'pause-side', 15);
+    this.drawResultButton('pauseLevels', 'pause-side', 15);
+    this.label('重新开始或返回选关，已用掉的道具不会退回', CONFIG.W / 2, 482, { size: 11.4, color: PAL.ink2 });
     ctx.restore();
+  }
+
+  private drawResultButton(key: string, shell: string, size: number, label = BTN[key].label): void {
+    const { ctx } = this;
+    const b = BTN[key];
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const scale = this.btnScale(key);
+    ctx.save();
+    if (scale !== 1) {
+      ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
+    }
+    const primary = size >= 22;
+    uiShell(ctx, `result-${shell}`, b, b.h * 0.4, primary ? PAL.coral : PAL.paper, primary ? 5 : 3);
+    this.label(label, cx, cy, { size, weight: 800, color: primary ? PAL.btnInk : PAL.ink });
+    ctx.restore();
+  }
+
+  private drawResultSparkles(points: readonly (readonly [number, number, number])[]): void {
+    const { ctx } = this;
+    points.forEach(([x, y, r], i) => {
+      ctx.beginPath(); ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r * 0.28, y - r * 0.24); ctx.lineTo(x + r, y);
+      ctx.lineTo(x + r * 0.28, y + r * 0.24); ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * 0.28, y + r * 0.24); ctx.lineTo(x - r, y);
+      ctx.lineTo(x - r * 0.28, y - r * 0.24); ctx.closePath();
+      ctx.fillStyle = i % 4 === 3 ? PAL.coral : PAL.goldDeep;
+      ctx.fill();
+    });
   }
 
   /** 每日签到卡片（盖在选关页上）：7 天奖励格 + 签到按钮 */
@@ -5087,50 +5135,35 @@ export class Renderer implements GardenKit, RankKit {
     const title = b ? (b.badgeId === 'stamp_100' ? '百关纪念邮戳' : 'Boss 首通') : game.daily ? '每日首胜' : '首次通关';
     const bonusCoins = b ? `+${b.coins}` : '';
     const bonusProps = b ? `×${b.propCount}` : '';
-    const titleW = textW(title, 11);
-    const coinW = textW(bonusCoins, 11);
-    const w = 40 + titleW + (b ? coinW + textW(bonusProps, 11) + 50 : 0);
-    const x = (CONFIG.W - w) / 2, y = 328, chestX = x + 16;
+    const y = 391;
     ctx.save();
     ctx.globalAlpha *= Math.min(1, p * 3);
-    this.card(x, y - 12, w, 24, 11, PAL.butter, 2);
-    this.card(chestX - 9, y - 1, 18, 8, 2, PAL.gold, 1.5);
-    ctx.save();
-    ctx.translate(chestX - 9, y - 2);
-    ctx.rotate(-0.48 * easeOutCubic(p));
-    this.card(0, -5, 18, 6, 2, PAL.coral, 1.5);
-    ctx.restore();
-    this.label(title, x + 30, y + 0.5, { size: 11, weight: 800, align: 'left' });
+    this.label(title, b ? 150 : CONFIG.W / 2, y, { size: 11, weight: 800, color: PAL.scoreInk });
     if (b) {
-      const coinX = x + 43 + titleW;
-      this.iconCoin(coinX, y, 6);
-      this.label(bonusCoins, coinX + 8, y + 0.5, { size: 11, weight: 800, align: 'left' });
-      const propX = coinX + coinW + 19;
-      this.iconProp(b.prop, propX, y, 7, PAL.ink);
-      this.label(bonusProps, propX + 9, y + 0.5, { size: 11, weight: 800, align: 'left' });
-    }
-    if (!REDUCED && p < 1) {
-      const q = easeOutCubic(p);
-      ctx.globalAlpha *= 1 - p ** 3;
-      this.iconCoin(chestX - 22 * q, y - 30 * Math.sin(q * 2.1), 5.5);
-      if (b) this.iconProp(b.prop, chestX + 18 * q, y - 27 * Math.sin(q * 2.1), 7, PAL.goldDeep);
+      this.iconCoin(199, y, 5);
+      this.label(bonusCoins, 207, y, { size: 10.5, weight: 800, align: 'left' });
+      const propX = 221 + textW(bonusCoins, 10.5);
+      this.iconProp(b.prop, propX, y, 5.5, PAL.ink);
+      this.label(bonusProps, propX + 8, y, { size: 10.5, weight: 800, align: 'left' });
     }
     ctx.restore();
   }
 
   private drawWinPanel(): void {
-    const { ctx, game } = this;
+    const { ctx } = this;
     const t = this.winTime;
     ctx.save();
-    ctx.globalAlpha *= 0.49 * clamp01(t / 0.31);
-    ctx.fillStyle = PAL.ink;
+    ctx.globalAlpha *= 125 / 255 * clamp01(t / 0.31);
+    ctx.fillStyle = '#38231F';
     this.fillSceneBounds();
     ctx.restore();
     if (t < WIN_CARD_AT) {
       this.drawWinStamp(t);
       return;
     }
-    this.drawWinDolls(t);
+    if (t < WIN_REWARDS_AT) this.drawWinDolls(t);
+    this.drawResultSparkles([[47, 140, 4], [322, 147, 4], [20, 236, 4], [353, 241, 4],
+      [17, 440, 4], [354, 449, 4], [49, 564, 3], [330, 560, 3]]);
     const p = clamp01((t - WIN_CARD_AT) / 0.25);
     this.drawWinCard(t, p);
     const streamer = clamp01((t - WIN_CONFETTI_AT) / 0.6);
@@ -5151,7 +5184,7 @@ export class Renderer implements GardenKit, RankKit {
         }
       }
     }
-    if (t >= 2.0) this.rank.drawWinSurpass(game.daily ? 457 : 501);
+    if (t >= 2.0) this.rank.drawWinSurpass(608);
   }
 
   private drawWinCard(t: number, p: number): void {
@@ -5161,28 +5194,33 @@ export class Renderer implements GardenKit, RankKit {
       ? 1
       : (0.3 + 0.7 * easeOutBack(p)) * (1 + spring(this.panelKickT, 0.03));
     ctx.translate(CONFIG.W / 2, 325); ctx.scale(pk, pk); ctx.translate(-CONFIG.W / 2, -325);
-    this.card(36, 120, CONFIG.W - 72, game.daily ? 384 : 428, 24);
-    this.winReveal(t, 0.4, () => this.label(game.levelLabel, CONFIG.W / 2, 134, { size: 11, weight: 800, color: PAL.ink2 }));
+    uiShell(ctx, 'result-win', WIN_PANEL, 26, PAL.cream, 7);
+    this.washiTape(CONFIG.W / 2, 142, 90, 22, -Math.PI / 36, PAL.honey);
+    this.drawMuteButton();
+    this.winReveal(t, 0.4, () => this.label(game.levelLabel, CONFIG.W / 2, 142, { size: 12, weight: 800 }));
     const ribbon = easeOutCubic(clamp01((t - 0.38) / 0.22));
     if (ribbon > 0) {
       ctx.save();
-      ctx.translate(CONFIG.W / 2, 165);
+      ctx.translate(CONFIG.W / 2, 198);
       ctx.scale(ribbon, 1);
-      ctx.beginPath(); ctx.moveTo(-103, -17); ctx.lineTo(103, -17); ctx.lineTo(94, 0);
-      ctx.lineTo(103, 17); ctx.lineTo(-103, 17); ctx.lineTo(-94, 0); ctx.closePath();
-      this.fillStroke(PAL.coral, 2);
-      this.label('闯关成功', 0, 1, { size: 25, weight: 800, color: PAL.btnInk });
+      ctx.beginPath(); ctx.moveTo(-118, -16); ctx.lineTo(118, -16); ctx.lineTo(108, 0);
+      ctx.lineTo(118, 16); ctx.lineTo(-118, 16); ctx.lineTo(-108, 0); ctx.closePath();
+      this.fillStroke('#FF9BA9', 1.7);
+      ctx.beginPath(); ctx.moveTo(-99, -13); ctx.lineTo(101, -13);
+      ctx.lineWidth = 1; ctx.strokeStyle = '#FFD9D8'; ctx.stroke();
+      this.label('闯关成功', 0, 0, { size: 24, weight: 800, color: PAL.btnInk });
       ctx.restore();
     }
 
+    this.drawResultSparkles([[92, 245, 3], [280, 247, 3], [153, 224, 3], [221, 225, 2.5], [82, 278, 2.5], [291, 280, 2.5]]);
     WIN_STARS.forEach(([dx, y, r], k) => {
       const x = CONFIG.W / 2 + dx;
-      this.starPath(x, y, r);
-      ctx.fillStyle = PAL.track; ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(107,74,58,0.35)'; ctx.stroke();
-      if (k >= game.winStars) return;
-      const p = clamp01((t - WIN_STAR_TIMES[k] + 0.1) / 0.2);
-      if (p <= 0) return;
+      const p = k < game.winStars ? clamp01((t - WIN_STAR_TIMES[k] + 0.1) / 0.2) : 0;
+      if (p < 1) {
+        this.starPath(x, y, r);
+        this.fillStroke(PAL.track, 1.5);
+      }
+      if (!p) return;
       const s = REDUCED
         ? 1
         : p < 0.64
@@ -5191,46 +5229,51 @@ export class Renderer implements GardenKit, RankKit {
       ctx.save();
       ctx.globalAlpha = clamp01(p * 3.5);
       ctx.translate(x, y - 22 * (1 - easeOutCubic(p)));
-      ctx.rotate(REDUCED ? 0 : (1 - p) * (k % 2 ? 0.5 : -0.5));
+      ctx.rotate((k - 1) * 0.17 + (REDUCED ? 0 : (1 - p) * (k % 2 ? 0.5 : -0.5)));
       ctx.scale(s, s);
       this.starPath(0, 0, r);
-      this.fillStroke(PAL.gold, 2.2);
+      this.fillStroke(PAL.gold, 1.6);
       ctx.beginPath(); ctx.ellipse(-r * 0.2, -r * 0.25, r * 0.16, r * 0.09, -0.6, 0, 7);
       ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
       ctx.restore();
     });
     const tally = easeOutCubic(clamp01((t - WIN_REWARDS_AT) / (WIN_SETTLED_AT - WIN_REWARDS_AT)));
     this.winReveal(t, WIN_REWARDS_AT, () => {
-      this.label(String(Math.round(game.winScore * tally)), CONFIG.W / 2, 263, { size: 36, weight: 800, color: PAL.scoreInk });
+      this.label(String(Math.round(game.winScore * tally)), CONFIG.W / 2, 305, { size: 27, weight: 800, color: '#BC4154' });
+      for (const [name, x, scale, rotation] of [['rabbit', 72, 0.59, -0.14], ['cat', 303, 0.63, 0.15]] as const) {
+        ctx.save(); ctx.translate(x, 303); ctx.rotate(rotation);
+        ctx.sprite(`dolls/${name}-happy`, { scale });
+        ctx.restore();
+      }
       this.drawWinRewardRow(t, tally);
     });
     this.drawWinReward(t);
     const nextLabel = game.daily ? '返回选关' : '下一关';
-    this.winReveal(t, 1.8, () => this.drawButton({ ...BTN.next, label: nextLabel }, true, 'next'));
-    this.winReveal(t, 1.86, () => this.drawButton(BTN.retry, false, 'retry'));
-    this.winReveal(t, 1.92, () => this.drawButton(BTN.winShare, false, 'winShare'));
-    if (!game.daily) this.winReveal(t, 1.98, () => this.drawButton({ ...BTN.winMenu, label: '返回选关' }, false, 'winMenu'));
+    this.winReveal(t, 1.8, () => this.drawResultButton('next', 'win-main', 24, nextLabel));
+    this.winReveal(t, 1.86, () => this.drawResultButton('retry', 'win-side', 14));
+    this.winReveal(t, 1.92, () => this.drawResultButton('winShare', 'win-side', 14));
+    if (!game.daily) this.winReveal(t, 1.98, () => this.label(BTN.winMenu.label, CONFIG.W / 2, 527, { size: 14, weight: 800 }));
     ctx.restore();
   }
 
   private drawWinRewardRow(t: number, tally: number): void {
     const { ctx, game } = this;
     const [doll] = game.lastCatch;
-    const coinsW = Math.max(64, 36 + textW(`+${game.winCoins}`, 13));
-    const piggyW = game.winPiggy > 0 ? Math.max(60, 36 + textW(`+${game.winPiggy}`, 13)) : 0;
-    const gardenW = doll ? 57 : 0;
-    const gap = 8;
+    const coinsW = Math.max(75, 35 + textW(`+${game.winCoins}`, 13));
+    const piggyW = game.winPiggy > 0 ? Math.max(75, 35 + textW(`+${game.winPiggy}`, 13)) : 0;
+    const gardenW = doll ? 75 : 0;
+    const gap = 9;
     const w = coinsW + (piggyW ? piggyW + gap : 0) + (doll ? gardenW + gap : 0);
-    const x = (CONFIG.W - w) / 2, y = 294, coinX = x + 15;
+    const x = (CONFIG.W - w) / 2, y = 362, coinX = x + 17;
     const chip = (left: number, width: number, fill: string, value: number, icon: (x: number) => void) => {
-      this.card(left, y - 12, width, 24, 12, fill, 1.5);
-      icon(left + 15);
-      this.label(`+${value}`, left + 26, y + 0.5, { size: 13, weight: 800, align: 'left' });
+      this.card(left, y - 17, width, 34, 11, fill, 3);
+      icon(left + 17);
+      this.label(`+${value}`, left + 34, y, { size: 13, weight: 800, align: 'left' });
     };
     chip(x, coinsW, PAL.butter, Math.round(game.winCoins * tally), cx => this.iconCoin(cx, y, 7));
     const piggyX = x + coinsW + gap;
-    if (piggyW) chip(piggyX, piggyW, PAL.blush, game.winPiggy, cx => this.iconHub('piggy', cx, y, 6.5));
-    if (doll) chip(piggyX + (piggyW ? piggyW + gap : 0), gardenW, PAL.mint, game.lastCatch.length, cx => {
+    if (piggyW) chip(piggyX, piggyW, '#FFE0E4', game.winPiggy, cx => this.iconHub('piggy', cx, y, 6.5));
+    if (doll) chip(piggyX + (piggyW ? piggyW + gap : 0), gardenW, '#DAF1E7', game.lastCatch.length, cx => {
       ctx.save();
       ctx.translate(cx, y);
       ctx.scale(0.39, 0.39);
@@ -5253,52 +5296,62 @@ export class Renderer implements GardenKit, RankKit {
   private drawFailPanel(): void {
     const { ctx, game } = this;
     ctx.save();
-    this.panelIn(330);
-    this.card(36, 120, CONFIG.W - 72, 492, 24);
-    this.washiTape(CONFIG.W / 2, 122, 110, 24, 0.04, PAL.mintDeep);
-    this.label(game.levelLabel, CONFIG.W / 2, 128, { size: 11, weight: 800, color: PAL.btnInk });
+    this.panelIn(365.5, this.sceneT, 140 / 255, '#38231F');
+    uiShell(ctx, 'result-fail', FAIL_PANEL, 24, PAL.cream, 6);
+    this.washiTape(CONFIG.W / 2, 123, 94, 20, -Math.PI / 36, PAL.mint);
+    this.drawMuteButton();
+    this.label(game.levelLabel, CONFIG.W / 2, 124, { size: 11, weight: 800, color: PAL.btnInk });
     const full = game.failReason === 'full';
     const hooksOut = game.failReason === 'hooks';
-    this.label(full ? '槽位满啦' : hooksOut ? '钩数用完啦' : '时间到啦', CONFIG.W / 2, 170, { size: 26, weight: 800 });
+    this.label(full ? '槽位满啦' : hooksOut ? '钩数用完啦' : '时间到啦', CONFIG.W / 2, 162, { size: 24, weight: 800 });
     // 写清楚离目标还差多少，「差一点」时用醒目的颜色，促使复活
     const gap = game.failGap();
-    this.label(gap.text, CONFIG.W / 2, 200, { size: 14, weight: 800, color: gap.near ? PAL.danger : PAL.ink2 });
+    this.label(gap.text, CONFIG.W / 2, 190, { size: 11.8, weight: 800, color: PAL.ink2 });
     const streak = game.winStreak;
     if (streak > 0) {
-      this.label(`你有 ${streak} 连胜，放弃就会中断`, CONFIG.W / 2, 221, { size: 12, weight: 700, color: PAL.timeInk });
+      this.label(`你有 ${streak} 连胜，放弃就会中断`, CONFIG.W / 2, 214, { size: 10.5, weight: 800, color: PAL.timeInk });
     }
     ctx.save();
-    // 有连胜提示时多占一行：兔子缩小一点往下挪，避免压住文字
-    ctx.translate(CONFIG.W / 2, streak > 0 ? 284 : 272);
-    if (streak > 0) ctx.scale(0.78, 0.78);
+    ctx.translate(CONFIG.W / 2, 279);
     if (!REDUCED) ctx.rotate(Math.sin(this.sceneT * 3.2) * 0.04);
-    ctx.sprite(full ? 'ui/fail-rabbit-worried' : 'ui/fail-rabbit-shock');
+    ctx.sprite(full ? 'ui/fail-rabbit-worried' : 'ui/fail-rabbit-shock', { scale: 0.94 });
     ctx.restore();
-    const inv = game.props;
-    const rescue = game.rescueProp();
-    if (rescue) {
-      const label = rescue === 'wand' ? `魔法棒消一组 ×${inv.wand}` : `挪一挪腾 ${CONFIG.stashSlots} 格 ×${inv.undo}`;
-      this.drawButton({ ...BTN.rescueWand, label }, false, 'rescueWand');
+    this.drawResultSparkles([[105, 264, 3], [270, 270, 2.5]]);
+    const rescueLabel = this.failRescueLabel;
+    if (rescueLabel) {
+      this.drawResultButton('rescueWand', 'fail-rescue', 13, rescueLabel);
     } else if (!game.reviveUsed) {
       const reviveTip = full
         ? (game.isHookLimited
             ? (game.hooksLeft <= 0 ? `看广告清槽续 ${CONFIG.reviveHooks} 钩，继续冲关` : '看广告清槽复活，继续冲关')
             : '看广告清槽续 10 秒，继续冲关')
         : hooksOut ? `看广告续 ${CONFIG.reviveHooks} 钩，再冲一把` : '看广告加时续命，再冲一把';
-      this.label(reviveTip, CONFIG.W / 2, 354, { size: 11.5, weight: 700, color: PAL.ink2 });
+      this.label(reviveTip, CONFIG.W / 2, 363, { size: 11.5, weight: 800, color: PAL.ink });
     } else {
-      this.label('本局已复活过一次，换个节奏再来吧', CONFIG.W / 2, 410, { size: 12, weight: 700, color: PAL.ink2 });
+      this.label('本局已复活过一次，换个节奏再来吧', CONFIG.W / 2, 374, { size: 11.5, weight: 800 });
     }
-    if (!game.reviveUsed) this.drawButton(BTN.revive, true, 'revive');
-    this.drawButton(BTN.failRetry, game.reviveUsed && !rescue, 'failRetry');
-    this.drawButton(BTN.failMenu, false, 'failMenu');
+    if (!game.reviveUsed) this.drawResultButton('revive', 'fail-revive', 23);
+    const retryPrimary = game.reviveUsed && !rescueLabel;
+    this.drawResultButton('failRetry', retryPrimary ? 'fail-retry-main' : 'fail-retry', retryPrimary ? 22 : 14);
+    this.drawResultButton('failMenu', 'fail-menu', 13);
     // 卡片最下面一行小按钮：分享求助（每天第一次送挪一挪）
-    this.drawButton(BTN.failShare, false, 'failShare');
+    this.drawResultButton('failShare', 'fail-share', 12);
     const keep = game.catchPreview();
     if (keep.all > 0) {
-      this.label(`放弃只能带回 ${keep.kept} / ${keep.all} 只团子回乐园`, CONFIG.W / 2, 599, { size: 10.5, weight: 700, color: PAL.ink2 });
+      this.label(`放弃只能带回 ${keep.kept} / ${keep.all} 只团子回乐园`, CONFIG.W / 2, 582, { size: 10, color: PAL.ink2 });
     }
     ctx.restore();
+  }
+
+  get failRescueLabel(): string | null {
+    const { game } = this;
+    const rescue = game.rescueProp();
+    if (rescue === 'wand') return `魔法棒消一组 ×${game.props.wand}`;
+    if (rescue === 'undo') {
+      const free = game.stash.filter(s => s === null).length;
+      return `挪一挪腾 ${free} 格 ×${game.props.undo}`;
+    }
+    return null;
   }
 
   /** 手账贴纸册：每章一页 5 张，按本章星星解锁，没攒够可以用金币换；贴满一页领奖励 */

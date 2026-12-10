@@ -1280,6 +1280,54 @@ test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落
   }
 });
 
+test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显示实际可用的暂存格', () => {
+  const { ctx, game, renderer, tap, tapRect, view, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  assert.equal(game.pause(), true);
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-result-pause') && sprites.includes('ui/shell-result-pause-main'));
+  const pause = JSON.parse(view.renderGameToText()).buttons;
+  assert.deepEqual(pause.pauseResume, { ...BTN.pauseResume, cx: 187.5, cy: 362 });
+  assert.deepEqual(pause.mute, { x: 302, y: 167, w: 30, h: 30, cx: 317, cy: 182, label: '静音' });
+  const muted = renderer.sfx.muted;
+  tapRect(pause.mute);
+  assert.equal(renderer.sfx.muted, !muted);
+  tap(187, 320);
+  assert.equal(game.paused, true);
+  tapRect(pause.pauseResume);
+  assert.equal(game.paused, false);
+
+  game.props = { power: 0, shuffle: 0, undo: 1, wand: 0, hammer: 0 };
+  game.tray[0] = new PondItem('cat', 0, 0, 20);
+  game.stash[0] = new PondItem('rabbit', 0, 0, 20);
+  (game as unknown as { endFail(reason: 'full'): void }).endFail('full');
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-result-fail') && sprites.includes('ui/shell-result-fail-rescue'));
+  const fail = JSON.parse(view.renderGameToText()).buttons;
+  assert.equal(fail.rescueWand.label, '挪一挪腾 2 格 ×1');
+  tapRect(fail.rescueWand);
+  assert.equal(game.scene, 'play');
+  assert.equal(game.props.undo, 0);
+});
+
+test('短提示使用共用纸卡并避开结算按钮', () => {
+  const { ctx, game, renderer, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  const notices: { text: string; x: number; y: number }[] = [];
+  ctx.text = (text, x, y) => { if (text === '测试提示') notices.push({ text, x, y }); };
+  renderer.showToast('测试提示');
+  renderer.render();
+  (game as unknown as { endWin(): void }).endWin();
+  renderer.update(2.2, 2.2);
+  renderer.skipWinAnimation();
+  renderer.showToast('测试提示');
+  renderer.render();
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580]]);
+  assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 2);
+});
+
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '115');

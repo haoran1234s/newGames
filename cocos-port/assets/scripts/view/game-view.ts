@@ -757,13 +757,13 @@ export class GameView extends Component {
         }
         break;
       case 'win':
-        buttons.next = semBtn(BTN.next, BTN.next.label);
+        buttons.next = semBtn(BTN.next, game.daily ? BTN.winMenu.label : BTN.next.label);
         buttons.retry = semBtn(BTN.retry, BTN.retry.label);
         buttons.winShare = semBtn(BTN.winShare, BTN.winShare.label);
         if (!game.daily) buttons.winMenu = semBtn(BTN.winMenu, BTN.winMenu.label);
         break;
       case 'fail':
-        if (game.rescueProp()) buttons.rescueWand = semBtn(BTN.rescueWand, BTN.rescueWand.label);
+        if (renderer.failRescueLabel) buttons.rescueWand = semBtn(BTN.rescueWand, renderer.failRescueLabel);
         if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, BTN.revive.label);
         buttons.failRetry = semBtn(BTN.failRetry, BTN.failRetry.label);
         buttons.failMenu = semBtn(BTN.failMenu, BTN.failMenu.label);
