@@ -15,7 +15,8 @@ import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
 import { Ctx2D } from './ctx2d';
 import {
-  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, BACK_BTN, PAGE_BTN, HUB_TABS, SHOP_CARD,
+  Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, PAUSE_BTN, PAUSE_HIT, HUB_TABS, SHOP_CARD,
+  SHOP_AD, COLLECTION_BACK, CODEX_PAGE_BTN, CODEX_PAGES, ALBUM_PAGE_BTN,
   STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
@@ -772,30 +773,30 @@ export class GameView extends Component {
       case 'shop': {
         const count = game.shopOffers.length;
         game.shopOffers.forEach((_, i) => { buttons[`shop_${i}`] = semBtn(SHOP_CARD(i, count), `商品${i + 1}`); });
-        if (!game.shopAdUsed) buttons.shopAd = semBtn(BTN.shopAd, BTN.shopAd.label);
-        buttons.shopStart = semBtn(BTN.shopStart, BTN.shopStart.label);
+        buttons.shopBack = semBtn(COLLECTION_BACK, '返回');
+        if (!game.shopAdUsed) buttons.shopAd = semBtn(SHOP_AD(game.shopFrom === 'hub'), BTN.shopAd.label);
+        buttons.shopStart = semBtn(BTN.shopStart, renderer.shopStartLabel);
         break;
       }
       case 'codex':
-        buttons.codexBack = semBtn(BACK_BTN, '返回');
-        buttons.codexPrev = semBtn(PAGE_BTN(-1), '上一页');
-        buttons.codexNext = semBtn(PAGE_BTN(1), '下一页');
+        buttons.codexBack = semBtn(COLLECTION_BACK, '返回');
+        if (renderer.codexPg > 0) buttons.codexPrev = semBtn(CODEX_PAGE_BTN(-1), '上一页');
+        if (renderer.codexPg < CODEX_PAGES - 1) buttons.codexNext = semBtn(CODEX_PAGE_BTN(1), '下一页');
         break;
       case 'sign':
         if (game.canSign) buttons.signClaim = semBtn(BTN.signClaim, BTN.signClaim.label);
         buttons.signClose = semBtn(BTN.signClose, BTN.signClose.label);
         break;
       case 'piggy':
-        buttons.piggyOpen = semBtn(BTN.piggyOpen, BTN.piggyOpen.label);
+        buttons.piggyOpen = semBtn(BTN.piggyOpen, renderer.piggyActionLabel);
         buttons.piggyClose = semBtn(BTN.piggyClose, BTN.piggyClose.label);
         break;
       case 'stickers':
         for (let i = 0; i < STICKERS_PER_PAGE; i++) buttons[`sticker_${i}`] = semBtn(STICKER_CELL(i), `贴纸${i + 1}`);
-        buttons.stickerPrev = semBtn(PAGE_BTN(-1), '上一页');
-        buttons.stickerNext = semBtn(PAGE_BTN(1), '下一页');
+        if (renderer.stickerPg > 0) buttons.stickerPrev = semBtn(ALBUM_PAGE_BTN(-1), '上一页');
+        if (renderer.stickerPg < game.visibleStickerPages - 1) buttons.stickerNext = semBtn(ALBUM_PAGE_BTN(1), '下一页');
         buttons.stickerClaim = semBtn(BTN.stickerClaim, BTN.stickerClaim.label);
-        buttons.stickerBack = semBtn(BTN.stickerBack, BTN.stickerBack.label);
-        buttons.stickerTopBack = semBtn(BACK_BTN, '返回');
+        buttons.stickerTopBack = semBtn(COLLECTION_BACK, '返回');
         break;
     }
 
@@ -1116,11 +1117,11 @@ export class GameView extends Component {
         break;
       }
       case 'codex':
-        if (hitBtn('codexBack', BACK_BTN)) game.leaveCodex();
+        if (hitBtn('codexBack', COLLECTION_BACK)) game.leaveCodex();
         else {
           // 图鉴左右翻页
-          const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
-          if (dir !== undefined && renderer.turnCodexPage(dir)) hitBtn(dir < 0 ? 'codexPrev' : 'codexNext', PAGE_BTN(dir));
+          const dir = ([-1, 1] as const).find(d => hitRect(x, y, CODEX_PAGE_BTN(d)));
+          if (dir !== undefined && renderer.turnCodexPage(dir)) hitBtn(dir < 0 ? 'codexPrev' : 'codexNext', CODEX_PAGE_BTN(dir));
         }
         break;
       case 'garden':
@@ -1158,12 +1159,12 @@ export class GameView extends Component {
           break;
         }
         renderer.disarmSticker();
-        const dir = ([-1, 1] as const).find(d => hitRect(x, y, PAGE_BTN(d)));
+        const dir = ([-1, 1] as const).find(d => hitRect(x, y, ALBUM_PAGE_BTN(d)));
         if (dir !== undefined) {
-          if (renderer.turnStickerPage(dir)) hitBtn(dir < 0 ? 'stickerPrev' : 'stickerNext', PAGE_BTN(dir));
+          if (renderer.turnStickerPage(dir)) hitBtn(dir < 0 ? 'stickerPrev' : 'stickerNext', ALBUM_PAGE_BTN(dir));
         } else if (hitBtn('stickerClaim', BTN.stickerClaim, true)) {
           game.claimPage(page);
-        } else if (hitBtn('stickerBack', BACK_BTN) || hitBtn('stickerBackBtn', BTN.stickerBack)) {
+        } else if (hitBtn('stickerBack', COLLECTION_BACK)) {
           game.goLevels();
         }
         break;
@@ -1241,13 +1242,14 @@ export class GameView extends Component {
         break;
       }
       case 'shop': {
+        if (hitBtn('shopBack', COLLECTION_BACK)) { game.goLevels(); break; }
         const count = game.shopOffers.length;
         const offerIdx = game.shopOffers.findIndex((_, i) => hitRect(x, y, SHOP_CARD(i, count)));
         if (offerIdx >= 0) {
           const c = SHOP_CARD(offerIdx, count);
           renderer.pressBtn(`shop_${offerIdx}`, c.x + c.w / 2, c.y + c.h / 2, true);
           game.buyOffer(offerIdx);
-        } else if (!game.shopAdUsed && hitBtn('shopAd', BTN.shopAd, true)) {
+        } else if (!game.shopAdUsed && hitBtn('shopAd', SHOP_AD(game.shopFrom === 'hub'), true)) {
           game.adReward();
         } else if (hitBtn('shopStart', BTN.shopStart)) {
           // 常驻小卖部回选关页；关后小卖部直接开下一关

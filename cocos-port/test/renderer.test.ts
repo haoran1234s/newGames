@@ -1312,6 +1312,45 @@ test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显�
   assert.equal(game.props.undo, 0);
 });
 
+test('小卖部、签到、图鉴、贴纸册和存钱罐的纸卡与操作保持一致', () => {
+  const { ctx, game, renderer, view, tapRect, labels, sprites } = makePropView();
+  ctx.hasSprite = () => true;
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
+  const render = () => { renderer.update(0.6, 0.6); renderer.render(); };
+  game.coins = 380;
+  game.openShop();
+  render();
+  assert.equal(buttons().shop_4.y, 425);
+  assert.equal(buttons().shopAd.y, 507);
+  tapRect(buttons().shop_0);
+  assert.equal(game.coins, 320);
+  tapRect(buttons().shopBack);
+  game.goSign();
+  render();
+  tapRect(buttons().signClaim);
+  assert.equal(game.signDays, 1);
+  assert.equal(buttons().signClaim, undefined);
+  tapRect(buttons().signClose);
+  game.goCodex();
+  render();
+  assert.ok(labels.includes('？？？'));
+  tapRect(buttons().codexNext);
+  assert.equal(renderer.codexPg, 1);
+  tapRect(buttons().codexBack);
+  game.goStickers();
+  render();
+  tapRect(buttons().sticker_0);
+  render();
+  assert.ok(labels.includes('再点确认'));
+  tapRect(buttons().sticker_0);
+  assert.ok(game.stickerOwned(0));
+  tapRect(buttons().stickerTopBack);
+  game.goPiggy();
+  render();
+  assert.equal(buttons().piggyOpen.label, '攒到 200 可砸开');
+  assert.ok(['shop', 'sign', 'codex', 'album', 'piggy'].every(id => sprites.includes(`ui/shell-collection-${id}`)));
+});
+
 test('短提示使用共用纸卡并避开结算按钮', () => {
   const { ctx, game, renderer, sprites } = makePropView();
   ctx.hasSprite = () => true;

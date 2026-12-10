@@ -5206,6 +5206,276 @@
       "anchorY": 0.5,
       "left": 0,
       "top": 0
+    },
+    "ui/shell-collection-shop": {
+      "file": "atlas/ui/shell-collection-shop.png",
+      "w": 734,
+      "h": 938,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign": {
+      "file": "atlas/ui/shell-collection-sign.png",
+      "w": 702,
+      "h": 906,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-album": {
+      "file": "atlas/ui/shell-collection-album.png",
+      "w": 742,
+      "h": 976,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy": {
+      "file": "atlas/ui/shell-collection-piggy.png",
+      "w": 702,
+      "h": 828,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-page": {
+      "file": "atlas/ui/shell-collection-page.png",
+      "w": 758,
+      "h": 1338,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-codex": {
+      "file": "atlas/ui/shell-collection-codex.png",
+      "w": 382,
+      "h": 196,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-owned": {
+      "file": "atlas/ui/shell-collection-owned.png",
+      "w": 244,
+      "h": 278,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-locked": {
+      "file": "atlas/ui/shell-collection-locked.png",
+      "w": 244,
+      "h": 278,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-65-done": {
+      "file": "atlas/ui/shell-collection-sign-65-done.png",
+      "w": 186,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-65-today": {
+      "file": "atlas/ui/shell-collection-sign-65-today.png",
+      "w": 186,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-65-future": {
+      "file": "atlas/ui/shell-collection-sign-65-future.png",
+      "w": 186,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-139-done": {
+      "file": "atlas/ui/shell-collection-sign-139-done.png",
+      "w": 334,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-139-today": {
+      "file": "atlas/ui/shell-collection-sign-139-today.png",
+      "w": 334,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-139-future": {
+      "file": "atlas/ui/shell-collection-sign-139-future.png",
+      "w": 334,
+      "h": 208,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-57-0": {
+      "file": "atlas/ui/shell-collection-row-57-0.png",
+      "w": 662,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-57-1": {
+      "file": "atlas/ui/shell-collection-row-57-1.png",
+      "w": 662,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-57-2": {
+      "file": "atlas/ui/shell-collection-row-57-2.png",
+      "w": 662,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-57-3": {
+      "file": "atlas/ui/shell-collection-row-57-3.png",
+      "w": 662,
+      "h": 170,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-93-0": {
+      "file": "atlas/ui/shell-collection-row-93-0.png",
+      "w": 662,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-93-1": {
+      "file": "atlas/ui/shell-collection-row-93-1.png",
+      "w": 662,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-row-93-2": {
+      "file": "atlas/ui/shell-collection-row-93-2.png",
+      "w": 662,
+      "h": 242,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-shop-ad": {
+      "file": "atlas/ui/shell-collection-shop-ad.png",
+      "w": 530,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-shop-start": {
+      "file": "atlas/ui/shell-collection-shop-start.png",
+      "w": 618,
+      "h": 150,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-claim": {
+      "file": "atlas/ui/shell-collection-sign-claim.png",
+      "w": 578,
+      "h": 152,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-sign-close": {
+      "file": "atlas/ui/shell-collection-sign-close.png",
+      "w": 330,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-album-claim": {
+      "file": "atlas/ui/shell-collection-album-claim.png",
+      "w": 418,
+      "h": 130,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-album-idle": {
+      "file": "atlas/ui/shell-collection-album-idle.png",
+      "w": 418,
+      "h": 130,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-open": {
+      "file": "atlas/ui/shell-collection-piggy-open.png",
+      "w": 578,
+      "h": 148,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-wait": {
+      "file": "atlas/ui/shell-collection-piggy-wait.png",
+      "w": 578,
+      "h": 148,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-collection-piggy-close": {
+      "file": "atlas/ui/shell-collection-piggy-close.png",
+      "w": 338,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
     }
   }
 }
