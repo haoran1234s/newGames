@@ -70,7 +70,7 @@
     }
     .boot-pct { position: absolute; left: 91.93%; top: 48.78%; transform: translate(-50%, -50%); }
     .boot-status { display: none; position: absolute; top: 73.46%; left: 5%; width: 90%; transform: translateY(-50%); margin: 0; }
-    .boot-err { display: none; position: absolute; top: 76%; left: 12%; width: 76%; font-size: 2.8cqw; overflow-wrap: anywhere; }
+    .boot-err { display: none; position: absolute; top: 76%; bottom: 20.5%; left: 12%; width: 76%; font-size: 2.8cqw; overflow-wrap: anywhere; overflow-y: auto; }
     .boot-retry {
       position: absolute; display: none; left: 15.2%; top: 80.21%;
       width: 69.6%; height: 8.1%; border-radius: 5.76cqw;
@@ -100,7 +100,7 @@
         <span id="boot-pct" class="boot-pct">12%</span>
       </div>
       <p id="boot-status" class="boot-status"></p>
-      <div id="boot-err" class="boot-err"></div>
+      <div id="boot-err" class="boot-err" tabindex="0"></div>
       <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
     </div>
   </div>

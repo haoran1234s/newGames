@@ -132,7 +132,7 @@ function draw() {
 function start(alpha, antialias, useWebgl2) {
   const id = ++generation;
   const surface = window.canvas;
-  const options = { alpha: alpha === 'true', antialias: antialias !== 'false' };
+  const options = { alpha: alpha === 'true', antialias: antialias !== 'false', stencil: true };
   const modern = useWebgl2 === 'true' && surface.getContext('webgl2', options);
   window.WebGL2RenderingContext = Boolean(modern);
   gl = modern || surface.getContext('webgl', options);

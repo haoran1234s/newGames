@@ -1014,6 +1014,7 @@ export class GameView extends Component {
     if (!game || !renderer) return;
     renderer.invalidate();
     void renderer.sfx.resume();
+    const muteRect = renderer.muteRect;
     if (game.scene === 'win') renderer.skipWinAnimation();
     if (game.scene === 'menu' && renderer.profileOpen) {
       if (renderer.profileAvatarPicker) {
@@ -1044,7 +1045,6 @@ export class GameView extends Component {
       }
       return;
     }
-    const muteRect = renderer.muteRect;
     if (muteRect && hitRect(x, y, muteRect)) {
       renderer.sfx.toggleMute();
       renderer.pressBtn('mute', muteRect.x + muteRect.w / 2, muteRect.y + muteRect.h / 2, true);
@@ -1247,10 +1247,9 @@ export class GameView extends Component {
           if (game.pause()) hitBtn('pause', PAUSE_BTN);
           break;
         }
-        // 暂存区有团子时：整块托盘都拦截点击，避免点到暂存空格/边框误放钩
-        if (game.stash.some(Boolean) && hitRect(x, y, STASH_BOX)) {
-          const stashIdx = game.stash.findIndex((it, i) => !!it && hitRect(x, y, STASH_SLOT(i)));
-          if (stashIdx >= 0) game.unstash(stashIdx);
+        const stashIdx = game.stash.findIndex((_, i) => hitRect(x, y, STASH_SLOT(i)));
+        if (stashIdx >= 0 || (game.stash.some(Boolean) && hitRect(x, y, STASH_BOX))) {
+          if (stashIdx >= 0 && game.stash[stashIdx]) game.unstash(stashIdx);
           break;
         }
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));

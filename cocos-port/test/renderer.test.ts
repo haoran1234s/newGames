@@ -70,7 +70,7 @@ const hook = registerHooks({
   },
 });
 const [
-  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES },
+  { Renderer, MAP_H, CHAPTER_SIZE, RANK_BTN, PREP_BOOST, PROP_BTN, PROP_POPUP, PROFILE_BTN, profileAvatarCell, BTN, CHAPTER_PALETTE, POND_THEMES, STASH_SLOT },
   { RULE_COLOR },
   { DAILY_CLAIM_BTN, DAILY_PLAY_BTN, FRIEND_TAB_RECT, RANK_RETRY_BTN, RANK_SHARE_BTN, RANK_TABS, WEEKLY_CLAIM_BTN },
   { GameView },
@@ -694,6 +694,9 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   assert.equal(game.gardenZone('apartment').floors, 1);
   tapButton('gardenBuild');
   draw('第 2 层 · 甜品店');
+  tapButton('gardenMap');
+  tap(251, 205);
+  draw('团子公寓', '第 2 层 · 甜品店');
   tap(34, 43);
   tap(140, 378);
   draw('合成工坊', '明星团子在台上表演，订单奖励带回小岛');
@@ -1221,6 +1224,66 @@ function makePropView() {
   const tapRect = (r: { x: number; y: number; w: number; h: number }) => tap(r.x + r.w / 2, r.y + r.h / 2);
   return { ...scene, view, tap, tapRect };
 }
+
+test('tapping a visible empty stash pocket does not spend a hook', () => {
+  const { game, tap, tapRect } = makePropView();
+  game.startLevel(6);
+  game.beginPlay();
+  const hooks = game.hooksLeft;
+  assert.ok(hooks > 0 && game.isHookLimited);
+  tapRect(STASH_SLOT(1));
+  assert.equal(game.hooksLeft, hooks);
+  tap(188, 400);
+  assert.equal(game.hooksLeft, hooks - 1);
+});
+
+test('tapping the future victory mute target during the intro only skips the animation', () => {
+  const { game, renderer, tap, view } = makePropView();
+  (game as unknown as { endWin(): void }).endWin();
+  renderer.update(.05, .05);
+  const muted = renderer.sfx.muted;
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.mute, undefined);
+  tap(317, 170);
+  assert.equal(renderer.sfx.muted, muted);
+  assert.ok(JSON.parse(view.renderGameToText()).buttons.mute);
+  tap(317, 170);
+  assert.equal(renderer.sfx.muted, !muted);
+});
+
+test('the chapter rule badge blocks taps through to an unlocked ticket, but permits dragging', () => {
+  const { game, renderer } = makeRenderer();
+  game.unlock = 20;
+  game.goLevels();
+  renderer.update(.6, .6);
+  const ticket = 16;
+  const y = 127 + 49 + 9;
+  renderer.dragMap(y - renderer.nodeOnScreen(ticket).y);
+  assert.equal(renderer.page, 1);
+  const { x } = renderer.nodeOnScreen(ticket);
+  assert.ok(renderer.isMapPoint(x, y));
+  assert.equal(renderer.hitLevelAt(x, y), -1);
+  renderer.dragMap(21);
+  assert.equal(renderer.hitLevelAt(x, y + 21), ticket);
+});
+
+test('garden detail draws residents beyond the first four slots', t => {
+  const storage = new WeChatStorage();
+  const { game, renderer } = makeRenderer(storage);
+  game.goGarden();
+  game.coins = 1000;
+  assert.ok(game.gardenBuyFacility('strawberry', 0));
+  for (const id of ['cat', 'rabbit', 'bear', 'cat', 'rabbit']) {
+    const save = JSON.parse(storage.getItem('tt_garden')!);
+    save.slots[0] = { id, tier: 1 };
+    storage.setItem('tt_garden', JSON.stringify(save));
+    assert.equal(game.gardenHouseDoll(0, 'strawberry'), 'strawberry');
+  }
+  const dolls = t.mock.method(renderer, 'drawDoll', () => {});
+  renderer.garden.touchStart(245, 315, 1);
+  renderer.garden.touchEnd(1);
+  renderer.garden.draw();
+  assert.deepEqual(dolls.mock.calls.map(call => call.arguments[0].typeId), ['cat', 'rabbit', 'bear', 'cat', 'rabbit']);
+});
 
 test('道具弹框：计时和摆爪继续，取消和点遮罩不消耗，也不放钩', () => {
   const { game, renderer, view, tap, tapRect, labels } = makePropView();

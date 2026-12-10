@@ -693,7 +693,14 @@ export class GardenView {
     }
     for (const [index, id] of GARDEN_ZONE_IDS.entries()) {
       const r = ZONES[id], z = zones[index], mid = r.x + r.w / 2;
-      if (z.open && id === 'apartment') this.towerIcon(mid, r.y + 18, z.floors);
+      if (z.open && id === 'apartment') {
+        const floors = Math.min(z.floors, 5);
+        ctx.save();
+        ctx.translate(mid, r.y + 21);
+        ctx.scale(1, 19 / (13 * floors + 6));
+        this.towerIcon(0, 0, floors);
+        ctx.restore();
+      }
       else if (z.open && z.facilities.length) z.facilities.forEach((f, i) =>
         this.facility(id, f, r.x + (i + 1) * r.w / (z.facilities.length + 1), r.y + 21, 0.43));
     }
@@ -868,7 +875,13 @@ export class GardenView {
     if (z.facilities.length) ctx.drawStaticGraphics('garden-built:' + id + ':' + z.facilities.join(','), () => {
       z.facilities.forEach((index, i) => this.facility(id, index, 89 + i * 98, 253, .53));
     });
-    this.drawResidents(z.residents, 114, 280, 147, GARDEN.baseCapacity, .67);
+    if (z.residents.length <= GARDEN.baseCapacity) {
+      this.drawResidents(z.residents, 114, 280, 147, GARDEN.baseCapacity, .67);
+    } else {
+      const columns = Math.ceil(z.residents.length / 2);
+      this.drawResidents(z.residents.slice(0, columns), 66, 269, 243, columns, .42);
+      this.drawResidents(z.residents.slice(columns), 66, 294, 243, columns, .42);
+    }
     this.label('园区容量 ' + z.residents.length + '/' + z.capacity, W / 2, 310, { size: 12, weight: 800 });
     this.label('订单也能获得设施', W / 2, 354, { size: 11, weight: 800 });
     cfg.facilities.forEach((f, i) => {

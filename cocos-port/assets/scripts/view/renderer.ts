@@ -858,6 +858,7 @@ export class Renderer implements GardenKit, RankKit {
     return s === 'levels' || s === 'prep' || s === 'piggy' || (s === 'sign' && this.game.hubReturnScene !== 'menu');
   }
   get muteRect(): Rect | null {
+    if (this.game.scene === 'win' && this.winTime < WIN_CARD_AT) return null;
     if (this.game.scene === 'garden' && this.garden.residenceOpen) return null;
     if (this.game.scene === 'sign') {
       const anchor = this.game.hubReturnScene === 'menu' ? this.homeMute : this.mapControls.mute;
@@ -911,6 +912,13 @@ export class Renderer implements GardenKit, RankKit {
   /** 判断屏幕点 (x, y) 命中的关卡下标（仅遍历当前视口窗口内章节，未命中返回 -1） */
   hitLevelAt(x: number, y: number): number {
     if (!this.isMapPoint(x, y)) return -1;
+    const pill = this.chapterRulePill(this.page, this.mapLayout.viewTop + 26, this.page * CHAPTER_SIZE >= this.game.unlock);
+    if (pill) {
+      const dx = x - CONFIG.W / 2, dy = y - pill.pivot;
+      const px = CONFIG.W / 2 + dx * Math.cos(pill.angle) + dy * Math.sin(pill.angle);
+      const py = pill.pivot - dx * Math.sin(pill.angle) + dy * Math.cos(pill.angle);
+      if (px >= pill.x && px <= pill.x + pill.w && py >= pill.y && py <= pill.y + pill.h + 2) return -1;
+    }
     const [startCh, endCh] = this.visibleChapterRange();
     const maxIdx = this.visibleChapters() * CHAPTER_SIZE - 1;
     const first = Math.max(0, startCh * CHAPTER_SIZE);
@@ -2740,8 +2748,7 @@ export class Renderer implements GardenKit, RankKit {
   /**
    * 选关页章节标题下方的规则胶囊：Ch.2~Ch.7 显示各自章节规则，Ch.8~10 分别标示回顾/双规则/嘉年华，没解锁的章节显示「？」
    */
-  private drawChapterRulePill(ch: number, y: number, locked: boolean): void {
-    const { ctx } = this;
+  private chapterRulePill(ch: number, pivot: number, locked: boolean) {
     const first = ch * CHAPTER_SIZE;
     const rule = rulesForLevel(first)[0];
     if (!rule) return;
@@ -2752,9 +2759,17 @@ export class Renderer implements GardenKit, RankKit {
       : ch >= 10 ? '无尽挑战'
       : RULES[rule.id].name;
     const w = textW(text, 10.5) + 26, h = 18;
-    const x = CONFIG.W / 2 - w / 2, top = y + 23;
+    return { text, x: CONFIG.W / 2 - w / 2, y: pivot + 23, w, h, pivot,
+      angle: ch % 2 ? 0.02 : -0.02, rule };
+  }
+
+  private drawChapterRulePill(ch: number, y: number, locked: boolean): void {
+    const pill = this.chapterRulePill(ch, y, locked);
+    if (!pill) return;
+    const { ctx } = this;
+    const { text, x, y: top, w, h, angle, rule } = pill;
     ctx.save();
-    ctx.translate(CONFIG.W / 2, y); ctx.rotate(ch % 2 ? 0.02 : -0.02); ctx.translate(-CONFIG.W / 2, -y);
+    ctx.translate(CONFIG.W / 2, y); ctx.rotate(angle); ctx.translate(-CONFIG.W / 2, -y);
     this.card(x, top, w, h, 9, locked ? PAL.track : PAL.paper, 2);
     ctx.beginPath(); ctx.arc(x + 10, top + h / 2, 4, 0, 7);
     this.fillStroke(locked ? PAL.track : RULE_COLOR[rule.id], 1.2);
@@ -5131,6 +5146,7 @@ export class Renderer implements GardenKit, RankKit {
       [17, 440, 4], [354, 449, 4], [49, 564, 3], [330, 560, 3]]);
     const p = clamp01((t - WIN_CARD_AT) / 0.25);
     this.drawWinCard(t, p, settled);
+    this.drawMuteButton();
     const streamer = clamp01((t - WIN_CONFETTI_AT) / 0.6);
     if (!REDUCED && streamer > 0 && streamer < 1) {
       for (const side of [-1, 1]) {
@@ -5160,7 +5176,6 @@ export class Renderer implements GardenKit, RankKit {
       : (0.3 + 0.7 * easeOutBack(p)) * (1 + spring(this.panelKickT, 0.03));
     ctx.translate(CONFIG.W / 2, 325); ctx.scale(pk, pk); ctx.translate(-CONFIG.W / 2, -325);
     if (!baked) this.drawResultSurface('win-enter', WIN_PANEL, 26, 7, [142, 90, 22, PAL.honey]);
-    this.drawMuteButton();
     this.winReveal(t, 0.4, () => this.label(game.levelLabel, CONFIG.W / 2, 142, { size: 12, weight: 800 }));
     const ribbon = easeOutCubic(clamp01((t - 0.38) / 0.22));
     if (ribbon > 0) {

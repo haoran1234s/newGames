@@ -16,6 +16,24 @@ const functionConfig = new URL('../cloudfunctions/gameAccount/config.json', impo
 const openData = new URL('../wechat/open-data-context/index.js', import.meta.url);
 const prepare = new URL('../tools/prepare-wechat-cloud.js', import.meta.url);
 
+test('WeChat first screen requests a stencil buffer on the shared canvas', async () => {
+  const source = readFileSync(new URL('../build-templates/wechatgame/first-screen.js', import.meta.url), 'utf8');
+  for (const [useWebgl2, expected] of [['false', ['webgl']], ['true', ['webgl2', 'webgl']]] as const) {
+    const module = { exports: { start: async (_alpha: string, _aa: string, _webgl2: string) => {} } };
+    const calls: string[] = [];
+    runInNewContext(source, {
+      module,
+      window: { canvas: { getContext(type: string, options: WebGLContextAttributes) {
+        calls.push(type);
+        assert.equal(options.stencil, true);
+        return null;
+      } } },
+    });
+    await module.exports.start('default', 'default', useWebgl2);
+    assert.deepEqual(calls, expected);
+  }
+});
+
 test('微信云客户端初始化已配置的小游戏云环境', () => {
   const root = globalThis as typeof globalThis & { wx?: object };
   const previous = root.wx;
