@@ -20,6 +20,7 @@ import {
 } from './renderer';
 import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
+import { PLAY_TAP } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS } from './home-view';
 import { ShareCards } from './share-card';
@@ -746,7 +747,7 @@ export class GameView extends Component {
           buttons.propPopupConfirm = semBtn(PROP_POPUP.confirm, renderer.propPopup.empty ? PROP_POPUP_REWARD : PROP_POPUP_USE);
         } else {
           if (game.clearT <= 0) buttons.pause = semBtn(PAUSE_HIT, '暂停');
-          buttons.pondTap = semBtn({ x: 0, y: 96, w: DESIGN_W, h: CONFIG.pond.y1 - 96 }, '放钩区域');
+          buttons.pondTap = semBtn(PLAY_TAP, '放钩区域');
           PROP_IDS.forEach((id, i) => { buttons[`prop_${id}`] = semBtn(PROP_BTN(i), id); });
           if (game.stash.some(Boolean)) {
             game.stash.forEach((it, i) => {
@@ -1208,7 +1209,7 @@ export class GameView extends Component {
         const propIdx = PROP_IDS.findIndex((_, i) => hitRect(x, y, PROP_BTN(i)));
         if (propIdx < 0) {
           // 只有点在 HUD 以下、池塘底以上的有效操作区才放钩，防误触
-          if (y >= 96 && y <= CONFIG.pond.y1 && x >= 0 && x <= DESIGN_W) {
+          if (hitRect(x, y, PLAY_TAP)) {
             // 双钩关：点左半屏放左钩、右半屏放右钩；真正放出钩子才播半屏闪光
             if (game.tap(x)) renderer.ruleView.onTwinTap(x);
           }

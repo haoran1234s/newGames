@@ -11,6 +11,7 @@ import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
 import type { ClawGame, DollId, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
 import { PAL, REF_R } from './theme';
 import { clamp01, rand, REDUCED } from './ease';
+import { PLAY_RAIL_Y } from './play-layout';
 
 /** 规则在标签、胶囊、规则卡上的代表色 */
 export const RULE_COLOR: Record<RuleId, string> = {
@@ -440,7 +441,7 @@ export class RuleView {
       ctx.globalAlpha = clamp01(this.swapT / RULE_CFG.twin.swapTime);
       ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       // 放在滑轨下方空白处，避免被顶部 HUD 卡片遮住
-      const y = CONFIG.railY + 20;
+      const y = PLAY_RAIL_Y + 20;
       const [a, b] = RULE_CFG.twin.centers;
       ctx.beginPath();
       ctx.moveTo(a + 10, y); ctx.lineTo(b - 10, y);

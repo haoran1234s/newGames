@@ -5044,6 +5044,42 @@
       "anchorY": 0.5,
       "left": 0,
       "top": 0
+    },
+    "ui/shell-play-pond": {
+      "file": "atlas/ui/shell-play-pond.png",
+      "w": 742,
+      "h": 768,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-play-hud": {
+      "file": "atlas/ui/shell-play-hud.png",
+      "w": 742,
+      "h": 226,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-play-tray": {
+      "file": "atlas/ui/shell-play-tray.png",
+      "w": 742,
+      "h": 180,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-play-tools": {
+      "file": "atlas/ui/shell-play-tools.png",
+      "w": 742,
+      "h": 178,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
     }
   }
 }

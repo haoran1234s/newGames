@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_IDS, seededRandom } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_IDS, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
@@ -847,7 +847,7 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     renderer.render();
     assert.ok(labels.includes('3') && labels.includes('钩'), '限钩 HUD 应显示剩余钩数与钩单位');
     assert.ok(labels.includes(`+${CONFIG.starHooks}钩`), '限钩关 star 应绘制金钩牌');
-    assert.ok(labels.includes(`瞄准×${CONFIG.boostAimHooks}`), '滑轨旁应显示精准虚线剩余钩数角标');
+    assert.ok(labels.includes(`精准虚线 ×${CONFIG.boostAimHooks}`), '滑轨旁应显示精准虚线剩余钩数角标');
     assert.ok(dashes.some(d => d.length >= 2), 'SWING 状态且 aimGuideLeft>0 应绘制瞄准虚线');
     assert.ok(labels.includes(`双倍分 +${CONFIG.goldenHooks} 钩`), '词条标签应显示限钩金色时刻提示');
 
@@ -1253,6 +1253,31 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   assert.equal(textBatch.mock.callCount(), 1);
   assert.equal(textBatch.mock.calls[0].arguments[0].length, 5);
   assert.equal(textBatch.mock.calls[0].arguments[0][4].text, '使用');
+  const rows = textBatch.mock.calls[0].arguments[0];
+  assert.deepEqual(rows.slice(0, 3).map(r => [r.x, r.y]), [[187.5, 362], [187.5, 449], [187.5, 476]]);
+});
+
+test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落点对齐新槽位', async () => {
+  const { PLAY_TAP, TRAY_CENTER_Y, trayCenterX, deliveryOffset } = await import('../assets/scripts/view/play-layout.ts');
+  const { ctx, game, renderer, tap, labels, sprites } = makePropView();
+  game.props = { power: 2, shuffle: 1, undo: 2, wand: 0, hammer: 1 };
+  ctx.hasSprite = () => true;
+  const slotXs: number[] = [];
+  ctx.roundRect = (x, y) => { if (y === 519) slotXs.push(x); };
+  renderer.render();
+  assert.ok(sprites.includes('ui/shell-play-pond') && sprites.includes('ui/shell-play-tray'));
+  assert.ok(sprites.includes('ui/shell-play-hud') && sprites.includes('ui/shell-play-tools'));
+  assert.ok(labels.includes('0') && labels.includes('魔法棒'));
+  assert.deepEqual(slotXs, [24, 71, 118, 165, 212, 259, 306]);
+  tap(187, PLAY_TAP.y + PLAY_TAP.h + 1);
+  assert.equal(game.claw.state, 'SWING');
+  tap(187, PLAY_TAP.y + PLAY_TAP.h - 1);
+  assert.equal(game.claw.state, 'DROP');
+  for (let i = 0; i < CONFIG.traySlots; i++) {
+    const [x, y] = deliveryOffset(i, 1);
+    assert.equal(slotX(i) + x, trayCenterX(i));
+    assert.equal(CONFIG.trayY + y, TRAY_CENTER_Y);
+  }
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {
@@ -1857,11 +1882,11 @@ test('C1/I2/I3/I4/I5/I6/I7 回归：限钩复活文案、每日返回选关视�
     const n = game.level.goal.n;
     assert.ok(labels.includes(`0 / ${n}`), '寻宝 HUD 右侧应显示 0 / n');
     assert.ok(!labels.some(l => l.includes('已救')), '寻宝 HUD 不应再带 已救 前缀');
-    const boxPos = translations.find(([, y]) => y === 30);
-    assert.ok(boxPos, '应绘制 y=30 的迷你礼盒图标');
+    const boxPos = translations.find(([, y]) => y === 45);
+    assert.ok(boxPos, '应绘制 y=45 的迷你礼盒图标');
     const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
-    const leftRightEdge = 82 + textW('目标  打捞大礼盒', 12);
-    const rightLeftEdge = 262 - textW(`0 / ${n}`, 12);
+    const leftRightEdge = 93 + textW('目标  打捞大礼盒', 11.5);
+    const rightLeftEdge = 257 - textW(`0 / ${n}`, 13);
     assert.ok((boxPos![0] - 5) - leftRightEdge >= 6, '礼盒左边缘与目标文案间距应 >= 6px');
     assert.ok(rightLeftEdge - (boxPos![0] + 5) >= 6, '礼盒右边缘与进度计数间距应 >= 6px');
   }
