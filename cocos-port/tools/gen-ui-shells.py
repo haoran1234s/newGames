@@ -302,8 +302,8 @@ def save_startup(name, im):
 
 def profile_close(b, cx, cy):
     b.gradient(cx-14.5,cy-14.5,29,29,14.5,'#FFFDF7','#F3D9A8')
-    b.ellipse(cx,cy,14.5,14.5,None,'#B58865',1.2)
-    b.ellipse(cx,cy,12.5,12.5,None,'#FFF9EE',.75)
+    b.ellipse(cx,cy,14.5,14.5,None,'#AD805D',1)
+    b.ellipse(cx,cy,12.8,12.8,None,'#FFF9EE',.65)
     draw = ImageDraw.Draw(b.im)
     for direction in (-1, 1):
         draw.line(px(cx-5,cy-5*direction,cx+5,cy+5*direction),'#593C2D',round(1.8*S))
@@ -318,20 +318,20 @@ def profile_picker(b,x,y,w,h):
 
 def profile_avatar_tile(shade):
     def paint(b,x,y,w,h):
-        b.panel(x,y,w,h,12,PAPER,shade,2,edge='#75513D',seam='#FFF8E7',
-                shadow_alpha=36, base='#E8D0B3', base_edge='#B29072')
+        b.panel(x,y,w,h,12,PAPER,shade,2,edge='#89664E',seam='#FFF8E7',
+                shadow_alpha=30, base='#E8D0B3', base_edge='#BC9D7D')
     return paint
 
 
 def save_home_shells():
     retry = lambda b,x,y,w,h: b.button(x,y,w,h,True)
-    track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#FAE6C4',4,seam='#FFFCF2')
+    track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#F7E6C5',4,seam='#FFFCF2',shadow_alpha=65)
     save_startup('shell-retry', shell_image(261, 54, retry))
     save_startup('shell-load', shell_image(285, 41, track))
     bar = Surface(237, 28)
     bar.gradient(0, 0, 237, 28, 14, '#D6F3E8', '#8DCBC0')
     bar.rounded(1, 1, 235, 26, 13, None, '#A9D9CB', .8)
-    bar.rounded(3, 3, 231, 22, 11, None, '#E9FAF2', .8)
+    bar.rounded(2, 2, 233, 24, 12, None, '#E2F5EC', .65)
     save_startup('load-fill', bar.im.resize((474, 56), R.LANCZOS))
     for name, w, h, primary in [('start',285,59,True),('retry',261,54,True),
                                 ('profile-action',116,38,False),('profile-wechat',243,33,False),

@@ -29,11 +29,11 @@ def main():
     ]:
         def cell(b, x, y, w, h):
             b.panel(x, y, w, h, r, '#FFFDF7', bottom, 2,
-                    shadow_alpha=44, base='#E2C6A7',
+                    shadow_alpha=37, base='#E7CCAA',
                     edge='#C8394F' if name.endswith('-today') else
                     '#BD916D' if name in ('owned', 'locked') else ui.LINE)
             if name == 'owned':
-                b.tape(x+w/2,y+3,'#AADBD1',34,11)
+                b.tape(x+w/2,y+3,'#B4E0D8',34,11)
             elif name == 'locked':
                 b.rounded(x+8,y+13,78,55,11,None,'#CBAA8D')
         ui.save_shell('collection-' + name, w, h, cell, compact=True)
@@ -41,12 +41,12 @@ def main():
         def screen(b,x,y,sw,sh):
             image = ui.read_art('bg/paper').resize(ui.px(sw,sh), ui.R.LANCZOS)
             b.im.alpha_composite(image, ui.px(x,y))
-            b.gradient(x+12,y+12,351,641,20,'#FFF6EB','#FAEAD2')
+            b.gradient(x+12,y+12,351,641,20,'#FFF7EB','#F9E7CF')
             d = ui.ImageDraw.Draw(b.im)
             for offset in range(-86, 345, 12):
                 lo, hi = max(0, -offset), min(86, 345-offset)
                 if lo < hi:
-                    d.line(ui.px(x+15+offset+lo,y+114-lo,x+15+offset+hi,y+114-hi),'#F8E1D6',2*ui.S)
+                    d.line(ui.px(x+15+offset+lo,y+114-lo,x+15+offset+hi,y+114-hi),'#F8E3DA',2*ui.S)
             b.rounded(x+12,y+12,351,641,20,None,'#E9C9A4')
             b.rounded(x+17,y+17,341,631,16,None,'#FFF9EB')
             if w:
@@ -60,7 +60,7 @@ def main():
                 for i in range(count):
                     ry = y+145+i*stride
                     b.gradient(x+36,ry,303,height,12,'#FFFDF7',fills[i%4])
-                    b.rounded(x+36,ry,303,height,12,None,'#C9A98A')
+                    b.rounded(x+36,ry,303,height,12,None,'#BA997B',.85)
         ui.save_shell(f'collection-{kind}-board',375,667,screen,compact=True)
     for name in ('codex','shop','album'):
         entry = ui.sprites.pop('ui/shell-collection-'+name, None)
@@ -71,10 +71,10 @@ def main():
     for i, fill in enumerate(('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2','#FFD873','#F1E6D6','#FF7A8A')):
         def codex(b,x,y,w,h):
             b.panel(x,y,w,h,13,'#FFFDF7','#FAF2E5',2,edge='#805D47',
-                    shadow_alpha=45, base='#E1C2A3')
+                    shadow_alpha=38, base='#E5C9AD')
             b.gradient(x+9,y+12,45,48,12,'#FFFDF7',fill)
             b.gradient(x+110,y-5,46,20,10,'#FFF9EF',fill)
-            b.rounded(x+110,y-5,46,20,10,None,'#BF9978',.9)
+            b.rounded(x+110,y-5,46,20,10,None,'#C7A081',.75)
         ui.save_shell(f'collection-codex-tile-{i}',163,70,codex,compact=True)
     for name in list(ui.sprites):
         if name.startswith('dolls/') and name.endswith(('-normal','-blink')):

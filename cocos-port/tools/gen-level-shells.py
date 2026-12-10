@@ -19,7 +19,7 @@ def map_face(b, x, y, w, h, shade):
 
 def row(b, x, y, w, h, shade):
     b.gradient(x, y, w, h, 12, ui.PAPER, shade)
-    b.rounded(x, y, w, h, 12, None, '#C9A98A')
+    b.rounded(x, y, w, h, 12, None, '#BA987A', .85)
 
 
 def button(b, x, y, w, h, primary, depth):
@@ -35,8 +35,8 @@ def main():
     save('level-prep', 323, 441, panel, slice_x=44)
     for key, shade in [('beach', '#F6DEAD'), ('creek', '#BFE6DF')]:
         save('level-map-'+key, 343, 402, lambda b,x,y,w,h: map_face(b,x,y,w,h,shade), slice_x=44)
-    for key, shade in [('mint','#B8E1D6'), ('butter','#FFE7A8'), ('pink','#FFB3C1'),
-                       ('lavender','#CDBCF2'), ('honey','#F4E1B8')]:
+    for key, shade in [('mint','#ACDDD2'), ('butter','#FFE7A8'), ('pink','#FFB3C1'),
+                       ('lavender','#CDBCF2'), ('honey','#F7E2B4')]:
         save('level-row-'+key, 281, 48, lambda b,x,y,w,h: row(b,x,y,w,h,shade),
              slice_x=None if key in ('mint', 'honey') else 30, compact=True)
     for key, w, h, shade in [('current',108,32,ui.CORAL), ('passed',71,32,ui.HONEY),

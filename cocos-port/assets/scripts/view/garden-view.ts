@@ -146,7 +146,14 @@ export class GardenView {
 
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, private readonly kit: GardenKit) {}
 
-  get toastY(): number {
+  toastY(text: string): number {
+    if (this.page === 'zone' && this.zone !== 'apartment') {
+      const i = GARDEN.zones[this.zone].facilities.findIndex(f => text === this.facilityReceipt(f.name));
+      if (i >= 0) {
+        const row = this.facilityCard(i);
+        return row.y + row.h / 2;
+      }
+    }
     const order = this.game.gardenOrder;
     const hasOrderPill = this.game.gardenBoard.slots.some(d => d?.id === order.id && d.tier === order.tier);
     return this.page === 'workshop' && this.selected < 0 && !hasOrderPill ? MAP.y + MAP.h - 40 : 594;
@@ -378,7 +385,7 @@ export class GardenView {
       const index = facilities.findIndex((_, i) => hit(x, y, this.facilityCard(i)));
       if (index >= 0 && !z.facilities.includes(index)) {
         const ok = game.gardenBuyFacility(this.zone, index);
-        this.feedback(ok ? '摆好了' + facilities[index].name + '！' : '金币不足', ok);
+        this.feedback(ok ? this.facilityReceipt(facilities[index].name) : '金币不足', ok);
       }
     }
   }
@@ -403,6 +410,7 @@ export class GardenView {
   private floorLabel(z: ReturnType<ClawGame['gardenZone']>): string {
     return `盖第 ${z.floors + 1} 层 · ${z.floorCost} 金币`;
   }
+  private facilityReceipt(name: string): string { return `摆好了${name}！`; }
   private residenceRow(i: number): Rect { return { ...RESIDENCE_ROW, y: RESIDENCE_ROW.y + i * 37 }; }
 
   private feedback(text: string, ok: boolean): void {
@@ -893,7 +901,7 @@ export class GardenView {
     cfg.facilities.forEach((f, i) => {
       const r = this.facilityCard(i);
       uiShell(ctx, 'garden-facility-' + i, r, 12, [PAL.mint, PAL.butter, PAL.blush][i], 1);
-      this.pill({ x: r.x + 9, y: r.y + 10, w: 22, h: 22 }, String(i + 1), '#FFF4D6');
+      this.pill({ x: r.x + 10, y: r.y + 11, w: 20, h: 20 }, String(i + 1), '#FFF2C8');
       this.label(f.name, r.x + 47, r.y + 14, { size: 12, weight: 800, align: 'left' });
       this.label('+' + f.capacity + ' 位容量', r.x + 47, r.y + 31, { size: 10, weight: 700, align: 'left' });
       this.label(z.facilities.includes(i) ? '✓ 已摆放' : f.cost + ' 金币 · 摆放', r.x + r.w - 11, r.y + 22,
@@ -924,7 +932,7 @@ export class GardenView {
     if (last === z.floors) {
       const affordable = game.coins >= z.floorCost;
       this.button({ ...this.floorButton(z.floors), label: this.floorLabel(z) },
-        '', affordable ? 'garden-unlock' : 'garden-floor', 16, affordable);
+        '', 'garden-floor', 16);
       if (single && affordable) this.pill({ x: 136, y: 484, w: 103, h: 24 }, '+' + GARDEN.floorCapacity + ' 位容量', PAL.butter, 11);
     }
     if (z.floors > 5) this.pill(FLOOR_PAGE, `‹      ${first + 1}—${last}层 · ${z.residents.length}/${z.capacity} 位      ›`, PAL.paper, 11);
@@ -943,7 +951,7 @@ export class GardenView {
     rows.forEach(([title, detail], i) => {
       const y = 146 + i * 60;
       uiShell(this.ctx, 'garden-guide-' + i % 4, { x: 35, y, w: 305, h: 51 }, 12);
-      this.pill({ x: 44, y: y + 14, w: 24, h: 22 }, String(i + 1), '#FFF4D6');
+      this.pill({ x: 46, y: y + 15, w: 20, h: 20 }, String(i + 1), '#FFF2C8');
       this.label(title, 77, y + 16, { size: 13, weight: 900, align: 'left' });
       this.label(detail, 77, y + 34, { size: 10, weight: 700, align: 'left' });
     });

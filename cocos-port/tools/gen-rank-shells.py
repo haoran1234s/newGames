@@ -22,10 +22,10 @@ def main():
             b.ellipse(x+308.5, y+29.5, 13.5, 13.5, '#C99773')
             b.ellipse(x+308.5, y+27.5, 13.5, 13.5, '#F3D9A8', ui.LINE)
             for i in range(4):
-                b.panel(x+10+i*80, y+59, 75, 29, 14, '#FFFDF7', '#FF9AAC' if i == index else '#F5E4BB', 1,
-                        shadow_alpha=48)
+                b.panel(x+10+i*80, y+59, 75, 29, 14, '#FFFDF7', '#FF95A7' if i == index else '#F8E8C6', 1,
+                        shadow_alpha=38, edge='#A67957')
             if tab == 'daily':
-                b.panel(x+14, y+102, 311, 102, 13, '#FFFDF7', '#BFE6DF', 1, shadow_alpha=48)
+                b.panel(x+14, y+102, 311, 102, 13, '#F6FBF2', '#B7E1D8', 1, shadow_alpha=40)
             if tab == 'friends':
                 b.panel(x+16, y+104, 187, 24, 12, '#FFFDF7', '#BFE6DF', 1)
         ui.save_shell('rank-card-'+tab, 339, 590, panel, compact=True)
@@ -33,9 +33,9 @@ def main():
         for key, fill in [('plain', '#F5EADB'), ('self', '#BFE5DE')]:
             def row(b,x,y,w,h):
                 b.gradient(x,y,w,h,12,'#FFFDF7',fill)
-                b.rounded(x,y,w,h,12,None,'#B99678',1)
+                b.rounded(x,y,w,h,12,None,'#C5A182',.85)
             ui.save_shell(f'rank-row-{h}-{key}', 309, h, row, compact=True)
-    for suffix, color in [('gold','#FFECC0'), ('promo','#C6E8E1')]:
+    for suffix, color in [('gold','#FFEDC4'), ('promo','#D3EBE0')]:
         def medal(b,x,y,w,h):
             b.ellipse(x+11,y+11,9,9,color,'#BA8C61',1)
             b.ellipse(x+11,y+11,7.5,7.5,None,'#FFF9EB',.75)
@@ -51,7 +51,7 @@ def main():
     ui.save_shell('rank-claim', 305, 35, lambda b, x, y, w, h:
                   b.panel(x, y, w, h, 13, '#FFFDF5', '#F6D994', 2), compact=True)
     ui.save_shell('rank-share', 143, 33, lambda b, x, y, w, h:
-                  b.panel(x, y, w, h, 13, '#FFFDF8', '#F9E9CD', 3, seam='#FFF9EC'), compact=True)
+                  b.panel(x, y, w, h, 13, '#FFFDF8', '#F9E9CD', 2, seam='#FFF9EC', shadow_alpha=52), compact=True)
     for suffix in ('paper', 'daily', 'medal-silver', 'medal-bronze'):
         entry = ui.sprites.pop('ui/shell-rank-'+suffix, None)
         if entry:

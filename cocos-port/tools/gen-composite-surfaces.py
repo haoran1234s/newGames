@@ -19,7 +19,7 @@ def profile(wechat):
         b.tape(x+w/2,y+1)
         ui.profile_close(b,x+293.5,y+29.5)
         b.gradient(x+208,y+106,84,24,12,'#FFFDF7','#F1D6A1')
-        b.rounded(x+208,y+108,84,24,12,None,'#BA9675')
+        b.rounded(x+208,y+108,84,24,12,None,'#AB805F')
         b.rounded(x+208,y+106,84,24,12,None,'#B58865')
         b.rounded(x+210,y+108,80,20,10,None,'#FFF9EE',.75)
         b.button(x+40,y+205,116,38,False)
@@ -33,12 +33,13 @@ def intro(n, stride, height):
     def paint(b,x,y,w,h):
         level.panel(b,x,y,w,h)
         b.tape(x+w/2,y+1,'#BFE6DF')
-        b.rounded(x+100,y+88,123,24,12,'#BFE6DF','#B88B69')
+        b.gradient(x+100,y+88,123,24,12,'#EAF7ED','#BDE3D8')
+        b.rounded(x+100,y+88,123,24,12,None,'#BBA082',.8)
         for i in range(n):
             row_y = y+135+i*stride
             row_h = stride-5
             level.row(b,x+21,row_y,281,row_h,('#BFE6DF','#FFE7A8','#FFB3C1','#CDBCF2')[i%4])
-            b.rounded(x+30,row_y+row_h/2-11,30,22,11,'#FFE7A8','#B88B69')
+            b.rounded(x+30,row_y+row_h/2-11,30,22,11,'#FFF0C5','#C3A383',.8)
         b.button(x+31,y+height-106,261,49,True)
     return paint
 
@@ -50,7 +51,7 @@ def sign(days, can):
         for i in range(7):
             color = '#BFE6DF' if i < days else '#FFE7A8' if can and i == days else '#FFF6E9'
             b.panel(x+16+(i%4)*74,y+94+(i//4)*90,139 if i==6 else 65,76,12,'#FFFDF7',color,2,
-                    shadow_alpha=44, base='#E2C6A7',
+                    shadow_alpha=37, base='#E5CBAD',
                     edge='#C8394F' if can and i==days else ui.LINE)
         if can:
             b.button(x+31,y+294,261,48,True)
@@ -68,7 +69,7 @@ def main():
     save('home-stage',375,667,home,compact=True)
     for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
         def shortcut(b,x,y,w,h):
-            b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4')
+            b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4',shadow_alpha=62 if name == 'garden' else 83)
             b.sprite('ui/home-icon-'+name,x+w/2,y+26,.70)
         save('home-shortcut-'+name,101,74,shortcut,compact=True)
     for show in (False,True):

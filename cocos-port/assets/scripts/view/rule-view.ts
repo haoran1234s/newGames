@@ -202,12 +202,12 @@ export class RuleView {
 
     rings.forEach(({ rx, ry, spd, trackColor, dashColor, arrowColor, dash, count }) => {
       ctx.save();
-      ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = 0.39;
       ctx.strokeStyle = trackColor;
       ctx.lineWidth = 7;
       ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
 
-      ctx.globalAlpha = 0.76;
+      ctx.globalAlpha = 0.83;
       ctx.setLineDash(dash);
       ctx.strokeStyle = warn ? PAL.coral : dashColor;
       ctx.lineWidth = 2;

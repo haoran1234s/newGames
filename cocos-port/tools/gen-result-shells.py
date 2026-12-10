@@ -12,7 +12,7 @@ def surface(kind, w, h, radius, depth, top, bottom, seam):
 
 def result_panel(name, kind, w, h, radius, depth, art_top, art_height, top, bottom, divider, buttons):
     def paint(b, x, y, w, h):
-        b.panel(x, y, w, h, radius, '#FFFDF5', '#F9E8CE', depth, seam='#E9C9A4')
+        b.panel(x, y, w, h, radius, '#FFFDF5', '#FAEAD1', depth, seam='#E9C9A4', shadow_alpha=66)
         b.rounded(x + 6, y + 6, w - 12, h - 12, radius - 5, None, '#FFF9EB')
         inset = 34 if kind == 'win' else 54 if kind == 'pause' else 55
         b.gradient(x + inset, y + art_top, w - inset * 2, art_height, 18, top, bottom)
@@ -38,7 +38,7 @@ def result_panel(name, kind, w, h, radius, depth, art_top, art_height, top, bott
             b.button(x + bx, y + by, bw, bh, primary)
     if name == 'win-settled':
         b = ui.Surface(375, 667)
-        b.im.paste((56, 35, 31, 133), (0, 0, *b.im.size))
+        b.im.paste((59, 40, 34, 138), (0, 0, *b.im.size))
         for sx, sy, r in [(47,140,4),(322,147,4),(20,236,4),(353,241,4),
                           (17,440,4),(354,449,4),(49,564,3),(330,560,3)]:
             ui.sparkle(b, sx, sy, r)

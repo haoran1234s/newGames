@@ -25,21 +25,21 @@ def main():
         ui.save_shell('garden-' + name, 335, 248, scene, slice_x=47)
 
     for name, w, h, r, top, bottom in [
-        ('locked', 287, 207, 18, '#FAFBF4', '#C9E7DF'),
-        ('locked-lavender', 287, 207, 18, '#FCFAF6', '#D7C7F0'),
+        ('locked', 287, 207, 18, '#FAFBF4', '#BEE3D9'),
+        ('locked-lavender', 287, 207, 18, '#FCFAF6', '#D5C5EF'),
         ('lawn', 287, 172, 17, '#FCFAEF', '#D7EAD6'),
         ('apartment', 291, 302, 18, '#FCFAF6', '#EDE4F5'),
         *((f'facility-{i}', 305, 43, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#BEE5DD', '#F9E7B5', '#F8C0CE'))),
+          for i, fill in enumerate(('#B9E1D9', '#FAE5B1', '#F7BFCB'))),
         *((f'guide-{i}', 305, 51, 12, '#FFFDF7', fill)
-          for i, fill in enumerate(('#CAEBE2', '#FAEBC4', '#F8CDD9', '#E5D8F5'))),
+          for i, fill in enumerate(('#C1E6DD', '#FAE8BC', '#F8C9D6', '#E0D3F4'))),
         ('tab', 75, 24, 12, '#FFFDF7', '#F3D9A8'),
         ('tab-active', 75, 24, 12, '#FFFDF7', '#FF7A8A'),
     ]:
         def tint(b, x, y, w, h):
             b.gradient(x, y, w, h, r, top, bottom)
             if name.startswith(('guide', 'facility', 'tab')):
-                b.rounded(x, y, w, h, r, None, '#B88B69')
+                b.rounded(x, y, w, h, r, None, '#BB997A', .85)
         fitted = name.startswith(('guide', 'facility', 'tab'))
         ui.save_shell('garden-' + name, w, h, tint, slice_x=None if fitted else r + 17, compact=fitted)
 

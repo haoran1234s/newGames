@@ -1429,7 +1429,7 @@ test('gameplay HUD and pause hit target clear the WeChat capsule without a secon
   const hudScale = renderer.playPauseHit.h / standardPause.h;
   assert.equal(hudScale, 1, 'the HUD stays full-height on the sampled WeChat layout');
   assert.ok(translations.mock.calls.some(({ arguments: [x, y] }) =>
-    x === 0 && Math.abs(y + 24 * hudScale - 46) < 0.01));
+    x === 0 && Math.abs(y + 24 * hudScale - 44) < 0.01));
   assert.ok(renderer.playPauseHit.y > standardPause.y);
   tap(339, 48);
   assert.equal(game.paused, false);
@@ -1591,6 +1591,22 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   renderer.render();
   assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 495], [187.5, 524.5]]);
   assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 4);
+});
+
+test('garden facility feedback is anchored to the purchased row', () => {
+  const { ctx, game, renderer } = makePropView();
+  game.coins = 1000;
+  game.goGarden();
+  renderer.garden.enter();
+  const facilities = renderer.garden.controls.gardenFacilities;
+  renderer.garden.touchStart(facilities.x + 4, facilities.y + 4);
+  const row = renderer.garden.controls.gardenFacility_0;
+  assert.ok(row);
+  const receiptY: number[] = [];
+  ctx.text = (label, _x, y) => { if (label.startsWith('摆好了')) receiptY.push(y); };
+  renderer.garden.touchStart(row.x + 4, row.y + 4);
+  renderer.render();
+  assert.deepEqual(receiptY, [row.y + row.h / 2]);
 });
 
 test('GameView 闭环：选关点每日挑战→Tab2→立即挑战、RANK_BTN→Tab1、101+无上限入关及过关自动上报', async () => {

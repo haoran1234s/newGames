@@ -328,7 +328,7 @@ export class RankView {
     const share = key === 'rankShare';
     const shell = share ? 'rank-share' : primary ? 'rank-tab-active' : 'rank-tab';
     uiShell(ctx, shell, b, share ? 13 : b.h / 2, share ? PAL.cream : primary ? PAL.coral : PAL.honey, share ? 3 : 1);
-    kit.label(b.label, cx, cy, { size: share ? 16 : 11, weight: 800 });
+    kit.label(b.label, cx, cy, { size: share ? 15 : 11, weight: 800 });
     ctx.restore();
   }
 
@@ -648,7 +648,7 @@ export class RankView {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      kit.label(item.label, cx, cy + 1, {
+      kit.label(item.label, cx, cy, {
         size: 11,
         weight: 800,
         color: active ? PAL.btnInk : PAL.ink2,
@@ -1031,7 +1031,7 @@ export class RankView {
         this.autoLoadTriggered = true;
         void this.refresh();
       }
-      rounded(ctx, 34, 215, 307, 247, 16, '#FBEDDA');
+      rounded(ctx, 34, 215, 307, 247, 16, '#FCF0DE');
       kit.card(35, 157, 142, 33, 16, PAL.blush, 1);
       kit.label('段位加载中…', 106, 173, { size: 12, weight: 800 });
       kit.label('前 8 名晋级 · 永不掉段', 190, 173, { size: 11, weight: 700, align: 'left', color: PAL.ink2 });
@@ -1047,7 +1047,7 @@ export class RankView {
     const selfEntry = state.entries.find(e => e.isSelf);
 
     // 周赛顶部段位卡（展示段位徽章图标、称号、荣耀连冠数、永不掉段说明）
-    kit.card(35, 157, 142, 33, 16, PAL.blush, 1);
+    kit.card(35, 157, 142, 33, 16, '#F9CED9', 1);
     this.drawTierBadge(52, 173, tier);
     kit.label(tierName, 115, 173, { size: 12, weight: 800 });
     kit.label(`第 ${state.selfRank} 名 · ${selfEntry?.score ?? 0} 分`, 335, 190, {
@@ -1121,7 +1121,7 @@ export class RankView {
         ctx.moveTo(listRect.x + 8, promoY);
         ctx.lineTo(listRect.x + listRect.w - 8, promoY);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = '#D8A496';
+        ctx.strokeStyle = '#CF9D91';
         ctx.stroke();
         ctx.setLineDash([]);
         rounded(ctx, W / 2 - 58, promoY - 8, 116, 16, 8, '#F9EAD2');

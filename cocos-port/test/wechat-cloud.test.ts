@@ -277,9 +277,9 @@ test('好友数据只在开放数据域读取；滑动只绘制可见行，关�
     nickname: '好友', KVDataList: [{ key: 'tuanzi_progress_v1', value: JSON.stringify({ level: i + 1, stars: i }) }],
   }));
   deliver!({ data });
-  assert.equal(painted, 20, '每次渲染一个裁剪区，且仅为 9 个可见行绘制卡片和名次徽章');
+  assert.equal(painted, 18, '每次渲染一个裁剪区，且仅为 8 个可见行绘制卡片和名次徽章');
   receive!({ type: 'scroll', pixels: -120 });
-  assert.ok(painted <= 39, '滑动只重绘当前页');
+  assert.ok(painted <= 37, '滑动只重绘当前页');
   const before = painted;
   receive!({ type: 'refresh' });
   receive!({ type: 'hide' });
