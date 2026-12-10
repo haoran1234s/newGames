@@ -47,11 +47,15 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
   assert.ok(totalStartupBytes < 220 * 1024, `启动精灵总大小须小于 220KB，当前 ${(totalStartupBytes / 1024).toFixed(1)}KB`);
 });
 
-test('art opens the game-art bundle before loading every manifest sprite', async () => {
+test('art loads core sprites at boot and retains shell atlas groups only while drawn', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const mock = `
     export class JsonAsset {}
-    export class SpriteFrame {}
+    export class SpriteFrame {
+      refs = 0;
+      addRef() { this.refs++; }
+      decRef() { this.refs--; }
+    }
     export const calls = [];
     export const resources = {
       load(path, type, done) {
@@ -65,7 +69,7 @@ test('art opens the game-art bundle before loading every manifest sprite', async
         callback(null, {
           load(path, type, done) {
             calls.push(path);
-            done(null, type === JsonAsset ? { json: ${JSON.stringify(manifest)} } : { path });
+            done(null, type === JsonAsset ? { json: ${JSON.stringify(manifest)} } : new SpriteFrame());
           },
         });
       },
@@ -86,7 +90,8 @@ test('art opens the game-art bundle before loading every manifest sprite', async
     const progress: number[] = [];
     await art.load(p => progress.push(p));
     assert.deepEqual(calls.slice(0, 2), ['game-art', 'art/manifest']);
-    const sprites = Object.entries(manifest.sprites) as [string, { file: string }][];
+    const sprites = (Object.entries(manifest.sprites) as [string, { file: string }][])
+      .filter(([, meta]) => !meta.file.startsWith('shells/'));
     assert.deepEqual(calls.slice(2), [
       ...sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`),
       'home-paper/spriteFrame',
@@ -101,6 +106,18 @@ test('art opens the game-art bundle before loading every manifest sprite', async
       assert.deepEqual(art.meta(name), meta);
       assert.ok(art.frame(name));
     }
+    assert.equal(art.frame('ui/shell-start'), null);
+    const start = calls.length;
+    const shellReady = new Promise<void>(resolve => { art.onShellReady = resolve; });
+    art.endFrame();
+    await shellReady;
+    assert.ok(calls.slice(start).every(path => path.startsWith('art/shells/home/')));
+    const frame = art.frame('ui/shell-start') as unknown as { refs: number };
+    assert.equal(frame.refs, 1);
+    art.endFrame();
+    art.endFrame();
+    assert.equal(frame.refs, 0);
+    assert.equal(art.frame('ui/shell-start'), null);
   } finally {
     hook.deregister();
   }

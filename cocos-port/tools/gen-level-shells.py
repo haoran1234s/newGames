@@ -13,6 +13,8 @@ def panel(b, x, y, w, h):
 def map_face(b, x, y, w, h, shade):
     b.panel(x, y, w, h, 24, '#FFFDF5', '#F9E8CE', 6, seam='#E9C9A4')
     b.gradient(x+6, y+7, w-12, h-14, 18, '#F8F0DA', shade)
+    b.rounded(x+5, y+6, w-10, h-12, 19, None, '#C99D75', 1.2)
+    b.rounded(x+8, y+9, w-16, h-18, 16, None, '#FFF9EB', .8)
 
 
 def row(b, x, y, w, h, shade):
@@ -29,13 +31,13 @@ def button(b, x, y, w, h, primary, depth):
 
 def main():
     save = ui.save_shell
-    save('level-intro', 323, 388, panel)
-    save('level-prep', 323, 441, panel)
+    save('level-intro', 323, 388, panel, slice_x=44)
+    save('level-prep', 323, 441, panel, slice_x=44)
     for key, shade in [('beach', '#F6DEAD'), ('creek', '#BFE6DF')]:
-        save('level-map-'+key, 343, 402, lambda b,x,y,w,h: map_face(b,x,y,w,h,shade))
+        save('level-map-'+key, 343, 402, lambda b,x,y,w,h: map_face(b,x,y,w,h,shade), slice_x=44)
     for key, shade in [('mint','#BFE6DF'), ('butter','#FFE7A8'), ('pink','#FFB3C1'),
                        ('lavender','#CDBCF2'), ('honey','#F3D9A8')]:
-        save('level-row-'+key, 281, 48, lambda b,x,y,w,h: row(b,x,y,w,h,shade))
+        save('level-row-'+key, 281, 48, lambda b,x,y,w,h: row(b,x,y,w,h,shade), slice_x=30, compact=True)
     for key, w, h, shade in [('current',108,32,ui.CORAL), ('passed',71,32,ui.HONEY),
                               ('locked',61,32,'#F1E6D6')]:
         save('level-ticket-'+key, w, h, lambda b,x,y,w,h: b.panel(x,y,w,h,12,ui.PAPER,shade,3))

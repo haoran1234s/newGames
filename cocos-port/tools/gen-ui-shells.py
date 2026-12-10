@@ -6,6 +6,7 @@ from math import cos, degrees, floor, pi, sin
 from pathlib import Path
 import random
 import sys
+from uuid import NAMESPACE_URL, uuid5
 
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
@@ -190,7 +191,62 @@ def shell_image(w, h, paint):
     return b.im.resize(((w+2*margin)*2, (h+2*margin)*2), R.LANCZOS)
 
 
-def save_shell(name, w, h, paint, slice_x=None):
+def shell_group(name):
+    for group in ('level-map', 'level-ticket', 'level-intro', 'level-prep', 'level-row',
+                  'result-win', 'result-fail', 'result-pause'):
+        if name.startswith(group):
+            return {'level-ticket': 'level-map'}.get(group, group)
+    if name in ('level-continue', 'level-daily'):
+        return 'level-map'
+    if name.startswith(('profile', 'avatar', 'picker')):
+        return 'profile'
+    if name.startswith('collection-'):
+        part = name.split('-')[1]
+        if part in ('row', 'shop'):
+            return 'collection-shop'
+        if part in ('sign', 'album', 'locked', 'owned', 'codex', 'piggy'):
+            return 'collection-' + ('album' if part in ('locked', 'owned') else part)
+        return 'collection-common'
+    return name.split('-')[0] if '-' in name else 'home'
+
+
+def shell_path(name):
+    return f'shells/{shell_group(name)}/shell-{name}.png'
+
+
+def shell_atlas(rel):
+    folder = (ART / rel).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    for directory in (folder.parent, folder):
+        key = directory.relative_to(ART).as_posix()
+        directory.with_suffix('.meta').write_text(json.dumps({
+            'ver': '1.2.0', 'importer': 'directory', 'imported': True,
+            'uuid': str(uuid5(NAMESPACE_URL, f'tuanzi-zhuazhuale/{key}')),
+            'files': [], 'subMetas': {}, 'userData': {},
+        }, indent=2) + '\n')
+    atlas = folder / 'shells.pac'
+    atlas.write_text((ART / 'atlas/art.pac').read_text())
+    meta = json.loads((ART / 'atlas/art.pac.meta').read_text())
+    meta['uuid'] = str(uuid5(NAMESPACE_URL, f'tuanzi-zhuazhuale/{rel.rsplit("/", 1)[0]}/shells.pac'))
+    atlas.with_suffix('.pac.meta').write_text(json.dumps(meta, indent=2) + '\n')
+
+
+def migrate_shells():
+    for key, entry in sprites.items():
+        if not key.startswith('ui/shell-'):
+            continue
+        rel = shell_path(key.removeprefix('ui/shell-'))
+        if rel == entry['file']:
+            continue
+        shell_atlas(rel)
+        source, target = ART / entry['file'], ART / rel
+        source.rename(target)
+        source.with_suffix('.png.meta').rename(target.with_suffix('.png.meta'))
+        entry['file'] = rel
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+
+
+def save_shell(name, w, h, paint, slice_x=None, compact=False):
     im = shell_image(w, h, paint)
     if slice_x:
         border = slice_x * 2
@@ -198,17 +254,23 @@ def save_shell(name, w, h, paint, slice_x=None):
         strip.paste(im.crop((0, 0, border + 2, im.height)))
         strip.paste(im.crop((im.width - border, 0, im.width, im.height)), (border + 2, 0))
         im = strip
-    rel = f'atlas/ui/shell-{name}.png'
+    if compact:
+        im = im.resize((im.width // 2, im.height // 2), R.LANCZOS)
+    rel = shell_path(name)
+    shell_atlas(rel)
     path = ART / rel
     im.save(path, optimize=True)
     meta = build_meta(rel, *im.size, path.stem)
     if slice_x:
-        meta['subMetas']['f9941']['userData'].update(borderLeft=border, borderRight=border)
+        inset = border // 2 if compact else border
+        meta['subMetas']['f9941']['userData'].update(borderLeft=inset, borderRight=inset)
     path.with_suffix('.png.meta').write_text(json.dumps(meta, indent=2)+'\n')
     sprites[f'ui/shell-{name}'] = dict(file=rel, w=im.width, h=im.height,
                                        anchorX=.5, anchorY=.5, left=0, top=0)
     if slice_x:
-        sprites[f'ui/shell-{name}']['sliceX'] = border
+        sprites[f'ui/shell-{name}']['sliceX'] = inset
+    if compact:
+        sprites[f'ui/shell-{name}']['rasterScale'] = 1
 
 
 def save_startup(name, im):
@@ -290,4 +352,7 @@ manifest_path = ART / 'manifest.json'
 manifest = json.loads(manifest_path.read_text())
 sprites = manifest['sprites']
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--migrate-shells']:
+        migrate_shells()
+    else:
+        main()

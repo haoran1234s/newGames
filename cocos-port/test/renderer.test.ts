@@ -219,6 +219,7 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
   assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'route decoration is not tappable');
   assert.ok(['第 1 关', '第 3 关', '第 5 关', '总星数  5'].every(text => labels.includes(text)));
   assert.ok(sprites.includes('dolls/cat-normal') && sprites.includes('pond/sticker-beach'));
+  assert.ok(sprites.lastIndexOf('ui/shell-level-ticket-locked') < sprites.indexOf('dolls/cat-normal'), 'ticket shells are drawn before ticket art');
   assert.ok(fills.includes('#FFD873') && fills.includes('#C9AB94'));
   assert.ok(!renderer.showMapCurBtn);
   renderer.focusLevel(10);

@@ -1928,7 +1928,8 @@ export class Renderer implements GardenKit, RankKit {
       const ph = this.shakePhase + 0.45;
       ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
     }
-    if (!this.hasMenuBackdrop) ctx.spriteAt('bg/paper');
+    if (this.hasMapBackdrop) this.drawMapPaper();
+    else if (!this.hasMenuBackdrop) ctx.spriteAt('bg/paper');
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
@@ -4358,7 +4359,8 @@ export class Renderer implements GardenKit, RankKit {
     this.levelBadge(126, top + 88, 123, timeText, PAL.mint);
     rows.forEach((r, i) => {
       const y = top + 135 + i * stride, height = stride - 5, cy = y + height / 2;
-      this.levelRow(47, y, 281, height, INTRO_COLORS[i % INTRO_COLORS.length]);
+    rows.forEach((_, i) => this.levelRow(47, top + 135 + i * stride, 281, stride - 5,
+      INTRO_COLORS[i % INTRO_COLORS.length]));
       this.levelBadge(56, cy - 11, 30, String(i + 1), PAL.butter, 22);
       this.label(r.head, 95, cy - 7, { size: 13, weight: 800, align: 'left' });
       const size = Math.min(9.8, 9.8 * 224 / textW(r.text, 9.8));
@@ -4602,12 +4604,16 @@ export class Renderer implements GardenKit, RankKit {
     const total = Object.values(stars).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
     const surface = { x: 16, y: viewTop - 7, w: 343, h: footerTop - viewTop + 14 };
     const mapShell = ch === 0 ? 'map-beach' : ch === 1 ? 'map-creek' : '';
-    const bakedMap = !!mapShell && surface.h === 402 && ctx.hasSprite(`ui/shell-level-${mapShell}`);
+    const bakedMap = !!mapShell && ctx.hasSprite(`ui/shell-level-${mapShell}`);
     if (bakedMap) uiShell(ctx, `level-${mapShell}`, surface, 24);
     else this.levelSurface(surface.x, surface.y, surface.w, surface.h, 24, '#FFFDF5', 6);
     ctx.save();
     ctx.pushClip(22, viewTop, 331, footerTop - viewTop);
-    if (!bakedMap) rounded(ctx, 22, viewTop, 331, footerTop - viewTop, 18, ch === 0 ? '#F6DEAD' : chapter.bg);
+    if (!bakedMap) {
+      rounded(ctx, 22, viewTop, 331, footerTop - viewTop, 18, ch === 0 ? '#F6DEAD' : chapter.bg, '#C99D75');
+      ctx.roundRect(25, viewTop + 3, 325, footerTop - viewTop - 6, 15);
+      ctx.strokeStyle = '#FFF9EB'; ctx.lineWidth = .8; ctx.stroke();
+    }
     const sticker = 'pond/sticker-' + CHAPTER_BLUEPRINTS[ch % CHAPTERS.length].themeKey;
     const sprite = (name: string, x: number, y: number, scale: number, angle = 0, alpha = 1) => {
       ctx.save();
@@ -4638,19 +4644,26 @@ export class Renderer implements GardenKit, RankKit {
       const n = this.mapTicketOnScreen(i, curIdx);
       if (n.y < viewTop - 25 || n.y > footerTop + 25) continue;
       const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
+    const tickets: { i: number; n: MapTicket; sc: number }[] = [];
       const sc = pop * this.btnScale(`lv${i}`);
       if (sc <= .01) continue;
-      ctx.save(); ctx.translate(n.x, n.y); ctx.scale(sc, sc);
-      this.drawMapTicket(i, n, stars[i] ?? 0);
-      ctx.restore();
+      tickets.push({ i, n, sc });
+    }
+    for (const layer of ['shell', 'marks', 'mascot', 'label'] as const) {
+      for (const { i, n, sc } of tickets) {
+        ctx.save(); ctx.translate(n.x, n.y); ctx.scale(sc, sc);
+        this.drawMapTicket(i, n, stars[i] ?? 0, layer);
+        ctx.restore();
+      }
     }
     ctx.popClip();
     ctx.restore();
 
     this.drawRoundBtn(back, 'back', 'hubBack');
-    this.label('选关', 187.5, 47 + topOffset, { size: 22, weight: 800 });
-    this.levelBadge(18, 89 + topOffset, 95, `总星数  ${total}`);
-    this.levelBadge(250, 88 + topOffset, 99, `金币  ${game.coins}`);
+    const headerOffset = Math.max(this.mapLayout.screenTop, topOffset - 20);
+    this.label('选关', 187.5, 47 + headerOffset, { size: 22, weight: 800 });
+    this.levelBadge(18, 89 + headerOffset, 95, `总星数  ${total}`);
+    this.levelBadge(250, 88 + headerOffset, 99, `金币  ${game.coins}`);
     this.washiTape(187, viewTop + 5, 115, 21, -.07, ch ? chapter.tape : PAL.blush);
     this.label(chapterTitleName(ch), 187, viewTop + 36, { size: 24, weight: 800 });
     this.drawChapterRulePill(ch, viewTop + 26, ch * CHAPTER_SIZE >= game.unlock);
@@ -4699,24 +4712,26 @@ export class Renderer implements GardenKit, RankKit {
     if (this.rank.hasRedDot) this.redDot(r.x + r.w - 6, r.y + 6);
   }
 
-  private drawMapTicket(i: number, n: MapTicket, stars: number): void {
+  private drawMapTicket(i: number, n: MapTicket, stars: number, layer: 'shell' | 'marks' | 'mascot' | 'label'): void {
     const { ctx } = this;
     const { w, h, state } = n;
     const current = state === 'current', passed = state === 'passed';
-    uiShell(ctx, `level-ticket-${state}`, { x: -w / 2, y: -h / 2, w, h }, 12,
-      current ? PAL.coral : passed ? PAL.honey : PAL.track);
-    const text = `第 ${i + 1} 关`;
-    const x = current ? 11 : state === 'locked' ? -4 : 0;
-    this.label(text, x, -1, { size: Math.min(12, 12 * (w - (current ? 44 : 16)) / textW(text, 12)), weight: 800 });
-    if (state === 'locked') {
+    if (layer === 'shell') {
+      uiShell(ctx, `level-ticket-${state}`, { x: -w / 2, y: -h / 2, w, h }, 12,
+        current ? PAL.coral : passed ? PAL.honey : PAL.track);
+    } else if (layer === 'label') {
+      const text = `第 ${i + 1} 关`;
+      const x = current ? 11 : state === 'locked' ? -4 : 0;
+      this.label(text, x, -1, { size: Math.min(12, 12 * (w - (current ? 44 : 16)) / textW(text, 12)), weight: 800 });
+    } else if (state === 'locked' && layer === 'marks') {
       rounded(ctx, w / 2 - 11, 1, 6, 6, 1, '#C9AB94', PAL.line, .7);
-    } else if (current) {
+    } else if (current && layer === 'mascot') {
       ctx.save();
       ctx.translate(-36, -1);
       const chapter = Math.floor(i / CHAPTER_SIZE) % CHAPTERS.length;
       ctx.sprite(`dolls/${CHAPTERS[chapter].mascot}-normal`, { scale: .54 });
       ctx.restore();
-    } else {
+    } else if (passed && layer === 'marks') {
       for (let k = 0; k < 3; k++) {
         this.starPath((k - 1) * 13, 19, 5);
         this.fillStroke(k < stars ? PAL.gold : PAL.track, 1);
@@ -4736,6 +4751,21 @@ export class Renderer implements GardenKit, RankKit {
     rounded(this.ctx, x, y, w, h, h / 2, color, '#B88B69');
     this.label(text, x + w / 2, y + h / 2, { size: 11, weight: 800 });
   }
+  private drawMapPaper(): void {
+    const { ctx } = this;
+    const { screenTop, screenBottom } = this.mapLayout;
+    const h = screenBottom - screenTop;
+    ctx.fillStyle = '#FAEED8';
+    ctx.fillRect(0, screenTop, CONFIG.W, h);
+    ctx.beginPath();
+    for (let x = -h; x < CONFIG.W; x += 13) {
+      const a = Math.max(0, x), b = Math.min(CONFIG.W, x + h);
+      ctx.moveTo(a, screenBottom - (a - x));
+      ctx.lineTo(b, screenBottom - (b - x));
+    }
+    ctx.strokeStyle = '#EBCB9F55'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
 
   private levelPanel(top: number, height: number, tape: string): void {
     const { ctx } = this;
@@ -4768,13 +4798,17 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  private levelButton(b: Button, key: string, primary: boolean, size: number, detail?: string): void {
+  private levelButton(b: Button, key: string, primary: boolean, size: number, detail?: string,
+    layer?: 'shell' | 'label'): void {
     const x = b.x + b.w / 2, y = b.y + b.h / 2;
     this.levelPress(b, key, () => {
-      const fill = primary ? '#FFB5BE' : '#FFFDF8';
-      const shell = LEVEL_BUTTON_SHELLS[key];
-      if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
-      else this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
+      if (layer !== 'label') {
+        const fill = primary ? '#FFB5BE' : '#FFFDF8';
+        const shell = LEVEL_BUTTON_SHELLS[key];
+        if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
+        else this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
+      }
+      if (layer === 'shell') return;
       this.label(b.label, x, y - (detail ? 7 : 0), { size: Math.min(size, size * (b.w - 16) / textW(b.label, size)), weight: 800, color: PAL.btnInk });
       if (detail) this.label(detail, x, y + 9, { size: 10.5, weight: 700, color: PAL.ink2 });
     });
@@ -4864,7 +4898,11 @@ export class Renderer implements GardenKit, RankKit {
     BOOST_IDS.forEach((id, i) => {
       const r = PREP_BOOST(i), def = boostDef(id), on = game.prepPicks[id], y = r.y + r.h / 2;
       this.levelPress(r, `boost_${id}`, () => {
-        this.levelRow(r.x, r.y, r.w, r.h, on ? PAL.mint : PAL.honey);
+    BOOST_IDS.forEach((id, i) => {
+      const r = PREP_BOOST(i);
+      this.levelPress(r, `boost_${id}`, () =>
+        this.levelRow(r.x, r.y, r.w, r.h, game.prepPicks[id] ? PAL.mint : PAL.honey));
+    });
         rounded(ctx, r.x + 14, y - 11, 22, 22, 6, on ? PAL.coral : PAL.paper, PAL.line, 1.4);
         if (on) {
           ctx.beginPath();
@@ -4877,8 +4915,11 @@ export class Renderer implements GardenKit, RankKit {
       });
     });
     this.label('加成只在这一局有效', 187.5, 431, { size: 10.5, weight: 600, color: PAL.ink2 });
-    this.levelButton({ ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' }, 'prepStart', true, 24);
-    this.levelButton(BTN.prepClose, 'prepClose', false, 15);
+    const start = { ...BTN.prepStart, label: cost > 0 ? `开始（花 ${cost} 币）` : '开始' };
+    for (const layer of ['shell', 'label'] as const) {
+      this.levelButton(start, 'prepStart', true, 24, undefined, layer);
+      this.levelButton(BTN.prepClose, 'prepClose', false, 15, undefined, layer);
+    }
     ctx.restore();
   }
 

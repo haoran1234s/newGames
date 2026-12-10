@@ -42,15 +42,34 @@ export class Art implements ArtSource {
   refR = 20;
   private metas: Record<string, SpriteMeta> = {};
   private frames = new Map<string, SpriteFrame>();
+  private bundle?: AssetManager.Bundle;
+  private groupByName = new Map<string, string>();
+  private shellGroups = new Map<string, string[]>();
+  private shellPages = new Map<string, SpriteFrame[]>();
+  private pendingShellPages = new Set<string>();
+  private attemptedShellPages = new Set<string>();
+  private visibleShellPages = new Set<string>();
+  private drawnShellPages = new Set<string>();
+  onShellReady?: () => void;
 
   /** 加载 manifest 与全部素材；onProgress 回调 0..1 */
   async load(onProgress?: (p: number) => void): Promise<void> {
     const bundle = await loadWithRetry(loadBundle);
+    this.bundle = bundle;
     const json = (await loadWithRetry(() => loadAsset(bundle, 'art/manifest', JsonAsset))).json as unknown as Manifest;
     this.scale = json.scale;
     this.refR = json.refR;
     this.metas = json.sprites;
-    const names = Object.keys(this.metas);
+    const names = Object.keys(this.metas).filter(name => {
+      const file = this.metas[name].file;
+      if (!file.startsWith('shells/')) return true;
+      const group = file.split('/', 3)[1];
+      this.groupByName.set(name, group);
+      const entries = this.shellGroups.get(group);
+      if (entries) entries.push(name);
+      else this.shellGroups.set(group, [name]);
+      return false;
+    });
     let done = 0;
     await Promise.all([...names.map(async name => {
       // file 形如 atlas/dolls/cat-normal.png → 资源路径 art/atlas/dolls/cat-normal/spriteFrame
@@ -61,7 +80,72 @@ export class Art implements ArtSource {
     }), new Promise<void>(resolve => loadHomePaper(frame => this.frames.set(HOME_PAPER, frame), resolve))]);
   }
 
-  frame(name: string): SpriteFrame | null { return this.frames.get(name) ?? null; }
+  private shellGroup(name: string): string | undefined {
+    return this.groupByName.get(name);
+  }
+
+  frame(name: string): SpriteFrame | null {
+    const group = this.shellGroup(name);
+    if (group) this.drawnShellPages.add(group);
+    return this.frames.get(name) ?? null;
+  }
+
+  endFrame(): void {
+    const previous = this.visibleShellPages;
+    this.visibleShellPages = this.drawnShellPages;
+    this.drawnShellPages = previous;
+    this.drawnShellPages.clear();
+    for (const group of this.attemptedShellPages) {
+      if (this.visibleShellPages.has(group)) continue;
+      this.attemptedShellPages.delete(group);
+      this.releaseShellPage(group);
+    }
+    for (const group of this.visibleShellPages) {
+      if (this.attemptedShellPages.has(group) || this.pendingShellPages.has(group)) continue;
+      this.attemptedShellPages.add(group);
+      this.pendingShellPages.add(group);
+      void this.loadShellPage(group);
+    }
+  }
+
+  releaseShells(): void {
+    this.visibleShellPages.clear();
+    this.drawnShellPages.clear();
+    this.attemptedShellPages.clear();
+    for (const group of this.shellPages.keys()) this.releaseShellPage(group);
+    this.onShellReady = undefined;
+  }
+
+  private releaseShellPage(group: string): void {
+    const page = this.shellPages.get(group);
+    if (!page) return;
+    for (const name of this.shellGroups.get(group)!) this.frames.delete(name);
+    for (const frame of page) frame.decRef();
+    this.shellPages.delete(group);
+  }
+
+  private async loadShellPage(group: string): Promise<void> {
+    const names = this.shellGroups.get(group)!;
+    const page = await Promise.all(names.map(async name => {
+      try {
+        const path = this.metas[name].file.replace(/\.png$/, '');
+        const frame = await loadAsset(this.bundle!, `art/${path}/spriteFrame`, SpriteFrame);
+        frame.addRef();
+        return frame;
+      } catch { return null; }
+    }));
+    this.pendingShellPages.delete(group);
+    if (!this.visibleShellPages.has(group) || page.some(frame => !frame)) {
+      for (const frame of page) frame?.decRef();
+      return;
+    }
+    this.attemptedShellPages.add(group);
+    const loaded = page as SpriteFrame[];
+    this.shellPages.set(group, loaded);
+    names.forEach((name, i) => this.frames.set(name, loaded[i]));
+    this.onShellReady?.();
+  }
+
   meta(name: string): SpriteMeta | undefined { return name === HOME_PAPER ? homePaper : this.metas[name]; }
 }
 

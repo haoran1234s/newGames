@@ -1,5 +1,43 @@
 # 第 2 批：macOS 对照清单
 
+## Follow-up: macOS perf regression and retest
+
+The original `af61665` macOS trace recorded main → Batch 2 draw modes of
+50 → 55 (map), 46 → 58 (scroll), 46–50 → 54 (intro), and 71 → 83
+(prep). The sampled map CDP isolate heap was +26.51/+28.67 MB. Atlas
+output grew from two pages to three; their dimensions imply +21,786,344
+RGBA8 bytes if all pages are decoded. This is a plausible contributor,
+not an attribution of CDP JS heap. The scroll comparison actually had
+lower CDP heap in both pairs, so the evidence doesn't establish a
+persistent 27 MB texture allocation. It contains no heap snapshot or
+per-texture lifetime data.
+
+The follow-up isolates shell atlas groups from the core atlas, loads groups
+on first draw and releases frames after the last visible frame. Batch 2
+source surfaces shrink from 13,563,344 to 4,187,104 RGBA8 texel bytes before
+packing. Ticket, intro row, prep row and prep button shells are emitted
+in runs before their content. Source-based estimates for the sampled
+surfaces (not a device pass):
+
+| Surface | Added resident shell pages vs main | Expected shell-only runs (old trace where available) |
+|---|---:|---|
+| Map / drag | 1 | 4 (map panel, contiguous tickets, two footer buttons; old stationary trace 7 with fallback panel) |
+| Intro | 3 (play, intro, rows) | 3 intro plus up to 4 gameplay shell runs (old intro trace 3) |
+| Prep | 3 (map, prep, rows) | 7 including map (old prep trace 13) |
+
+The numbers exclude core atlas pages, label/Graphics/mask flushes and
+non-shell sprites. No final total against main can be inferred without a
+new Cocos trace. Verify generated core and shell atlas dimensions,
+texture creation/release (including rapid enter/exit and back-stack
+overlays), first-open frames and settled frames. Sample CDP heap at the
+same lifecycle points, inspect a separate heap snapshot before/after
+forced GC, and capture Cocos texture allocations independently. Repeat
+the original same-seed alternating comparison on macOS against main,
+including scroll and selected prep. Verify stripes, frame, unbanded color
+and header clearance both with and without a native capsule.
+
+## Approved states
+
 原图见 [批准稿原图包与索引](ui-mockups/README.md)。用同一 375×667 逻辑区域截图，归一至 750×1334 叠图；另在全面屏和微信胶囊下检查安全区和点按。沿用 [实施计划](ui-implementation-plan.md) 的 Creator 3.8.8 / DevTools RC 2.02.2611301 / 基础库 3.18.1，以同机的 main 构建为对照。
 
 | 比对原图 | 到达方式 |

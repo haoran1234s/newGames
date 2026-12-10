@@ -155,6 +155,7 @@ export class GameView extends Component {
   private avatarTexture?: Texture2D;
   private audio?: WeChatPlayback;
   private readonly shareCards = new ShareCards();
+  private art?: Art;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
   /** 排行榜列表纵向轻滑状态 */
@@ -252,6 +253,8 @@ export class GameView extends Component {
       renderer.garden.onPlay = () => this.enterLevel(Math.max(0, game.unlock - 1));
       this.game = game;
       this.renderer = renderer;
+      this.art = art;
+      art.onShellReady = () => renderer.invalidate();
       renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
       if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
       this.ranking = ranking;
@@ -326,6 +329,7 @@ export class GameView extends Component {
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();
     this.audio?.destroy();
+    this.art?.releaseShells();
     view.off('canvas-resize', this.resizeMap, this);
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
     input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);

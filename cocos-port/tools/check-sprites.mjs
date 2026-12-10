@@ -298,7 +298,7 @@ export function auditManifest(opts = {}) {
       if (stats.visiblePixels === 0) {
         problems.push('全透明空白精灵');
       }
-      const isAtlas = meta.file.startsWith('atlas/');
+      const isAtlas = meta.file.startsWith('atlas/') || meta.file.startsWith('shells/');
       if (isAtlas && (stats.width > ATLAS_MAX_DIM || stats.height > ATLAS_MAX_DIM)) {
         problems.push(`图集精灵超 ${ATLAS_MAX_DIM}px 上限（${stats.width}x${stats.height}）`);
       }
