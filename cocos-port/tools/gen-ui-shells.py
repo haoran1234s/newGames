@@ -2,10 +2,9 @@
 from functools import lru_cache
 from importlib import import_module
 import json
-from math import cos, degrees, pi, sin
+from math import cos, degrees, floor, pi, sin
 from pathlib import Path
 import random
-import shutil
 import sys
 
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
@@ -37,10 +36,16 @@ class Surface:
     def gradient(self, x, y, w, h, r, top, bottom):
         a, b = ImageColor.getrgb(top), ImageColor.getrgb(bottom)
         width, height = px(w, h)
-        strip = Image.new('RGB', (1, height))
-        strip.putdata([tuple(round(c+(d-c)*i/max(1, height-1)) for c, d in zip(a, b))
-                       for i in range(height)])
-        face = strip.resize((width, height))
+        pattern = ((.125, .625), (.875, .375)) if r > 0 else ((.5,),)
+        stride = len(pattern[0])
+        strip = Image.new('RGB', (stride, height))
+        strip.putdata([
+            tuple(floor(c + (d-c)*i/max(1, height-1) + threshold) for c, d in zip(a, b))
+            for i in range(height) for threshold in pattern[i % len(pattern)]
+        ])
+        face = Image.new('RGB', (width, height))
+        for i in range(0, width, stride):
+            face.paste(strip, (i, 0))
         mask = Image.new('L', face.size)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, width-1, height-1), round(r*S), 255)
         face.putalpha(mask)
@@ -48,9 +53,9 @@ class Surface:
 
     def panel(self, x, y, w, h, r, top, bottom, depth, edge=LINE, seam='#F3DFC3'):
         shadow = Image.new('RGBA', self.im.size)
-        ImageDraw.Draw(shadow).rounded_rectangle(px(x+1, y+4, x+w-1, y+h+depth+5),
-                                                  round(r*S), (80,43,26,44))
-        self.im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(5*S)))
+        ImageDraw.Draw(shadow).rounded_rectangle(px(x+1, y+4, x+w-1, y+h+depth+3),
+                                                  round(r*S), (80,43,26,83))
+        self.im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4*S)))
         if depth:
             self.rounded(x, y+depth, w, h, r, '#C99773', edge, 1.5)
         self.gradient(x, y, w, h, r, top, bottom)
@@ -138,17 +143,17 @@ def home_base():
     return b
 
 
-def splash(base, font_dir, loading=True):
+def splash(base, font_dir, loading=True, mute_y=38):
     b = Surface(375, 667)
     b.im = base.im.copy()
     b.sprite('ui/home-logo', 182, 72, 1.35)
-    b.panel(327, 23, 30, 30, 15, PAPER, '#FAE7CC', 2)
+    b.panel(327, mute_y - 15, 30, 30, 15, PAPER, '#FAE7CC', 2)
     d = ImageDraw.Draw(b.im)
-    points = [px(342+dx,38+dy) for dx, dy in [(-7,-3),(-3,-3),(1,-7),(1,7),(-3,3),(-7,3)]]
+    points = [px(342+dx,mute_y+dy) for dx, dy in [(-7,-3),(-3,-3),(1,-7),(1,7),(-3,3),(-7,3)]]
     d.polygon(points, HONEY)
     d.line(points+[points[0]], LINE, round(1.35*S), joint='curve')
-    d.arc(px(340,32,351,44), -53, 53, LINE, round(1.25*S))
-    d.arc(px(341,29,356,47), -49, 49, LINE, round(1.25*S))
+    d.arc(px(340,mute_y-6,351,mute_y+6), -53, 53, LINE, round(1.25*S))
+    d.arc(px(341,mute_y-9,356,mute_y+9), -49, 49, LINE, round(1.25*S))
     b.sprite('ui/home-pond', 187.5, 355, 1.24)
     b.sprite('ui/home-rabbit-wade', 98, 349)
     b.sprite('ui/home-bear-wade', 278, 356, 1.10)
@@ -178,21 +183,72 @@ def splash(base, font_dir, loading=True):
     return b.im.convert('RGB').resize((750,1334), R.LANCZOS)
 
 
-def save_shell(name, w, h, paint):
+def shell_image(w, h, paint):
     margin = 14
     b = Surface(w+2*margin, h+2*margin)
     paint(b, margin, margin, w, h)
-    im = b.im.resize(((w+2*margin)*2, (h+2*margin)*2), R.LANCZOS)
+    return b.im.resize(((w+2*margin)*2, (h+2*margin)*2), R.LANCZOS)
+
+
+def save_shell(name, w, h, paint):
+    im = shell_image(w, h, paint)
     rel = f'atlas/ui/shell-{name}.png'
     path = ART / rel
-    im.quantize(colors=256, method=Image.Quantize.FASTOCTREE).save(path, optimize=True)
+    im.save(path, optimize=True)
     path.with_suffix('.png.meta').write_text(json.dumps(build_meta(rel, *im.size, path.stem), indent=2)+'\n')
     sprites[f'ui/shell-{name}'] = dict(file=rel, w=im.width, h=im.height,
                                        anchorX=.5, anchorY=.5, left=0, top=0)
 
 
+def save_startup(name, im):
+    rel = f'resources/home-loading/{name}.png'
+    path = ROOT / 'assets' / rel
+    im.save(path, optimize=True)
+    path.with_suffix('.png.meta').write_text(json.dumps(build_meta(rel, *im.size, name), indent=2)+'\n')
+
+
+def save_home_shells():
+    retry = lambda b,x,y,w,h: b.button(x,y,w,h,True)
+    track = lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,'#FFF3D9',4)
+    save_startup('shell-retry', shell_image(261, 54, retry))
+    save_startup('shell-load', shell_image(285, 41, track))
+    bar = Surface(237, 28)
+    bar.gradient(0, 0, 237, 28, 14, '#D6F3E8', '#9FD6CC')
+    bar.rounded(10, 2, 217, 24, 12, None, '#DFF8EF', .7)
+    save_startup('load-fill', bar.im.resize((474, 56), R.LANCZOS))
+    for name, w, h, primary in [('start',285,59,True),('retry',261,54,True),
+                                ('profile-action',116,38,False),('profile-wechat',243,33,False),
+                                ('picker-back',133,35,False),('profile-entry',73,22,False)]:
+        save_shell(name, w, h, lambda b,x,y,w,h: b.button(x,y,w,h,primary))
+    for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
+        save_shell(name, 101, 74, lambda b,x,y,w,h: b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4'))
+    save_shell('load', 285, 41, track)
+    save_shell('profile-avatar', 84, 24, lambda b,x,y,w,h:
+               b.panel(x,y,w,h,12,PAPER,'#FFF2DB',0,edge='#B88B69',seam='#FFFDF7'))
+    for name, shade in [('active','#BFE6DF'),('locked','#F1E6D6')]:
+        save_shell('avatar-'+name, 64, 75, lambda b,x,y,w,h: b.panel(x,y,w,h,12,PAPER,shade,2))
+    def modal(b,x,y,w,h):
+        b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
+        b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')
+        b.tape(x+w/2,y+1)
+    save_shell('profile',323,313,modal)
+    save_shell('picker',323,493,modal)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
+
+
+def save_wechat_cover(base, font_dir):
+    cover = ROOT / 'build-templates/wechatgame/tuanzi-first-screen.jpg'
+    splash(base, font_dir, mute_y=139).save(cover, quality=84, optimize=True)
+
+
 def main():
+    if sys.argv[1:] == ['--shells-only']:
+        save_home_shells()
+        return
     base = home_base()
+    if len(sys.argv) == 3 and sys.argv[1] == '--wechat-cover-only':
+        save_wechat_cover(base, Path(sys.argv[2]))
+        return
     path = ROOT / 'assets/resources/home-paper.jpg'
     im = base.im.convert('RGB').resize((375,667), R.LANCZOS)
     im.save(path, quality=89, optimize=True, subsampling=0)
@@ -201,11 +257,10 @@ def main():
     meta['userData']['hasAlpha'] = False
     meta['subMetas']['f9941']['userData']['packable'] = False
     path.with_suffix('.jpg.meta').write_text(json.dumps(meta, indent=2)+'\n')
-    cover = splash(base, Path(sys.argv[1]))
     native = ROOT / 'build-templates/wechatgame'
     web = ROOT / 'build-templates/web-mobile'
-    cover.save(native / 'tuanzi-first-screen.jpg', quality=84, optimize=True)
-    shutil.copyfile(native / 'tuanzi-first-screen.jpg', web / 'tuanzi-first-screen.jpg')
+    save_wechat_cover(base, Path(sys.argv[1]))
+    splash(base, Path(sys.argv[1])).save(web / 'tuanzi-first-screen.jpg', quality=84, optimize=True)
     splash(base, Path(sys.argv[1]), loading=False).save(web / 'tuanzi-first-error.jpg', quality=84, optimize=True)
     font = ImageFont.truetype(str(Path(sys.argv[1]) / 'NotoSansCJK-Bold.ttc'), 26, index=2)
     glyphs = Image.new('RGBA', (11*26, 32))
@@ -217,22 +272,7 @@ def main():
     strip.alpha_composite(paw, (0,32))
     strip.save(native / 'tuanzi-first-progress.png', optimize=True)
     paw.save(web / 'tuanzi-first-paw.png', optimize=True)
-    for name, w, h, primary in [('start',285,59,True),('retry',261,54,True),
-                                ('profile-action',116,38,False),('profile-wechat',243,33,False),
-                                ('picker-back',133,35,False),('profile-entry',102,30,False)]:
-        save_shell(name, w, h, lambda b,x,y,w,h: b.button(x,y,w,h,primary))
-    for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
-        save_shell(name, 101, 74, lambda b,x,y,w,h: b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4'))
-    save_shell('load', 285, 41, lambda b,x,y,w,h: b.panel(x,y,w,h,18,PAPER,HONEY,4))
-    for name, shade in [('active','#BFE6DF'),('locked','#F1E6D6')]:
-        save_shell('avatar-'+name, 64, 75, lambda b,x,y,w,h: b.panel(x,y,w,h,12,PAPER,shade,2))
-    def modal(b,x,y,w,h):
-        b.panel(x,y,w,h,24,'#FFFDF5','#F9E8CE',6,seam='#E9C9A4')
-        b.rounded(x+6,y+6,w-12,h-12,19,None,'#FFF9EB')
-        b.tape(x+w/2,y+1)
-    save_shell('profile',323,313,modal)
-    save_shell('picker',323,493,modal)
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
+    save_home_shells()
 
 
 manifest_path = ART / 'manifest.json'

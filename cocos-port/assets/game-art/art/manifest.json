@@ -4813,8 +4813,8 @@
     },
     "ui/shell-profile-entry": {
       "file": "atlas/ui/shell-profile-entry.png",
-      "w": 260,
-      "h": 116,
+      "w": 202,
+      "h": 100,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
@@ -5472,6 +5472,15 @@
       "file": "atlas/ui/shell-collection-piggy-close.png",
       "w": 338,
       "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
+    },
+    "ui/shell-profile-avatar": {
+      "file": "atlas/ui/shell-profile-avatar.png",
+      "w": 224,
+      "h": 104,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,

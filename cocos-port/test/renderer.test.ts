@@ -451,7 +451,7 @@ test('main menu shows the current game name', () => {
 test('home draws the pond journal scene with claw arms in front of the cat, places mute below the capsule, and opens levels after its cue', () => {
   const { game, renderer, labels, sprites } = makeRenderer();
   renderer.setHomeMuteTop(48);
-  assert.equal(renderer.muteRect?.y, 56);
+  assert.equal(renderer.muteRect?.y, 124);
   renderer.render();
   assert.ok(labels.includes('开始游戏'));
   assert.ok(labels.includes('团子乐园') && labels.includes('每日签到') && labels.includes('排行榜'));
@@ -522,7 +522,13 @@ test('home uses distinct cached mute graphics and moves its badge without redraw
   const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
   assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
   assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
-  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 56 - HOME_MUTE.y);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 124 - HOME_MUTE.y);
+  assert.equal(renderer.muteRect?.y, 124);
+  assert.ok(renderer.profileHomeButton.y >= 633);
+  renderer.setHomeMuteTop(136);
+  assert.equal(renderer.muteRect?.y, 144);
+  renderer.setHomeMuteTop(null);
+  assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
 });
 
 test('loading draws from initial progress, advances monotonically, and hands off only once at 100%', () => {
@@ -537,6 +543,10 @@ test('loading draws from initial progress, advances monotonically, and hands off
   assert.equal(loading.tick(1), false);
   loading.progress(0.2);
   assert.equal(loading.displayed, 0.6);
+  ctx.hasSprite = () => true;
+  artwork.drawLoading(loading, 1, 0, undefined, 124);
+  assert.ok(sprites.includes('ui/shell-load'));
+  assert.ok(sprites.includes('ui/load-fill'));
   loading.finish();
   assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
   assert.equal(loading.handoff, -1);
@@ -550,7 +560,8 @@ test('loading draws from initial progress, advances monotonically, and hands off
 });
 
 test('failed loading does not complete, hides percentage, and renders retry CTA', () => {
-  const { ctx, labels } = makeRenderer();
+  const { ctx, labels, sprites } = makeRenderer();
+  ctx.hasSprite = () => true;
   const loading = new HomeLoadingState();
   loading.fail();
   loading.progress(0.7);
@@ -562,6 +573,7 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
   new HomeView(ctx).drawLoading(loading, 1, 0);
   assert.ok(labels.includes('游戏素材加载失败，请检查网络后重试'));
   assert.ok(labels.includes(HOME_RETRY.label));
+  assert.ok(sprites.includes('ui/shell-retry'));
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 

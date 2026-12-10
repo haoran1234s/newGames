@@ -34,7 +34,9 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
 
   const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
   const startupPngs = readdirSync(startupDir).filter(name => name.endsWith('.png'));
-  assert.equal(startupPngs.length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
+  const startupUi = ['load-fill.png', 'shell-load.png', 'shell-retry.png'];
+  assert.equal(startupPngs.filter(name => !startupUi.includes(name)).length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
+  for (const name of startupUi) assert.ok(startupPngs.includes(name), `缺少加载界面精灵: ${name}`);
   let totalStartupBytes = 0;
   for (const png of startupPngs) {
     const pngUrl = new URL(png, startupDir);

@@ -25,7 +25,7 @@ import { RuleView, RULE_COLOR } from './rule-view';
 import type { GardenKit } from './garden-view';
 import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
-import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME } from './home-view';
+import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME, homeMuteTop } from './home-view';
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
 import { rounded, uiShell } from './ui-shell';
 import {
@@ -255,7 +255,7 @@ interface ScreenFlash { color: string; life: number; maxLife: number; alpha: num
 /** 按钮（坐标与原型一致，点击判定共用） */
 export interface Button { x: number; y: number; w: number; h: number; label: string; icon?: 'tv' }
 export const PROFILE_BTN = {
-  home: { x: 18, y: 23, w: 102, h: 30, label: '我的信息' },
+  home: { x: 19, y: 633, w: 73, h: 22, label: '我的信息' },
   close: { x: 305, y: 180, w: 29, h: 29, label: '×' },
   avatar: { x: 234, y: 271, w: 84, h: 24, label: '换头像' },
   pickerClose: { x: 305, y: 107, w: 29, h: 29, label: '×' },
@@ -664,7 +664,7 @@ export class Renderer implements GardenKit, RankKit {
   profileAvatar: SpriteFrame | null = null;
 
   get profileHomeButton(): Button {
-    return { ...PROFILE_BTN.home, y: this.homeMute.y };
+    return PROFILE_BTN.home;
   }
 
   isProfileAvatarUnlocked(id: DollId): boolean {
@@ -881,8 +881,8 @@ export class Renderer implements GardenKit, RankKit {
       return { x: 324, y: 28, w: 30, h: 30 };
     return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
   }
-  setHomeMuteTop(capsuleBottom: number): void {
-    this.homeMute.y = Math.max(HOME_MUTE.y, capsuleBottom + 8);
+  setHomeMuteTop(capsuleBottom: number | null): void {
+    this.homeMute.y = homeMuteTop(capsuleBottom);
   }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
@@ -1800,7 +1800,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   drawHomeHandoff(loading: HomeLoadingState, startup: HomeView): void {
-    startup.drawLoading(loading, this.game.unlock, this.totalHomeStars(), this.homeBadges());
+    startup.drawLoading(loading, this.game.unlock, this.totalHomeStars(), this.homeBadges(), this.homeMute.y);
   }
 
   stopRecurringSfx(): void {
@@ -4419,7 +4419,7 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawMenu(): void {
     this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
-    if (this.profile) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 13);
+    if (this.profile) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 11);
   }
 
   private drawProfile(profile: PlayerProfile): void {
@@ -4432,7 +4432,7 @@ export class Renderer implements GardenKit, RankKit {
     const cx = CONFIG.W / 2;
     if (this.profileAvatarPicker) {
       uiShell(ctx, 'picker', AVATAR_PANEL, 24, PAL.cream, 6);
-      this.drawProfileBadge(PROFILE_BTN.pickerClose, 17);
+      this.drawProfileBadge(PROFILE_BTN.pickerClose, 17, PAL.cream, 500);
       this.label('更换头像', cx, 132, { size: 24, weight: 800 });
       this.label('在乐园合成到 3 级，即可解锁对应头像', cx, 160, { size: 11.8, weight: 800, color: PAL.ink2 });
       this.profileAvatarChoices.forEach((id, i) => {
@@ -4447,14 +4447,14 @@ export class Renderer implements GardenKit, RankKit {
         this.label(selected ? '使用中' : unlocked ? '可使用' : '未解锁', r.x + r.w / 2, r.y + 59,
           { size: 10, weight: 800 });
       });
-      if (this.profileBusy) this.label('正在保存…', cx, 480, { size: 12, weight: 800, color: PAL.ink2 });
+      if (this.profileBusy) this.label('正在保存…', cx, 480, { size: 12, weight: 500, color: PAL.ink2 });
       this.drawProfileButton(PROFILE_BTN.pickerBack, 'picker-back', 15);
       if (this.profileAvatarPage > 0) this.drawProfileBadge(PROFILE_BTN.pickerPrev, 20);
       if (this.profileAvatarPage + 1 < AVATAR_PAGES) this.drawProfileBadge(PROFILE_BTN.pickerNext, 20);
       return;
     }
     uiShell(ctx, 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
-    this.drawProfileBadge(PROFILE_BTN.close, 17);
+    this.drawProfileBadge(PROFILE_BTN.close, 17, PAL.cream, 500);
     this.label('我的信息', cx, 205, { size: 24, weight: 800 });
     ctx.save();
     ctx.translate(184, 278);
@@ -4464,11 +4464,12 @@ export class Renderer implements GardenKit, RankKit {
       this.drawDoll({ typeId: profile.avatarId, r: 23, blink: 1 }, 'happy', 'dolls');
     }
     ctx.restore();
-    this.drawProfileBadge(PROFILE_BTN.avatar, 11);
+    uiShell(ctx, 'profile-avatar', PROFILE_BTN.avatar, 12);
+    this.label(PROFILE_BTN.avatar.label, 276, 283, { size: 11, weight: 500 });
     this.label(profile.nickname, cx, 338, { size: 19, weight: 800 });
     this.drawProfileButton(PROFILE_BTN.edit, 'profile-action', 15);
     this.drawProfileButton(PROFILE_BTN.random, 'profile-action', 15);
-    if (this.profileBusy) this.label('正在连接…', cx, 428, { size: 11, weight: 800, color: PAL.ink2 });
+    if (this.profileBusy) this.label('正在连接…', cx, 428, { size: 11, weight: 500, color: PAL.ink2 });
     else if (this.profileWeChat) this.drawProfileButton(PROFILE_BTN.wechat, 'profile-wechat', 15);
   }
 
@@ -4477,9 +4478,9 @@ export class Renderer implements GardenKit, RankKit {
     this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight: 800, color: PAL.btnInk });
   }
 
-  private drawProfileBadge(b: Button, size: number): void {
-    rounded(this.ctx, b.x, b.y, b.w, b.h, b.h / 2, PAL.honey, '#B88B69');
-    this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight: 800 });
+  private drawProfileBadge(b: Button, size: number, fill: string = PAL.honey, weight = 800): void {
+    rounded(this.ctx, b.x, b.y, b.w, b.h, b.h / 2, fill, '#B88B69');
+    this.label(b.label, b.x + b.w / 2, b.y + b.h / 2, { size, weight });
   }
 
   /** 手账小圆章按钮（与静音章同款底）：回首页 / 返回 / 上一页 / 下一页 / 暂停 */

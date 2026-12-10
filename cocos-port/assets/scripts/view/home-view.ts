@@ -54,6 +54,8 @@ export const HOME_START_TIME = 0.36;
 export const HOME_START = { x: 45, y: 468, w: 285, h: 59, label: '开始游戏' };
 export const HOME_RETRY = { x: 57, y: 535, w: 261, h: 54, label: '重新加载' };
 export const HOME_MUTE = { x: 327, y: 23, w: 30, h: 30 };
+export const homeMuteTop = (capsuleBottom: number | null): number =>
+  capsuleBottom === null ? HOME_MUTE.y : Math.max(124, capsuleBottom + 8);
 
 export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): void {
   ctx.save();
@@ -220,7 +222,7 @@ export class HomeView {
   }
 
   /** 绘制启动加载与 100% 原地展开到首页的无跳变交接帧 */
-  drawLoading(state: HomeLoadingState, level: number, stars: number, badges?: HomeMenuBadges): void {
+  drawLoading(state: HomeLoadingState, level: number, stars: number, badges?: HomeMenuBadges, muteTop = HOME_MUTE.y): void {
     const completion = Math.max(0, state.handoff);
     const p = smooth(clamp01((completion - 0.18) / 0.82));
     const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(Math.PI * clamp01(completion / 0.58));
@@ -229,7 +231,7 @@ export class HomeView {
 
     // 1) 手账奶油点阵底纸（与 bg/paper 及微信首屏图色调一致）
     this.backdrop();
-    this.ctx.drawStaticGraphics('loading-home-mute', this.loadingMute);
+    this.ctx.drawStaticGraphics('loading-home-mute', this.loadingMute, 0, muteTop - HOME_MUTE.y);
 
     // 3) 木轨与微笑云朵钩爪：加载时轻提橘猫上下呼吸，释放后张开双臂回到待机高度
     const bobCycle = Math.sin(t * 2.3);
@@ -450,9 +452,20 @@ export class HomeView {
     const { x, y, w, h } = LOAD_BAR;
     ctx.save();
     ctx.globalAlpha = 1 - p;
-    uiShell(ctx, 'load', LOAD_TRAY, 18, PAL.honey, 4);
+    uiShell(ctx, 'load', LOAD_TRAY, 18, '#FFF3D9', 4);
     const width = w * displayed;
-    if (width > 0) this.round(x, y, width, h, Math.min(14, width / 2), PAL.mintDeep);
+    if (width > 0) {
+      if (ctx.hasSprite('ui/load-fill')) {
+        ctx.save();
+        ctx.translate(x + width / 2, y + h / 2);
+        ctx.scale(displayed, 1);
+        ctx.sprite('ui/load-fill', { scale: 1.5 });
+        ctx.restore();
+      } else {
+        this.round(x, y, width, h, Math.min(14, width / 2), PAL.mintDeep);
+        this.round(x, y + 2, width, 7, Math.min(3.5, width / 2), '#D6F3E8');
+      }
+    }
     this.spriteAt(DROP_PAW, 68 + 219 * displayed, 497, .50);
     ctx.text(PERCENT_TEXT[Math.round(displayed * 100)], 307, 497, PERCENT_OPT);
     if (!finished) ctx.text(TIP_PLAY, CX, 574, LOAD_TIP_OPT);
@@ -478,7 +491,7 @@ export class HomeView {
   }
 
   private retryButton(): void {
-    uiShell(this.ctx, 'retry', HOME_RETRY, HOME_RETRY.h * .4, PAL.coral, 5);
+    uiShell(this.ctx, 'retry', HOME_RETRY, HOME_RETRY.h * .4, PAL.berry, 5);
     this.ctx.text(HOME_RETRY.label, CX, HOME_RETRY.y + HOME_RETRY.h / 2, CTA_OPT);
   }
 
@@ -516,7 +529,7 @@ export class HomeView {
     const y = 633 + dy;
     ctx.save();
     ctx.globalAlpha = alpha;
-    this.round(96, y, 183, 22, 11, '#FFF4DF', '#D7B28D', .9);
+    this.round(96, y, 183, 22, 11, '#FFF4DF', '#B88B69', 1);
     ctx.text(this.progressText, 174, y + 11, PILL_OPT);
     this.star(225, y + 11, 5, PAL.gold, '#9A6940');
     ctx.text(String(stars), 241, y + 11, PILL_OPT);

@@ -10,7 +10,7 @@
 | `01-04_home_boot.png` | 清缓存后编译启动，录制引擎前的首帧；如需恰好 20%，在本地构建产物 `first-screen.js` 的 `setProgress` 暂作断点/限速（该阶段按传入比例映射到 0–30%，输入 2/3 约为 20%）。不要把插桩计入性能采样。 |
 | `01-05_home_loading.png` | 冷启动，录 Cocos 接棒后的资源加载阶段。若太快，只在本地验证产物将 `LoadingScreen.state.displayed` 和 `target` 暂钉到 `0.78` 并保持未完成；另录实际 30%→100%→首页。 |
 | `01-06_home_error.png` | 在仅供验证的构建中暂停或让 `game-art` 资源加载失败（如临时令 `Art.load` reject）；错误页截图后解除拦截，再点「重新加载」验证恢复，不用改生产资源。 |
-| `19-01_profile_normal.png` | 首页左上「我的信息」。用小猫头像和昵称「团子玩家」比对；昵称、头像取真实存档，不硬编码样例。微信才显示「使用微信头像昵称」。 |
+| `19-01_profile_normal.png` | 首页左下「我的信息」。用小猫头像和昵称「团子玩家」比对；昵称、头像取真实存档，不硬编码样例。微信才显示「使用微信头像昵称」。 |
 | `19-02_profile_connecting.png` | 微信打开「我的信息」，在云登录、改名或随机名单请求未返回时截图；可在仅供验证的构建本地延迟该 Promise。游客无法保证有真实云请求，可只在本地验证产物将 `Renderer.profileBusy` 置为 true。 |
 | `19-03_profile_avatar.png` | 「我的信息」→「换头像」。把猫设成当前头像，在乐园把兔、熊合成到 3 级，再比较使用中/可使用/未解锁；左右翻页检查所有既有头像仍能访问。 |
 | `19-04_profile_saving.png` | 上一步点一个可用头像，在微信保存未返回时截图；需要实际云权限或本地延迟 Promise；游客可在换头像页用同一 `profileBusy` 验证显示。 |
@@ -38,5 +38,13 @@
 | `game-art/art/atlas/ui/` | `shell-profile.png` / `shell-profile-action.png` / `shell-profile-entry.png` / `shell-profile-wechat.png` | 7,763 / 2,652 / 2,388 / 2,561 |
 
 微信主包源图净增 57,236 字节；`game-art` 外壳源图共 50,514 字节，不含清单或编辑器导入元数据。以上不是实际包体或内存测量。
+
+## macOS 对照后调整
+
+- 入口移到首页底部进度条左侧。微信 Cocos 层静音圆章放在副标题右侧（若胶囊更低，放在胶囊下 8 逻辑像素）；微信引擎前封面的静态圆章也移到副标题右侧。Web 保留批准稿角标坐标。重验 `01-01`–`01-06` 与四个资料场景，并保留实际签到红点和头像分页。
+- 主包新增 `assets/resources/home-loading/` 的 `shell-load.png`（13,743 B）、`load-fill.png`（4,984 B）、`shell-retry.png`（16,292 B），合计 35,019 B。这三张不依赖 game-art 下载，因此资源加载失败也能画出新版重试按钮。微信模板 `tuanzi-first-screen.jpg` 为 151,265 B（+492 B），修订主包源图净增 35,511 B。
+- `game-art` 重新导出第 1–5 批的 79 张外壳为 8-bit RGBA，避免 256 色调色板量化；渐变有序抖动、加深软阴影，保留描边内亮边。尺寸和纹理数量不变（新增 7,280 B 的 `shell-profile-avatar.png`、缩小 `shell-profile-entry.png` 两项除外）。全部 80 张外壳为 1,403,825 B（此前 269,489 B）。压缩 PNG 增大，不能用源字节推断运行内存。
+- 上次证据的绝对 heap 门槛未通过：采样的是整个模拟器 isolate 的 CDP heap，main 和第 1 批都超过 18.2 MB；资料页 draw calls 一次 +1、一次持平。实际主包 3,464,458 B 只属于上次第 1 批构建。此次修订仍需完整复测，不能沿用上次包体或性能结论。
+- 只更新外壳：`python3 -B tools/gen-ui-shells.py --shells-only`，随后按顺序运行 `tools/gen-{level,play,result,collection}-shells.py`。只更新微信封面：`python3 -B tools/gen-ui-shells.py --wechat-cover-only /path/to/noto-opentype-dir`。子批文档中的源字节数为各自首次提交时的快照。
 
 重新生成外壳：`python tools/gen-ui-shells.py /path/to/noto-opentype-dir`（Pillow、NumPy、SciPy，字体目录提供 `NotoSansCJK-Bold.ttc`）。重新导出原始美术清单或运行旧的首页素材生成器后，要再运行本命令，重新加入本批外壳及封面。

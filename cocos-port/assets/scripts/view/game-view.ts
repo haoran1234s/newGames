@@ -23,7 +23,7 @@ import type { Rect } from './renderer';
 import { createMapLayout } from './map-layout';
 import { PLAY_TAP } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
-import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS } from './home-view';
+import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
 import { ShareCards } from './share-card';
 import type { ShareCard } from './share-card';
 
@@ -96,11 +96,25 @@ interface BootUI {
   fail?: (detail?: string, title?: string) => void;
 }
 
+function homeCapsuleBottom(): number | null {
+  const wx = (globalThis as { wx?: {
+    getMenuButtonBoundingClientRect?: () => { bottom: number };
+    getWindowInfo?: () => { windowWidth: number; windowHeight: number };
+  } }).wx;
+  if (!wx) return null;
+  const menuBottom = wx.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
+  const win = wx.getWindowInfo?.();
+  if (!win || !(menuBottom > 0 && menuBottom < win.windowHeight)) return 0;
+  const scale = Math.min(win.windowWidth / DESIGN_W, win.windowHeight / DESIGN_H);
+  return scale > 0 ? DESIGN_H / 2 + (menuBottom - win.windowHeight / 2) / scale : 0;
+}
+
 class LoadingScreen {
   readonly state: HomeLoadingState;
   private readonly art = new StartupArt();
   private readonly ctx: Ctx2D;
   private readonly artwork: HomeView;
+  private readonly muteTop = homeMuteTop(homeCapsuleBottom());
 
   constructor(private readonly node: Node, initialProgress = 0) {
     this.state = new HomeLoadingState(initialProgress);
@@ -115,7 +129,7 @@ class LoadingScreen {
   draw(renderer: Renderer | null): void {
     this.ctx.begin();
     if (renderer) renderer.drawHomeHandoff(this.state, this.artwork);
-    else this.artwork.drawLoading(this.state, 1, 0);
+    else this.artwork.drawLoading(this.state, 1, 0, undefined, this.muteTop);
     this.ctx.end();
   }
 
@@ -354,9 +368,7 @@ export class GameView extends Component {
     const screenTop = (DESIGN_H - frameHeight / scale) / 2;
     const screenBottom = DESIGN_H - screenTop;
     const safe = sys.getSafeAreaRect(false);
-    const wx = (globalThis as { wx?: { getMenuButtonBoundingClientRect?: () => { bottom: number } } }).wx;
-    const menuBottom = wx?.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
-    const capsuleBottom = menuBottom > 0 && menuBottom < frameHeight ? screenTop + menuBottom / scale : screenTop;
+    const capsuleBottom = homeCapsuleBottom();
     this.renderer.setHomeMuteTop(capsuleBottom);
     if (this.mapDrag) {
       this.mapDrag = null;
@@ -365,7 +377,7 @@ export class GameView extends Component {
     this.rankDrag = null;
     this.lastUnlockForLayout = this.game?.unlock ?? this.lastUnlockForLayout;
     this.renderer.setMapLayout(createMapLayout(
-      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom,
+      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom || screenTop,
     ));
     if (this.renderer.profileOpen) this.syncProfileButton();
   }

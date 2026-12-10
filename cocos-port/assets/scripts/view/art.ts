@@ -66,6 +66,9 @@ export class Art implements ArtSource {
 }
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
+  'ui/shell-load': { file: 'shell-load', w: 626, h: 138, anchorX: .5, anchorY: .5, left: 0, top: 0 },
+  'ui/shell-retry': { file: 'shell-retry', w: 578, h: 164, anchorX: .5, anchorY: .5, left: 0, top: 0 },
+  'ui/load-fill': { file: 'load-fill', w: 474, h: 56, anchorX: .5, anchorY: .5, left: 0, top: 0 },
   'ui/home-logo': { file: 'home-logo', w: 653, h: 256, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
   'ui/home-rail': { file: 'home-rail', w: 672, h: 77, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
   'ui/home-cloud': { file: 'home-cloud', w: 294, h: 198, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
