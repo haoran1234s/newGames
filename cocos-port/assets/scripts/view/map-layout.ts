@@ -39,6 +39,11 @@ export function mapGroupBase(index: number, mapHeight: number) {
   return mapNodeAt(index - index % TICKET_POSITIONS.length, mapHeight).y;
 }
 
+export function screenVerticalBounds(designHeight: number, frameHeight: number, scale: number) {
+  const screenTop = frameHeight > 0 && scale > 0 ? (designHeight - frameHeight / scale) / 2 : 0;
+  return { screenTop, screenBottom: designHeight - screenTop };
+}
+
 export function createMapLayout(
   designHeight: number, mapHeight: number,
   screenTop = 0, screenBottom = designHeight,

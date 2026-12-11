@@ -1,6 +1,6 @@
 'use strict';
 
-// 与 Cocos 设计分辨率 375x667 严格保持 2 倍同比例（750x1334），SHOW_ALL 视口切换零跳变
+// 750×1334 素材与 Cocos 的 375×667 设计区居中对齐。
 const WIDTH = 750;
 const HEIGHT = 1334;
 const COVER = 'tuanzi-first-screen.jpg';
@@ -44,13 +44,19 @@ function setup(modern) {
     uniform sampler2D glyphs;
     uniform bool glyphsReady;
     uniform float progress;
+    uniform vec2 coverScale;
     vec4 mark(vec2 pos, vec2 size, vec2 origin) {
       if (min(pos.x, pos.y) < 0.0 || any(greaterThanEqual(pos, size))) return vec4(0.0);
       return ${modern ? 'texture' : 'texture2D'}(glyphs, (pos + origin) / vec2(286.0, 81.0));
     }
     void main() {
-      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, uv);
-      vec2 p = uv * vec2(750.0, 1334.0);
+      vec2 artUV = (uv - 0.5) * coverScale + 0.5;
+      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, artUV);
+      if (any(lessThan(artUV, vec2(0.0))) || any(greaterThan(artUV, vec2(1.0)))) {
+        ${modern ? 'pixel' : 'gl_FragColor'} = art;
+        return;
+      }
+      vec2 p = artUV * vec2(750.0, 1334.0);
       float w = 474.0 * 0.3 * clamp(progress, 0.0, 1.0);
       float r = min(28.0, w * 0.5);
       vec2 delta = abs(p - vec2(102.0 + w * 0.5, 994.0)) - vec2(w * 0.5 - r, 28.0 - r);
@@ -103,12 +109,10 @@ function draw() {
   gl.viewport(0, 0, w, h);
   gl.clearColor(1, 246 / 255, 233 / 255, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  if (!ready) return;
+  if (!ready || !w || !h) return;
   const k = Math.min(w / WIDTH, h / HEIGHT);
-  const cw = Math.round(WIDTH * k);
-  const ch = Math.round(HEIGHT * k);
-  gl.viewport(Math.round((w - cw) / 2), Math.round((h - ch) / 2), cw, ch);
   gl.useProgram(program);
+  gl.uniform2f(gl.getUniformLocation(program, 'coverScale'), w / (WIDTH * k), h / (HEIGHT * k));
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.activeTexture(gl.TEXTURE1);
@@ -132,6 +136,14 @@ function draw() {
 function start(alpha, antialias, useWebgl2) {
   const id = ++generation;
   const surface = window.canvas;
+  const info = typeof wx !== 'undefined' && wx.getWindowInfo?.();
+  if (info?.windowWidth > 0 && info.windowHeight > 0) {
+    const dpr = Math.max(1, Math.min(3, info.pixelRatio || 1));
+    const width = Math.round(info.windowWidth * dpr);
+    const height = Math.round(info.windowHeight * dpr);
+    if (surface.width !== width) surface.width = width;
+    if (surface.height !== height) surface.height = height;
+  }
   const options = { alpha: alpha === 'true', antialias: antialias !== 'false', stencil: true };
   const modern = useWebgl2 === 'true' && surface.getContext('webgl2', options);
   window.WebGL2RenderingContext = Boolean(modern);

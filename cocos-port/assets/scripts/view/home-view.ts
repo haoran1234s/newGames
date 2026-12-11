@@ -174,8 +174,13 @@ export class HomeLoadingState {
 export class HomeView {
   private progressLevel = -1;
   private progressText = '';
+  private paperHeight = DESIGN_H;
 
   constructor(private readonly ctx: Ctx2D) {}
+
+  setScreenBounds({ screenTop, screenBottom }: { screenTop: number; screenBottom: number }): void {
+    this.paperHeight = Math.max(DESIGN_H, screenBottom - screenTop);
+  }
 
   /** 绘制游戏首页（浅滩池塘待机 + 点击开局提猫演出 + 底部主按钮与三张手账快捷卡） */
   drawMenu(t: number, level: number, stars: number, start: number, badges?: HomeMenuBadges): void {
@@ -292,8 +297,16 @@ export class HomeView {
 
   private backdrop(menuBlend: number): void {
     const { ctx } = this;
-    if (ctx.hasSprite('ui/home-paper')) ctx.spriteAt('ui/home-paper');
-    else ctx.drawStaticGraphics('loading-paper', this.paper);
+    if (!ctx.hasSprite('ui/home-paper')) {
+      ctx.drawStaticGraphics('loading-paper', this.paper, 0, 0, 1, this.paperHeight / DESIGN_H);
+    } else if (this.paperHeight === DESIGN_H) {
+      ctx.spriteAt('ui/home-paper');
+    } else {
+      ctx.save();
+      ctx.translate(CX, DESIGN_H / 2);
+      ctx.spriteSized('ui/home-paper', DESIGN_W, this.paperHeight);
+      ctx.restore();
+    }
     const logoX = 182 - 16 * menuBlend, logoY = 72 + 12 * menuBlend;
     this.spriteAt(LOGO_SPRITE, logoX, logoY, 1.35 - .23 * menuBlend);
     if (!ctx.hasSprite(LOGO_SPRITE)) ctx.text(TITLE_TEXT, logoX, logoY, LOGO_FALLBACK);

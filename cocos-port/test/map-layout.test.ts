@@ -1,8 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAPTER_SIZE, MAP_H, calcMapHeight, createMapLayout, mapNodeAt, visibleChaptersForUnlock } from '../assets/scripts/view/map-layout.ts';
+import { CHAPTER_SIZE, MAP_H, calcMapHeight, createMapLayout, mapNodeAt, screenVerticalBounds, visibleChaptersForUnlock } from '../assets/scripts/view/map-layout.ts';
 
 const H = 667;
+
+test('tall iPhone bounds extend beyond the centered design at any backing scale', () => {
+  const { screenTop, screenBottom } = screenVerticalBounds(H, 852, 393 / 375);
+  assert.ok(screenTop < -72 && screenBottom > 739);
+  assert.equal((screenTop + screenBottom) / 2, H / 2);
+  assert.deepEqual(screenVerticalBounds(H, H, 1), { screenTop: 0, screenBottom: H });
+  assert.deepEqual(screenVerticalBounds(H, 0, 0), { screenTop: 0, screenBottom: H });
+});
 
 test('CHAPTER_SIZE equals 10 and dynamic mapHeight grows with unlock', () => {
   assert.equal(CHAPTER_SIZE, 10);

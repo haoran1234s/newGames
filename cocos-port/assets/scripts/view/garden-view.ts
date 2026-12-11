@@ -137,9 +137,13 @@ export class GardenView {
   /** 选关页：飞进小屋的团子、小屋挤压计时 */
   private flights: Flight[] = [];
   house = GARDEN_HOUSE;
+  private screenTop = 0;
+  private screenBottom = CONFIG.H;
 
-  setHouseOffset(y: number): void {
-    this.house = { ...GARDEN_HOUSE, y: GARDEN_HOUSE.y + y };
+  setScreenBounds({ topOffset, screenTop, screenBottom }: { topOffset: number; screenTop: number; screenBottom: number }): void {
+    this.house = { ...GARDEN_HOUSE, y: GARDEN_HOUSE.y + topOffset };
+    this.screenTop = screenTop;
+    this.screenBottom = screenBottom;
   }
   private houseKick = 9;
   private t = 0;
@@ -962,7 +966,7 @@ export class GardenView {
   private drawResidence(): void {
     const { ctx, game } = this, d = game.gardenBoard.slots[this.selected];
     if (!d) return;
-    ctx.fillStyle = '#38231F8C'; ctx.fillRect(0, 0, W, CONFIG.H);
+    ctx.fillStyle = '#38231F8C'; ctx.fillRect(0, this.screenTop, W, this.screenBottom - this.screenTop);
     uiShell(ctx, 'garden-residence', { x: 26, y: 172, w: 323, h: 321 }, 24);
     this.label('入住小岛', W / 2, 212, { size: 24, weight: 900 });
     this.label('选择园区 · 入住后产金币，不参与合成', W / 2, 240, { size: 11, weight: 800 });
