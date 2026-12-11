@@ -20,7 +20,7 @@ import {
   STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
-import { createMapLayout } from './map-layout';
+import { createMapLayout, screenVerticalBounds } from './map-layout';
 import { PLAY_TAP, TOOL_FRAME } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
@@ -109,6 +109,10 @@ function homeCapsuleBottom(): number | null {
   return scale > 0 ? DESIGN_H / 2 + (menuBottom - win.windowHeight / 2) / scale : 0;
 }
 
+function gameScreenBounds() {
+  return screenVerticalBounds(DESIGN_H, view.getFrameSize().height, view.getScaleY() / view.getDevicePixelRatio());
+}
+
 class LoadingScreen {
   readonly state: HomeLoadingState;
   private readonly art = new StartupArt();
@@ -127,6 +131,7 @@ class LoadingScreen {
   }
 
   draw(renderer: Renderer | null): void {
+    this.artwork.setScreenBounds(gameScreenBounds());
     this.ctx.begin();
     if (renderer) renderer.drawHomeHandoff(this.state, this.artwork);
     else this.artwork.drawLoading(this.state, 1, 0, undefined, this.muteTop);
@@ -389,12 +394,7 @@ export class GameView extends Component {
 
   private resizeMap(): void {
     if (!this.renderer) return;
-    const scale = view.getScaleY() / view.getDevicePixelRatio();
-    const frameHeight = view.getFrameSize().height;
-    if (!(scale > 0 && frameHeight > 0)) return;
-    // SHOW_ALL 居中 375×667 的设计区域，Canvas 相机仍覆盖整个屏幕。
-    const screenTop = (DESIGN_H - frameHeight / scale) / 2;
-    const screenBottom = DESIGN_H - screenTop;
+    const { screenTop, screenBottom } = gameScreenBounds();
     const safe = sys.getSafeAreaRect(false);
     const capsuleBottom = homeCapsuleBottom();
     this.renderer.setHomeMuteTop(capsuleBottom);

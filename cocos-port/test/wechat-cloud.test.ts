@@ -34,6 +34,35 @@ test('WeChat first screen requests a stencil buffer on the shared canvas', async
   }
 });
 
+test('WeChat first screen fills the tall native canvas while keeping the cover aspect ratio', async () => {
+  const source = readFileSync(new URL('../build-templates/wechatgame/first-screen.js', import.meta.url), 'utf8');
+  const module = { exports: { start: async (_alpha: string, _aa: string, _webgl2: string) => {} } };
+  const viewports: number[][] = [];
+  const scales: number[][] = [];
+  const canvas = { width: 393, height: 852, getContext: () => gl };
+  const gl = new Proxy({
+    get drawingBufferWidth() { return canvas.width; },
+    get drawingBufferHeight() { return canvas.height; },
+    getShaderParameter: () => true,
+    getProgramParameter: () => true,
+    viewport: (...args: number[]) => viewports.push(args),
+    uniform2f: (_location: unknown, x: number, y: number) => scales.push([x, y]),
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => ({})) });
+  runInNewContext(source, {
+    module, window: { canvas }, setTimeout, clearTimeout,
+    wx: {
+      getWindowInfo: () => ({ windowWidth: 393, windowHeight: 852, pixelRatio: 3 }),
+      createImage: () => ({ onload() {}, set src(_path: string) { this.onload(); } }),
+    },
+  });
+  await module.exports.start('false', 'false', 'false');
+  assert.deepEqual([canvas.width, canvas.height], [1179, 2556]);
+  assert.ok(viewports.length && viewports.every(([x, y, w, h]) => x === 0 && y === 0 && w === 1179 && h === 2556));
+  assert.equal(scales.length, 1);
+  assert.equal(scales[0][0], 1);
+  assert.ok(Math.abs(scales[0][1] - (852 / (393 * 1334 / 750))) < 1e-9);
+});
+
 test('微信云客户端初始化已配置的小游戏云环境', () => {
   const root = globalThis as typeof globalThis & { wx?: object };
   const previous = root.wx;

@@ -900,12 +900,13 @@ export class Renderer implements GardenKit, RankKit {
     this.trackedMapH = nextH;
     const shift = this.mapLayout.focusY - layout.focusY;
     this.mapLayout = layout;
+    this.home.setScreenBounds(layout);
     if (this.pendingProp) {
       const { id, empty } = this.pendingProp;
       this.pendingProp.geometryKey = this.propPopupGeometryKey(id, empty);
     }
     this.mapControls = mapControlsFor(layout);
-    this.garden.setHouseOffset(layout.topOffset);
+    this.garden.setScreenBounds(layout);
     this.mapScroll = this.clampMapScroll(this.mapScroll + shift + delta);
     if (this.mapTarget !== null) this.mapTarget = this.clampMapScroll(this.mapTarget + shift + delta);
   }
@@ -1928,6 +1929,7 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawFrame(): void {
     const { ctx, game } = this;
+    if (!this.hasMapBackdrop && !this.hasMenuBackdrop) this.drawPaperBleed();
     ctx.save();
     if (game.shake > 0) {
       // Trauma 平方曲线 + 互质双频正弦：轻击微震、重击爆发，无每帧随机白噪抖动
@@ -4750,6 +4752,33 @@ export class Renderer implements GardenKit, RankKit {
       ctx.lineTo(b, screenBottom - (b - x) * slope);
     }
     ctx.strokeStyle = '#FBE7DE'; ctx.lineWidth = 5.6; ctx.stroke();
+  }
+
+  private drawPaperBleed(): void {
+    const { ctx, game } = this;
+    const { screenTop, screenBottom } = this.mapLayout;
+    if (screenTop >= 0 && screenBottom <= CONFIG.H) return;
+    const gameplay = game.scene === 'play' || game.scene === 'win' || game.scene === 'fail';
+    const rank = game.scene === 'rank';
+    const topColor = rank ? '#AB9683' : PAL.cream;
+    const bottomColor = gameplay ? '#F4E2C8' : topColor;
+    ctx.drawStaticGraphics(`paper-bleed-${topColor}-${bottomColor}-${screenTop}-${screenBottom}`, () => {
+      ctx.fillStyle = topColor;
+      ctx.fillRect(0, screenTop, CONFIG.W, 10 - screenTop);
+      ctx.fillStyle = bottomColor;
+      ctx.fillRect(0, CONFIG.H - 10, CONFIG.W, screenBottom - CONFIG.H + 10);
+      if (!gameplay) return;
+      ctx.beginPath();
+      for (let y = 7 + 13 * Math.floor((screenTop - 7) / 13); y < screenBottom; y += 13) {
+        if (y >= 0 && y < CONFIG.H) continue;
+        for (let x = 7; x < CONFIG.W; x += 13) {
+          ctx.moveTo(x + 0.8, y);
+          ctx.arc(x, y, 0.8, 0, Math.PI * 2);
+        }
+      }
+      ctx.fillStyle = '#EAD0AD';
+      ctx.fill();
+    });
   }
 
   private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
