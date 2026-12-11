@@ -629,6 +629,96 @@ test('loading and gameplay cover tall-screen edges without enlarging gameplay ar
   assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-beach']);
 });
 
+test('each tall scene submits its full backdrop and existing modal scrims', () => {
+  const { W, H } = CONFIG;
+  const top = -73, bottom = H + 73;
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  const cases = {
+    menu: 'ui/shell-home-stage', sign: 'ui/shell-home-stage',
+    levels: 'map', prep: 'map', piggy: 'map',
+    play: 'gameplay', win: 'gameplay', fail: 'gameplay',
+    garden: 'bg/paper', rank: 'ui/shell-rank-backdrop',
+    codex: 'ui/shell-collection-codex-board', stickers: 'ui/shell-collection-album-board',
+    shop: 'ui/shell-collection-shop-board',
+  } satisfies Record<ClawGame['scene'], string>;
+
+  const check = (
+    scene: ClawGame['scene'], backdrop: string, options: {
+      setup?: (game: ClawGame, renderer: Renderer) => void;
+      scrim?: 'full' | 'settled';
+      fallback?: boolean;
+    } = {},
+  ) => {
+    const { ctx, game, renderer } = makeRenderer();
+    game.startLevel(0);
+    game.intro = false;
+    game.scene = scene;
+    game.hubReturnScene = 'menu';
+    game.shopFrom = 'hub';
+    if (scene === 'win') renderer.skipWinAnimation();
+    options.setup?.(game, renderer);
+    renderer.setMapLayout(createMapLayout(H, MAP_H, top, bottom));
+    const rects: number[][] = [];
+    const surfaces: number[][] = [];
+    let x = 0, y = 0;
+    const stack: number[][] = [];
+    ctx.save = () => { stack.push([x, y]); };
+    ctx.restore = () => { [x, y] = stack.pop()!; };
+    ctx.translate = (dx, dy) => { x += dx; y += dy; };
+    ctx.fillRect = (left, t, w, h) => { rects.push([x + left, y + t, w, h]); };
+    ctx.drawStaticGraphics = (_key, draw) => { draw(); };
+    ctx.hasSprite = name => !options.fallback || name !== backdrop;
+    ctx.sprite = name => {
+      if (name !== backdrop) return;
+      const { w, h, rasterScale } = manifest.sprites[name];
+      const width = w / rasterScale - 28, height = h / rasterScale - 28;
+      surfaces.push([x - width / 2, y - height / 2, width, height]);
+    };
+    ctx.spriteSized = (name, w, h) => {
+      if (name === backdrop || (options.fallback && name === 'bg/paper'))
+        surfaces.push([x - w / 2, y - h / 2, w, h]);
+    };
+    renderer.render();
+    const full = [0, top, W, bottom - top];
+    if (backdrop === 'gameplay') {
+      assert.ok(rects.some(r => r.join() === [0, top, W, 10 - top].join()), scene);
+      assert.ok(rects.some(r => r.join() === [0, H - 10, W, bottom - H + 10].join()), scene);
+    } else if (backdrop === 'map' || (options.fallback && backdrop === 'ui/shell-rank-backdrop')) {
+      assert.ok(rects.some(r => r.join() === full.join()), scene);
+    } else {
+      assert.equal(surfaces.length, 1, scene);
+      const [left, t, w, h] = surfaces[0];
+      assert.ok(left <= 0 && left + w >= W && t <= top && t + h >= bottom, scene);
+    }
+    if (options.scrim === 'full') {
+      const count = rects.filter(r => r.join() === full.join()).length;
+      assert.equal(count, backdrop === 'map' ? 2 : 1, `${scene} scrim`);
+    } else if (options.scrim === 'settled') {
+      assert.ok(rects.some(r => r.join() === [0, top, W, -top].join()));
+      assert.ok(rects.some(r => r.join() === [0, H, W, bottom - H].join()));
+    }
+  };
+
+  for (const scene of Object.keys(cases) as Array<keyof typeof cases>) {
+    const scrim = scene === 'win' ? 'settled' :
+      scene === 'sign' || scene === 'fail' || scene === 'prep' || scene === 'piggy' ? 'full' : undefined;
+    check(scene, cases[scene], { scrim });
+  }
+  check('menu', cases.menu, {
+    setup: (_game, renderer) => {
+      renderer.profile = { nickname: '测试玩家', avatar: null, avatarId: 'cat', starterAvatarId: 'cat', nameSource: 'random' };
+      renderer.profileOpen = true;
+    },
+    scrim: 'full',
+  });
+  check('sign', 'map', { setup: game => { game.hubReturnScene = 'levels'; }, scrim: 'full' });
+  check('shop', 'ui/shell-collection-shop-offers-board', { setup: game => { game.shopFrom = 'win'; } });
+  check('play', 'gameplay', { setup: game => { game.paused = true; }, scrim: 'full' });
+  check('play', 'gameplay', { setup: (_game, renderer) => { renderer.openPropPopup('power', 1); }, scrim: 'full' });
+  check('codex', cases.codex, { fallback: true });
+  check('rank', cases.rank, { fallback: true });
+});
+
 test('loading morphs the progress bar smoothly into the home CTA and reveals shortcuts at handoff endpoint', () => {
   const { ctx, labels } = makeRenderer();
   const loading = new HomeLoadingState(0.3);

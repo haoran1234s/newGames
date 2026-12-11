@@ -4,7 +4,7 @@
 import type { Ctx2D, TextOpts } from './ctx2d';
 import { clamp01, easeOutBack, easeOutCubic, REDUCED } from './ease';
 import { DESIGN_H, DESIGN_W, PAL } from './theme';
-import { uiShell } from './ui-shell';
+import { PAGE_BLEED, uiShell } from './ui-shell';
 
 const CX = DESIGN_W / 2;
 const TITLE_TEXT = '团子抓抓乐';
@@ -189,7 +189,7 @@ export class HomeView {
     const grabCurve = push === 0 ? 0 : Math.sin(push * Math.PI);
     const liftUp = push <= 0.45 ? 0 : easeOutCubic((push - 0.45) / 0.55);
 
-    const stage = ctxHomeStage(this.ctx);
+    const stage = ctxHomeStage(this.ctx, this.paperHeight, this.paper);
     if (!stage) this.backdrop(1);
     else this.ctx.text(HOME_CAPTION, CX, 140, SUBTITLE_TEXT);
 
@@ -599,9 +599,11 @@ export class HomeView {
   }
 }
 
-function ctxHomeStage(ctx: Ctx2D): boolean {
+function ctxHomeStage(ctx: Ctx2D, paperHeight: number, paper: () => void): boolean {
   const name = 'ui/shell-home-stage';
   if (!ctx.hasSprite(name)) return false;
+  if (paperHeight > DESIGN_H + 2 * PAGE_BLEED)
+    ctx.drawStaticGraphics('loading-paper', paper, 0, 0, 1, paperHeight / DESIGN_H);
   ctx.save();
   ctx.translate(CX, DESIGN_H / 2);
   ctx.sprite(name);

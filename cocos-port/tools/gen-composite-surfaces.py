@@ -13,6 +13,22 @@ def home(b,x,y,w,h):
     b.sprite('ui/home-pond',x+w/2,y+355,1.24)
 
 
+def home_bleed(b,x,y,w,h):
+    pad = ui.PAGE_BLEED
+    top = ui.Image.new('RGBA', ui.px(w,pad), '#FFECE3')
+    d = ui.ImageDraw.Draw(top)
+    shift = 64 * pad / 125
+    for line in range(-80, 440, 13):
+        d.line(ui.px(line+shift,0,line,pad), '#FFF8EF', 6*ui.S)
+    b.im.paste(top, ui.px(x,y-pad))
+    bottom = ui.Image.new('RGBA', ui.px(w,pad), '#FBECD9')
+    d = ui.ImageDraw.Draw(bottom)
+    for row in range(6, pad, 17):
+        for col in range(10 + (row//17 % 2)*8, w, 17):
+            d.ellipse(ui.px(col-.65,row-.65,col+.65,row+.65), '#EBD3B9')
+    b.im.paste(bottom, ui.px(x,y+h))
+
+
 def profile(wechat):
     def paint(b,x,y,w,h):
         level.panel(b,x,y,w,h)
@@ -66,7 +82,7 @@ def main():
     cat.save(path, optimize=True)
     path.with_suffix('.png.meta').write_text(json.dumps(
         ui.build_meta('screen/share-cat.png', *cat.size, path.stem), indent=2) + '\n')
-    save('home-stage',375,667,home,compact=True)
+    ui.save_page_shell('home-stage',home,home_bleed)
     for name, color in [('garden','#DFF0DC'),('sign','#FCE0DE'),('rank','#FFEDC9')]:
         def shortcut(b,x,y,w,h):
             b.panel(x,y,w,h,15,'#FFFEF8',color,3,seam='#FFFDF4',shadow_alpha=62 if name == 'garden' else 83)

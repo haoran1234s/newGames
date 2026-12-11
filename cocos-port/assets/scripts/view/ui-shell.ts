@@ -3,6 +3,22 @@ import { PAL } from './theme';
 
 interface Box { x: number; y: number; w: number; h: number }
 
+export const PAGE_BLEED = 128;
+
+export function paperBackdrop(ctx: Ctx2D, w: number, h: number, top: number, bottom: number): void {
+  if (!ctx.hasSprite('bg/paper')) {
+    ctx.fillStyle = PAL.cream;
+    ctx.fillRect(0, top, w, bottom - top);
+  } else if (top === 0 && bottom === h) {
+    ctx.spriteAt('bg/paper');
+  } else {
+    ctx.save();
+    ctx.translate(w / 2, (top + bottom) / 2);
+    ctx.spriteSized('bg/paper', w, bottom - top);
+    ctx.restore();
+  }
+}
+
 export function uiShell(ctx: Ctx2D, name: string, { x, y, w, h }: Box,
   radius: number, fill: string = PAL.paper, depth = 3): void {
   const sprite = `ui/shell-${name}`;

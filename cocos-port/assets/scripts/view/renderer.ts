@@ -27,7 +27,7 @@ import { RankView } from './rank-view';
 import type { RankKit } from './rank-view';
 import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME, homeMuteTop } from './home-view';
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
-import { rounded, uiShell } from './ui-shell';
+import { PAGE_BLEED, paperBackdrop, rounded, uiShell } from './ui-shell';
 import {
   HUD_FRAME, POND_SHIFT_Y, PLAY_RAIL_Y, TOOL_COLORS, TOOL_FRAME, TRAY_CENTER_Y, TRAY_FRAME,
   clawLayoutLift, deliveryOffset, trayCenterX, trayOffsetX, trayOffsetY,
@@ -1929,7 +1929,9 @@ export class Renderer implements GardenKit, RankKit {
 
   private drawFrame(): void {
     const { ctx, game } = this;
-    if (!this.hasMapBackdrop && !this.hasMenuBackdrop) this.drawPaperBleed();
+    if (game.scene === 'play' || game.scene === 'win' || game.scene === 'fail') this.drawPaperBleed();
+    const { screenTop, screenBottom } = this.mapLayout;
+    if (game.scene === 'garden') paperBackdrop(ctx, CONFIG.W, CONFIG.H, screenTop, screenBottom);
     ctx.save();
     if (game.shake > 0) {
       // Trauma 平方曲线 + 互质双频正弦：轻击微震、重击爆发，无每帧随机白噪抖动
@@ -1939,8 +1941,6 @@ export class Renderer implements GardenKit, RankKit {
       ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
     }
     if (this.hasMapBackdrop) this.drawMapPaper();
-    else if (game.scene === 'garden')
-      ctx.spriteAt('bg/paper');
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
@@ -1949,7 +1949,7 @@ export class Renderer implements GardenKit, RankKit {
     else if (game.scene === 'garden') {
       this.garden.draw();
     } else if (game.scene === 'rank') {
-      this.rank.render();
+      this.rank.render(screenTop, screenBottom);
     } else if (game.scene === 'win' && this.winTime >= WIN_SETTLED_AT) {
       this.drawPlayBoard();
       this.drawHUD(true);
@@ -4755,19 +4755,14 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawPaperBleed(): void {
-    const { ctx, game } = this;
+    const { ctx } = this;
     const { screenTop, screenBottom } = this.mapLayout;
     if (screenTop >= 0 && screenBottom <= CONFIG.H) return;
-    const gameplay = game.scene === 'play' || game.scene === 'win' || game.scene === 'fail';
-    const rank = game.scene === 'rank';
-    const topColor = rank ? '#AB9683' : PAL.cream;
-    const bottomColor = gameplay ? '#F4E2C8' : topColor;
-    ctx.drawStaticGraphics(`paper-bleed-${topColor}-${bottomColor}-${screenTop}-${screenBottom}`, () => {
-      ctx.fillStyle = topColor;
+    ctx.drawStaticGraphics(`paper-bleed-${screenTop}-${screenBottom}`, () => {
+      ctx.fillStyle = PAL.cream;
       ctx.fillRect(0, screenTop, CONFIG.W, 10 - screenTop);
-      ctx.fillStyle = bottomColor;
+      ctx.fillStyle = '#F4E2C8';
       ctx.fillRect(0, CONFIG.H - 10, CONFIG.W, screenBottom - CONFIG.H + 10);
-      if (!gameplay) return;
       ctx.beginPath();
       for (let y = 7 + 13 * Math.floor((screenTop - 7) / 13); y < screenBottom; y += 13) {
         if (y >= 0 && y < CONFIG.H) continue;
@@ -5575,11 +5570,18 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawCollectionHeader(kind: 'codex' | 'album' | 'shop' | 'shop-offers', title: string, backKey: string, coins?: number): boolean {
-    const name = `collection-${kind}-board`;
-    const baked = this.ctx.hasSprite(`ui/shell-${name}`);
-    if (baked) uiShell(this.ctx, name, { x: 0, y: 0, w: CONFIG.W, h: CONFIG.H }, 20, PAL.cream, 0);
+    const name = `ui/shell-collection-${kind}-board`;
+    const baked = this.ctx.hasSprite(name);
+    const { screenTop, screenBottom } = this.mapLayout;
+    if (!baked || screenTop < -PAGE_BLEED || screenBottom > CONFIG.H + PAGE_BLEED)
+      paperBackdrop(this.ctx, CONFIG.W, CONFIG.H, screenTop, screenBottom);
+    if (baked) {
+      this.ctx.save();
+      this.ctx.translate(CONFIG.W / 2, CONFIG.H / 2);
+      this.ctx.sprite(name);
+      this.ctx.restore();
+    }
     else {
-      this.ctx.spriteAt('bg/paper');
       rounded(this.ctx, 12, 12, 351, 641, 20, PAL.cream, PAL.line);
     }
     this.drawRoundBtn(COLLECTION_BACK, 'prev', backKey);
