@@ -1226,16 +1226,46 @@ function makePropView() {
   return { ...scene, view, tap, tapRect };
 }
 
-test('tapping a visible empty stash pocket does not spend a hook', () => {
+test('the active stash handles its pockets before the drop zone', () => {
   const { game, tap, tapRect } = makePropView();
   game.startLevel(6);
   game.beginPlay();
   const hooks = game.hooksLeft;
   assert.ok(hooks > 0 && game.isHookLimited);
+  const doll = new PondItem('cat', 0, 0, 20);
+  game.stash[0] = doll;
   tapRect(STASH_SLOT(1));
   assert.equal(game.hooksLeft, hooks);
-  tap(188, 400);
+  tapRect(STASH_SLOT(0));
+  assert.equal(game.stash[0], null);
+  assert.equal(game.tray[0], doll);
+  assert.equal(game.hooksLeft, hooks);
+  tapRect(STASH_SLOT(1));
   assert.equal(game.hooksLeft, hooks - 1);
+});
+
+test('tapping unoccupied space drops the claw across the full screen above the toolbar', () => {
+  for (const [x, y] of [[0, 0], [375, 65], [187, 340], [187, 542], [187, 584.99]]) {
+    const { game, renderer, tap } = makePropView();
+    game.startLevel(6);
+    game.beginPlay();
+    renderer.setHomeMuteTop(42);
+    const hooks = game.hooksLeft;
+    tap(x, y);
+    assert.equal(game.claw.state, 'DROP', `tap at ${x},${y}`);
+    tap(x, y);
+    assert.equal(game.hooksLeft, hooks - 1, 'a busy claw does not spend another hook');
+  }
+  const { game, renderer, tap, view } = makePropView();
+  assert.deepEqual(JSON.parse(view.renderGameToText()).buttons.pondTap,
+    { x: 0, y: 0, w: 375, h: 585, cx: 187.5, cy: 292.5, label: '放钩区域' });
+  for (const [x, y] of [[-1, 200], [376, 200], [187, -1], [187, 585], [187, 660]]) tap(x, y);
+  assert.equal(game.claw.state, 'SWING');
+  tap(renderer.playPauseHit.x + 3, renderer.playPauseHit.y + 3);
+  assert.equal(game.paused, true);
+  assert.equal(game.claw.state, 'SWING');
+  tap(187, 0);
+  assert.equal(game.claw.state, 'SWING');
 });
 
 test('tapping the future victory mute target during the intro only skips the animation', () => {
@@ -1434,6 +1464,7 @@ test('gameplay HUD and pause hit target clear the WeChat capsule without a secon
   assert.ok(renderer.playPauseHit.y > standardPause.y);
   tap(339, 48);
   assert.equal(game.paused, false);
+  assert.equal(game.claw.state, 'DROP');
   const pause = renderer.playPauseHit;
   tap(pause.x + pause.w / 2, pause.y + pause.h / 2);
   assert.equal(game.paused, true);
