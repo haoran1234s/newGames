@@ -1,9 +1,9 @@
 import { CONFIG, slotX } from '../core/game-core';
 
 export const POND_SHIFT_Y = -29;
-export const PLAY_TAP = { x: 0, y: 112, w: CONFIG.W, h: CONFIG.pond.y1 + POND_SHIFT_Y - 112 };
 export const TRAY_FRAME = { x: 16, y: 511, w: 343, h: 62 };
 export const TOOL_FRAME = { x: 16, y: 585, w: 343, h: 61 };
+export const PLAY_TAP = { x: 0, y: 0, w: CONFIG.W, h: TOOL_FRAME.y };
 export const HUD_FRAME = { x: 16, y: 24, w: 343, h: 85 };
 export const TRAY_CENTER_Y = 542;
 export const trayCenterX = (i: number): number => 45.5 + 47 * i;

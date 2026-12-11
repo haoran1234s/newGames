@@ -29,7 +29,7 @@ import { drawHomeMute, HomeView, HOME_MUTE, HOME_START, HOME_START_TIME, homeMut
 import type { HomeLoadingState, HomeMenuBadges } from './home-view';
 import { rounded, uiShell } from './ui-shell';
 import {
-  HUD_FRAME, PLAY_TAP, POND_SHIFT_Y, PLAY_RAIL_Y, TOOL_COLORS, TOOL_FRAME, TRAY_CENTER_Y, TRAY_FRAME,
+  HUD_FRAME, POND_SHIFT_Y, PLAY_RAIL_Y, TOOL_COLORS, TOOL_FRAME, TRAY_CENTER_Y, TRAY_FRAME,
   clawLayoutLift, deliveryOffset, trayCenterX, trayOffsetX, trayOffsetY,
 } from './play-layout';
 import {
@@ -893,10 +893,6 @@ export class Renderer implements GardenKit, RankKit {
   }
   get playPauseHit(): Rect { return this.playHudRect(PAUSE_HIT); }
   get playPauseButton(): Rect { return this.playHudRect(PAUSE_BTN); }
-  get playTapRect(): Rect {
-    const y = Math.max(PLAY_TAP.y, this.playHudOffset + PLAY_TAP.y * this.playHudScale);
-    return { ...PLAY_TAP, y, h: PLAY_TAP.h + PLAY_TAP.y - y };
-  }
   setMapLayout(layout: MapLayout): void {
     this.invalidate();
     const nextH = this.mapHeight();
