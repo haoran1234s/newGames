@@ -61,7 +61,13 @@ def main():
                     ry = y+145+i*stride
                     b.gradient(x+36,ry,303,height,12,'#FFFDF7',fills[i%4])
                     b.rounded(x+36,ry,303,height,12,None,'#BA997B',.85)
-        ui.save_shell(f'collection-{kind}-board',375,667,screen,compact=True)
+        def bleed(b,x,y,sw,sh):
+            edge = ui.px(ui.PAGE_BLEED)[0]
+            image = ui.read_art('bg/paper').resize(ui.px(sw,sh), ui.R.LANCZOS)
+            for src, dest in [(0, y-ui.PAGE_BLEED), (image.height-edge, y+sh)]:
+                strip = image.crop((0, src, image.width, src+edge))
+                b.im.paste(strip.transpose(ui.Image.Transpose.FLIP_TOP_BOTTOM), ui.px(x,dest))
+        ui.save_page_shell(f'collection-{kind}-board',screen,bleed)
     for name in ('codex','shop','album'):
         entry = ui.sprites.pop('ui/shell-collection-'+name, None)
         if entry:
