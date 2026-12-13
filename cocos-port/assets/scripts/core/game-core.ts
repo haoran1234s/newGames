@@ -4370,6 +4370,7 @@ export class ClawGame {
     // 迷雾里 / 夜里看不见 / 荷叶遮挡的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
       !!it && !this.inFog(it) && this.isLit(it) && !this.isCovered(it) && !it.frozen
+      && !(it.typeId === 'treasure' && this.cargoLocked)
       && ['doll', 'star', 'wild', 'firefly', 'treasure'].includes(it.type.kind);
     const now = this.firstHitAt(claw.x);
     // 冰面关：玩家刻意瞄准障碍擦边带（正下方没有目标物品）时，不拉偏它的擦边轨迹

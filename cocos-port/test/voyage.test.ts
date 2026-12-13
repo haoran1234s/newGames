@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CAMPAIGN_COUNT, chapterName, ClawGame, CONFIG, GATE_Y, getLevelDef,
-  MemoryStorage, rulesForLevel, seededRandom, voyageFor,
+  MemoryStorage, PondItem, rulesForLevel, seededRandom, voyageFor,
 } from '../assets/scripts/core/game-core.ts';
 import { mergeSaves } from '../assets/scripts/core/cloud-save.ts';
 
@@ -96,6 +96,28 @@ test('贝壳按组、花苞按不同款开锁，追光独立于钩子，齿轮�
   }
   assert.notEqual(g.gearX, before);
   assert.equal(g.gearLeft, 3);
+});
+
+test('辅助瞄准保留正下方的团子，只在开贝或开花后吸附货物', () => {
+  for (const level of [151, 351]) {
+    for (const unlocked of [false, true]) {
+      const g = start(level);
+      const claw = g.claw;
+      claw.swingT = 0;
+      claw.x = claw.cx;
+      claw.swingAge = CONFIG.aimGrace;
+      const doll = new PondItem('cat', claw.x, 280, 16, seededRandom(1));
+      const cargo = new PondItem('treasure', claw.x - 41, 440, 24, seededRandom(2));
+      g.items = [doll, cargo];
+      if (unlocked) {
+        g.groupsDone = 1;
+        g.kindDone.cat = 1;
+      }
+      assert.equal(g.cargoLocked, !unlocked);
+      assert.ok(g.tap());
+      assert.equal(claw.aimX, unlocked ? cargo.x : null);
+    }
+  }
 });
 
 test('分批订单承认提前完成的第二批，首批结束不提前结算', () => {
