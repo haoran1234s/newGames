@@ -4596,12 +4596,12 @@
     },
     "ui/home-logo": {
       "file": "atlas/ui/home-logo.png",
-      "w": 653,
-      "h": 256,
+      "w": 975,
+      "h": 327,
       "anchorX": 0.5,
       "anchorY": 0.5,
-      "left": -108.833,
-      "top": -42.667
+      "left": -162.5,
+      "top": -54.5
     },
     "ui/home-rail": {
       "file": "atlas/ui/home-rail.png",
@@ -8040,7 +8040,7 @@
     "ui/shell-home-stage": {
       "file": "shells/home/shell-home-stage.png",
       "w": 403,
-      "h": 951,
+      "h": 695,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
@@ -8386,6 +8386,96 @@
       "left": 0,
       "top": 0,
       "rasterScale": 1
+    },
+    "bg/home-island": {
+      "file": "screen/bg/home-island.png",
+      "w": 1125,
+      "h": 2001,
+      "anchorX": 0,
+      "anchorY": 1,
+      "left": 0,
+      "top": 0
+    },
+    "ui/home-claw-loading": {
+      "file": "atlas/ui/home-claw-loading.png",
+      "w": 288,
+      "h": 582,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -48.0,
+      "top": -97.0
+    },
+    "ui/home-ribbon": {
+      "file": "atlas/ui/home-ribbon.png",
+      "w": 726,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -121.0,
+      "top": -20.0
+    },
+    "ui/home-load-dock": {
+      "file": "atlas/ui/home-load-dock.png",
+      "w": 1083,
+      "h": 354,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180.5,
+      "top": -59.0
+    },
+    "ui/home-load-fill": {
+      "file": "atlas/ui/home-load-fill.png",
+      "w": 684,
+      "h": 57,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -114.0,
+      "top": -9.5
+    },
+    "ui/home-cta-btn": {
+      "file": "atlas/ui/home-cta-btn.png",
+      "w": 945,
+      "h": 318,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -157.5,
+      "top": -53.0
+    },
+    "ui/home-prog-pill": {
+      "file": "atlas/ui/home-prog-pill.png",
+      "w": 591,
+      "h": 135,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -98.5,
+      "top": -22.5
+    },
+    "ui/home-star-3d": {
+      "file": "atlas/ui/home-star-3d.png",
+      "w": 39,
+      "h": 36,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -6.5,
+      "top": -6.0
+    },
+    "ui/home-mute-on": {
+      "file": "atlas/ui/home-mute-on.png",
+      "w": 135,
+      "h": 153,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -22.5,
+      "top": -25.5
+    },
+    "ui/home-mute-off": {
+      "file": "atlas/ui/home-mute-off.png",
+      "w": 135,
+      "h": 153,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -22.5,
+      "top": -25.5
     }
   }
 }

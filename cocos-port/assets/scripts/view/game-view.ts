@@ -204,7 +204,7 @@ export class GameView extends Component {
       }
       const startBase = this.loading ? 0.3 : 0;
       const artSpan = isWeChat ? 0.56 : 0.68;
-      bootUI?.progress?.(68, '正在加载浅滩与团子素材…');
+      bootUI?.progress?.(68, '正在布置团子温泉岛…');
       const art = new Art();
       await art.load(p => {
         bootUI?.progress?.(68 + p * 24, `正在装填软糯团子 ${Math.round(p * 100)}%`);

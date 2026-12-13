@@ -470,22 +470,19 @@ test('main menu shows the current game name', () => {
   assert.ok(labels.includes('团子抓抓乐'));
 });
 
-test('home draws the pond journal scene with claw arms in front of the cat, places mute below the capsule, and opens levels after its cue', () => {
+test('home draws the floating-island scene with single CTA, top-left mute badge, and opens levels after its cue', () => {
   const { game, renderer, labels, sprites } = makeRenderer();
   renderer.setHomeMuteTop(48);
-  assert.equal(renderer.muteRect?.y, 124);
+  assert.equal(renderer.muteRect?.x, HOME_MUTE.x);
+  assert.equal(renderer.muteRect?.y, 26);
   renderer.render();
   assert.ok(labels.includes('开始游戏'));
-  assert.ok(labels.includes('团子乐园') && labels.includes('每日签到') && labels.includes('排行榜'));
+  assert.equal(HOME_SHORTCUTS.length, 0);
+  assert.ok(sprites.includes('bg/home-island'));
   assert.ok(sprites.includes('ui/home-logo'));
-  assert.ok(sprites.includes('ui/home-pond'));
-  assert.ok(sprites.includes('ui/home-pond-front'));
-  assert.ok(sprites.includes('ui/home-arm-left'));
-  assert.ok(sprites.includes('ui/home-arm-right'));
-  const catIdx = sprites.indexOf('ui/home-cat-lift');
-  const armIdx = sprites.indexOf('ui/home-arm-left');
-  const frontIdx = sprites.indexOf('ui/home-pond-front');
-  assert.ok(catIdx >= 0 && armIdx > catIdx && frontIdx > catIdx, '云朵爪臂与前景池沿应位于橘猫图层前方，避免穿插到猫背后');
+  assert.ok(sprites.includes('ui/home-ribbon'));
+  assert.ok(sprites.includes('ui/home-cta-btn'));
+  assert.ok(sprites.includes('ui/home-prog-pill'));
   assert.equal(renderer.beginHomeStart(), true);
   renderer.advanceHome(HOME_START_TIME * 0.75);
   assert.equal(game.scene, 'menu');
@@ -494,20 +491,20 @@ test('home draws the pond journal scene with claw arms in front of the cat, plac
   assert.equal(game.scene, 'levels');
 });
 
-test('home shortcuts respect level-1 garden lock, retain menu backdrop for sign modal, and return to menu when closed', () => {
+test('home retains menu backdrop for sign modal and returns to menu when hub subscenes close', () => {
   const storage = new MemoryStorage();
   const { game, renderer, labels, sprites } = makeRenderer(storage);
-  assert.equal(HOME_SHORTCUTS.length, 3);
+  assert.equal(HOME_SHORTCUTS.length, 0);
   assert.equal(game.gardenOpen, false);
 
-  // 从首页打开签到：背景仍保持首页浅滩池塘（不闪切选关页），关闭后原路回到首页
+  // 从首页打开签到：背景仍保持首页浮岛（不闪切选关页），关闭后原路回到首页
   game.goSign();
   assert.equal(game.hubReturnScene, 'menu');
   assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
   sprites.length = 0;
   labels.length = 0;
   renderer.render();
-  assert.ok(sprites.includes('ui/home-pond'), '首页打开签到弹窗时应保留首页浅滩背景');
+  assert.ok(sprites.includes('bg/home-island'), '首页打开签到弹窗时应保留首页浮岛背景');
   assert.ok(labels.includes('每日签到'));
   game.leaveHubSubscene();
   assert.equal(game.scene, 'menu');
@@ -533,8 +530,8 @@ test('home shortcuts respect level-1 garden lock, retain menu backdrop for sign 
   assert.equal(game.scene, 'levels');
 });
 
-test('home uses distinct cached mute graphics and moves its badge without redrawing its path', t => {
-  const { ctx, renderer } = makeRenderer();
+test('home renders top-left macaron mute sprite when loaded and moves its fallback badge cleanly', t => {
+  const { ctx, renderer, sprites } = makeRenderer();
   const geometry = t.mock.method(ctx, 'drawStaticGraphics');
   renderer.render();
   renderer.setHomeMuteTop(48);
@@ -544,11 +541,15 @@ test('home uses distinct cached mute graphics and moves its badge without redraw
   const badges = geometry.mock.calls.filter(call => String(call.arguments[0]).startsWith('home-mute-'));
   assert.deepEqual(badges.map(call => call.arguments[0]), ['home-mute-on', 'home-mute-on', 'home-mute-off']);
   assert.equal(badges[0].arguments[1], badges[1].arguments[1]);
-  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 124 - HOME_MUTE.y);
-  assert.equal(renderer.muteRect?.y, 124);
+  assert.equal(Number(badges[1].arguments[3]) - Number(badges[0].arguments[3]), 26 - HOME_MUTE.y);
+  assert.equal(renderer.muteRect?.y, 26);
   assert.ok(renderer.profileHomeButton.y >= 633);
   renderer.setHomeMuteTop(136);
-  assert.equal(renderer.muteRect?.y, 144);
+  assert.equal(renderer.muteRect?.y, 34);
+  ctx.hasSprite = name => name.startsWith('ui/home-mute-');
+  sprites.length = 0;
+  renderer.render();
+  assert.ok(sprites.includes('ui/home-mute-off'));
   renderer.setHomeMuteTop(null);
   assert.equal(renderer.muteRect?.y, HOME_MUTE.y);
 });
@@ -559,16 +560,16 @@ test('loading draws from initial progress, advances monotonically, and hands off
   const artwork = new HomeView(ctx);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('0%'));
-  assert.ok(sprites.includes('ui/home-arm-right'));
+  assert.ok(sprites.includes('bg/home-island'));
+  assert.ok(sprites.includes('ui/home-claw-loading'));
+  assert.ok(sprites.includes('ui/home-load-dock'));
   assert.ok(sprites.includes('ui/home-drop-paw'));
   loading.progress(0.6);
   assert.equal(loading.tick(1), false);
   loading.progress(0.2);
   assert.equal(loading.displayed, 0.6);
-  ctx.hasSprite = () => true;
-  artwork.drawLoading(loading, 1, 0, undefined, 124);
-  assert.ok(sprites.includes('ui/shell-load'));
-  assert.ok(sprites.includes('ui/load-fill'));
+  artwork.drawLoading(loading, 1, 0, undefined, 26);
+  assert.ok(sprites.includes('ui/home-load-fill'));
   loading.finish();
   assert.equal(loading.tick(HOME_RELEASE_TIME / 2), false);
   assert.equal(loading.handoff, -1);
@@ -583,7 +584,6 @@ test('loading draws from initial progress, advances monotonically, and hands off
 
 test('failed loading does not complete, hides percentage, and renders retry CTA', () => {
   const { ctx, labels, sprites } = makeRenderer();
-  ctx.hasSprite = () => true;
   const loading = new HomeLoadingState();
   loading.fail();
   loading.progress(0.7);
@@ -595,21 +595,28 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
   new HomeView(ctx).drawLoading(loading, 1, 0);
   assert.ok(labels.includes('游戏素材加载失败，请检查网络后重试'));
   assert.ok(labels.includes(HOME_RETRY.label));
-  assert.ok(sprites.includes('ui/shell-retry'));
-  assert.ok(sprites.includes('ui/home-cat-lift'));
+  assert.ok(sprites.includes('bg/home-island'));
+  assert.ok(sprites.includes('ui/home-claw-loading'));
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
 test('loading and gameplay cover tall-screen edges without enlarging gameplay artwork', () => {
   const { ctx, game, renderer, sprites } = makeRenderer();
   const bounds = { screenTop: -73, screenBottom: 740 };
-  const paperSizes: number[][] = [];
-  ctx.hasSprite = name => name === 'ui/home-paper' || name === 'ui/shell-play-board-beach';
-  ctx.spriteSized = (name, w, h) => { if (name === 'ui/home-paper') paperSizes.push([w, h]); };
+  const homeBleed: number[][] = [];
+  ctx.hasSprite = name => name === 'bg/home-island' || name === 'ui/shell-play-board-beach';
+  ctx.drawStaticGraphics = (key, draw) => {
+    if (!key.startsWith('home-island-bleed-')) return;
+    const fillRect = ctx.fillRect;
+    ctx.fillRect = (x, y, w, h) => homeBleed.push([x, y, w, h]);
+    draw();
+    ctx.fillRect = fillRect;
+  };
   const home = new HomeView(ctx);
   home.setScreenBounds(bounds);
   home.drawLoading(new HomeLoadingState(), 1, 0);
-  assert.deepEqual(paperSizes, [[375, 813]]);
+  assert.deepEqual(homeBleed, [[0, -73, 375, 77], [0, 663, 375, 77]]);
+  assert.ok(sprites.includes('bg/home-island'));
 
   const bleed: number[][] = [];
   ctx.drawStaticGraphics = (key, draw) => {
@@ -634,7 +641,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
   const top = -73, bottom = H + 73;
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const cases = {
-    menu: 'ui/shell-home-stage', sign: 'ui/shell-home-stage',
+    menu: 'bg/home-island', sign: 'bg/home-island',
     levels: 'map', prep: 'map', piggy: 'map',
     play: 'gameplay', win: 'gameplay', fail: 'gameplay',
     garden: 'bg/paper', rank: 'ui/shell-rank-backdrop',
@@ -678,11 +685,21 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
       if (name === backdrop || (options.fallback && name === 'bg/paper'))
         surfaces.push([x - w / 2, y - h / 2, w, h]);
     };
+    ctx.spriteAt = name => {
+      if (name === 'bg/home-island' && name === backdrop) {
+        const { left, top, w, h } = manifest.sprites[name];
+        surfaces.push([x + left, y + top, w / manifest.scale, h / manifest.scale]);
+      }
+    };
     renderer.render();
     const full = [0, top, W, bottom - top];
     if (backdrop === 'gameplay') {
       assert.ok(rects.some(r => r.join() === [0, top, W, 10 - top].join()), scene);
       assert.ok(rects.some(r => r.join() === [0, H - 10, W, bottom - H + 10].join()), scene);
+    } else if (backdrop === 'bg/home-island') {
+      assert.deepEqual(surfaces, [[0, 0, W, H]], scene);
+      assert.ok(rects.some(r => r.join() === [0, top, W, 4 - top].join()), scene);
+      assert.ok(rects.some(r => r.join() === [0, H - 4, W, bottom - H + 4].join()), scene);
     } else if (backdrop === 'map' || (options.fallback && backdrop === 'ui/shell-rank-backdrop')) {
       assert.ok(rects.some(r => r.join() === full.join()), scene);
     } else {
@@ -719,8 +736,8 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
   check('rank', cases.rank, { fallback: true });
 });
 
-test('loading morphs the progress bar smoothly into the home CTA and reveals shortcuts at handoff endpoint', () => {
-  const { ctx, labels } = makeRenderer();
+test('loading morphs the dock smoothly into the single hero CTA and progress pill at handoff endpoint', () => {
+  const { ctx, labels, sprites } = makeRenderer();
   const loading = new HomeLoadingState(0.3);
   assert.equal(loading.displayed, 0.3);
   const artwork = new HomeView(ctx);
@@ -731,36 +748,37 @@ test('loading morphs the progress bar smoothly into the home CTA and reveals sho
   assert.ok(loading.handoff < 1);
 
   artwork.drawLoading(loading, 12, 8);
-  assert.ok(labels.includes('继续闯关'));
-  assert.ok(labels.includes('团子乐园'));
+  assert.ok(labels.includes('开始游戏'));
+  assert.ok(sprites.includes('ui/home-cta-btn'));
+  assert.ok(sprites.includes('ui/home-star-3d'));
   assert.ok(labels.includes('已解锁 第 12 关') && labels.includes('8'));
   assert.equal(loading.tick(0.02), true);
 });
 
-test('loading celebrates completion with the pond trio before settling into the wading menu state', t => {
+test('loading celebrates completion with island cheer sparkles before settling into the home state', t => {
   const { ctx, labels, sprites } = makeRenderer();
   const geometry = t.mock.method(ctx, 'drawStaticGraphics');
   const loading = new HomeLoadingState();
   const artwork = new HomeView(ctx);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(!geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
-  assert.ok(sprites.includes('ui/home-cat-lift'));
+  assert.ok(sprites.includes('ui/home-claw-loading'));
   loading.finish();
   loading.tick(HOME_RELEASE_TIME);
   sprites.length = 0;
   loading.tick(HOME_HANDOFF_TIME * 0.15);
   artwork.drawLoading(loading, 1, 0);
   assert.ok(labels.includes('100%'));
-  assert.ok(sprites.includes('ui/home-rabbit-wade'));
-  assert.ok(sprites.includes('ui/home-bear-wade'));
+  assert.ok(sprites.includes('bg/home-island'));
   assert.ok(geometry.mock.calls.some(call => call.arguments[0] === 'loading-cheer'));
   labels.length = 0;
   sprites.length = 0;
   loading.tick(HOME_HANDOFF_TIME * 0.65);
   artwork.drawLoading(loading, 1, 0);
-  assert.ok(sprites.includes('ui/home-cat-wade'));
+  assert.ok(sprites.includes('bg/home-island'));
+  assert.ok(sprites.includes('ui/home-cta-btn'));
   assert.ok(labels.includes('开始游戏'));
-  assert.ok(labels.includes('已解锁 第 1 关') && labels.includes('0'));
+  assert.ok(labels.includes('第 1 章 · 治愈浮岛开启啦'));
 });
 
 test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
@@ -2735,12 +2753,12 @@ test('GameView.advanceTime 与 renderGameToText：支持冻结确定性步进并
   const view = new GameView();
   Object.assign(view as unknown as Record<string, unknown>, { game, renderer });
 
-  // 菜单场景：暴露开始按钮与三个首页快捷入口
+  // 菜单场景：仅暴露单主按钮「开始游戏」与左上角静音圆章，不含重复快捷入口
   game.goMenu();
   const menuSnap = JSON.parse(view.renderGameToText());
   assert.equal(menuSnap.scene, 'menu');
   assert.equal(menuSnap.coordSystem, '375x667 top-left origin');
-  assert.ok(menuSnap.buttons.start && menuSnap.buttons.home_sign && menuSnap.buttons.home_rank);
+  assert.ok(menuSnap.buttons.start && menuSnap.buttons.mute && !menuSnap.buttons.home_sign && !menuSnap.buttons.home_rank);
 
   // 选关场景：暴露继续闯关、每日挑战与 5 个底栏入口
   game.goLevels();
