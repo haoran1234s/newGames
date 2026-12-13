@@ -3093,14 +3093,17 @@ export class ClawGame {
   }
   /** 估算本次魔法棒消除能否立刻完成本关目标 */
   private wandWouldClear(plan: { id: DollId; trayIdxs: number[]; pondItems: PondItem[] }): boolean {
-    if (this.hasNextStage) return false;
     const { goal } = this.level;
+    if (goal.type === 'order') {
+      // 跨批共享消除计数；后续仍需打捞或交货时不能消耗最后一棒。
+      const complete = (batch: LevelGoal) => batch.type === 'order' && !!batch.order?.length
+        && batch.order.every(l => (this.kindDone[l.id] ?? 0) + (l.id === plan.id ? 1 : 0) >= l.n);
+      const remaining = this.level.stages?.slice(this.stage) ?? [];
+      return complete(goal) && remaining.every(next => complete(next.goal));
+    }
+    if (this.hasNextStage) return false;
     if (goal.type === 'groups') return this.groupsDone + 1 >= goal.n;
     if (goal.type === 'combo') return Math.max(this.maxCombo, this.combo + 1) >= goal.n;
-    if (goal.type === 'order') {
-      const order = goal.order ?? [];
-      return order.length > 0 && order.every(l => (this.kindDone[l.id] ?? 0) + (l.id === plan.id ? 1 : 0) >= l.n);
-    }
     return false;
   }
   /** 当前是否可以使用魔法棒凑出一组消除 */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CAMPAIGN_COUNT, chapterName, ClawGame, CONFIG, GATE_Y, getLevelDef,
+  CAMPAIGN_COUNT, chapterName, ClawGame, CONFIG, DOLL_IDS, GATE_Y, getLevelDef,
   MemoryStorage, PondItem, rulesForLevel, seededRandom, voyageFor,
 } from '../assets/scripts/core/game-core.ts';
 import { mergeSaves } from '../assets/scripts/core/cloud-save.ts';
@@ -118,6 +118,37 @@ test('辅助瞄准保留正下方的团子，只在开贝或开花后吸附货�
       assert.equal(claw.aimX, unlocked ? cargo.x : null);
     }
   }
+});
+
+test('最后一钩满槽时，魔法棒只有能同时结清两批订单才可救场', () => {
+  const g = start(124);
+  const first = g.level.goal.order!;
+  const second = g.level.stages![0].goal.order!;
+  const missing = first[0].id;
+  for (const line of first) g.kindDone[line.id] = line.n;
+  g.kindDone[missing] = first[0].n - 1;
+  const ids = [missing, missing, ...DOLL_IDS.filter(id => id !== missing).slice(0, CONFIG.traySlots - 2)];
+  const rng = seededRandom(2);
+  g.items = ids.map((id, i) => {
+    const doll = new PondItem(id, 42 + 46 * i, CONFIG.trayY, 16, rng);
+    doll.state = 'tray';
+    doll.slotIdx = i;
+    g.tray[i] = doll;
+    return doll;
+  });
+  g.items.push(new PondItem(missing, 160, 340, 16, rng));
+  g.hooksLeft = 0;
+  g['endFail']('full');
+  const before = g.props.wand;
+  assert.equal(g.rescueProp(), null);
+  assert.equal(g.useProp('wand'), false);
+  assert.equal(g.props.wand, before);
+  for (const line of second) g.kindDone[line.id] = line.n;
+  assert.equal(g.rescueProp(), 'wand');
+  assert.ok(g.useProp('wand'));
+  tick(g, 3);
+  assert.equal(g.scene, 'win');
+  assert.equal(g.props.wand, before - 1);
 });
 
 test('分批订单承认提前完成的第二批，首批结束不提前结算', () => {
