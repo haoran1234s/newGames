@@ -113,8 +113,8 @@ function draw() {
 function start(alpha, antialias, useWebgl2) {
   const id = ++generation;
   const surface = window.canvas;
-  const info = typeof wx !== 'undefined' && wx.getWindowInfo?.();
-  if (info?.windowWidth > 0 && info.windowHeight > 0) {
+  const info = typeof wx !== 'undefined' && typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : null;
+  if (info && info.windowWidth > 0 && info.windowHeight > 0) {
     const dpr = Math.max(1, Math.min(3, info.pixelRatio || 1));
     const width = Math.round(info.windowWidth * dpr);
     const height = Math.round(info.windowHeight * dpr);
