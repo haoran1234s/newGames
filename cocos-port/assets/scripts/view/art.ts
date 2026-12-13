@@ -158,21 +158,18 @@ export class Art implements ArtSource {
 }
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
-  'ui/shell-load': { file: 'shell-load', w: 626, h: 138, anchorX: .5, anchorY: .5, left: 0, top: 0 },
-  'ui/shell-retry': { file: 'shell-retry', w: 578, h: 164, anchorX: .5, anchorY: .5, left: 0, top: 0 },
-  'ui/load-fill': { file: 'load-fill', w: 474, h: 56, anchorX: .5, anchorY: .5, left: 0, top: 0 },
-  'ui/home-logo': { file: 'home-logo', w: 653, h: 256, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-rail': { file: 'home-rail', w: 672, h: 77, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-cloud': { file: 'home-cloud', w: 294, h: 198, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-arm-left': { file: 'home-arm-left', w: 145, h: 220, anchorX: 0.7769, anchorY: 0.9341, left: 0, top: 0 },
-  'ui/home-arm-right': { file: 'home-arm-right', w: 145, h: 219, anchorX: 0.2163, anchorY: 0.9335, left: 0, top: 0 },
-  'ui/home-pond': { file: 'home-pond', w: 778, h: 436, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-pond-front': { file: 'home-pond-front', w: 778, h: 241, anchorX: 0.5, anchorY: 0.9046, left: 0, top: 0 },
+  'bg/home-island': { file: 'home-island', w: 1125, h: 2001, anchorX: 0, anchorY: 1, left: 0, top: 0 },
+  'ui/home-claw-loading': { file: 'home-claw-loading', w: 288, h: 582, anchorX: 0.5, anchorY: 0.5, left: -48, top: -97 },
+  'ui/home-logo': { file: 'home-logo', w: 975, h: 327, anchorX: 0.5, anchorY: 0.5, left: -162.5, top: -54.5 },
+  'ui/home-ribbon': { file: 'home-ribbon', w: 726, h: 120, anchorX: 0.5, anchorY: 0.5, left: -121, top: -20 },
+  'ui/home-load-dock': { file: 'home-load-dock', w: 1083, h: 354, anchorX: 0.5, anchorY: 0.5, left: -180.5, top: -59 },
+  'ui/home-load-fill': { file: 'home-load-fill', w: 684, h: 57, anchorX: 0.5, anchorY: 0.5, left: -114, top: -9.5 },
   'ui/home-drop-paw': { file: 'home-drop-paw', w: 125, h: 147, anchorX: 0.5, anchorY: 0.5, left: 0, top: 0 },
-  'ui/home-rabbit-wade': { file: 'home-rabbit-wade', w: 250, h: 228, anchorX: 0.5, anchorY: 0.4781, left: 0, top: 0 },
-  'ui/home-bear-wade': { file: 'home-bear-wade', w: 239, h: 178, anchorX: 0.5, anchorY: 0.4663, left: 0, top: 0 },
-  'ui/home-cat-wade': { file: 'home-cat-wade', w: 424, h: 333, anchorX: 0.5, anchorY: 0.4715, left: 0, top: 0 },
-  'ui/home-cat-lift': { file: 'home-cat-lift', w: 366, h: 352, anchorX: 0.5, anchorY: 0.4654, left: 0, top: 0 },
+  'ui/home-cta-btn': { file: 'home-cta-btn', w: 945, h: 318, anchorX: 0.5, anchorY: 0.5, left: -157.5, top: -53 },
+  'ui/home-prog-pill': { file: 'home-prog-pill', w: 591, h: 135, anchorX: 0.5, anchorY: 0.5, left: -98.5, top: -22.5 },
+  'ui/home-star-3d': { file: 'home-star-3d', w: 39, h: 36, anchorX: 0.5, anchorY: 0.5, left: -6.5, top: -6 },
+  'ui/home-mute-on': { file: 'home-mute-on', w: 135, h: 153, anchorX: 0.5, anchorY: 0.5, left: -22.5, top: -25.5 },
+  'ui/home-mute-off': { file: 'home-mute-off', w: 135, h: 153, anchorX: 0.5, anchorY: 0.5, left: -22.5, top: -25.5 },
 };
 
 export class StartupArt implements ArtSource {

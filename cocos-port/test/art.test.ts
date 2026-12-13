@@ -13,12 +13,10 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
     'pond/sticker-star', 'pond/sticker-carnival',
     'pond/tint-creek', 'pond/tint-lotus', 'pond/tint-ice', 'pond/tint-vortex',
     'pond/tint-night', 'pond/tint-pier', 'pond/tint-tide', 'pond/tint-star', 'pond/tint-carnival',
-    'ui/home-logo', 'ui/home-rail', 'ui/home-cloud', 'ui/home-arm-left', 'ui/home-arm-right',
-    'ui/home-pond', 'ui/home-pond-front', 'ui/home-drop-paw',
-    'ui/home-icon-garden', 'ui/home-icon-sign', 'ui/home-icon-rank',
-    'ui/home-rabbit-wade', 'ui/home-rabbit-wade-blink',
-    'ui/home-bear-wade', 'ui/home-bear-wade-blink',
-    'ui/home-cat-wade', 'ui/home-cat-lift',
+    'bg/home-island', 'ui/home-claw-loading', 'ui/home-logo', 'ui/home-ribbon',
+    'ui/home-load-dock', 'ui/home-load-fill', 'ui/home-drop-paw',
+    'ui/home-cta-btn', 'ui/home-prog-pill', 'ui/home-star-3d',
+    'ui/home-mute-on', 'ui/home-mute-off',
   ];
   for (const name of required) {
     const entry = manifest.sprites[name];
@@ -34,9 +32,14 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
 
   const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
   const startupPngs = readdirSync(startupDir).filter(name => name.endsWith('.png'));
-  const startupUi = ['load-fill.png', 'shell-load.png', 'shell-retry.png'];
-  assert.equal(startupPngs.filter(name => !startupUi.includes(name)).length, 12, 'home-loading 应包含 12 张浅滩池塘启动精灵');
-  for (const name of startupUi) assert.ok(startupPngs.includes(name), `缺少加载界面精灵: ${name}`);
+  const expectedStartup = [
+    'home-island.png', 'home-claw-loading.png', 'home-logo.png', 'home-ribbon.png',
+    'home-load-dock.png', 'home-load-fill.png', 'home-drop-paw.png',
+    'home-cta-btn.png', 'home-prog-pill.png', 'home-star-3d.png',
+    'home-mute-on.png', 'home-mute-off.png',
+  ];
+  assert.equal(startupPngs.length, expectedStartup.length, 'home-loading 应包含 12 张浮岛启动精灵');
+  for (const name of expectedStartup) assert.ok(startupPngs.includes(name), `缺少浮岛启动精灵: ${name}`);
   let totalStartupBytes = 0;
   for (const png of startupPngs) {
     const pngUrl = new URL(png, startupDir);

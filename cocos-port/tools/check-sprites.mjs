@@ -26,8 +26,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ART_ROOT = join(ROOT, 'assets/game-art/art');
 const MANIFEST_PATH = join(ART_ROOT, 'manifest.json');
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-/** 全屏/背景大图本身可以不透明（bg/paper 铺满底色） */
-const OPAQUE_ALLOWED = new Set(['bg/paper']);
+/** 全屏/背景大图本身可以不透明（bg/paper 与 bg/home-island 铺满底色） */
+const OPAQUE_ALLOWED = new Set(['bg/paper', 'bg/home-island']);
 const ATLAS_MAX_DIM = 2048;
 
 function paeth(a, b, c) {

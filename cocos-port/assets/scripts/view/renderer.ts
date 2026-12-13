@@ -2197,18 +2197,27 @@ export class Renderer implements GardenKit, RankKit {
     }
   }
 
-  /** 右上角手账静音小圆章 */
+  /** 静音圆章：首页渲染左上角马卡龙精雕精灵，其余场景保持手账矢量小圆章 */
   private drawMuteButton(): void {
     const r = this.muteRect;
     if (!r) return;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const s = this.btnScale('mute');
-    if (this.hasMenuBackdrop && s === 1) {
-      this.ctx.drawStaticGraphics(this.sfx.muted ? 'home-mute-off' : 'home-mute-on', this.homeMuteGeometry,
-        cx - CONFIG.W / 2, cy - CONFIG.H / 2);
-      return;
-    }
     if (this.hasMenuBackdrop) {
+      const spriteName = this.sfx.muted ? 'ui/home-mute-off' : 'ui/home-mute-on';
+      if (this.ctx.hasSprite(spriteName)) {
+        this.ctx.save();
+        this.ctx.translate(cx, cy);
+        this.ctx.scale(s, s);
+        this.ctx.sprite(spriteName);
+        this.ctx.restore();
+        return;
+      }
+      if (s === 1) {
+        this.ctx.drawStaticGraphics(this.sfx.muted ? 'home-mute-off' : 'home-mute-on', this.homeMuteGeometry,
+          cx - CONFIG.W / 2, cy - CONFIG.H / 2);
+        return;
+      }
       this.ctx.save();
       this.ctx.translate(cx, cy);
       this.ctx.scale(s, s);

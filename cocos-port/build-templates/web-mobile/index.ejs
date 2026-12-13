@@ -30,78 +30,201 @@
       height: 100%;
       margin: 0;
       background-color: #FFF6E9;
+      overflow: hidden;
     }
-    /* 方案 B · 治愈手账浅滩池塘首屏浮层：与微信首屏及 Cocos 首页共享同一视觉锚点 */
+    /* 方案 C1 旗舰全元素精雕版首屏浮层：与 Cocos SHOW_ALL (375×667) 及微信首屏 1:1 严格同机位 */
     #boot-overlay {
       position: fixed;
       inset: 0;
       z-index: 9999;
-      display: grid;
-      place-items: center;
-      background: #FFF6E9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #FFF6E9;
       color: #5A3D31;
       font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
-      transition: opacity .28s ease;
+      transition: opacity 0.3s ease;
     }
-    #boot-overlay.boot-hide { opacity: 0; pointer-events: none; }
+    #boot-overlay.boot-hide {
+      opacity: 0;
+      pointer-events: none;
+    }
     .boot-stage {
       position: relative;
-      width: min(100vw, 56.221889vh);
-      aspect-ratio: 750 / 1334;
-      container-type: inline-size;
-      background: url('./tuanzi-first-screen.jpg') center / 100% 100% no-repeat;
-      font-size: 3.467cqw;
-      font-weight: 800;
-      text-align: center;
+      width: min(100vw, calc(100vh * 750 / 1334));
+      height: min(100vh, calc(100vw * 1334 / 750));
+      background: #FFF6E9 url('./tuanzi-first-screen.jpg') center / 100% 100% no-repeat;
+      box-sizing: border-box;
+      overflow: hidden;
     }
-    .boot-tray {
-      position: absolute; inset: 71.514% 12% 22.339%;
+    /* 糖果斜纹草莓果冻实时进度条：精准落在 tuanzi-first-screen.jpg 凹陷焦糖槽内 (86,1070,452,34 / 750×1334) */
+    .boot-track-overlay {
+      position: absolute;
+      left: 11.467%;
+      top: 80.210%;
+      width: 60.267%;
+      height: 2.549%;
+      border-radius: 999px;
+      pointer-events: none;
     }
     .boot-bar {
-      position: absolute; left: 2.105%; top: 14.634%; height: 68.293%;
-      border-radius: 100px;
-      background: linear-gradient(#D6F3E8, #9FD6CC);
-      transition: width .22s ease;
+      position: relative;
+      width: 12%;
+      height: 100%;
+      border-radius: 999px;
+      background-image:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 42%),
+        repeating-linear-gradient(
+          -45deg,
+          rgba(255, 253, 247, 0.22) 0px,
+          rgba(255, 253, 247, 0.22) 9px,
+          transparent 9px,
+          transparent 18px
+        ),
+        linear-gradient(180deg, #FFADB9 0%, #FF7B8E 38%, #FF637A 78%, #E34660 100%);
+      box-shadow: inset 0 -2px 4px rgba(184, 45, 70, 0.35);
+      transition: width 0.22s ease;
     }
     .boot-drop {
-      position: absolute; top: 48.78%; width: 7.31%;
-      transform: translate(-50%, -50%);
-      transition: left .22s ease;
+      position: absolute;
+      top: 50%;
+      left: 12%;
+      width: 12.8%;
+      height: 200%;
+      transform: translate(-50%, -52%);
+      transition: left 0.22s ease;
+      filter: drop-shadow(0 2px 5px rgba(90, 57, 44, 0.26));
+      pointer-events: none;
     }
-    .boot-pct { position: absolute; left: 91.93%; top: 48.78%; transform: translate(-50%, -50%); }
-    .boot-status { display: none; position: absolute; top: 73.46%; left: 5%; width: 90%; transform: translateY(-50%); margin: 0; }
-    .boot-err { display: none; position: absolute; top: 76%; bottom: 20.5%; left: 12%; width: 76%; font-size: 2.8cqw; overflow-wrap: anywhere; overflow-y: auto; }
+    /* 蜂蜜金百分比实时胶囊：精准覆盖底图空蜂蜜胶囊 (560,1066,108,42 / 750×1334) */
+    .boot-pct {
+      position: absolute;
+      left: 74.667%;
+      top: 79.910%;
+      width: 14.400%;
+      height: 3.148%;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #FFF4CC 0%, #FFE199 100%);
+      border: 2px solid #6B4A3A;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(11px, 3.2vw, 15px);
+      font-weight: 900;
+      color: #4A2E24;
+      letter-spacing: 0.2px;
+      line-height: 1;
+    }
+    /* 动态状态文案层（平时透明复用底图印刷文案，文案更新或出错时以暖奶白底平滑覆盖） */
+    .boot-status-wrap {
+      position: absolute;
+      left: 26%;
+      top: 84.35%;
+      width: 48%;
+      min-height: 2.8%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .boot-status {
+      margin: 0;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: clamp(10px, 2.75vw, 13px);
+      font-weight: 800;
+      line-height: 1.4;
+      color: #5A3D31;
+      text-align: center;
+      background: transparent;
+      word-break: break-word;
+    }
+    .boot-status.is-live {
+      background: #FFF8EB;
+    }
+    /* 异常兜底卡片 */
+    .boot-fail-box {
+      display: none;
+      position: absolute;
+      left: 8%;
+      top: 76.5%;
+      width: 84%;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: #FFFDF9;
+      border: 2.5px solid #6B4A3A;
+      box-shadow: 0 6px 16px rgba(107, 74, 58, 0.22);
+      box-sizing: border-box;
+      text-align: center;
+      z-index: 4;
+    }
+    .boot-fail-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #5A3D31;
+    }
+    .boot-err {
+      display: none;
+      margin: 8px 0 0;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: #FFF1F2;
+      border: 1px solid #F3B6BE;
+      color: #A62B3E;
+      font-size: 11px;
+      line-height: 1.4;
+      text-align: left;
+      word-break: break-all;
+      max-height: 84px;
+      overflow-y: auto;
+    }
     .boot-retry {
-      position: absolute; display: none; left: 15.2%; top: 80.21%;
-      width: 69.6%; height: 8.1%; border-radius: 5.76cqw;
-      border: .4cqw solid #6B4A3A;
-      background: linear-gradient(#FFB5BE, #FF7A8A);
-      box-shadow: 0 1.33cqw #C99773, inset 0 0 0 .5cqw #FFD6CE;
-      color: #4A2E24; font: inherit; font-size: 6.4cqw; cursor: pointer;
+      display: inline-block;
+      margin: 10px auto 0;
+      padding: 9px 26px;
+      border-radius: 999px;
+      border: 2px solid #6B4A3A;
+      background: linear-gradient(180deg, #FFA8B6 0%, #FF6B80 100%);
+      box-shadow: 0 3px 0 rgba(107, 74, 58, 0.24);
+      color: #4A2E24;
+      font-size: 14px;
+      font-weight: 900;
+      cursor: pointer;
     }
-    .boot-failed .boot-stage { background-image: url('./tuanzi-first-error.jpg'); }
-    .boot-failed .boot-status { display: block; }
-    .boot-failed .boot-tray { display: none; }
-
   </style>
 </head>
 <body>
   <div id="GameDiv" cc_exact_fit_screen="true">
-      <div id="Cocos3dGameContainer">
-        <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
-      </div>
+    <div id="Cocos3dGameContainer">
+      <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
     </div>
+  </div>
 
+  <!-- 方案 C1 旗舰精雕首屏启动浮层：与微信首屏及 Cocos 首页 1:1 零跳变衔接 -->
   <div id="boot-overlay" role="status" aria-live="polite">
     <div class="boot-stage">
-      <div id="boot-tray" class="boot-tray">
-        <div id="boot-bar" class="boot-bar" style="width:9.98%"></div>
-        <img id="boot-drop" class="boot-drop" src="./tuanzi-first-paw.png" alt="" style="left:17.3%">
-        <span id="boot-pct" class="boot-pct">12%</span>
+      <div id="boot-track" class="boot-track-overlay">
+        <div id="boot-bar" class="boot-bar"></div>
+        <svg id="boot-drop" class="boot-drop" viewBox="0 0 32 36" aria-hidden="true">
+          <path d="M16,2 C22,11 28,17 28,23 A12,12 0 1,1 4,23 C4,17 10,11 16,2 Z" fill="#9FE0D4" stroke="#6B4A3A" stroke-width="2.2"/>
+          <ellipse cx="16" cy="24.5" rx="4.2" ry="3.2" fill="#FFB3C1"/>
+          <circle cx="11.5" cy="19.5" r="1.7" fill="#FFB3C1"/>
+          <circle cx="14.5" cy="17.5" r="1.7" fill="#FFB3C1"/>
+          <circle cx="17.7" cy="17.5" r="1.7" fill="#FFB3C1"/>
+          <circle cx="20.6" cy="19.5" r="1.7" fill="#FFB3C1"/>
+        </svg>
       </div>
-      <p id="boot-status" class="boot-status"></p>
-      <div id="boot-err" class="boot-err" tabindex="0"></div>
-      <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
+      <div id="boot-pct" class="boot-pct">12%</div>
+      <div class="boot-status-wrap">
+        <p id="boot-status" class="boot-status"></p>
+      </div>
+      <div id="boot-fail-box" class="boot-fail-box">
+        <p id="boot-fail-title" class="boot-fail-title">游戏加载失败，请点击重试</p>
+        <div id="boot-err" class="boot-err"></div>
+        <button id="boot-retry" class="boot-retry" type="button" onclick="location.reload()">重新加载</button>
+      </div>
     </div>
   </div>
 
@@ -109,20 +232,21 @@
     (function () {
       var overlay = document.getElementById('boot-overlay');
       var statusEl = document.getElementById('boot-status');
-      var trayEl = document.getElementById('boot-tray');
+      var trackEl = document.getElementById('boot-track');
       var barEl = document.getElementById('boot-bar');
       var dropEl = document.getElementById('boot-drop');
       var pctEl = document.getElementById('boot-pct');
+      var failBoxEl = document.getElementById('boot-fail-box');
+      var failTitleEl = document.getElementById('boot-fail-title');
       var errEl = document.getElementById('boot-err');
-      var retryEl = document.getElementById('boot-retry');
       var finished = false;
       var failed = false;
       var curPct = 12;
 
       function applyPct(p) {
         curPct = Math.max(curPct, Math.min(100, Math.round(p)));
-        barEl.style.width = (237 / 285 * curPct) + '%';
-        if (dropEl) dropEl.style.left = ((23 + 219 * curPct / 100) / 285 * 100) + '%';
+        barEl.style.width = curPct + '%';
+        if (dropEl) dropEl.style.left = Math.max(4, Math.min(97, curPct)) + '%';
         if (pctEl) pctEl.textContent = curPct + '%';
       }
 
@@ -137,9 +261,8 @@
       // 超过 15 秒未就绪时提示网络较慢并提供手动刷新按钮（不中断加载）
       var slowTimer = setTimeout(function () {
         if (finished || failed) return;
-        statusEl.style.display = 'block';
-        statusEl.textContent = '网络加载较慢，仍在努力装填团子…';
-        retryEl.style.display = 'inline-block';
+        statusEl.textContent = '网络较慢，仍在布置温泉岛…';
+        statusEl.classList.add('is-live');
       }, 15000);
 
       var origConsoleError = console.error;
@@ -162,14 +285,14 @@
         failed = true;
         clearInterval(creepTimer);
         clearTimeout(slowTimer);
-        overlay.classList.add('boot-failed');
-        statusEl.textContent = title || '游戏素材加载失败，请检查网络后重试';
-        if (trayEl) trayEl.style.display = 'none';
-        if (detail) {
+        if (trackEl) trackEl.style.display = 'none';
+        if (pctEl) pctEl.style.display = 'none';
+        if (failTitleEl) failTitleEl.textContent = title || '游戏加载失败，请点击下方按钮重试';
+        if (detail && errEl) {
           errEl.textContent = String(detail).slice(0, 260);
           errEl.style.display = 'block';
         }
-        retryEl.style.display = 'inline-block';
+        if (failBoxEl) failBoxEl.style.display = 'block';
       }
 
       function wrappedConsoleError() {
@@ -216,7 +339,10 @@
         progress: function (pct, text) {
           if (finished || failed) return;
           applyPct(pct);
-          if (text) statusEl.textContent = text;
+          if (text) {
+            statusEl.textContent = text;
+            statusEl.classList.add('is-live');
+          }
         },
         done: function () {
           if (finished) return;
@@ -230,8 +356,8 @@
             if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
           }, 300);
         },
-        fail: function (detail) {
-          showFail('游戏素材加载失败，请检查网络后重试', detail);
+        fail: function (detail, title) {
+          showFail(title || '游戏素材加载失败，请点击重试', detail);
         }
       };
     })();
