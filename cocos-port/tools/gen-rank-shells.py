@@ -6,15 +6,24 @@ ui = import_module('gen-ui-shells')
 
 
 def main():
-    def backdrop(b, x, y, w, h):
-        b.rounded(x, y, w, h, 0, '#AE9C90')
-        d = ui.ImageDraw.Draw(b.im)
+    def stripes(w, h, offset, height):
+        im = ui.Image.new('RGBA', ui.px(w,height), '#AE9C90')
+        d = ui.ImageDraw.Draw(im)
         slope = 1.9
-        for i in range(-int(h/slope), w, 14):
-            a, z = max(0, i), min(w, i+h/slope)
-            d.line(ui.px(x+a, y+h-(a-i)*slope, x+z, y+h-(z-i)*slope), '#A7968B', 6*ui.S)
+        for i in range(-int(h/slope)-140, w+140, 14):
+            d.line(ui.px(0,h-offset+i*slope,w,h-offset+(i-w)*slope), '#A7968B', 6*ui.S)
+        return im
+
+    def backdrop(b, x, y, w, h):
+        b.im.paste(stripes(w,h,0,h),ui.px(x,y))
         b.rounded(x+10,y+10,w-20,h-20,23,None,'#9D8573')
-    ui.save_shell('rank-backdrop', 375, 667, backdrop, compact=True)
+
+    def bleed(b,x,y,w,h):
+        pad = ui.PAGE_BLEED
+        for offset in (-pad, h):
+            b.im.paste(stripes(w,h,offset,pad), ui.px(x,y+offset))
+
+    ui.save_page_shell('rank-backdrop', backdrop, bleed)
     for index, tab in enumerate(('friends', 'global', 'daily', 'weekly')):
         def panel(b, x, y, w, h):
             b.panel(x, y, w, h, 24, '#FFFDF5', '#F9E8CE', 6)

@@ -19,7 +19,7 @@ import type { Sfx } from './audio';
 import { PAL, REF_R } from './theme';
 import { clamp, clamp01, easeOutBack, REDUCED } from './ease';
 import type { ShareCard } from './share-card';
-import { rounded, uiShell } from './ui-shell';
+import { PAGE_BLEED, rounded, uiShell } from './ui-shell';
 
 export interface RankRect { x: number; y: number; w: number; h: number }
 export interface RankButton extends RankRect { label: string; icon?: 'tv' }
@@ -600,18 +600,28 @@ export class RankView {
     }
   }
 
-  render(): void {
+  render(screenTop = 0, screenBottom = CONFIG.H): void {
     const { ctx, game, kit } = this;
     const pop = REDUCED ? 1 : easeOutBack(clamp01(this.openT / 0.26));
     const backdrop = 'ui/shell-rank-backdrop';
-    if (ctx.hasSprite(backdrop)) {
+    const hasBackdrop = ctx.hasSprite(backdrop);
+    if (!hasBackdrop || screenTop < -PAGE_BLEED || screenBottom > CONFIG.H + PAGE_BLEED) {
+      ctx.fillStyle = '#AE9C90';
+      ctx.fillRect(0, screenTop, W, screenBottom - screenTop);
+      ctx.beginPath();
+      const slope = 1.9;
+      for (let x = -Math.floor(CONFIG.H / slope) + 14 * Math.floor(screenTop / (14 * slope));
+        x < W + (screenBottom - CONFIG.H) / slope; x += 14) {
+        ctx.moveTo(0, CONFIG.H + x * slope);
+        ctx.lineTo(W, CONFIG.H + (x - W) * slope);
+      }
+      ctx.strokeStyle = '#A7968B'; ctx.lineWidth = 6; ctx.stroke();
+    }
+    if (hasBackdrop) {
       ctx.save();
       ctx.translate(W / 2, CONFIG.H / 2);
       ctx.sprite(backdrop);
       ctx.restore();
-    } else {
-      ctx.fillStyle = '#AB9683';
-      ctx.fillRect(0, 0, W, CONFIG.H);
     }
 
     kit.drawRoundBtn(BACK_BTN_RECT, 'back', 'rankBack');

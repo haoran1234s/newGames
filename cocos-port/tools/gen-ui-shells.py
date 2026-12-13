@@ -14,6 +14,7 @@ build_meta = import_module('gen-home-pond').build_meta
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / 'assets/game-art/art'
 S = 3
+PAGE_BLEED = 128
 PAPER, LINE, CREAM = '#FFFDF7', '#6B4A3A', '#FFF6E9'
 CORAL, HONEY = '#FF7A8A', '#F3D9A8'
 R = Image.Resampling
@@ -279,6 +280,14 @@ def save_shell(name, w, h, paint, slice_x=None, compact=False):
         sprites[f'ui/shell-{name}']['sliceX'] = inset
     if compact:
         sprites[f'ui/shell-{name}']['rasterScale'] = 1
+
+
+def save_page_shell(name, paint, bleed):
+    def page(b, x, y, w, h):
+        top = y + PAGE_BLEED
+        paint(b, x, top, w, 667)
+        bleed(b, x, top, w, 667)
+    save_shell(name, 375, 667 + 2 * PAGE_BLEED, page, compact=True)
 
 
 def save_shell_icon(name, source, size):
