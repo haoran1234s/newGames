@@ -615,7 +615,9 @@ test('loading and gameplay cover tall-screen edges without enlarging gameplay ar
   const home = new HomeView(ctx);
   home.setScreenBounds(bounds);
   home.drawLoading(new HomeLoadingState(), 1, 0);
-  assert.deepEqual(homeBleed, [[0, -73, 375, 77], [0, 663, 375, 77]]);
+  assert.ok(homeBleed.some(r => r.join() === [0, -73, 375, 77].join()));
+  assert.ok(homeBleed.some(r => r.join() === [0, 663, 375, 77].join()));
+  assert.ok(homeBleed.length >= 32, 'top and bottom tall-screen bleed render seamless multi-band edge gradients');
   assert.ok(sprites.includes('bg/home-island'));
 
   const bleed: number[][] = [];
@@ -734,6 +736,40 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
   check('play', 'gameplay', { setup: (_game, renderer) => { renderer.openPropPopup('power', 1); }, scrim: 'full' });
   check('codex', cases.codex, { fallback: true });
   check('rank', cases.rank, { fallback: true });
+});
+
+test('WeChat capsule and tall-screen safe spaces keep interactive controls unobstructed on all pages', () => {
+  const { game, renderer } = makeRenderer();
+  const overlapsCapsule = (r: { x: number; y: number; w: number; h: number }, capBottom: number) =>
+    r.x + r.w > 277 && r.x < 368 && r.y < capBottom && r.y + r.h > capBottom - 32;
+
+  // 1) 16:9 微信短屏（胶囊位于 x: 277..368, y: 26..58）：小卖部/图鉴/贴纸册/乐园/排行榜顶栏控件均完全避让胶囊
+  const capShort = 58;
+  renderer.setHomeMuteTop(capShort);
+  renderer.setMapLayout(createMapLayout(667, MAP_H, 0, 667, 20, 667, capShort));
+  for (const scene of ['shop', 'codex', 'stickers', 'garden', 'rank'] as const) {
+    game.scene = scene;
+    const mute = renderer.muteRect;
+    assert.ok(mute, `${scene} mute button present`);
+    assert.equal(overlapsCapsule(mute, capShort), false, `${scene} mute clears short-screen WeChat capsule`);
+  }
+  game.scene = 'garden';
+  const guideShort = renderer.garden.controls.gardenGuide;
+  assert.equal(overlapsCapsule(guideShort, capShort), false, 'garden guide clears short-screen WeChat capsule');
+
+  // 2) iPhone 全面屏（screenTop=-73, screenBottom=740, safeTop=-17, safeBottom=708, capsuleBottom=9）：
+  // 首页静音章上提对齐胶囊且在灵动岛下方；我的信息下移至底部安全呼吸带且避开 Home 指示条；子页按钮回归标准右上布局
+  const capTall = 9;
+  renderer.setMapLayout(createMapLayout(667, MAP_H, -73, 740, -17, 708, capTall));
+  renderer.setHomeMuteTop(capTall);
+  game.scene = 'menu';
+  const homeMute = renderer.muteRect!;
+  assert.ok(homeMute.y >= -17 + 6 && homeMute.y < 0, 'tall-screen home mute aligns with capsule below Dynamic Island');
+  const prof = renderer.profileHomeButton;
+  assert.ok(prof.y > PROFILE_BTN.home.y && prof.y + prof.h < 708 - 16, 'profile button breathes cleanly above Home Indicator');
+  game.scene = 'garden';
+  assert.equal(renderer.garden.controls.gardenGuide.x, 266);
+  assert.equal(renderer.muteRect?.y, 28);
 });
 
 test('loading morphs the dock smoothly into the single hero CTA and progress pill at handoff endpoint', () => {

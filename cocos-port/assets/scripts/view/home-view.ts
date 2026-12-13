@@ -62,10 +62,27 @@ export const HOME_START_TIME = 0.30;
 export const HOME_START = { x: 54, y: 515, w: 267, h: 65, label: '开始游戏' };
 export const HOME_RETRY = { x: 107, y: 558, w: DESIGN_W - 214, h: 42, label: '重新加载' };
 
-/** 首页左上角马卡龙静音圆章（天然避开微信右上胶囊；刘海屏仅在顶部安全区内轻微对齐，不侵入 Logo 区） */
+/** 首页左上角马卡龙静音圆章（天然避开微信右上胶囊；全面屏上提至安全区下方与胶囊对称，16:9 保持顶部轻对齐） */
 export const HOME_MUTE = { x: 17, y: 20, w: 34, h: 34 };
-export const homeMuteTop = (capsuleBottom: number | null): number =>
-  capsuleBottom === null ? HOME_MUTE.y : Math.max(HOME_MUTE.y, Math.min(34, Math.round(capsuleBottom - 22)));
+export const homeMuteTop = (capsuleBottom: number | null, safeTop = 0): number => {
+  if (capsuleBottom === null) return HOME_MUTE.y;
+  if (capsuleBottom < 26) {
+    return Math.max(Math.round(safeTop + 6), Math.round(capsuleBottom - 30));
+  }
+  return Math.max(HOME_MUTE.y, Math.min(34, Math.round(capsuleBottom - 22)));
+};
+
+/** 浮岛主景顶/底边缘 15 列实测平均色带，用于全面屏上下出血无缝渐变延展（与微信首屏 CLAMP_TO_EDGE 零缝衔接） */
+const HOME_BLEED_TOP: readonly string[] = [
+  '#FFF5D8', '#FFF4D7', '#FEF1D3', '#FCEBC8', '#FDEAC5',
+  '#FDE9C5', '#FDE7BE', '#FCE5BB', '#FBE3B9', '#FAE1B7',
+  '#FCDEB5', '#FBDDB5', '#FADAB5', '#F9D8B6', '#F9D6B8',
+];
+const HOME_BLEED_BOTTOM: readonly string[] = [
+  '#F5CFC2', '#F4CDC3', '#F3CBC3', '#F6D1C5', '#F6D8C8',
+  '#FAE1CA', '#F7DAC5', '#F8DDC5', '#F8DCC6', '#F7DBCC',
+  '#F5D5CB', '#F4CEC5', '#F2C9C2', '#F2C9C2', '#F2C9C2',
+];
 
 /** 通用手账静音小圆章矢量绘制（供选关/签到/小卖部/局内暂停等非首页界面及精灵加载前兜底使用） */
 export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): void {
@@ -290,20 +307,31 @@ export class HomeView {
     }
   }
 
-  /** 全屏 2.5D 烘焙浮岛主景（保持 375×667 居中零拉伸；长屏上下延展与插画边缘同色的天空/云霞底色） */
+  /** 全屏 2.5D 烘焙浮岛主景（保持 375×667 居中零拉伸；长屏上下按边缘 15 段实测色带无缝延展天空与云霞） */
   private islandBackdrop(): void {
     const { ctx } = this;
     if (this.screenTop < 0 || this.screenBottom > DESIGN_H) {
       const top = this.screenTop;
       const bottom = this.screenBottom;
       ctx.drawStaticGraphics(`home-island-bleed-${top}-${bottom}`, () => {
+        const bandW = DESIGN_W / HOME_BLEED_TOP.length;
         if (top < 0) {
+          const topH = 4 - top;
           ctx.fillStyle = '#FBE5C0';
-          ctx.fillRect(0, top, DESIGN_W, 4 - top);
+          ctx.fillRect(0, top, DESIGN_W, topH);
+          for (let i = 0; i < HOME_BLEED_TOP.length; i++) {
+            ctx.fillStyle = HOME_BLEED_TOP[i];
+            ctx.fillRect(i * bandW, top, bandW + 0.6, topH);
+          }
         }
         if (bottom > DESIGN_H) {
+          const botH = bottom - DESIGN_H + 4;
           ctx.fillStyle = '#F5D2C5';
-          ctx.fillRect(0, DESIGN_H - 4, DESIGN_W, bottom - DESIGN_H + 4);
+          ctx.fillRect(0, DESIGN_H - 4, DESIGN_W, botH);
+          for (let i = 0; i < HOME_BLEED_BOTTOM.length; i++) {
+            ctx.fillStyle = HOME_BLEED_BOTTOM[i];
+            ctx.fillRect(i * bandW, DESIGN_H - 4, bandW + 0.6, botH);
+          }
         }
       });
     }

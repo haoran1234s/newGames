@@ -20,7 +20,8 @@ import {
   STASH_SLOT, STASH_BOX, PREP_BOOST, STICKER_CELL, PROFILE_BTN, PROFILE_PANEL, AVATAR_PAGES, profileAvatarCell,
 } from './renderer';
 import type { Rect } from './renderer';
-import { createMapLayout, screenVerticalBounds } from './map-layout';
+import { createMapLayout, screenVerticalBounds, wechatCapsuleBottom, wechatVerticalSafeArea } from './map-layout';
+import type { WeChatWindowInfo } from './map-layout';
 import { PLAY_TAP, TOOL_FRAME } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
@@ -96,21 +97,31 @@ interface BootUI {
   fail?: (detail?: string, title?: string) => void;
 }
 
+function wxWindowInfo(): WeChatWindowInfo | null {
+  const wx = (globalThis as { wx?: { getWindowInfo?: () => WeChatWindowInfo } }).wx;
+  return wx?.getWindowInfo?.() ?? null;
+}
+
 function homeCapsuleBottom(): number | null {
   const wx = (globalThis as { wx?: {
     getMenuButtonBoundingClientRect?: () => { bottom: number };
-    getWindowInfo?: () => { windowWidth: number; windowHeight: number };
+    getWindowInfo?: () => WeChatWindowInfo;
   } }).wx;
   if (!wx) return null;
   const menuBottom = wx.getMenuButtonBoundingClientRect?.()?.bottom ?? 0;
-  const win = wx.getWindowInfo?.();
-  if (!win || !(menuBottom > 0 && menuBottom < win.windowHeight)) return 0;
-  const scale = Math.min(win.windowWidth / DESIGN_W, win.windowHeight / DESIGN_H);
-  return scale > 0 ? DESIGN_H / 2 + (menuBottom - win.windowHeight / 2) / scale : 0;
+  return wechatCapsuleBottom(wx.getWindowInfo?.(), menuBottom, DESIGN_W, DESIGN_H) ?? 0;
 }
 
 function gameScreenBounds() {
   return screenVerticalBounds(DESIGN_H, view.getFrameSize().height, view.getScaleY() / view.getDevicePixelRatio());
+}
+
+/** 优先读取微信窗口真实 safeArea（突破 SHOW_ALL 的 0..667 钳制，完整利用全面屏上下安全区），其余平台回退 Cocos 安全区 */
+function gameSafeBounds(screenTop: number, screenBottom: number): { safeTop: number; safeBottom: number } {
+  const wxSafe = wechatVerticalSafeArea(wxWindowInfo(), DESIGN_W, DESIGN_H, screenTop, screenBottom);
+  if (wxSafe) return wxSafe;
+  const safe = sys.getSafeAreaRect(false);
+  return { safeTop: DESIGN_H - safe.y - safe.height, safeBottom: DESIGN_H - safe.y };
 }
 
 class LoadingScreen {
@@ -118,9 +129,12 @@ class LoadingScreen {
   private readonly art = new StartupArt();
   private readonly ctx: Ctx2D;
   private readonly artwork: HomeView;
-  private readonly muteTop = homeMuteTop(homeCapsuleBottom());
+  private readonly muteTop: number;
 
   constructor(private readonly node: Node, initialProgress = 0) {
+    const bounds = gameScreenBounds();
+    const safe = gameSafeBounds(bounds.screenTop, bounds.screenBottom);
+    this.muteTop = homeMuteTop(homeCapsuleBottom(), safe.safeTop);
     this.state = new HomeLoadingState(initialProgress);
     this.ctx = new Ctx2D(node, this.art, DESIGN_W, DESIGN_H, FONT_FAMILY);
     this.artwork = new HomeView(this.ctx);
@@ -395,7 +409,7 @@ export class GameView extends Component {
   private resizeMap(): void {
     if (!this.renderer) return;
     const { screenTop, screenBottom } = gameScreenBounds();
-    const safe = sys.getSafeAreaRect(false);
+    const { safeTop, safeBottom } = gameSafeBounds(screenTop, screenBottom);
     const capsuleBottom = homeCapsuleBottom();
     this.renderer.setHomeMuteTop(capsuleBottom);
     if (this.mapDrag) {
@@ -405,7 +419,7 @@ export class GameView extends Component {
     this.rankDrag = null;
     this.lastUnlockForLayout = this.game?.unlock ?? this.lastUnlockForLayout;
     this.renderer.setMapLayout(createMapLayout(
-      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, DESIGN_H - safe.y - safe.height, DESIGN_H - safe.y, capsuleBottom || screenTop,
+      DESIGN_H, this.renderer.mapHeight(), screenTop, screenBottom, safeTop, safeBottom, capsuleBottom ?? screenTop,
     ));
     if (this.renderer.profileOpen) this.syncProfileButton();
   }

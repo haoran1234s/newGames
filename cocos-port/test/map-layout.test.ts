@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAPTER_SIZE, MAP_H, calcMapHeight, createMapLayout, mapNodeAt, screenVerticalBounds, visibleChaptersForUnlock } from '../assets/scripts/view/map-layout.ts';
+import {
+  CHAPTER_SIZE, MAP_H, calcMapHeight, createMapLayout, mapNodeAt,
+  screenVerticalBounds, visibleChaptersForUnlock, wechatCapsuleBottom, wechatVerticalSafeArea,
+} from '../assets/scripts/view/map-layout.ts';
 
 const H = 667;
 
@@ -57,4 +60,28 @@ test('the start and finish stay fully within the viewport at the scroll limits',
     assert.ok(finishTop > layout.viewTop);
     assert.ok(firstLevelBottom < layout.footerTop);
   }
+});
+
+test('WeChat safeArea and capsule coordinates map accurately on tall and standard viewports', () => {
+  const iphone15 = { windowWidth: 393, windowHeight: 852, safeArea: { top: 59, bottom: 818 } };
+  const iphoneBounds = screenVerticalBounds(H, iphone15.windowHeight, iphone15.windowWidth / 375);
+  const iphoneSafe = wechatVerticalSafeArea(iphone15, 375, H, iphoneBounds.screenTop, iphoneBounds.screenBottom);
+  assert.ok(iphoneSafe && iphoneSafe.safeTop < -16 && iphoneSafe.safeBottom > 707);
+  const iphoneCap = wechatCapsuleBottom(iphone15, 86, 375, H);
+  assert.ok(iphoneCap !== null && iphoneCap > 8 && iphoneCap < 10);
+  const iphoneLayout = createMapLayout(H, MAP_H, iphoneBounds.screenTop, iphoneBounds.screenBottom, iphoneSafe.safeTop, iphoneSafe.safeBottom, iphoneCap);
+  assert.ok(iphoneLayout.bottomOffset > 40, 'tall iPhone uses bottom space above home indicator');
+  assert.ok(28 + iphoneLayout.topOffset >= iphoneCap + 11.5);
+
+  const android20 = { windowWidth: 360, windowHeight: 800, safeArea: { top: 32, bottom: 784 } };
+  const androidBounds = screenVerticalBounds(H, android20.windowHeight, android20.windowWidth / 375);
+  const androidSafe = wechatVerticalSafeArea(android20, 375, H, androidBounds.screenTop, androidBounds.screenBottom);
+  const androidCap = wechatCapsuleBottom(android20, 70, 375, H);
+  assert.ok(androidSafe && androidSafe.safeTop < -49 && androidSafe.safeBottom > 733);
+  assert.ok(androidCap !== null && androidCap < 0);
+
+  const se = { windowWidth: 375, windowHeight: 667, safeArea: { top: 20, bottom: 667 } };
+  assert.deepEqual(wechatVerticalSafeArea(se, 375, H, 0, H), { safeTop: 20, safeBottom: H });
+  assert.equal(wechatCapsuleBottom(se, 58, 375, H), 58);
+  assert.equal(wechatVerticalSafeArea(null, 375, H, 0, H), null);
 });

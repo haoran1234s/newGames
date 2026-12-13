@@ -65,6 +65,8 @@ const dollR = (tier: number) => 20 * TIER_SCALE[clamp(tier, 1, GARDEN_MAX_TIER)]
 const BACK: Rect = { x: 19, y: 28, w: 30, h: 30 };
 const CODEX_PILL: Rect = { x: 56, y: 24, w: 53, h: 24 };
 const GUIDE: Rect = { x: 266, y: 25, w: 53, h: 24 };
+/** 微信 16:9 / 18:9 短屏右上胶囊覆盖顶栏时，指南胶囊迁至左侧安全空位（避开返回键、副标题与等级徽章） */
+const GUIDE_CAPSULE_SAFE: Rect = { x: 23, y: 66, w: 53, h: 24 };
 const COIN_BUBBLE: Rect = { x: 266, y: 98, w: 85, h: 24 };
 const BASKET: Rect = { x: 26, y: 459, w: 72, h: 24 };
 const MERGE_BTN: Button = { x: 277, y: 517, w: 69, h: 24, label: '一键合成' };
@@ -139,11 +141,21 @@ export class GardenView {
   house = GARDEN_HOUSE;
   private screenTop = 0;
   private screenBottom = CONFIG.H;
+  private capsuleBottom: number | null = null;
 
   setScreenBounds({ topOffset, screenTop, screenBottom }: { topOffset: number; screenTop: number; screenBottom: number }): void {
     this.house = { ...GARDEN_HOUSE, y: GARDEN_HOUSE.y + topOffset };
     this.screenTop = screenTop;
     this.screenBottom = screenBottom;
+  }
+
+  /** 同步微信右上胶囊底边位置，用于自动避让乐园顶栏「指南」胶囊 */
+  setCapsuleBottom(capsuleBottom: number | null): void {
+    this.capsuleBottom = capsuleBottom;
+  }
+
+  private get guideRect(): Rect {
+    return this.capsuleBottom !== null && this.capsuleBottom + 6 > GUIDE.y ? GUIDE_CAPSULE_SAFE : GUIDE;
   }
   private houseKick = 9;
   private t = 0;
@@ -264,7 +276,7 @@ export class GardenView {
     }
     add('gardenBack', BACK, '返回');
     add('gardenCodex', CODEX_PILL, '图鉴');
-    add('gardenGuide', GUIDE, '指南');
+    add('gardenGuide', this.guideRect, '指南');
     add('gardenPlay', PLAY_BTN, PLAY_BTN.label);
     if (game.gardenCoins > 0) add('gardenCoin', COIN_BUBBLE, '+' + game.gardenCoins + ' 领取');
     if (this.page === 'guide') return controls;
@@ -334,7 +346,7 @@ export class GardenView {
       return;
     }
     if (press('gardenCodex', CODEX_PILL)) { game.goCodex(); return; }
-    if (press('gardenGuide', GUIDE)) { this.page = 'guide'; return; }
+    if (press('gardenGuide', this.guideRect)) { this.page = 'guide'; return; }
     if (this.page === 'guide') return;
     const tab = (this.page === 'zone' ? ZONE_TABS : TABS).findIndex(r => hit(x, y, r));
     if (tab === 0) { this.page = 'map'; return; }
@@ -558,7 +570,7 @@ export class GardenView {
     uiShell(this.ctx, 'collection-page', { x: 12, y: 12, w: 351, h: 641 }, 20, PAL.cream, 0);
     kit.drawRoundBtn(BACK, 'back', 'gardenBack');
     this.pill(CODEX_PILL, '图鉴', PAL.mint);
-    this.pill(GUIDE, '指南', PAL.honey);
+    this.pill(this.guideRect, '指南', PAL.honey);
     this.pill({ x: 23, y: 98, w: 79, h: 24 }, '乐园 Lv.' + game.gardenLevel, PAL.mint);
     this.label(title, W / 2, 47, { size: 22, weight: 900 });
     const subtitle = this.page === 'map' ? '在岛上游园，在工坊合成开地块' :

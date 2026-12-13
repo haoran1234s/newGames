@@ -638,6 +638,7 @@ export class Renderer implements GardenKit, RankKit {
   private homeMute: Rect = { ...HOME_MUTE };
   private signMuteTop = HOME_MUTE.y;
   private playHudTop = HUD_FRAME.y;
+  private capsuleBottom: number | null = null;
   profile: PlayerProfile | null = null;
   profileOpen = false;
   profileAvatarPicker = false;
@@ -646,8 +647,11 @@ export class Renderer implements GardenKit, RankKit {
   profileWeChat = false;
   profileAvatar: SpriteFrame | null = null;
 
+  /** 首页「我的信息」胶囊：全面屏时顺应底部安全区温和下移，拉出与进度胶囊的呼吸间距并避开 Home 条 */
   get profileHomeButton(): Button {
-    return PROFILE_BTN.home;
+    if (this.mapLayout.bottomOffset <= 0) return PROFILE_BTN.home;
+    const y = Math.min(680, PROFILE_BTN.home.y + Math.round(this.mapLayout.bottomOffset * 0.7));
+    return { ...PROFILE_BTN.home, y };
   }
 
   isProfileAvatarUnlocked(id: DollId): boolean {
@@ -867,12 +871,32 @@ export class Renderer implements GardenKit, RankKit {
       return { ...anchor, y: y > 86 ? Math.max(558, y) : y };
     }
     if (this.hasMenuBackdrop) return this.homeMute;
-    if (this.game.scene === 'shop' || this.game.scene === 'codex' || this.game.scene === 'stickers')
-      return { x: 324, y: 28, w: 30, h: 30 };
+    const capBottom = this.capsuleBottom;
+    if (this.game.scene === 'shop' || this.game.scene === 'codex' || this.game.scene === 'stickers') {
+      // 微信短屏右上胶囊覆盖顶栏时，静音章迁至左上角返回钮右侧，完全让出胶囊区
+      return capBottom !== null && capBottom + 6 > 28
+        ? { x: 56, y: 28, w: 30, h: 30 }
+        : { x: 324, y: 28, w: 30, h: 30 };
+    }
+    if (this.game.scene === 'garden') {
+      return capBottom !== null && capBottom + 6 > 28
+        ? { x: 324, y: Math.min(64, Math.round(capBottom + 6)), w: 30, h: 30 }
+        : { x: 324, y: 28, w: 30, h: 30 };
+    }
+    if (this.game.scene === 'rank') {
+      return capBottom !== null && capBottom + 6 > 24
+        ? { x: 238, y: 20, w: 30, h: 30 }
+        : { x: 326, y: 24, w: 36, h: 36 };
+    }
     return this.hasMapBackdrop ? this.mapControls.mute : MUTE_BTN(this.game.scene, this.game.paused);
   }
+  private syncWeChatSafeControls(): void {
+    this.homeMute.y = homeMuteTop(this.capsuleBottom, this.mapLayout.safeTop);
+    this.garden.setCapsuleBottom(this.capsuleBottom);
+  }
   setHomeMuteTop(capsuleBottom: number | null): void {
-    this.homeMute.y = homeMuteTop(capsuleBottom);
+    this.capsuleBottom = capsuleBottom;
+    this.syncWeChatSafeControls();
     this.signMuteTop = capsuleBottom === null ? HOME_MUTE.y : capsuleBottom + 8;
     const top = capsuleBottom === null ? HUD_FRAME.y : clamp(capsuleBottom + 6, HUD_FRAME.y, 84);
     if (top !== this.playHudTop) {
@@ -901,6 +925,7 @@ export class Renderer implements GardenKit, RankKit {
     const shift = this.mapLayout.focusY - layout.focusY;
     this.mapLayout = layout;
     this.home.setScreenBounds(layout);
+    this.syncWeChatSafeControls();
     if (this.pendingProp) {
       const { id, empty } = this.pendingProp;
       this.pendingProp.geometryKey = this.propPopupGeometryKey(id, empty);
