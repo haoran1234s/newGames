@@ -1,6 +1,6 @@
 'use strict';
 
-// 与 Cocos 设计分辨率 375x667 严格保持 2 倍同比例（750x1334），SHOW_ALL 视口切换零跳变
+// 750×1334 素材与 Cocos 的 375×667 设计区居中对齐。
 const WIDTH = 750;
 const HEIGHT = 1334;
 const COVER = 'tuanzi-first-screen.jpg';
@@ -41,9 +41,15 @@ function setup(modern) {
     ${modern ? 'out vec4 pixel;' : ''}
     uniform sampler2D cover;
     uniform float progress;
+    uniform vec2 coverScale;
     void main() {
-      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, uv);
-      vec2 p = uv * vec2(750.0, 1334.0);
+      vec2 artUV = (uv - 0.5) * coverScale + 0.5;
+      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, artUV);
+      if (any(lessThan(artUV, vec2(0.0))) || any(greaterThan(artUV, vec2(1.0)))) {
+        ${modern ? 'pixel' : 'gl_FragColor'} = art;
+        return;
+      }
+      vec2 p = artUV * vec2(750.0, 1334.0);
       float barP = 0.04 + 0.26 * clamp(progress, 0.0, 1.0);
       float start = 103.0;
       float stop = start + 418.0 * barP;
@@ -86,12 +92,10 @@ function draw() {
   gl.viewport(0, 0, w, h);
   gl.clearColor(1, 246 / 255, 233 / 255, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  if (!ready) return;
+  if (!ready || !w || !h) return;
   const k = Math.min(w / WIDTH, h / HEIGHT);
-  const cw = Math.round(WIDTH * k);
-  const ch = Math.round(HEIGHT * k);
-  gl.viewport(Math.round((w - cw) / 2), Math.round((h - ch) / 2), cw, ch);
   gl.useProgram(program);
+  gl.uniform2f(gl.getUniformLocation(program, 'coverScale'), w / (WIDTH * k), h / (HEIGHT * k));
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -109,6 +113,14 @@ function draw() {
 function start(alpha, antialias, useWebgl2) {
   const id = ++generation;
   const surface = window.canvas;
+  const info = typeof wx !== 'undefined' && wx.getWindowInfo?.();
+  if (info?.windowWidth > 0 && info.windowHeight > 0) {
+    const dpr = Math.max(1, Math.min(3, info.pixelRatio || 1));
+    const width = Math.round(info.windowWidth * dpr);
+    const height = Math.round(info.windowHeight * dpr);
+    if (surface.width !== width) surface.width = width;
+    if (surface.height !== height) surface.height = height;
+  }
   // 务必保留 stencil: true，确保微信小游戏内排行/进度条裁剪蒙版正常生效
   const options = { alpha: alpha === 'true', antialias: antialias !== 'false', stencil: true };
   const modern = useWebgl2 === 'true' && surface.getContext('webgl2', options);

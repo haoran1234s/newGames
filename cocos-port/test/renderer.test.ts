@@ -600,6 +600,42 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
   assert.ok(!labels.some(label => label.endsWith('%')));
 });
 
+test('loading and gameplay cover tall-screen edges without enlarging gameplay artwork', () => {
+  const { ctx, game, renderer, sprites } = makeRenderer();
+  const bounds = { screenTop: -73, screenBottom: 740 };
+  const homeBleed: number[][] = [];
+  ctx.hasSprite = name => name === 'bg/home-island' || name === 'ui/shell-play-board-beach';
+  ctx.drawStaticGraphics = (key, draw) => {
+    if (!key.startsWith('home-island-bleed-')) return;
+    const fillRect = ctx.fillRect;
+    ctx.fillRect = (x, y, w, h) => homeBleed.push([x, y, w, h]);
+    draw();
+    ctx.fillRect = fillRect;
+  };
+  const home = new HomeView(ctx);
+  home.setScreenBounds(bounds);
+  home.drawLoading(new HomeLoadingState(), 1, 0);
+  assert.deepEqual(homeBleed, [[0, -73, 375, 77], [0, 663, 375, 77]]);
+  assert.ok(sprites.includes('bg/home-island'));
+
+  const bleed: number[][] = [];
+  ctx.drawStaticGraphics = (key, draw) => {
+    if (!key.startsWith('paper-bleed-')) return;
+    const fillRect = ctx.fillRect;
+    ctx.fillRect = (x, y, w, h) => bleed.push([x, y, w, h]);
+    draw();
+    ctx.fillRect = fillRect;
+  };
+  game.startLevel(0);
+  renderer.render();
+  assert.deepEqual(bleed, []);
+  renderer.setMapLayout(createMapLayout(667, MAP_H, bounds.screenTop, bounds.screenBottom));
+  sprites.length = 0;
+  renderer.render();
+  assert.deepEqual(bleed, [[0, -73, 375, 83], [0, 657, 375, 83]]);
+  assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-')), ['ui/shell-play-board-beach']);
+});
+
 test('loading morphs the dock smoothly into the single hero CTA and progress pill at handoff endpoint', () => {
   const { ctx, labels, sprites } = makeRenderer();
   const loading = new HomeLoadingState(0.3);
@@ -2526,7 +2562,9 @@ test('10 章池塘主题、第 6 章月夜装饰及新元素精灵化渲染校�
     sprites.length = 0;
     renderer.render();
     assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-play-board-')), [board]);
-    assert.equal(manifest.sprites[board].rasterScale, 1);
+    assert.equal(manifest.sprites[board].rasterScale, 2);
+    assert.equal(manifest.sprites[board].w / manifest.sprites[board].rasterScale, CONFIG.W);
+    assert.equal(manifest.sprites[board].h / manifest.sprites[board].rasterScale, CONFIG.H);
     assert.ok(!sprites.includes(POND_THEMES[ch].sticker));
     ctx.hasSprite = () => false;
   }

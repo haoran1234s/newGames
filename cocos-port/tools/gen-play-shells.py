@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 ui = import_module('gen-ui-shells')
 
 THEMES = ('beach', 'creek', 'lotus', 'ice', 'vortex', 'night', 'pier', 'tide', 'star', 'carnival')
+RASTER_SCALE = 2
 
 
 def pond(b, x, y, w, h):
@@ -60,7 +61,7 @@ def board(theme):
     place(b, 'claw/rail', 12.333, 140.333, 1051/3, 46/3)
     b.panel(16, 511, 343, 62, 16, '#F7E2BA', '#EDD1A0', 3, edge='#916449')
     b.panel(16, 585, 343, 61, 14, '#FFFDF6', '#FAECD4', 3, edge='#B48C69')
-    return b.im.resize((375, 667), ui.R.LANCZOS)
+    return b.im.resize((375 * RASTER_SCALE, 667 * RASTER_SCALE), ui.R.LANCZOS)
 
 
 def main():
@@ -77,7 +78,7 @@ def main():
             if sub['importer'] == 'sprite-frame':
                 sub['userData']['packable'] = False
         path.with_suffix('.png.meta').write_text(json.dumps(meta, indent=2)+'\n')
-        ui.sprites['ui/shell-' + name] = dict(file=rel, w=375, h=667, anchorX=0, anchorY=1, left=0, top=0, rasterScale=1)
+        ui.sprites['ui/shell-' + name] = dict(file=rel, w=im.width, h=im.height, anchorX=0, anchorY=1, left=0, top=0, rasterScale=RASTER_SCALE)
     for key in ('play-pond', 'play-hud', 'play-tray', 'play-tools'):
         entry = ui.sprites.pop('ui/shell-' + key, None)
         if entry:

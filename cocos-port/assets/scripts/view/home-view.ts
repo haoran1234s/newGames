@@ -196,8 +196,16 @@ export class HomeView {
   private progressLeftText = '';
   private progressRightText = '';
   private progressSemantic = '';
+  private screenTop = 0;
+  private screenBottom = DESIGN_H;
 
   constructor(private readonly ctx: Ctx2D) {}
+
+  /** 同步长屏可见区上下边界，让浮岛首页与加载页在全面屏上下无缝延展天空与云霞底色 */
+  setScreenBounds({ screenTop, screenBottom }: { screenTop: number; screenBottom: number }): void {
+    this.screenTop = Math.min(0, screenTop);
+    this.screenBottom = Math.max(DESIGN_H, screenBottom);
+  }
 
   /** 绘制游戏首页（全屏 2.5D 草莓烘焙温泉浮岛 + 猫耳立体 Logo + 唯一「开始游戏」金边果冻主按钮 + 底部立体金星进度胶囊） */
   drawMenu(t: number, level: number, stars: number, start: number, badges?: HomeMenuBadges): void {
@@ -282,11 +290,26 @@ export class HomeView {
     }
   }
 
-  /** 全屏 2.5D 烘焙浮岛主景（精灵尚未到达时用品牌奶油底兜底，杜绝白屏或黑屏） */
+  /** 全屏 2.5D 烘焙浮岛主景（保持 375×667 居中零拉伸；长屏上下延展与插画边缘同色的天空/云霞底色） */
   private islandBackdrop(): void {
-    this.ctx.fillStyle = PAL.cream;
-    this.ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
-    this.ctx.spriteAt(HOME_BG_SPRITE);
+    const { ctx } = this;
+    if (this.screenTop < 0 || this.screenBottom > DESIGN_H) {
+      const top = this.screenTop;
+      const bottom = this.screenBottom;
+      ctx.drawStaticGraphics(`home-island-bleed-${top}-${bottom}`, () => {
+        if (top < 0) {
+          ctx.fillStyle = '#FBE5C0';
+          ctx.fillRect(0, top, DESIGN_W, 4 - top);
+        }
+        if (bottom > DESIGN_H) {
+          ctx.fillStyle = '#F5D2C5';
+          ctx.fillRect(0, DESIGN_H - 4, DESIGN_W, bottom - DESIGN_H + 4);
+        }
+      });
+    }
+    ctx.fillStyle = PAL.cream;
+    ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+    ctx.spriteAt(HOME_BG_SPRITE);
   }
 
   /** 顶部猫耳立体糖霜 Logo + 3D 折叠燕尾丝带副标 */
