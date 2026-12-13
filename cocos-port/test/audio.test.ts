@@ -589,3 +589,176 @@ test('偏轻的关键短音按真峰值补足增益，普通短音保持原音�
   assert.ok(metrics.truePeakDbtp + critical.gainDb >= -24, `建议增益 ${critical.gainDb} dB 未补足关键音效下限`);
   assert.equal(evaluateAudio(metrics, 'sfx', 'reel-1.mp3').gainDb, 0);
 });
+
+test('WeChatPlayback 母带压限、人声避让、12ms 淡出、同通道互斥与超期防泄漏', async t => {
+  const files = new Map(
+    ['reel-1', 'eliminate-1', 'eliminate-2', 'tap', 'drop'].map(key => [key, { uuid: key, path: 'audio/sfx/' + key }]),
+  );
+  const voiceFiles = new Map([['great', { uuid: 'v-great', path: 'audio/voice/great' }]]);
+  let currentTime = 1.0;
+  const ramps: Array<{ target: number; endTime: number }> = [];
+  const makeParam = (init = 1) => ({
+    value: init,
+    setValueAtTime(v: number) { this.value = v; },
+    cancelScheduledValues() {},
+    linearRampToValueAtTime(v: number, endTime: number) {
+      this.value = v;
+      ramps.push({ target: v, endTime });
+    },
+  });
+  const gains: Array<{ gain: ReturnType<typeof makeParam>; connect: () => void; disconnect: () => void }> = [];
+  let compressor: {
+    threshold: ReturnType<typeof makeParam>;
+    knee: ReturnType<typeof makeParam>;
+    ratio: ReturnType<typeof makeParam>;
+    attack: ReturnType<typeof makeParam>;
+    release: ReturnType<typeof makeParam>;
+    connect: () => void;
+    disconnect: () => void;
+  } | null = null;
+  const startedSources: Array<{
+    onended: (() => void) | null;
+    stopAt: number | null;
+    stopped: boolean;
+    playbackRate: { value: number };
+    connect: () => void;
+    disconnect: () => void;
+    start: () => void;
+    stop: (when?: number) => void;
+  }> = [];
+  const context = {
+    state: 'running',
+    get currentTime() { return currentTime; },
+    destination: {},
+    resume: () => Promise.resolve(),
+    suspend: () => {},
+    decodeAudioData(_data: ArrayBuffer, ok: (b: { duration: number }) => void) { ok({ duration: 0.35 }); },
+    createGain() {
+      const g = { gain: makeParam(1), connect() {}, disconnect() {} };
+      gains.push(g);
+      return g;
+    },
+    createDynamicsCompressor() {
+      compressor = {
+        threshold: makeParam(-24),
+        knee: makeParam(30),
+        ratio: makeParam(12),
+        attack: makeParam(0.003),
+        release: makeParam(0.25),
+        connect() {},
+        disconnect() {},
+      };
+      return compressor;
+    },
+    createBufferSource() {
+      const s = {
+        onended: null as (() => void) | null,
+        stopAt: null as number | null,
+        stopped: false,
+        playbackRate: { value: 1 },
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop(when?: number) { this.stopped = true; this.stopAt = when ?? currentTime; },
+      };
+      startedSources.push(s);
+      return s;
+    },
+    createStereoPanner() {
+      return { pan: { value: 0 }, connect() {}, disconnect() {} };
+    },
+  };
+  const wx = {
+    createWebAudioContext: () => context,
+    getFileSystemManager: () => ({
+      readFile(o: { success: (res: { data: ArrayBuffer }) => void }) { o.success({ data: new ArrayBuffer(1) }); },
+    }),
+  };
+  const bundle = {
+    getDirWithPath: (dir: string) => dir.endsWith('sfx') ? [...files.values()] : [...voiceFiles.values()],
+  };
+  let now = 50_000;
+  t.mock.method(Date, 'now', () => now);
+
+  const playback = new WeChatPlayback(
+    { isValid: true } as Node,
+    bundle as unknown as AssetManager.Bundle,
+    wx as unknown as ConstructorParameters<typeof WeChatPlayback>[2],
+  );
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+
+  // 1) 母带压限器与母带余量增益已就位
+  assert.ok(compressor, '支持压限器时应接入 DynamicsCompressorNode');
+  assert.equal(compressor!.threshold.value, -12);
+  assert.equal(compressor!.ratio.value, 6);
+  // gains[0]=masterGain, gains[1]=sfxBus, gains[2]=voiceBus
+  const [masterGain, sfxBus] = gains;
+  assert.equal(masterGain.gain.value, 0.72);
+  assert.equal(sfxBus.gain.value, 1);
+
+  // 2) 同 rhythm 通道互斥 + 12ms 平滑淡出截断，避免爆音与重叠
+  playback.playEffect('reel', 0);
+  currentTime = 1.05;
+  playback.playEffect('reel', 1);
+  assert.equal(startedSources[0].stopped, true, '后续收绳应打断前一条同通道收绳声');
+  assert.ok(
+    Math.abs((startedSources[0].stopAt ?? 0) - (1.05 + 0.012 + 0.003)) < 1e-6,
+    `非紧急截断应在 12ms 淡出完成并留 3ms 缓冲后再停播以防咔哒破音（实际 ${startedSources[0].stopAt}）`,
+  );
+  assert.ok(ramps.some(r => r.target <= 0.001 && Math.abs(r.endTime - (1.05 + 0.012)) < 1e-6));
+
+  // 3) 人声播放期间自动压低 sfxBus（ducking），人声结束后回升
+  playback.playVoice('great');
+  assert.ok(ramps.some(r => Math.abs(r.target - 0.64) < 1e-6), '人声播放时应把音效总线压低至 0.64');
+  const voiceSource = startedSources[startedSources.length - 1];
+  currentTime = 1.4;
+  voiceSource.onended?.();
+  assert.ok(ramps.some(r => Math.abs(r.target - 1) < 1e-6), '人声结束后应恢复音效总线增益至 1.0');
+
+  // 4) 同 melody 通道互斥：连消不会叠加两条和弦
+  const beforeElim = startedSources.length;
+  playback.playEffect('eliminate', 1);
+  currentTime = 1.5;
+  playback.playEffect('eliminate', 2);
+  assert.equal(startedSources[beforeElim].stopped, true, '新消除和弦应平滑顶替上一条未播完的消除音');
+
+  // 5) onended 漏触发时按 buffer.duration 超期自动回收槽位，防止 6 槽漏光
+  for (let i = 0; i < 6; i++) playback.playEffect('tap', 0);
+  now += 1500;
+  currentTime = 3.0;
+  const beforeRecover = startedSources.length;
+  playback.playEffect('drop', 0);
+  assert.equal(startedSources.length, beforeRecover + 1, '超过 freeAt 后应自动回收僵死槽位并正常发声');
+});
+
+test('WeChatPlayback 对局繁忙期间暂停后台预加载，退出繁忙后恢复', async () => {
+  const loads: string[] = [];
+  let finishInitial!: () => void;
+  const paths = ['audio/sfx/tap', 'audio/voice/great'];
+  const bundle = {
+    getDirWithPath: (dir: string) => paths.filter(p => p.startsWith(dir + '/')).map(path => ({ uuid: path, path })),
+    load(path: string, _type: unknown, cb: (err: null, clip: { duration: number }) => void) {
+      loads.push(path);
+      if (path.endsWith('/tap')) finishInitial = () => cb(null, { duration: 1 });
+      else cb(null, { duration: 1 });
+    },
+  };
+  const node = { isValid: true, addComponent: (Ctor: new () => unknown) => new Ctor() };
+  const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle);
+  await playback.prepareForBoot();
+  assert.deepEqual(loads, ['audio/sfx/tap']);
+
+  // 进入对局繁忙态：首批完成后先不后台继续加载 voice
+  playback.setGameplayBusy(true);
+  finishInitial();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(loads, ['audio/sfx/tap'], '对局进行中应暂停后台音频预加载');
+
+  // 离开繁忙态：立即恢复后台预加载
+  playback.setGameplayBusy(false);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(loads, paths, '退出对局繁忙态后应自动续传剩余预加载');
+  playback.destroy();
+});

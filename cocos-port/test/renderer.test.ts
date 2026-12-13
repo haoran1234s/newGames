@@ -23,6 +23,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Graphics { node = new Node(); clear() {} }
   export class Sprite { node = new Node(); static SizeMode = { CUSTOM: 0 }; static Type = { SIMPLE: 0, SLICED: 1 }; }
   export class UITransform {}
+  export class UIOpacity { opacity = 255; }
   export class SpriteFrame {}
   export class ImageAsset {}
   export class Texture2D {}
@@ -110,7 +111,7 @@ function makeRenderer(
     sprite: (name: string) => sprites.push(name),
     spriteSized: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
-    drawStaticGraphics: (_key: string) => {},
+    drawStaticGraphics: (_key: string, draw?: () => void) => { draw?.(); },
     setLineDash: (d: number[]) => dashes.push([...d]),
   }, {
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
@@ -1598,8 +1599,9 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
     buttons.push({ icon, cached });
   });
   t.mock.method(ctx, 'drawStaticGraphics', (key: string, draw: () => void) => {
-    popupBatches.push(key);
-    cached = true;
+    const isPopup = key.startsWith('prop-popup-');
+    if (isPopup) popupBatches.push(key);
+    cached = isPopup;
     draw();
     cached = false;
   });
@@ -2826,4 +2828,43 @@ test('GameView.advanceTime 与 renderGameToText：支持冻结确定性步进并
   assert.ok(pauseSnap.buttons.pauseResume && pauseSnap.buttons.pauseRetry && pauseSnap.buttons.pauseLevels);
   assert.equal(pauseSnap.buttons.pondTap, undefined);
   view.setTestFrozen(false);
+});
+
+test('对局高频路径：HUD/槽位/道具栏走静态矢量缓存，无光环跳过裁剪，微信端粒子封顶 72', t => {
+  const { ctx, game, renderer } = makeRenderer();
+  game.startLevel(0);
+  game.intro = false;
+  // 确保池中仅有普通团子且槽位为空，验证空光环时跳过 Stencil pushClip
+  for (const it of game.items) {
+    it.shiny = false;
+    it.golden = false;
+    it.honey = false;
+    it.magnet = false;
+    it.morphId = null;
+    it.pairId = null;
+  }
+  const staticKeys: string[] = [];
+  let pushClipCount = 0;
+  t.mock.method(ctx, 'drawStaticGraphics', (key: string, draw?: () => void) => {
+    staticKeys.push(key);
+    draw?.();
+  });
+  ctx.pushClip = () => { pushClipCount++; };
+
+  renderer.render();
+  assert.ok(staticKeys.some(k => k.startsWith('play-hud-base')), 'HUD 底板应走 drawStaticGraphics 缓存');
+  assert.ok(staticKeys.some(k => k.startsWith('play-tray-')), '槽位底格应走 drawStaticGraphics 缓存');
+  assert.ok(staticKeys.some(k => k.startsWith('play-propbar-')), '道具栏底卡与图标应走 drawStaticGraphics 缓存');
+  assert.equal(pushClipCount, 0, '池中无任何光环团子时不应开启 Stencil pushClip');
+
+  // 验证微信端 preferClips=true 时粒子上限收敛到 72（Web 端仍保持 180）
+  const wxStorage = new MemoryStorage();
+  const wxGame = new ClawGame({ storage: wxStorage, random: seededRandom(2) });
+  const wxRenderer = new Renderer(ctx, wxGame, wxStorage, undefined, true);
+  const wxInternal = wxRenderer as unknown as {
+    particles: unknown[];
+    burst: (x: number, y: number, color: string | string[], n: number, shape?: string) => void;
+  };
+  wxInternal.burst(180, 300, '#FFD873', 200, 'star');
+  assert.equal(wxInternal.particles.length, 72, '微信小游戏模式粒子上限应收敛至 72');
 });

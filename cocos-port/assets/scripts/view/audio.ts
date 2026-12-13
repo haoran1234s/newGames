@@ -31,6 +31,8 @@ export interface ClipPlayback {
   suspend(): void;
   show(): void;
   setMuted(muted: boolean): void;
+  /** 通知播放器当前是否处于活跃对局中（对局期间暂停后台批量预解码，避免抢占帧率） */
+  setGameplayBusy?(busy: boolean): void;
 }
 
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
@@ -64,9 +66,31 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
-/** 同一帧高频碰撞/连发类音效的节流冷却（毫秒），避免叠加破音 */
-const THROTTLED_SFX = new Set<SoundName>(['tap', 'deposit', 'poke', 'iceBreak', 'iceClink', 'iceKick', 'splash', 'gardenNo', 'lotusFlip']);
-const SFX_COOLDOWN_MS = 40;
+/** 高频碰撞/连发/旋律类音效的分项最小冷却间隔（毫秒），防止短时重叠糊音与叠加破音 */
+const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
+  tap: 45,
+  poke: 50,
+  deposit: 60,
+  bonusTick: 60,
+  iceBreak: 65,
+  iceClink: 65,
+  iceKick: 65,
+  gardenNo: 70,
+  lotusFlip: 70,
+  coin: 70,
+  clamp: 80,
+  drop: 85,
+  grab: 85,
+  reel: 85,
+  splash: 90,
+  progressHit: 95,
+  explode: 110,
+  pairHint: 110,
+  feverBeat: 120,
+  eliminate: 130,
+  praise: 160,
+  heart: 240,
+};
 let buzzMuted = false;
 let lastBuzzAt = 0;
 
@@ -158,6 +182,7 @@ export class Sfx {
   /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
   suspend(): void {
     this.hidden = true;
+    this.lastPlayed.clear();
     this.stopSynthSources();
     if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
     this.clips?.suspend();
@@ -299,9 +324,10 @@ export class Sfx {
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted || this.hidden) return;
-    if (THROTTLED_SFX.has(name)) {
+    const cooldown = SFX_COOLDOWN_BY_NAME[name];
+    if (cooldown !== undefined) {
       const now = Date.now();
-      if (now - (this.lastPlayed.get(name) ?? 0) < SFX_COOLDOWN_MS) return;
+      if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
       this.lastPlayed.set(name, now);
     }
     if (!this.ac || !this.master) {

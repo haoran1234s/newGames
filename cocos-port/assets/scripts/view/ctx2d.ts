@@ -10,7 +10,7 @@
  *
  * 不支持：渐变（原型里的渐变都已导出为精灵）、clip（改用 pushClip 矩形遮罩）
  */
-import { Node, Graphics, Sprite, Label, UITransform, Layers, Color, Mask, SpriteFrame, Texture2D, Rect, Size, view, dynamicAtlasManager } from 'cc';
+import { Node, Graphics, Sprite, Label, UITransform, UIOpacity, Layers, Color, Mask, SpriteFrame, Texture2D, Rect, Size, view, dynamicAtlasManager } from 'cc';
 
 /** manifest.json 中单个素材的描述 */
 export interface SpriteMeta {
@@ -94,7 +94,7 @@ function ccColor(s: string, alpha: number): Color {
 }
 
 /* ------------------------------ 节点池 ------------------------------ */
-/** 按种类复用节点；每帧按调用顺序取用 */
+/** 按种类复用节点；每帧按调用顺序取用（支持按语义优先匹配以减少 Label 纹理错位重建） */
 class Pool<T> {
   private items: T[] = [];
   private used = 0;
@@ -102,6 +102,37 @@ class Pool<T> {
   take(): T {
     if (this.used >= this.items.length) this.items.push(this.create());
     return this.items[this.used++];
+  }
+  /** 优先在未用槽位中匹配精确命中项，其次匹配空闲未激活项；若剩余槽位上帧都在使用且未达上限则新开槽位避免挤掉后续静态项 */
+  takeStable(exact: (item: T) => boolean, idle: (item: T) => boolean, maxAlloc: number): T {
+    const len = this.items.length;
+    let idleIdx = -1;
+    for (let i = this.used; i < len; i++) {
+      const item = this.items[i];
+      if (exact(item)) {
+        if (i !== this.used) {
+          this.items[i] = this.items[this.used];
+          this.items[this.used] = item;
+        }
+        return this.items[this.used++];
+      }
+      if (idleIdx < 0 && idle(item)) idleIdx = i;
+    }
+    if (idleIdx >= 0) {
+      const item = this.items[idleIdx];
+      if (idleIdx !== this.used) {
+        this.items[idleIdx] = this.items[this.used];
+        this.items[this.used] = item;
+      }
+      return this.items[this.used++];
+    }
+    if (len < maxAlloc && this.used < len) {
+      const item = this.create();
+      this.items.push(this.items[this.used]);
+      this.items[this.used] = item;
+      return this.items[this.used++];
+    }
+    return this.take();
   }
   reset(): void { this.used = 0; }
   forUsed(visit: (item: T) => void): void {
@@ -130,6 +161,7 @@ export class Ctx2D {
   private stack: DrawState[] = [];
   private stackLen = 0;
   private path: SubPath[] = [];
+  private pathLen = 0;
   private cur: SubPath | null = null;
   private dashBuf: number[] = [];
 
@@ -149,7 +181,7 @@ export class Ctx2D {
 
   private gfxPool: Pool<Graphics>;
   private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
-  private labelPool: Pool<{ l: Label; ut: UITransform }>;
+  private labelPool: Pool<{ l: Label; ut: UITransform; op: UIOpacity }>;
   private clipPool: Pool<{ n: Node; ut: UITransform }>;
 
   constructor(root: Node, art: ArtSource, W: number, H: number, private readonly fontFamily = 'sans-serif') {
@@ -174,6 +206,8 @@ export class Ctx2D {
     this.labelPool = new Pool(() => {
       const { n, ut } = mk('label');
       const l = n.addComponent(Label);
+      const op = n.addComponent(UIOpacity);
+      op.opacity = 255;
       l.useSystemFont = true;
       l.fontFamily = fontFamily;
       l.overflow = Label.Overflow.NONE;
@@ -185,7 +219,7 @@ export class Ctx2D {
       l.lineHeight = 19;
       l.horizontalAlign = Label.HorizontalAlign.CENTER;
       l.verticalAlign = Label.VerticalAlign.CENTER;
-      return { l, ut };
+      return { l, ut, op };
     });
     this.clipPool = new Pool(() => {
       const { n, ut } = mk('clip');
@@ -241,7 +275,7 @@ export class Ctx2D {
     this.activeGfx = null;
     this.resetState();
     this.stackLen = 0;
-    this.path.length = 0;
+    this.pathLen = 0;
     this.cur = null;
   }
 
@@ -294,6 +328,7 @@ export class Ctx2D {
     }
     this.order.length = 0;
     this.path.length = 0;
+    this.pathLen = 0;
     this.cur = null;
     this.stack.length = this.stackLen;
   }
@@ -360,7 +395,7 @@ export class Ctx2D {
   }
 
   /* ============================== 路径 ============================== */
-  beginPath(): void { this.path.length = 0; this.cur = null; }
+  beginPath(): void { this.pathLen = 0; this.cur = null; }
 
   /** 当前点与子路径起点（变换前坐标），曲线从当前点出发 */
   private lastX = 0;
@@ -370,8 +405,16 @@ export class Ctx2D {
 
   moveTo(x: number, y: number): void {
     const m = this.st.m;
-    this.cur = { pts: [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]], closed: false };
-    this.path.push(this.cur);
+    let sub = this.path[this.pathLen];
+    if (!sub) {
+      sub = { pts: [], closed: false };
+      this.path[this.pathLen] = sub;
+    }
+    sub.pts.length = 0;
+    sub.pts.push(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+    sub.closed = false;
+    this.pathLen++;
+    this.cur = sub;
     this.lastX = x; this.lastY = y;
     this.startX = x; this.startY = y;
   }
@@ -425,8 +468,8 @@ export class Ctx2D {
     if (ccw && sweep > 0) sweep = (sweep % TAU) - TAU;
     if (Math.abs(sweep) > TAU) sweep = Math.sign(sweep) * TAU;
     const radius = Math.max(rx, ry) * this.matScale();
-    const step = 2 * Math.acos(1 - Math.min(1, 0.2 / Math.max(radius, 0.2)));
-    const n = Math.max(4, Math.min(64, Math.ceil(Math.abs(sweep) / step)));
+    const step = 2 * Math.acos(1 - Math.min(1, 0.45 / Math.max(radius, 0.45)));
+    const n = Math.max(4, Math.min(40, Math.ceil(Math.abs(sweep) / step)));
     const cr = Math.cos(rot), sr = Math.sin(rot);
     const ex0 = Math.cos(a0) * rx, ey0 = Math.sin(a0) * ry;
     const sx = cx + ex0 * cr - ey0 * sr;
@@ -442,9 +485,9 @@ export class Ctx2D {
   arc(cx: number, cy: number, r: number, a0: number, a1: number, ccw = false): void {
     this.ellipse(cx, cy, r, r, 0, a0, a1, ccw);
   }
-  /** 曲线采样段数：按屏幕长度约 2.5px 一段 */
+  /** 曲线采样段数：按屏幕长度约 3.5px 一段（兼顾平滑度与小游戏顶点开销） */
   private segments(len: number): number {
-    return Math.max(2, Math.min(64, Math.ceil(len * this.matScale() / 2.5)));
+    return Math.max(2, Math.min(36, Math.ceil(len * this.matScale() / 3.5)));
   }
 
   /** 原型 roundRect：四角用 90° 圆弧（等价于原型 arcTo 实现），避开胶囊形零长度边导致的描边毛刺 */
@@ -546,12 +589,12 @@ export class Ctx2D {
 
   fill(): void {
     let hasSub = false;
-    for (let i = 0; i < this.path.length; i++) {
+    for (let i = 0; i < this.pathLen; i++) {
       if (this.path[i].pts.length >= 6) { hasSub = true; break; }
     }
     if (!hasSub) return;
     const g = this.gfx();
-    for (let i = 0; i < this.path.length; i++) {
+    for (let i = 0; i < this.pathLen; i++) {
       const p = this.path[i];
       if (p.pts.length >= 6) this.emit(g, p.pts, true);
     }
@@ -561,7 +604,7 @@ export class Ctx2D {
 
   stroke(): void {
     let hasSub = false;
-    for (let i = 0; i < this.path.length; i++) {
+    for (let i = 0; i < this.pathLen; i++) {
       if (this.path[i].pts.length >= 4) { hasSub = true; break; }
     }
     if (!hasSub) return;
@@ -577,7 +620,7 @@ export class Ctx2D {
     const dash = this.dashBuf;
     dash.length = srcDash.length;
     for (let i = 0; i < srcDash.length; i++) dash[i] = srcDash[i] * scale;
-    for (let i = 0; i < this.path.length; i++) {
+    for (let i = 0; i < this.pathLen; i++) {
       const p = this.path[i];
       if (p.pts.length < 4) continue;
       if (dash.length) {
@@ -697,13 +740,17 @@ export class Ctx2D {
     n.setScale(sx, sy, 1);
   }
 
-  /** 文字（对应原型 label()），基线居中；统一 BITMAP 缓存（动态图集合批 + 完整字重/清晰度 + 避免 CHAR 1024 图集溢出丢字） */
+  /** 文字（对应原型 label()），基线居中；按文本稳定复用节点并用 UIOpacity 承载淡出透明度，消除小游戏每帧 Canvas 重绘与纹理上传 */
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
     const text = str == null ? '' : String(str);
     if (!text) return;
     this.activeGfx = null;
-    const { l, ut } = this.labelPool.take();
-    this.styleLabel(l, ut, text, o, this.st.alpha);
+    const { l, ut, op } = this.labelPool.takeStable(
+      item => item.l.string === text,
+      item => !item.l.node.active,
+      48,
+    );
+    this.styleLabel(l, ut, text, o, this.st.alpha, op);
     this.save();
     this.translate(x, y);
     this.placeNode(l.node);
@@ -711,7 +758,7 @@ export class Ctx2D {
     this.attach(l.node);
   }
 
-  private styleLabel(l: Label, ut: UITransform, text: string, o: TextOpts, alpha: number): void {
+  private styleLabel(l: Label, ut: UITransform, text: string, o: TextOpts, alpha: number, op?: UIOpacity): void {
     const { size = 14, weight = 700, color = '#000000', align = 'center', outline = null } = o;
     const fontSize = Math.max(9, Math.round(size));
     const lineHeight = Math.ceil(fontSize * 1.32);
@@ -728,17 +775,22 @@ export class Ctx2D {
         : Label.HorizontalAlign.CENTER;
     if (l.horizontalAlign !== hAlign) l.horizontalAlign = hAlign;
     if (l.verticalAlign !== Label.VerticalAlign.CENTER) l.verticalAlign = Label.VerticalAlign.CENTER;
-    const tc = ccColor(color, alpha);
+    const colorAlpha = op ? 1 : alpha;
+    const tc = ccColor(color, colorAlpha);
     if (!l.color.equals(tc)) l.color = tc;
     if (outline) {
       if (!l.enableOutline) l.enableOutline = true;
       // 原型描边宽度为 max(3, size·0.28)，以字形边缘为中心，外露一半
       const ow = Math.max(3, fontSize * 0.28) / 2;
       if (l.outlineWidth !== ow) l.outlineWidth = ow;
-      const oc = ccColor(outline, alpha);
+      const oc = ccColor(outline, colorAlpha);
       if (!l.outlineColor.equals(oc)) l.outlineColor = oc;
     } else if (l.enableOutline) {
       l.enableOutline = false;
+    }
+    if (op) {
+      const nextOpacity = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+      if (op.opacity !== nextOpacity) op.opacity = nextOpacity;
     }
     const ax = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
     if (ut.anchorX !== ax || ut.anchorY !== 0.5) ut.setAnchorPoint(ax, 0.5);

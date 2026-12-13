@@ -703,6 +703,7 @@ export class GameView extends Component {
     }
     if (this.lastSceneForLayout !== game.scene && this.canApplyCloudSave()) this.cloudSave?.schedule();
     this.lastSceneForLayout = game.scene;
+    this.audio?.setGameplayBusy(game.scene === 'play' && !game.paused && !game.intro);
     renderer.update(raw, logicDt);
     if (renderNow) {
       renderer.renderIfNeeded();

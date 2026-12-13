@@ -17,6 +17,9 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
     setAnchorPoint(x, y) { this.anchorX = x; this.anchorY = y; }
     setContentSize(w, h) { this.width = w; this.height = h; }
   }
+  export class UIOpacity {
+    opacity = 255;
+  }
   export class Node {
     layer = 0; active = true; parent = null; angle = 0; destroyed = false;
     _comps = [];
@@ -297,4 +300,51 @@ test('moving cached graphics reuses the mesh and clears its transform when the s
   assert.deepEqual(gfx.node.position, [0, 0, 0]);
   assert.deepEqual(gfx.node.scale, [1, 1, 1]);
   assert.equal(gfx.node.angle, 0);
+});
+
+test('Ctx2D.text 透明度走 UIOpacity 零重绘，插队动态文案不挤位不触发静态 Label 重建', () => {
+  const root = new cc.Node('root');
+  const art = { frame: () => null, meta: () => undefined, scale: 3 };
+  const ctx = new Ctx2D(root, art, 375, 667, FONT_FAMILY);
+
+  // 第 1 帧：静态 HUD 文案 + 一条描边飘字
+  ctx.begin();
+  ctx.text('第', 52, 52, { size: 10, color: '#5A3D31' });
+  ctx.text('强力抓', 52, 600, { size: 11, color: '#5A3D31' });
+  ctx.text('+240', 180, 260, { size: 16, weight: 800, color: '#FFD873', outline: '#FFF8E8' });
+  ctx.end();
+
+  const pool = (ctx as unknown as {
+    labelPool: { items: Array<{ l: InstanceType<typeof cc.Label>; op: InstanceType<typeof cc.UIOpacity> }> };
+  }).labelPool.items;
+  const staticA = pool.find(item => item.l.string === '第')!;
+  const staticB = pool.find(item => item.l.string === '强力抓')!;
+  const floatItem = pool.find(item => item.l.string === '+240')!;
+  assert.equal(floatItem.op.opacity, 255);
+  const floatWrites = { ...floatItem.l.writes };
+  const staticAWrites = { ...staticA.l.writes };
+  const staticBWrites = { ...staticB.l.writes };
+
+  // 第 2 帧：飘字淡出，只改 UIOpacity，不重写 Label.color / outlineColor / string
+  ctx.begin();
+  ctx.text('第', 52, 52, { size: 10, color: '#5A3D31' });
+  ctx.text('强力抓', 52, 600, { size: 11, color: '#5A3D31' });
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.text('+240', 180, 240, { size: 16, weight: 800, color: '#FFD873', outline: '#FFF8E8' });
+  ctx.restore();
+  ctx.end();
+
+  assert.equal(floatItem.op.opacity, Math.round(0.45 * 255));
+  assert.deepEqual(floatItem.l.writes, floatWrites, '淡出阶段只更新 UIOpacity，不应触发 Label 纹理重建');
+
+  // 第 3 帧：在静态文案之前插入一条新动态文案，原有静态 Label 按内容稳定命中，不发生连锁错位重写
+  ctx.begin();
+  ctx.text('连击 x3', 180, 180, { size: 14, color: '#E85A71' });
+  ctx.text('第', 52, 52, { size: 10, color: '#5A3D31' });
+  ctx.text('强力抓', 52, 600, { size: 11, color: '#5A3D31' });
+  ctx.end();
+
+  assert.deepEqual(staticA.l.writes, staticAWrites, '前置插入新文案不应挤掉既有静态 Label');
+  assert.deepEqual(staticB.l.writes, staticBWrites, '后续静态 Label 也不应发生错位重绘');
 });

@@ -217,6 +217,9 @@ const CRITICAL_SFX_MIN_PEAK = {
   'drop.mp3': -32, 'clamp.mp3': -30, 'grab.mp3': -24, 'eliminate-1.mp3': -24,
   'crisis.mp3': -24, 'clear.mp3': -24, 'win.mp3': -24, 'fail.mp3': -24,
   'twinPair.mp3': -24, 'praiseClutch.mp3': -24,
+  'praise-1.mp3': -24, 'praise-2.mp3': -24, 'praise-3.mp3': -24, 'praise-4.mp3': -24, 'praise-5.mp3': -24,
+  'praisePhew.mp3': -24, 'praiseShiny.mp3': -24,
+  'lotusFlip.mp3': -30, 'morph.mp3': -28, 'rankUp.mp3': -24, 'vortexWarn.mp3': -28,
 };
 
 /** 判断某文件是否满足对应分级契约，返回问题清单与建议增益 */
