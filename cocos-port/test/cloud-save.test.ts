@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CloudSave, mergeSaves, type RemoteSave, type SaveSnapshot } from '../assets/scripts/core/cloud-save.ts';
+import { CachedKVStorage, CloudSave, mergeSaves, type RemoteSave, type SaveSnapshot } from '../assets/scripts/core/cloud-save.ts';
 import { ClawGame, MemoryStorage } from '../assets/scripts/core/game-core.ts';
 
 function server(initial: SaveSnapshot | null = null) {
@@ -146,5 +146,86 @@ test('本地同步批处理，连续存入相同得分不会增加云写入', as
   await cloud.sync();
   assert.equal(transport.writes, 2);
   assert.equal(transport.remote.snapshot?.values.tt_cloud_best_score, '2000');
+  cloud.dispose();
+});
+
+test('CachedKVStorage 写穿缓存避免重复读取底层存储，mergeSaves 深度合并 tt_garden', () => {
+  const backing = new Map<string, string>([['tt_coins', '50']]);
+  let reads = 0;
+  let writes = 0;
+  const cached = new CachedKVStorage({
+    getItem(key) { reads++; return backing.get(key) ?? null; },
+    setItem(key, val) { writes++; backing.set(key, val); },
+  });
+  assert.equal(cached.getItem('tt_coins'), '50');
+  assert.equal(cached.getItem('tt_coins'), '50');
+  assert.equal(reads, 1, '同一键二次读取必须命中内存缓存');
+  cached.setItem('tt_coins', '50');
+  assert.equal(writes, 0, '写入相同值应跳过冗余底层落盘');
+  cached.setItem('tt_coins', '88');
+  assert.equal(writes, 1);
+  assert.equal(cached.getItem('tt_coins'), '88');
+  assert.equal(reads, 1);
+
+  const merged = mergeSaves(
+    {
+      modified: 10,
+      values: {
+        tt_garden: JSON.stringify({
+          best: { cat: 3, bear: 2 },
+          ordersDone: 4,
+          open: ['meadow'],
+          zones: { meadow: { open: true, facilities: ['bench'], floors: 2, residents: ['cat', 'bear'] } },
+        }),
+      },
+    },
+    {
+      modified: 20,
+      values: {
+        tt_garden: JSON.stringify({
+          best: { cat: 2, rabbit: 3 },
+          ordersDone: 7,
+          open: ['beach'],
+          zones: {
+            beach: { open: true, facilities: ['umbrella'], floors: 1, residents: ['rabbit'] },
+            meadow: { open: false, facilities: ['fountain'], floors: 1, residents: ['cat'] },
+          },
+        }),
+      },
+    },
+  );
+  const garden = JSON.parse(merged.values.tt_garden!);
+  assert.deepEqual(garden.best, { cat: 3, bear: 2, rabbit: 3 });
+  assert.equal(garden.ordersDone, 7);
+  assert.deepEqual(garden.open.sort(), ['beach', 'meadow']);
+  assert.equal(garden.zones.meadow.open, true);
+  assert.equal(garden.zones.meadow.floors, 2);
+  assert.deepEqual(garden.zones.meadow.facilities.sort(), ['bench', 'fountain']);
+  assert.equal(garden.zones.meadow.residents.length, 2);
+  assert.equal(garden.zones.beach.floors, 1);
+});
+
+test('切后台 syncOnHide 在非安全对局期仍可上传本地脏数据且不覆盖局内进度，回安全页后 flushIfDirty 补刷', async () => {
+  const storage = new MemoryStorage();
+  const transport = server({ modified: 5, values: { tt_unlock: '8', tt_coins: '100' } });
+  let safe = true;
+  const cloud = new CloudSave(storage, transport, () => safe, () => {});
+  cloud.start();
+  await cloud.sync();
+  assert.equal(storage.getItem('tt_coins'), '100');
+
+  // 进入对局（非安全态）：修改金币后切后台，应直接上传本地变更而不丢进度
+  safe = false;
+  cloud.setItem('tt_coins', '160');
+  await cloud.syncOnHide();
+  assert.equal(transport.remote.snapshot?.values.tt_coins, '160');
+  assert.equal(storage.getItem('tt_coins'), '160');
+
+  // 非安全态再次产生脏数据，离开对局回安全页后 flushIfDirty 自动补刷
+  cloud.setItem('tt_coins', '210');
+  safe = true;
+  cloud.flushIfDirty();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(transport.remote.snapshot?.values.tt_coins, '210');
   cloud.dispose();
 });

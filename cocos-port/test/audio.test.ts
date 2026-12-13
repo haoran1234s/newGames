@@ -762,3 +762,134 @@ test('WeChatPlayback 对局繁忙期间暂停后台预加载，退出繁忙后�
   assert.deepEqual(loads, paths, '退出对局繁忙态后应自动续传剩余预加载');
   playback.destroy();
 });
+
+test('WeChatPlayback 通道细粒度隔离、中断恢复与多 worker 预加载尾端不越界', async t => {
+  const keys = [
+    soundFile('eliminate', 1), soundFile('praise', 0), soundFile('feverOn', 0), soundFile('clear', 0),
+    soundFile('reel', 0), soundFile('heart', 0), soundFile('feverBeat', 0),
+  ];
+  const files = new Map(keys.map(key => [key, { uuid: key, path: 'audio/sfx/' + key }]));
+  let currentTime = 1.0;
+  let resumeCalls = 0;
+  const started: Array<{ buffer: { _key?: string } | null; stopped: boolean; onended: (() => void) | null }> = [];
+  const makeParam = (init = 1) => ({
+    value: init,
+    setValueAtTime(v: number) { this.value = v; },
+    cancelScheduledValues() {},
+    linearRampToValueAtTime(v: number) { this.value = v; },
+  });
+  let lastDecoded = '';
+  const context = {
+    state: 'running',
+    get currentTime() { return currentTime; },
+    destination: {},
+    resume() { resumeCalls++; this.state = 'running'; return Promise.resolve(); },
+    suspend() { this.state = 'suspended'; },
+    decodeAudioData(_data: ArrayBuffer, ok: (b: { duration: number; _key: string }) => void) {
+      ok({ duration: 0.4, _key: lastDecoded });
+    },
+    createGain: () => ({ gain: makeParam(1), connect() {}, disconnect() {} }),
+    createDynamicsCompressor: () => ({
+      threshold: makeParam(-12), knee: makeParam(8), ratio: makeParam(6),
+      attack: makeParam(0.002), release: makeParam(0.08), connect() {}, disconnect() {},
+    }),
+    createBufferSource() {
+      const s = {
+        buffer: null as { _key?: string } | null,
+        onended: null as (() => void) | null,
+        playbackRate: { value: 1 },
+        stopped: false,
+        connect() {},
+        disconnect() {},
+        start() { started.push(this); },
+        stop() { this.stopped = true; },
+      };
+      return s;
+    },
+    createStereoPanner: () => ({ pan: { value: 0 }, connect() {}, disconnect() {} }),
+  };
+  const wx = {
+    createWebAudioContext: () => context,
+    getFileSystemManager: () => ({
+      readFile(o: { filePath: string; success: (res: { data: ArrayBuffer }) => void }) {
+        lastDecoded = o.filePath.split('/').pop()!.replace('.mp3', '');
+        o.success({ data: new ArrayBuffer(1) });
+      },
+    }),
+  };
+  const bundle = {
+    getDirWithPath: (dir: string) => dir.endsWith('sfx') ? [...files.values()] : [],
+  };
+  const playback = new WeChatPlayback(
+    { isValid: true } as Node,
+    bundle as unknown as AssetManager.Bundle,
+    wx as unknown as ConstructorParameters<typeof WeChatPlayback>[2],
+  );
+  t.after(() => playback.destroy());
+
+  // 繁忙态暂停后再释放，确认多 worker 同时唤醒不会因 next >= entries.length 抛错
+  playback.setGameplayBusy(true);
+  const prep = playback.prepare();
+  playback.setGameplayBusy(false);
+  await prep;
+  await playback.resume();
+
+  // 1) praise 不得打断 eliminate；eliminate 不得打断 feverOn
+  playback.playEffect('eliminate', 1);
+  const elimIdx = started.length - 1;
+  currentTime = 1.05;
+  playback.playEffect('praise', 0);
+  assert.equal(started[elimIdx].stopped, false, '称赞音效不得打断消除和弦');
+
+  playback.playEffect('feverOn', 0);
+  const feverIdx = started.length - 1;
+  currentTime = 1.1;
+  playback.playEffect('eliminate', 1);
+  assert.equal(started[feverIdx].stopped, false, '消除音不得打断更高优先级的狂热触发音');
+
+  // 2) reel 不得打断 heart 与 feverBeat（先回收前序已完成音轨，避免 6 轨满载触发跨通道抢占）
+  for (const rec of started) rec.onended?.();
+  playback.playEffect('heart', 0);
+  const heartIdx = started.length - 1;
+  currentTime = 1.15;
+  playback.playEffect('reel', 0);
+  assert.equal(started[heartIdx].stopped, false, '收绳棘轮音不得打断心跳警告音');
+
+  playback.playEffect('feverBeat', 0);
+  const beatIdx = started.length - 1;
+  currentTime = 1.2;
+  playback.playEffect('reel', 0);
+  assert.equal(started[beatIdx].stopped, false, '收绳棘轮音不得打断狂热节拍');
+
+  // 3) 模拟切后台中断后调用 show() 清除 interrupted 标记并自愈恢复
+  playback.suspend();
+  context.state = 'suspended';
+  playback.show();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(playback.isPlayable(), true);
+  assert.equal(context.state, 'running');
+  assert.ok(resumeCalls >= 1, 'show() 恢复时应尝试唤醒已挂起的 AudioContext');
+
+  // 4) 进度球 55ms 连续 3 颗命中不被冷却误吞
+  let now = 80_000;
+  t.mock.method(Date, 'now', () => now);
+  const played: string[] = [];
+  const sfx = new Sfx(new MemoryStorage(), {
+    prepare: () => Promise.resolve(),
+    resume: () => Promise.resolve(),
+    suspend() {},
+    show() {},
+    setMuted() {},
+    isPlayable: () => true,
+    playEffect: (name) => { played.push(name); return true; },
+    playVoice: () => true,
+    destroy() {},
+  }, true);
+  t.after(() => sfx.destroy());
+  sfx.play('progressHit', 0);
+  now += 55;
+  sfx.play('progressHit', 1);
+  now += 55;
+  sfx.play('progressHit', 2);
+  assert.deepEqual(played, ['progressHit', 'progressHit', 'progressHit'], '55ms 间距连续三颗进度球应全部发声');
+});

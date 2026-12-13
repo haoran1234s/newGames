@@ -4,8 +4,10 @@ import type { RankRect } from './rank-view';
 import { DESIGN_H, DESIGN_W } from './theme';
 
 const STORAGE_KEY = 'tuanzi_progress_v1';
-const WIDTH = 319;
-const HEIGHT = 514;
+const DEFAULT_WIDTH = 313;
+const DEFAULT_HEIGHT = 381;
+const POLL_INTERVAL_MS = 500;
+const PULSE_DELAY_MS = 60;
 
 interface OpenData {
   canvas: HTMLCanvasElement;
@@ -27,8 +29,18 @@ export class WeChatFriendBoard implements FriendBoardHost {
   private readonly wx: WeChatFriends;
   private readonly openData: OpenData;
   private readonly sim: LocalFriendBoardHost;
-  private board?: { node: Node; image: ImageAsset; texture: Texture2D; frame: SpriteFrame; height: number };
+  private board?: {
+    node: Node;
+    image: ImageAsset;
+    texture: Texture2D;
+    frame: SpriteFrame;
+    width: number;
+    height: number;
+    canvasW: number;
+    canvasH: number;
+  };
   private timer?: ReturnType<typeof setInterval>;
+  private pulseTimer?: ReturnType<typeof setTimeout>;
   private submitted = -1;
   private submitting?: Promise<void>;
 
@@ -69,13 +81,15 @@ export class WeChatFriendBoard implements FriendBoardHost {
     })).then(ok => {
       if (!ok) return;
       this.submitted = score;
-      if (this.board) this.send({ type: 'refresh' });
+      if (this.board && this.send({ type: 'refresh' })) this.pulseUpload();
     }).catch(() => {}).finally(() => { this.submitting = undefined; });
     await this.submitting;
   }
 
   refreshSimulation(): void {
-    if (this.board) this.send({ type: 'simulation', rows: this.simulationRows() });
+    if (this.board && this.send({ type: 'simulation', rows: this.simulationRows(), selfName: this.selfName() })) {
+      this.pulseUpload();
+    }
   }
 
   showBoard(slot: 'tab' | 'win-surpass', rect: RankRect): void {
@@ -85,19 +99,22 @@ export class WeChatFriendBoard implements FriendBoardHost {
     }
     if (!this.board) {
       const canvas = this.openData.canvas;
+      const canvasW = Math.max(1, Math.round(rect.w) || DEFAULT_WIDTH);
+      const canvasH = Math.max(1, Math.round(rect.h) || DEFAULT_HEIGHT);
       const node = new Node('WeChatFriends');
       node.layer = Layers.Enum.UI_2D;
       const transform = node.addComponent(UITransform);
       const image = new ImageAsset();
       const texture = new Texture2D();
       const frame = new SpriteFrame();
-      this.board = { node, image, texture, frame, height: rect.h };
+      this.board = { node, image, texture, frame, width: rect.w, height: rect.h, canvasW, canvasH };
       try {
-        canvas.width = WIDTH;
-        canvas.height = HEIGHT;
+        // 共享画布与显示槽位保持 1:1 比例，避免纵向压扁与非等比缩放糊字
+        canvas.width = canvasW;
+        canvas.height = canvasH;
         image.reset(canvas);
         texture.image = image;
-        texture.create(WIDTH, HEIGHT);
+        texture.create(canvasW, canvasH);
         frame.texture = texture;
         frame.packable = false;
         const sprite = node.addComponent(Sprite);
@@ -106,13 +123,13 @@ export class WeChatFriendBoard implements FriendBoardHost {
         transform.setContentSize(rect.w, rect.h);
         node.setPosition(rect.x + rect.w / 2 - DESIGN_W / 2, DESIGN_H / 2 - rect.y - rect.h / 2);
         this.root.addChild(node);
-        if (!this.send({ type: 'show', rows: this.simulationRows() })) {
+        if (!this.send({ type: 'show', rows: this.simulationRows(), selfName: this.selfName() })) {
           this.hideBoard();
           return;
         }
-        this.timer = setInterval(() => {
-          try { texture.uploadData(canvas); } catch { this.hideBoard(); }
-        }, 250);
+        this.pulseUpload();
+        // 低频兜底轮询用于承接异步好友云数据和远程头像加载完成后的重绘
+        this.timer = setInterval(() => this.uploadCanvas(), POLL_INTERVAL_MS);
       } catch {
         this.hideBoard();
       }
@@ -121,6 +138,10 @@ export class WeChatFriendBoard implements FriendBoardHost {
 
   getSimEntries() {
     return this.board ? null : this.sim.getSimEntries();
+  }
+
+  private selfName(): string {
+    return this.sim.getSimEntries().find(entry => entry.isSelf)?.name ?? '';
   }
 
   private simulationRows() {
@@ -132,7 +153,9 @@ export class WeChatFriendBoard implements FriendBoardHost {
 
   scrollBoard(dy: number): boolean {
     if (!this.board) return false;
-    return this.send({ type: 'scroll', pixels: dy * HEIGHT / this.board.height });
+    const sent = this.send({ type: 'scroll', pixels: dy * this.board.canvasH / this.board.height });
+    if (sent) this.pulseUpload();
+    return sent;
   }
 
   hideBoard(): void {
@@ -140,6 +163,8 @@ export class WeChatFriendBoard implements FriendBoardHost {
     this.send({ type: 'hide' });
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.pulseTimer !== undefined) clearTimeout(this.pulseTimer);
+    this.pulseTimer = undefined;
     const { node, image, texture, frame } = this.board;
     node.active = false;
     node.destroy();
@@ -147,6 +172,25 @@ export class WeChatFriendBoard implements FriendBoardHost {
     texture.destroy();
     image.destroy();
     this.board = undefined;
+  }
+
+  private uploadCanvas(): void {
+    if (!this.board) return;
+    try {
+      this.board.texture.uploadData(this.openData.canvas);
+    } catch {
+      this.hideBoard();
+    }
+  }
+
+  /** 交互触发后立即同步上传纹理，并补一次短延迟回刷覆盖开放域下一帧绘制 */
+  private pulseUpload(): void {
+    this.uploadCanvas();
+    if (this.pulseTimer !== undefined) clearTimeout(this.pulseTimer);
+    this.pulseTimer = setTimeout(() => {
+      this.pulseTimer = undefined;
+      this.uploadCanvas();
+    }, PULSE_DELAY_MS);
   }
 
   private send(message: object): boolean {

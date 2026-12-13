@@ -7,7 +7,7 @@ import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STI
 import type { KVStorage, SceneName } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId, randomProfileName } from '../core/ranking';
 import type { FriendBoardHost } from '../core/ranking';
-import { CloudSave } from '../core/cloud-save';
+import { CachedKVStorage, CloudSave } from '../core/cloud-save';
 import { normalizeProfileName, parsePlayerProfile, PROFILE_NAME_LIMIT, WeChatCloudService } from '../core/wechat-cloud';
 import type { PlayerProfile, ProfileUpdate } from '../core/wechat-cloud';
 import { WeChatFriendBoard } from './wechat-friend-board';
@@ -251,7 +251,7 @@ export class GameView extends Component {
           void renderer?.rank.refresh();
         });
       }
-      const storage: KVStorage = this.cloudSave ?? sys.localStorage;
+      const storage: KVStorage = this.cloudSave ?? new CachedKVStorage(sys.localStorage);
       const game = new ClawGame({
         storage, emit: e => renderer?.onEvent(e), intro: true,
         share: title => this.shareCards.share(this.currentShareCard(title)),
@@ -437,10 +437,11 @@ export class GameView extends Component {
     this.renderer?.rank.clearFriendHost();
     this.renderer?.garden.touchCancel();
     this.renderer?.closePropPopup();
+    this.renderer?.stopRecurringSfx();
     this.game?.pause();
     if (this.renderer) this.renderer.sfx.suspend();
     else this.audio?.suspend();
-    void this.cloudSave?.sync();
+    void this.cloudSave?.syncOnHide();
   }
 
   private onShow(): void {
@@ -454,7 +455,7 @@ export class GameView extends Component {
 
   private canApplyCloudSave(): boolean {
     const scene = this.game?.scene;
-    return scene === 'menu' || scene === 'levels' || scene === 'rank' || scene === 'win' || scene === 'fail';
+    return scene !== undefined && scene !== 'play';
   }
 
   private storeLocalProfile(profile: PlayerProfile): void {
@@ -701,7 +702,10 @@ export class GameView extends Component {
     if (game.scene === 'levels' && (this.lastSceneForLayout !== 'levels' || game.unlock !== this.lastUnlockForLayout)) {
       this.resizeMap();
     }
-    if (this.lastSceneForLayout !== game.scene && this.canApplyCloudSave()) this.cloudSave?.schedule();
+    if (this.lastSceneForLayout !== game.scene && this.canApplyCloudSave()) {
+      this.cloudSave?.flushIfDirty();
+      this.cloudSave?.schedule();
+    }
     this.lastSceneForLayout = game.scene;
     this.audio?.setGameplayBusy(game.scene === 'play' && !game.paused && !game.intro);
     renderer.update(raw, logicDt);
@@ -1030,6 +1034,7 @@ export class GameView extends Component {
     renderer.invalidate();
     void renderer.sfx.resume();
     const muteRect = renderer.muteRect;
+    const winSecondaryReady = game.scene === 'win' ? renderer.winButtonsReady : true;
     if (game.scene === 'win') renderer.skipWinAnimation();
     if (game.scene === 'menu' && renderer.profileOpen) {
       if (renderer.profileAvatarPicker) {
@@ -1281,7 +1286,7 @@ export class GameView extends Component {
         const count = game.props[id] ?? 0;
         const crisis = game.crisisT > 0;
         const canOpen = !crisis && (count <= 0 || game.propReady(id));
-        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, canOpen);
+        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, !canOpen);
         if (canOpen) {
           renderer.openPropPopup(id, count);
         } else if (count <= 0 && crisis && ClawGame.isRescueProp(id)) {
@@ -1292,12 +1297,12 @@ export class GameView extends Component {
         break;
       }
       case 'win': {
-        // 每日挑战过关后回选关页（不进关后小卖部）
+        // 每日挑战过关后回选关页（不进关后小卖部）；次级按钮在 1.8s 动画揭晓前不响应防误触
         if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
-        else if (hitBtn('retry', BTN.retry)) this.restart();
-        else if (hitBtn('winShare', BTN.winShare, true)) {
+        else if (winSecondaryReady && hitBtn('retry', BTN.retry)) this.restart();
+        else if (winSecondaryReady && hitBtn('winShare', BTN.winShare, true)) {
           this.shareCards.share(this.currentShareCard(), text => renderer.showToast(text));
-        } else if (!game.daily && hitBtn('winMenu', BTN.winMenu)) game.goLevels();
+        } else if (winSecondaryReady && !game.daily && hitBtn('winMenu', BTN.winMenu)) game.goLevels();
         break;
       }
       case 'shop': {

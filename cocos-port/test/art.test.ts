@@ -178,3 +178,67 @@ test('全部 474 张清单精灵满足真实尺寸、真透明通道与图集上
   const diff = diffPngBuffers(catBuf, rabbitBuf);
   assert.ok(diff.diffRatio > 0, '不同 PNG 应检出差异');
 });
+
+test('装饰壳按需加载失败后清除已尝试标记并在退避后允许重试', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  let failRank = true;
+  let rankLoads = 0;
+  const mock = `
+    export class ImageAsset {}
+    export class JsonAsset {}
+    export class SpriteFrame { refs = 0; addRef() { this.refs++; } decRef() { this.refs--; } }
+    export const resources = { load(_p, _t, done) { done(null, new SpriteFrame()); } };
+    export const state = { failRank: true, rankLoads: 0 };
+    export const assetManager = {
+      loadBundle(_name, callback) {
+        callback(null, {
+          load(path, type, done) {
+            if (type === JsonAsset) return done(null, { json: ${JSON.stringify(manifest)} });
+            if (path.startsWith('art/shells/rank/')) {
+              state.rankLoads++;
+              if (state.failRank) return done(new Error('net'));
+            }
+            done(null, new SpriteFrame());
+          },
+        });
+      },
+    };
+  `;
+  const mockUrl = 'data:text/javascript;base64,' + Buffer.from(mock).toString('base64');
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      return specifier === 'cc' ? { url: mockUrl, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  const realNow = Date.now;
+  let now = 10_000;
+  Date.now = () => now;
+  try {
+    const { Art } = await import(`../assets/scripts/view/art.ts?retry=${Date.now()}`);
+    const { state } = await import(mockUrl);
+    const art = new Art();
+    await art.load();
+    assert.equal(art.frame('ui/shell-rank-backdrop'), null);
+    assert.equal(art.isPending('ui/shell-rank-backdrop'), true);
+    art.endFrame();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    failRank = false;
+    state.failRank = failRank;
+    rankLoads = state.rankLoads;
+    assert.ok(rankLoads > 0);
+    // 退避窗口内不重复发请求
+    assert.equal(art.frame('ui/shell-rank-backdrop'), null);
+    art.endFrame();
+    assert.equal(state.rankLoads, rankLoads);
+    // 超过 2000ms 退避后重新发起加载并成功
+    now += 2500;
+    const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
+    assert.equal(art.frame('ui/shell-rank-backdrop'), null);
+    art.endFrame();
+    await ready;
+    assert.ok(art.frame('ui/shell-rank-backdrop'), '弱网恢复后装饰壳应自动重试成功');
+  } finally {
+    Date.now = realNow;
+    hook.deregister();
+  }
+});

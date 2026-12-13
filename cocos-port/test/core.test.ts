@@ -1969,3 +1969,89 @@ test('屏幕震动 Trauma：可累加封顶，且顿帧期间仍按真实时间�
   pump(g, 0.6);
   assert.equal(g.shake, 0);
 });
+
+test('满槽魔法棒拒绝只消池中不腾槽，耗尽救援阻止无效撤回/魔法棒，双胞胎+万能单槽补抓落单团子', () => {
+  const { g } = makeGame(412);
+  g.startLevel(0);
+  g.checkGoal = () => {};
+  // 1) 7 槽塞满互不成对的团子，池中额外放 3 只可凑对的 cat：满槽危机下魔法棒不得选 trayIdxs=[] 空放
+  const distinctIds: ItemId[] = ['cat', 'rabbit', 'bear', 'strawberry', 'shiba', 'unicorn', 'sheep'];
+  g.items = [];
+  distinctIds.forEach((id, i) => {
+    const it = still(id, 48 + i * 46, CONFIG.trayY);
+    it.state = 'tray';
+    it.slotIdx = i;
+    g.tray[i] = it;
+    g.items.push(it);
+  });
+  // 池里放 3 只 cat，确保不经槽位时存在 pondMatch，但槽位依然满 7 格
+  for (let k = 0; k < 3; k++) {
+    const it = still('cat', 120 + k * 40, 340);
+    g.items.push(it);
+  }
+  g.crisisT = 1.0;
+  // 即使池中有 3 只 cat，因为槽里有 1 只 cat，魔法棒应优先用槽内 cat + 池内 2 只 cat 腾出槽位
+  const planWithTray = g.wandPlan(true);
+  assert.ok(planWithTray && planWithTray.trayIdxs.length > 0, '满槽时魔法棒必须包含槽内团子以腾出槽位');
+
+  // 若槽内 7 只团子在池中均无同名可配对，而池中另有 3 只完全无关的 tomato：满槽强制腾槽模式必须返回 null
+  g.items = g.items.filter(it => it.state === 'tray');
+  for (let k = 0; k < 3; k++) g.items.push(still('tomato', 120 + k * 40, 340));
+  assert.equal(g.wandPlan(true), null, '满槽且无法腾出任何槽位时 wandPlan(true) 必须返回 null');
+  const wandBefore = g.props.wand;
+  assert.equal(g.useProp('wand'), false, '满槽危机下不能白扣魔法棒去消池中不腾槽的三只');
+  assert.equal(g.props.wand, wandBefore);
+
+  // 2) 满槽失败但同时时间耗尽：rescueProp 与 useProp 阻止无效撤回，且魔法棒不能直接过关时拒绝消费
+  g.startLevel(0);
+  g.items = [];
+  g.tray.fill(null);
+  distinctIds.forEach((id, i) => {
+    const it = still(id, 48 + i * 46, CONFIG.trayY);
+    it.state = 'tray';
+    it.slotIdx = i;
+    g.tray[i] = it;
+    g.items.push(it);
+  });
+  for (let k = 0; k < 2; k++) g.items.push(still('cat', 140 + k * 40, 340));
+  g.timeLeft = 0;
+  g.groupsDone = 0;
+  g['endFail']('full');
+  assert.equal(g.scene, 'fail');
+  assert.equal(g.rescueProp(), null, '满槽且时间耗尽、离目标尚远时 rescueProp 不得推荐无效道具');
+  assert.equal(g.useProp('undo'), false, '时间耗尽时不能允许无意义的撤回道具救援');
+  assert.equal(g.useProp('wand'), false, '时间耗尽且魔法棒不足以直接过关时不能白扣魔法棒');
+
+  // 仅差最后 1 组时，魔法棒可直接清关，应推荐并允许救援通关
+  g.groupsDone = g.level.goal.n - 1;
+  assert.equal(g.rescueProp(), 'wand', '满槽且时间耗尽但魔法棒能直接完成最后一组目标时应推荐魔法棒救援');
+  assert.equal(g.useProp('wand'), true, '满槽且时间耗尽但魔法棒能直接完成最后一组目标时应允许救援');
+
+  // 3) 双胞胎 + 万能只占 1 槽位消除后，若场上仅余 1 只落单同款，pullOrphans 应将其收走维持模 3 守恒
+  const { g: g2 } = makeGame(413);
+  g2.startLevel(0);
+  g2.checkGoal = () => {};
+  g2.items = [];
+  g2.tray.fill(null);
+  const twin = still('cat', 160, 340);
+  twin.twinPair = true;
+  const orphan = still('cat', 220, 340);
+  const wild = still('wild', 48, CONFIG.trayY);
+  wild.state = 'tray';
+  wild.slotIdx = 0;
+  g2.tray[0] = wild;
+  // 再填满其余 5 槽（共占 6 槽，只剩 1 空槽），确保触发双胞胎 + 万能 1 槽位消除分支
+  const fillers: ItemId[] = ['rabbit', 'bear', 'strawberry', 'shiba', 'unicorn'];
+  fillers.forEach((id, idx) => {
+    const f = still(id, 48 + (idx + 1) * 46, CONFIG.trayY);
+    f.state = 'tray';
+    f.slotIdx = idx + 1;
+    g2.tray[idx + 1] = f;
+    g2.items.push(f);
+  });
+  g2.items.push(wild, twin, orphan);
+  twin.state = 'hooked';
+  g2['deliverItem'](twin);
+  const remCats = g2.items.filter(it => it.typeId === 'cat' && it.state !== 'gone');
+  assert.equal(remCats.length, 0, '双胞胎+万能单槽消除后应同步带走落单同款，不留死局');
+});

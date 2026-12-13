@@ -348,3 +348,46 @@ test('Ctx2D.text 透明度走 UIOpacity 零重绘，插队动态文案不挤位�
   assert.deepEqual(staticA.l.writes, staticAWrites, '前置插入新文案不应挤掉既有静态 Label');
   assert.deepEqual(staticB.l.writes, staticBWrites, '后续静态 Label 也不应发生错位重绘');
 });
+
+test('drawStaticGraphics(persistent=true) 免疫上游动态节点挤位并直接折叠震屏平移；同文本不同样式 Label 互不抢槽', () => {
+  const ctx = new Ctx2D(new cc.Node('root'), { frame: () => null, meta: () => undefined, scale: 1 }, 375, 667);
+  let draws = 0;
+  const drawHud = () => ctx.drawStaticGraphics('hud-persistent', () => { draws++; ctx.fillRect(0, 0, 100, 30); }, 0, 0, 1, 1, 0, true);
+
+  // 第 1 帧：无前置动态矢量
+  ctx.begin();
+  drawHud();
+  ctx.end();
+  assert.equal(draws, 1);
+
+  // 第 2 帧：前置插入动态矢量 + 模拟震屏纯平移 ctx.translate(4, -3)
+  ctx.begin();
+  ctx.fillRect(10, 10, 8, 8);
+  ctx.save();
+  ctx.translate(4, -3);
+  drawHud();
+  ctx.restore();
+  ctx.end();
+  assert.equal(draws, 1, 'persistent 静态矢量应免疫前置动态 Graphics 与纯平移变换，零重建');
+
+  const pGfx = (ctx as unknown as { persistentGfx: Map<string, { g: InstanceType<typeof cc.Graphics> }> }).persistentGfx.get('hud-persistent')!.g;
+  assert.deepEqual(pGfx.node.position, [4, 3, 0], '震屏纯平移应直接折叠到持久节点坐标');
+
+  // 同文案不同字号/颜色的两个 Label 应分配到独立槽位，连续渲染互不重写
+  ctx.begin();
+  ctx.text('1', 20, 20, { size: 12, color: '#5A3D31' });
+  ctx.text('1', 80, 20, { size: 22, color: '#E85A71' });
+  ctx.end();
+  const pool = (ctx as unknown as {
+    labelPool: { items: Array<{ l: InstanceType<typeof cc.Label> }> };
+  }).labelPool.items.filter(item => item.l.string === '1');
+  assert.equal(pool.length, 2, '同文案不同样式应各自持有独立 Label');
+  const w0 = { ...pool[0].l.writes };
+  const w1 = { ...pool[1].l.writes };
+  ctx.begin();
+  ctx.text('1', 80, 20, { size: 22, color: '#E85A71' });
+  ctx.text('1', 20, 20, { size: 12, color: '#5A3D31' });
+  ctx.end();
+  assert.deepEqual(pool[0].l.writes, w0, '顺序交换后小字号 Label 不得被大字号样式污染');
+  assert.deepEqual(pool[1].l.writes, w1, '顺序交换后大字号 Label 不得被小字号样式污染');
+});

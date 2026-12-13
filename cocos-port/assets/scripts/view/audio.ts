@@ -31,6 +31,8 @@ export interface ClipPlayback {
   suspend(): void;
   show(): void;
   setMuted(muted: boolean): void;
+  /** 返回当前是否可即时发声（用于避免未解锁/挂起态提前写入冷却时间戳） */
+  isPlayable?(): boolean;
   /** 通知播放器当前是否处于活跃对局中（对局期间暂停后台批量预解码，避免抢占帧率） */
   setGameplayBusy?(busy: boolean): void;
 }
@@ -66,30 +68,30 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
-/** 高频碰撞/连发/旋律类音效的分项最小冷却间隔（毫秒），防止短时重叠糊音与叠加破音 */
+/** 节流配置：防止同帧/高频碰撞重复叠音，同时保证 55ms 飞珠、71ms 强力收绳与双钩连消不掉拍 */
 const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
   tap: 45,
   poke: 50,
-  deposit: 60,
-  bonusTick: 60,
-  iceBreak: 65,
-  iceClink: 65,
-  iceKick: 65,
-  gardenNo: 70,
-  lotusFlip: 70,
-  coin: 70,
-  clamp: 80,
-  drop: 85,
-  grab: 85,
-  reel: 85,
-  splash: 90,
-  progressHit: 95,
-  explode: 110,
-  pairHint: 110,
-  feverBeat: 120,
-  eliminate: 130,
-  praise: 160,
-  heart: 240,
+  progressHit: 35,
+  bonusTick: 50,
+  deposit: 55,
+  reel: 55,
+  iceBreak: 60,
+  iceClink: 60,
+  iceKick: 60,
+  clamp: 60,
+  drop: 60,
+  grab: 60,
+  eliminate: 60,
+  gardenNo: 65,
+  lotusFlip: 65,
+  coin: 65,
+  splash: 70,
+  explode: 80,
+  pairHint: 90,
+  feverBeat: 110,
+  praise: 120,
+  heart: 220,
 };
 let buzzMuted = false;
 let lastBuzzAt = 0;
@@ -148,10 +150,11 @@ export class Sfx {
     }
   }
 
-  /** 设置并持久化静音状态（同时立即切断 WebAudio 母带增益与震动） */
+  /** 设置并持久化静音状态（同时立即切断 WebAudio 母带增益与残留音源） */
   setMuted(v: boolean): void {
     this.muted = v;
     buzzMuted = v;
+    if (v) this.stopSynthSources();
     if (this.master) this.master.gain.value = v ? 0 : 0.85;
     this.clips?.setMuted(v);
     try {
@@ -220,9 +223,9 @@ export class Sfx {
   }
 
   private stopSynthSources(): void {
-    for (const [source, release] of this.synthSources) {
-      source.stop();
-      release();
+    for (const [source, release] of [...this.synthSources]) {
+      try { source.stop(); } catch { /* Safari/WebKit 对已结束或未启动音源 stop 可能抛 InvalidStateError */ }
+      try { release(); } catch { /* 节点已断开 */ }
     }
   }
 
@@ -324,17 +327,25 @@ export class Sfx {
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted || this.hidden) return;
+    if (!this.ac || !this.master) {
+      if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
+      const cooldown = SFX_COOLDOWN_BY_NAME[name];
+      if (cooldown !== undefined) {
+        const now = Date.now();
+        if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
+        this.lastPlayed.set(name, now);
+      }
+      this.clips?.playEffect(name, arg, pan);
+      return;
+    }
+    this.resumeSynth();
+    if (String(this.ac.state) !== 'running') return;
     const cooldown = SFX_COOLDOWN_BY_NAME[name];
     if (cooldown !== undefined) {
       const now = Date.now();
       if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
       this.lastPlayed.set(name, now);
     }
-    if (!this.ac || !this.master) {
-      this.clips?.playEffect(name, arg, pan);
-      return;
-    }
-    this.resumeSynth();
     switch (name) {
       case 'tap':
         this.tone({ f0: 640, f1: 390, dur: 0.055, type: 'triangle', vol: 0.12, attack: 0.003, pan });

@@ -1764,16 +1764,34 @@ export class ClawGame {
     const score = Number(this.storage.getItem('tt_cloud_best_score') || 0);
     return Number.isSafeInteger(score) ? Math.max(0, score) : 0;
   }
-  /** 各关最高星级 */
+  private starsCache?: { raw: string | null; val: Record<number, number> };
+  private propsCache?: { raw: string | null; val: Record<PropId, number> };
+  private propSeenCache?: { raw: string | null; val: PropId[] };
+  private rulesSeenCache?: { raw: string | null; val: RuleId[] };
+  private streakCache?: { raw: string | null; val: StreakRec };
+  private signCache?: { raw: string | null; val: SignRec };
+  private cosmeticsCache?: { raw: string | null; val: CosmeticsRec };
+  private bossClaimedCache?: { raw: string | null; val: number[] };
+  private stickerRecCache?: { raw: string | null; val: StickerRec };
+  private dailyRecCache?: { raw: string | null; today: string; val: DailyRec };
+
+  /** 各关最高星级（按原始 JSON 串缓存，消除热路径重复 JSON.parse） */
   get stars(): Record<number, number> {
+    const saved = this.storage.getItem('tt_stars');
+    if (this.starsCache && this.starsCache.raw === saved) return this.starsCache.val;
+    let val: Record<number, number> = {};
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_stars') || '{}');
-      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    } catch {
-      return {};
-    }
+      const raw = JSON.parse(saved || '{}');
+      val = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch { val = {}; }
+    this.starsCache = { raw: saved, val };
+    return val;
   }
-  set stars(v: Record<number, number>) { this.storage.setItem('tt_stars', JSON.stringify(v)); }
+  set stars(v: Record<number, number>) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_stars', s);
+    this.starsCache = { raw: s, val: { ...v } };
+  }
   /** 当前金币数 */
   get coins(): number {
     const n = parseInt(this.storage.getItem('tt_coins') ?? '0', 10);
@@ -1782,9 +1800,12 @@ export class ClawGame {
   set coins(v: number) { this.storage.setItem('tt_coins', String(Math.max(0, Math.floor(v)))); }
   /** 背包道具数量（v2 五件套；老存档没有的道具按 0 计） */
   get props(): Record<PropId, number> {
+    const saved = this.storage.getItem('tt_props2');
+    if (this.propsCache && this.propsCache.raw === saved) return this.propsCache.val;
+    let val: Record<PropId, number>;
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_props2') || '{}') as Partial<Record<PropId, number>>;
-      return {
+      const raw = JSON.parse(saved || '{}') as Partial<Record<PropId, number>>;
+      val = {
         power: raw.power ?? 0,
         shuffle: raw.shuffle ?? 0,
         undo: raw.undo ?? 0,
@@ -1792,49 +1813,83 @@ export class ClawGame {
         hammer: raw.hammer ?? 0,
       };
     } catch {
-      return { power: 0, shuffle: 0, undo: 0, wand: 0, hammer: 0 };
+      val = { power: 0, shuffle: 0, undo: 0, wand: 0, hammer: 0 };
     }
+    this.propsCache = { raw: saved, val };
+    return val;
   }
-  set props(v: Record<PropId, number>) { this.storage.setItem('tt_props2', JSON.stringify(v)); }
+  set props(v: Record<PropId, number>) {
+    const normalized: Record<PropId, number> = {
+      power: v.power ?? 0, shuffle: v.shuffle ?? 0, undo: v.undo ?? 0, wand: v.wand ?? 0, hammer: v.hammer ?? 0,
+    };
+    const s = JSON.stringify(normalized);
+    this.storage.setItem('tt_props2', s);
+    this.propsCache = { raw: s, val: normalized };
+  }
   /** 已经认识的道具（引导过或自己用过），这些不再做开局引导 */
   get propSeen(): PropId[] {
+    const saved = this.storage.getItem('tt_propSeen');
+    if (this.propSeenCache && this.propSeenCache.raw === saved) return this.propSeenCache.val;
+    let val: PropId[] = [];
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_propSeen') || '[]') as unknown;
-      return Array.isArray(raw) ? raw.filter((id): id is PropId => PROP_IDS.includes(id as PropId)) : [];
-    } catch {
-      return [];
-    }
+      const raw = JSON.parse(saved || '[]') as unknown;
+      val = Array.isArray(raw) ? raw.filter((id): id is PropId => PROP_IDS.includes(id as PropId)) : [];
+    } catch { val = []; }
+    this.propSeenCache = { raw: saved, val };
+    return val;
   }
   /** 记下一个已认识的道具 */
   private markPropSeen(id: PropId): void {
     const seen = this.propSeen;
-    if (!seen.includes(id)) this.storage.setItem('tt_propSeen', JSON.stringify([...seen, id]));
+    if (!seen.includes(id)) {
+      const next = [...seen, id];
+      const s = JSON.stringify(next);
+      this.storage.setItem('tt_propSeen', s);
+      this.propSeenCache = { raw: s, val: next };
+    }
   }
   /** 已经见过的章节规则（第一次见到时开局弹框显示规则卡） */
   get rulesSeen(): RuleId[] {
+    const saved = this.storage.getItem('tt_rules_seen');
+    if (this.rulesSeenCache && this.rulesSeenCache.raw === saved) return this.rulesSeenCache.val;
+    let val: RuleId[] = [];
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_rules_seen') || '[]') as unknown;
-      return Array.isArray(raw) ? raw.filter((id): id is RuleId => RULE_IDS.includes(id as RuleId)) : [];
-    } catch {
-      return [];
-    }
+      const raw = JSON.parse(saved || '[]') as unknown;
+      val = Array.isArray(raw) ? raw.filter((id): id is RuleId => RULE_IDS.includes(id as RuleId)) : [];
+    } catch { val = []; }
+    this.rulesSeenCache = { raw: saved, val };
+    return val;
   }
   /** 记下见过的规则 */
   private markRulesSeen(ids: RuleId[]): void {
     const seen = this.rulesSeen;
     const add = ids.filter(id => !seen.includes(id));
-    if (add.length) this.storage.setItem('tt_rules_seen', JSON.stringify([...seen, ...add]));
+    if (add.length) {
+      const next = [...seen, ...add];
+      const s = JSON.stringify(next);
+      this.storage.setItem('tt_rules_seen', s);
+      this.rulesSeenCache = { raw: s, val: next };
+    }
   }
   /** 同一关的连败记录 */
   private get streak(): StreakRec {
+    const saved = this.storage.getItem('tt_streak');
+    if (this.streakCache && this.streakCache.raw === saved) return this.streakCache.val;
+    let val: StreakRec;
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_streak') || 'null') as Partial<StreakRec> | null;
-      return { lv: raw?.lv ?? -1, n: raw?.n ?? 0, gift: raw?.gift ?? false };
+      const raw = JSON.parse(saved || 'null') as Partial<StreakRec> | null;
+      val = { lv: raw?.lv ?? -1, n: raw?.n ?? 0, gift: raw?.gift ?? false };
     } catch {
-      return { lv: -1, n: 0, gift: false };
+      val = { lv: -1, n: 0, gift: false };
     }
+    this.streakCache = { raw: saved, val };
+    return val;
   }
-  private set streak(v: StreakRec) { this.storage.setItem('tt_streak', JSON.stringify(v)); }
+  private set streak(v: StreakRec) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_streak', s);
+    this.streakCache = { raw: s, val: { ...v } };
+  }
   /** 当前连胜局数（开局连胜奖励用） */
   get winStreak(): number {
     const n = parseInt(this.storage.getItem('tt_winstreak') ?? '0', 10);
@@ -1869,14 +1924,23 @@ export class ClawGame {
   }
   /** 签到记录 */
   private get sign(): SignRec {
+    const saved = this.storage.getItem('tt_sign');
+    if (this.signCache && this.signCache.raw === saved) return this.signCache.val;
+    let val: SignRec;
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_sign') || 'null') as Partial<SignRec> | null;
-      return { n: raw?.n ?? 0, day: raw?.day ?? '' };
+      const raw = JSON.parse(saved || 'null') as Partial<SignRec> | null;
+      val = { n: raw?.n ?? 0, day: raw?.day ?? '' };
     } catch {
-      return { n: 0, day: '' };
+      val = { n: 0, day: '' };
     }
+    this.signCache = { raw: saved, val };
+    return val;
   }
-  private set sign(v: SignRec) { this.storage.setItem('tt_sign', JSON.stringify(v)); }
+  private set sign(v: SignRec) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_sign', s);
+    this.signCache = { raw: s, val: { ...v } };
+  }
   /** 存钱罐里的金币 */
   get piggy(): number {
     const n = parseInt(this.storage.getItem('tt_piggy') ?? '0', 10);
@@ -1887,38 +1951,63 @@ export class ClawGame {
   get piggyReady(): boolean { return this.piggy >= CONFIG.piggyOpenMin; }
   /** 荣誉与外观存档（徽章 / 头衔 / 邮戳数） */
   get cosmetics(): CosmeticsRec {
+    const saved = this.storage.getItem('tt_cosmetics');
+    if (this.cosmeticsCache && this.cosmeticsCache.raw === saved) return this.cosmeticsCache.val;
+    let val: CosmeticsRec;
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_cosmetics') || 'null') as Partial<CosmeticsRec> | null;
-      return {
+      const raw = JSON.parse(saved || 'null') as Partial<CosmeticsRec> | null;
+      val = {
         badges: Array.isArray(raw?.badges) ? raw.badges.filter((s): s is string => typeof s === 'string') : [],
         titles: Array.isArray(raw?.titles) ? raw.titles.filter((s): s is string => typeof s === 'string') : [],
         stampCount: typeof raw?.stampCount === 'number' && Number.isFinite(raw.stampCount) ? Math.max(0, raw.stampCount) : 0,
       };
     } catch {
-      return { badges: [], titles: [], stampCount: 0 };
+      val = { badges: [], titles: [], stampCount: 0 };
     }
+    this.cosmeticsCache = { raw: saved, val };
+    return val;
   }
-  set cosmetics(v: CosmeticsRec) { this.storage.setItem('tt_cosmetics', JSON.stringify(v)); }
+  set cosmetics(v: CosmeticsRec) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_cosmetics', s);
+    this.cosmeticsCache = { raw: s, val: { badges: [...v.badges], titles: [...v.titles], stampCount: v.stampCount } };
+  }
   /** 已领取首通大奖的章节 Boss 下标 */
   private get bossClaimed(): number[] {
+    const saved = this.storage.getItem('tt_boss_claimed');
+    if (this.bossClaimedCache && this.bossClaimedCache.raw === saved) return this.bossClaimedCache.val;
+    let val: number[] = [];
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_boss_claimed') || '[]') as unknown;
-      return Array.isArray(raw) ? raw.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
-    } catch {
-      return [];
-    }
+      const raw = JSON.parse(saved || '[]') as unknown;
+      val = Array.isArray(raw) ? raw.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
+    } catch { val = []; }
+    this.bossClaimedCache = { raw: saved, val };
+    return val;
   }
-  private set bossClaimed(v: number[]) { this.storage.setItem('tt_boss_claimed', JSON.stringify(v)); }
+  private set bossClaimed(v: number[]) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_boss_claimed', s);
+    this.bossClaimedCache = { raw: s, val: [...v] };
+  }
   /** 贴纸册存档 */
   private get stickerRec(): StickerRec {
+    const saved = this.storage.getItem('tt_stickers');
+    if (this.stickerRecCache && this.stickerRecCache.raw === saved) return this.stickerRecCache.val;
+    let val: StickerRec;
     try {
-      const raw = JSON.parse(this.storage.getItem('tt_stickers') || 'null') as Partial<StickerRec> | null;
-      return { bought: raw?.bought ?? [], claimed: raw?.claimed ?? [] };
+      const raw = JSON.parse(saved || 'null') as Partial<StickerRec> | null;
+      val = { bought: raw?.bought ?? [], claimed: raw?.claimed ?? [] };
     } catch {
-      return { bought: [], claimed: [] };
+      val = { bought: [], claimed: [] };
     }
+    this.stickerRecCache = { raw: saved, val };
+    return val;
   }
-  private set stickerRec(v: StickerRec) { this.storage.setItem('tt_stickers', JSON.stringify(v)); }
+  private set stickerRec(v: StickerRec) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_stickers', s);
+    this.stickerRecCache = { raw: s, val: { bought: [...v.bought], claimed: [...v.claimed] } };
+  }
   /** 贴纸册当前可见总页数（10 页起随进度动态展开活页） */
   get visibleStickerPages(): number {
     return Math.max(STICKER_PAGES, Math.ceil(this.unlock / CHAPTER_LEVELS));
@@ -1926,7 +2015,10 @@ export class ClawGame {
   /** 第 page 章累计星星（每章 10 关） */
   chapterStars(page: number): number {
     const stars = this.stars;
-    return Array.from({ length: CHAPTER_LEVELS }, (_, k) => stars[page * CHAPTER_LEVELS + k] ?? 0).reduce((a, b) => a + b, 0);
+    const base = page * CHAPTER_LEVELS;
+    let total = 0;
+    for (let k = 0; k < CHAPTER_LEVELS; k++) total += stars[base + k] ?? 0;
+    return total;
   }
   /** 贴纸 id（page * 5 + k）是否已拥有：本章星星够了，或用金币换过 */
   stickerOwned(id: number): boolean {
@@ -1936,36 +2028,57 @@ export class ClawGame {
   }
   /** 一页是否贴满 */
   pageDone(page: number): boolean {
-    return Array.from({ length: STICKERS_PER_PAGE }, (_, k) => page * STICKERS_PER_PAGE + k).every(id => this.stickerOwned(id));
+    const base = page * STICKERS_PER_PAGE;
+    for (let k = 0; k < STICKERS_PER_PAGE; k++) {
+      if (!this.stickerOwned(base + k)) return false;
+    }
+    return true;
   }
   /** 这页的整页奖励是否已领 */
   pageClaimed(page: number): boolean { return this.stickerRec.claimed.indexOf(page) >= 0; }
   /** 有没有贴满但还没领奖的页（选关页底栏红点） */
   get stickerClaimable(): boolean {
-    return Array.from({ length: this.visibleStickerPages }, (_, p) => p).some(p => this.pageDone(p) && !this.pageClaimed(p));
+    const pages = this.visibleStickerPages;
+    for (let p = 0; p < pages; p++) {
+      if (this.pageDone(p) && !this.pageClaimed(p)) return true;
+    }
+    return false;
   }
   /** 已拥有的贴纸总数 */
   get stickerCount(): number {
-    return Array.from({ length: this.visibleStickerPages * STICKERS_PER_PAGE }, (_, id) => id).filter(id => this.stickerOwned(id)).length;
+    const total = this.visibleStickerPages * STICKERS_PER_PAGE;
+    let owned = 0;
+    for (let id = 0; id < total; id++) if (this.stickerOwned(id)) owned++;
+    return owned;
   }
   /** 每日挑战存档（日期不是今天时视为今天还没打） */
   get dailyRec(): DailyRec {
     const today = this.todayFn();
-    try {
-      const raw = JSON.parse(this.storage.getItem('tt_daily') || 'null') as Partial<DailyRec> | null;
-      if (raw?.day !== today) return { day: today, best: 0, wins: 0 };
-      const rec: DailyRec = { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 };
-      if (typeof raw.noPropBest === 'number' && Number.isFinite(raw.noPropBest)) rec.noPropBest = raw.noPropBest;
-      if (typeof raw.bestSub === 'number' && Number.isFinite(raw.bestSub)) rec.bestSub = raw.bestSub;
-      if (raw.bestSubType === 'time' || raw.bestSubType === 'hooks') rec.bestSubType = raw.bestSubType;
-      if (typeof raw.bestNoProp === 'boolean') rec.bestNoProp = raw.bestNoProp;
-      if (typeof raw.weeklyScored === 'boolean') rec.weeklyScored = raw.weeklyScored;
-      return rec;
-    } catch {
-      return { day: today, best: 0, wins: 0 };
+    const saved = this.storage.getItem('tt_daily');
+    if (this.dailyRecCache && this.dailyRecCache.raw === saved && this.dailyRecCache.today === today) {
+      return this.dailyRecCache.val;
     }
+    let val: DailyRec = { day: today, best: 0, wins: 0 };
+    try {
+      const raw = JSON.parse(saved || 'null') as Partial<DailyRec> | null;
+      if (raw?.day === today) {
+        const rec: DailyRec = { day: today, best: raw.best ?? 0, wins: raw.wins ?? 0 };
+        if (typeof raw.noPropBest === 'number' && Number.isFinite(raw.noPropBest)) rec.noPropBest = raw.noPropBest;
+        if (typeof raw.bestSub === 'number' && Number.isFinite(raw.bestSub)) rec.bestSub = raw.bestSub;
+        if (raw.bestSubType === 'time' || raw.bestSubType === 'hooks') rec.bestSubType = raw.bestSubType;
+        if (typeof raw.bestNoProp === 'boolean') rec.bestNoProp = raw.bestNoProp;
+        if (typeof raw.weeklyScored === 'boolean') rec.weeklyScored = raw.weeklyScored;
+        val = rec;
+      }
+    } catch { /* 损坏 JSON 回退空记录 */ }
+    this.dailyRecCache = { raw: saved, today, val };
+    return val;
   }
-  private set dailyRec(v: DailyRec) { this.storage.setItem('tt_daily', JSON.stringify(v)); }
+  private set dailyRec(v: DailyRec) {
+    const s = JSON.stringify(v);
+    this.storage.setItem('tt_daily', s);
+    this.dailyRecCache = { raw: s, today: v.day, val: { ...v } };
+  }
   /* ------------------------------ 团子乐园 ------------------------------ */
   private gardenCache?: { raw: string | null; rec: GardenRec };
   private gardenShowcaseCache?: { rec: GardenRec; dolls: ReadonlyArray<Readonly<GardenDoll>> };
@@ -2553,9 +2666,29 @@ export class ClawGame {
     const { kind } = it.type;
     return kind === 'rock' || kind === 'puffer' || kind === 'bubble';
   }
+  /** 当前是否处于满槽危机或满槽失败救场态（槽确实已满时，魔法棒必须至少腾出 1 格槽位，不能只消池塘） */
+  private get needsTrayRelief(): boolean {
+    return (this.crisisT > 0 || (this.scene === 'fail' && this.failReason === 'full'))
+      && this.tray.every(Boolean);
+  }
+  /** 当前剩余时间或剩余钩数是否已归零（归零后若救场不能直接通关，回局下一帧就会立刻判负） */
+  private get runBudgetExhausted(): boolean {
+    return this.isHookLimited ? this.hooksLeft <= 0 : this.timeLeft <= 0;
+  }
+  /** 估算本次魔法棒消除能否立刻完成本关目标 */
+  private wandWouldClear(plan: { id: DollId; trayIdxs: number[]; pondItems: PondItem[] }): boolean {
+    const { goal } = this.level;
+    if (goal.type === 'groups') return this.groupsDone + 1 >= goal.n;
+    if (goal.type === 'combo') return Math.max(this.maxCombo, this.combo + 1) >= goal.n;
+    if (goal.type === 'order') {
+      const order = goal.order ?? [];
+      return order.length > 0 && order.every(l => (this.kindDone[l.id] ?? 0) + (l.id === plan.id ? 1 : 0) >= l.n);
+    }
+    return false;
+  }
   /** 当前是否可以使用魔法棒凑出一组消除 */
   canWand(): boolean {
-    return this.wandPlan() !== null;
+    return this.wandPlan(this.needsTrayRelief) !== null;
   }
   /** 能腾出格子、在槽满危机时刻和满槽失败面板上救场的道具 */
   static isRescueProp(id: PropId): boolean { return id === 'wand' || id === 'undo'; }
@@ -2563,12 +2696,16 @@ export class ClawGame {
   canStash(): boolean {
     return this.tray.some(Boolean) && this.stash.some(s => s === null);
   }
-  /** 满槽失败面板上可用来救场的道具（优先魔法棒；限钩且余钩耗尽时不提示挪一挪，避免回到游戏下一帧即判 hooks 负） */
+  /** 满槽失败面板上可用来救场的道具（必须能腾出槽位，且限时/限钩归零时仅允许直接达成目标的魔法棒，避免白扣道具） */
   rescueProp(): PropId | null {
     if (this.scene !== 'fail' || this.failReason !== 'full') return null;
     const inv = this.props;
-    if (inv.wand > 0 && this.canWand()) return 'wand';
-    if (inv.undo > 0 && this.canStash() && !(this.isHookLimited && this.hooksLeft <= 0)) return 'undo';
+    const exhausted = this.runBudgetExhausted;
+    if (inv.wand > 0) {
+      const plan = this.wandPlan(true);
+      if (plan && (!exhausted || this.wandWouldClear(plan))) return 'wand';
+    }
+    if (inv.undo > 0 && this.canStash() && !exhausted) return 'undo';
     return null;
   }
   /** 失败时离目标还差多少：gap = 还差几组 / 几分 / 几个，near = 是否「差一点」（≤2 组，分数关 ≥80%，连击关差 1 连，寻宝关差 1 个） */
@@ -3992,7 +4129,7 @@ export class ClawGame {
   }
 
   /** 规划魔法棒可凑齐的一组消除（忽略未锁定变脸团子与荷叶遮挡团子；优先补全槽内数量最多的款，支持拆分双胞胎；优先未冰封） */
-  private wandPlan(): { id: DollId; trayIdxs: number[]; pondItems: PondItem[]; splitItem: PondItem | null } | null {
+  private wandPlan(requireTray = false): { id: DollId; trayIdxs: number[]; pondItems: PondItem[]; splitItem: PondItem | null } | null {
     const trayIdxsOf = (id: DollId) => this.tray.map((it, i) => (it && it.typeId === id ? i : -1)).filter(i => i >= 0);
     const pondSorted = (id: DollId) => this.items
       .filter(it => it.state === 'pond' && !this.isCovered(it) && it.typeId === id && it.morphId === null)
@@ -4010,6 +4147,7 @@ export class ClawGame {
       const pick = this.pickPondUnits(trayMatch.pond, need);
       return { id: trayMatch.id, trayIdxs: trayMatch.trayIdxs, pondItems: pick.items, splitItem: pick.split };
     }
+    if (requireTray) return null;
     const pondMatch = [...DOLL_IDS]
       .map(id => {
         const pond = pondSorted(id);
@@ -4022,10 +4160,11 @@ export class ClawGame {
     return { id: pondMatch.id, trayIdxs: [], pondItems: pick.items, splitItem: pick.split };
   }
 
-  /** 使用局内道具（play 场景可用；满槽失败时可用魔法棒直接消一组救场，非 0 钩时亦可用挪一挪） */
+  /** 使用局内道具（play 场景可用；满槽失败时可用能腾格的魔法棒救场，时间与钩数未耗尽时亦可用挪一挪） */
   useProp(id: PropId): boolean {
-    const canRescue = this.scene === 'fail' && this.failReason === 'full'
-      && (id === 'wand' || (id === 'undo' && !(this.isHookLimited && this.hooksLeft <= 0)));
+    const isFullFail = this.scene === 'fail' && this.failReason === 'full';
+    const exhausted = this.runBudgetExhausted;
+    const canRescue = isFullFail && (id === 'wand' || (id === 'undo' && !exhausted));
     if (this.scene !== 'play' && !canRescue) return false;
     if (this.clearT > 0 || this.paused || this.intro) return false;
     if (this.crisisT > 0 && !ClawGame.isRescueProp(id)) {
@@ -4054,9 +4193,13 @@ export class ClawGame {
         return false;
       }
     } else if (id === 'wand') {
-      plan = this.wandPlan();
+      plan = this.wandPlan(this.needsTrayRelief);
       if (!plan) {
-        this.emit({ type: 'toast', text: '没有可以凑齐的团子' });
+        this.emit({ type: 'toast', text: this.needsTrayRelief ? '槽里没有可凑齐腾格的团子' : '没有可以凑齐的团子' });
+        return false;
+      }
+      if (isFullFail && exhausted && !this.wandWouldClear(plan)) {
+        this.emit({ type: 'toast', text: this.isHookLimited ? '余钩已耗尽，无法继续' : '时间已耗尽，无法继续' });
         return false;
       }
     } else if (id === 'hammer') {
@@ -4380,6 +4523,23 @@ export class ClawGame {
     this.sfx('fail');
   }
 
+  /** 从池塘/暂存区吸走指定数量的同款孤儿，配合万能团子消除以维持 3 倍数守恒 */
+  private pullOrphans(id: DollId, count: number): PondItem[] {
+    const order: Record<string, number> = { pond: 0, moving: 1, falling: 2, stash: 3 };
+    const others = this.items
+      .filter(it => it.typeId === id && it.morphId === null && !this.isCovered(it)
+        && (it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash'))
+      .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
+    const pick = this.pickPondUnits(others, count);
+    pick.items.forEach(it => {
+      if (it.state === 'stash') {
+        const si = this.stash.indexOf(it);
+        if (si >= 0) this.stash[si] = null;
+      }
+    });
+    return [...pick.items, ...(pick.split ? [this.splitTwin(pick.split)] : [])];
+  }
+
   /* ------------------------------ 槽位 ------------------------------ */
   /** 入槽后消除结算，返回消除组数（支持同款三消、1 万能+2 同款、2 万能+1 同款、3 万能直接消） */
   resolveTray(): number {
@@ -4392,21 +4552,6 @@ export class ClawGame {
       if (id === this.goldenId) score += 20;
       if (this.tray.some(it => it?.typeId === id && it.shiny)) score += 10;
       return score;
-    };
-    const pullOrphans = (id: DollId, count: number): PondItem[] => {
-      const order: Record<string, number> = { pond: 0, moving: 1, falling: 2, stash: 3 };
-      const others = this.items
-        .filter(it => it.typeId === id && it.morphId === null && !this.isCovered(it)
-          && (it.state === 'pond' || it.state === 'moving' || it.state === 'falling' || it.state === 'stash'))
-        .sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
-      const pick = this.pickPondUnits(others, count);
-      pick.items.forEach(it => {
-        if (it.state === 'stash') {
-          const si = this.stash.indexOf(it);
-          if (si >= 0) this.stash[si] = null;
-        }
-      });
-      return [...pick.items, ...(pick.split ? [this.splitTwin(pick.split)] : [])];
     };
     let groups = 0;
     let again = true;
@@ -4425,7 +4570,7 @@ export class ClawGame {
           .sort((a, b) => wildPriority(b) - wildPriority(a));
         if (pairs.length > 0) {
           const pair = pairs[0];
-          const extra = pullOrphans(pair, 1);
+          const extra = this.pullOrphans(pair, 1);
           this.eliminate([...indicesOf(pair), wildIdxs[0]], ITEMS[pair].score ?? 0, extra);
           groups++; again = true; continue;
         }
@@ -4436,7 +4581,7 @@ export class ClawGame {
           .sort((a, b) => wildPriority(b) - wildPriority(a));
         if (singles.length > 0) {
           const one = singles[0];
-          const extra = pullOrphans(one, 2);
+          const extra = this.pullOrphans(one, 2);
           this.eliminate([...indicesOf(one), wildIdxs[0], wildIdxs[1]], ITEMS[one].score ?? 0, extra);
           groups++; again = true; continue;
         }
@@ -4778,7 +4923,9 @@ export class ClawGame {
         if (matchIdx >= 0) {
           it.x -= 8;
           twin2.x += 8;
-          this.eliminate([matchIdx], ITEMS[it.typeId].score ?? 0, [it, twin2]);
+          // 借槽内万能消除双胞胎时，同步从池中吸走 1 只同款孤儿以保持 3 倍数守恒
+          const extra = sameIdx < 0 ? [it, twin2, ...this.pullOrphans(it.typeId as DollId, 1)] : [it, twin2];
+          this.eliminate([matchIdx], ITEMS[it.typeId].score ?? 0, extra);
           if (this.crisisT > 0 && this.tray.filter(Boolean).length < CONFIG.traySlots) {
             this.crisisT = 0;
             this.emit({ type: 'crisis', on: false });

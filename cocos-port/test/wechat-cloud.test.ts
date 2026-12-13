@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { normalizeProfileName, parsePlayerProfile, WeChatCloudService } from '../assets/scripts/core/wechat-cloud.ts';
 import { DOLL_IDS } from '../assets/scripts/core/game-core.ts';
@@ -340,7 +341,7 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
     const subpackages = [{ name: 'game-art', root: 'subpackages/game-art/' }];
     writeFileSync(game, JSON.stringify({ deviceOrientation: 'portrait', subpackages }));
     writeFileSync(config, JSON.stringify({ appid: 'fixture', miniprogramRoot: './', packOptions: { ignore: [{ type: 'file', value: 'original' }] } }));
-    const script = decodeURIComponent(prepare.pathname);
+    const script = fileURLToPath(prepare);
     execFileSync(process.execPath, [script, project]);
     execFileSync(process.execPath, [script, project]);
     assert.deepEqual(JSON.parse(readFileSync(game, 'utf8')), { deviceOrientation: 'portrait', subpackages, openDataContext: 'open-data-context' });
@@ -349,7 +350,12 @@ test('微信构建后配置保留 Cocos 分包和原有忽略规则，重复准�
       packOptions: { ignore: [{ type: 'file', value: 'original' }, { type: 'folder', value: 'cloudfunctions' }] },
     });
     assert.ok(readFileSync(join(project, 'open-data-context/index.js')).equals(readFileSync(openData)));
-    for (const id of DOLL_IDS) assert.ok(readFileSync(join(project, `open-data-context/avatars/${id}-normal.png`)).length);
+    for (const id of DOLL_IDS) {
+      const png = readFileSync(join(project, `open-data-context/avatars/${id}-normal.png`));
+      assert.ok(png.length > 0);
+      assert.ok(png.readUInt32BE(16) <= 56 && png.readUInt32BE(20) <= 56, `开放域头像 ${id} 应缩放到 56px 以内`);
+    }
+    assert.throws(() => readFileSync(join(project, 'open-data-context/avatars/wild-normal.png')), '不应打包非图鉴特殊团子到主包开放域');
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/index.js')).equals(readFileSync(functions)));
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/package.json')).equals(readFileSync(functionPackage)));
     assert.ok(readFileSync(join(project, 'cloudfunctions/gameAccount/config.json')).equals(readFileSync(functionConfig)));
@@ -407,4 +413,71 @@ test('微信好友榜先显示含本人的模拟榜，查询为空或失败时�
   handlers!.fail();
   assert.ok(labels.includes('本地模拟榜'));
   assert.ok(!labels.includes('真实好友'));
+});
+
+test('云存档已建立但尚无乐园图鉴时，云函数拒绝切换到非初始团子头像', async () => {
+  const { call } = mockGameAccount(() => 0);
+  const original = (await call({ action: 'login' })).profile;
+  await call({ action: 'writeSave', revision: 0, snapshot: { modified: 1, values: { tt_cloud_best_score: '120' } } });
+  const locked = await call({ action: 'updateProfile', avatarId: 'strawberry' });
+  assert.equal(locked.error, 'AVATAR_LOCKED');
+  const starter = await call({ action: 'updateProfile', avatarId: original.starterAvatarId });
+  assert.equal(starter.profile.avatarId, original.starterAvatarId);
+});
+
+test('开放域真实好友榜支持圆形微信头像与本人行高亮，发布脚本强制关闭 showFPS 与 INFO 日志', async () => {
+  let receive!: (message: object) => void;
+  let deliver!: (data: object) => void;
+  const stops: string[] = [];
+  const drawnAvatars: string[] = [];
+  let clipArcs = 0;
+  const images: Array<{ src: string; onload?: () => void }> = [];
+  const ctx = {
+    clearRect() { stops.length = 0; drawnAvatars.length = 0; clipArcs = 0; },
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, rect() {}, clip() {}, closePath() {},
+    arcTo() {},
+    arc(_x: number, _y: number, r: number) { if (r === 17) clipArcs++; },
+    fill() {}, stroke() {}, fillText() {},
+    createLinearGradient() { return { addColorStop(_t: number, c: string) { stops.push(c); } }; },
+    drawImage(img: { src: string }) { drawnAvatars.push(img.src); },
+  };
+  const wx = {
+    getSharedCanvas: () => ({ width: 313, height: 381, getContext: () => ctx }),
+    onMessage: (cb: typeof receive) => { receive = cb; },
+    createImage: () => { const img = { src: '', onload: undefined as (() => void) | undefined }; images.push(img); return img; },
+    getUserInfo: ({ success }: { success: (res: object) => void }) => {
+      success({ data: [{ openId: 'oid-me', nickName: '微信本人' }] });
+    },
+    getFriendCloudStorage: ({ success }: { success: typeof deliver }) => { deliver = success; },
+  };
+  runInNewContext(readFileSync(openData, 'utf8'), { wx });
+  receive({ type: 'show', selfName: '我', rows: [] });
+  deliver({
+    data: [
+      { openid: 'oid-other', nickname: '好友A', avatarUrl: 'https://thirdwx.qlogo.cn/a.png', KVDataList: [{ key: 'tuanzi_progress_v1', value: '{"level":18,"stars":50}' }] },
+      { openid: 'oid-me', nickname: '微信本人', avatarUrl: 'https://thirdwx.qlogo.cn/me.png', KVDataList: [{ key: 'tuanzi_progress_v1', value: '{"level":12,"stars":30}' }] },
+    ],
+  });
+  assert.ok(stops.includes('#BFE5DE'), '真实好友榜应通过 openId 高亮本人卡片');
+  for (const img of images) img.onload?.();
+  assert.equal(clipArcs, 2, '真实好友微信头像应走 17px 圆形裁剪绘制');
+  assert.deepEqual(drawnAvatars, ['https://thirdwx.qlogo.cn/a.png', 'https://thirdwx.qlogo.cn/me.png']);
+
+  // 验证 wechat-release.js patchApplicationRelease 兼容未压缩和 Terser 压缩后的 application.js
+  const { patchApplicationRelease } = await import('../tools/wechat-release.js');
+  const tmp = mkdtempSync(join(tmpdir(), 'tuanzi-appjs-'));
+  try {
+    const appPath = join(tmp, 'application.js');
+    writeFileSync(appPath, 'this.showFPS = true; cc.game.init({ debugMode: cc.DebugMode.INFO });', 'utf8');
+    patchApplicationRelease(tmp);
+    const patched1 = readFileSync(appPath, 'utf8');
+    assert.ok(patched1.includes('this.showFPS = false') && patched1.includes('cc.DebugMode.ERROR'));
+
+    writeFileSync(appPath, 'this.showFPS=!0,n.game.init({debugMode:n.DebugMode.INFO});', 'utf8');
+    patchApplicationRelease(tmp);
+    const patched2 = readFileSync(appPath, 'utf8');
+    assert.ok(patched2.includes('this.showFPS=false') && patched2.includes('n.DebugMode.ERROR'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

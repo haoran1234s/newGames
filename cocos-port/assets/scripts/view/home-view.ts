@@ -133,13 +133,21 @@ export interface HomeMenuBadges {
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-/** 估算紧凑中英文排版宽度，使底部进度胶囊文字与 3D 立体金星始终严格光学居中 */
+/** 估算紧凑中英文排版宽度（零 Array.from 分配，正确步进代理对），使底部进度胶囊文字与金星光学居中 */
 function measureCompactText(text: string, size: number): number {
   let w = 0;
-  for (const ch of Array.from(text)) {
-    if (ch === ' ') w += size * 0.32;
-    else if (ch.charCodeAt(0) > 255) w += size * 1.0;
-    else w += size * 0.58;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+      w += size * 1.0;
+      i++;
+    } else if (code === 32) {
+      w += size * 0.32;
+    } else if (code > 255) {
+      w += size * 1.0;
+    } else {
+      w += size * 0.58;
+    }
   }
   return w;
 }
@@ -335,8 +343,10 @@ export class HomeView {
         }
       });
     }
-    ctx.fillStyle = PAL.cream;
-    ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+    if (!ctx.hasSprite(HOME_BG_SPRITE)) {
+      ctx.fillStyle = PAL.cream;
+      ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+    }
     ctx.spriteAt(HOME_BG_SPRITE);
   }
 

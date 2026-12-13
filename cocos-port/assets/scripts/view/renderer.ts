@@ -186,11 +186,20 @@ const FOG_COLOR = '#EEF1F6';
 const STICKER_ARM_TIME = 2.5;
 /** 订单关 HUD：第 i 张订单小票的左边缘 x */
 const ORDER_CHIP_X = (i: number) => 92 + i * 56;
-/**
- * 估算一行文字的宽度（中日韩字符约 1.05 个字宽，其余约 0.6 个字宽）。
- * 注意用 Array.from 拆字：构建开了 loose 模式，[...字符串] 会被编译成整串一个元素
- */
-const textW = (s: string, size: number) => Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
+/** 估算一行文字的宽度（中日韩字符约 1.05 个字宽，其余约 0.6 个字宽；零 Array.from 分配且正确处理代理对） */
+const textW = (s: string, size: number): number => {
+  let w = 0;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) {
+      w += size * 1.05;
+      i++;
+    } else {
+      w += code > 255 ? size * 1.05 : size * 0.6;
+    }
+  }
+  return w;
+};
 
 /** 团子主体色（复活/消除粒子颜色），与核心层抽团子避撞色共用一份 */
 const DOLL_BODY: Partial<Record<ItemId, string>> = DOLL_COLOR;
@@ -652,6 +661,10 @@ export class Renderer implements GardenKit, RankKit {
   private capsuleBottom: number | null = null;
   private readonly maxParticles: number;
   private readonly sortedItemsBuf: PondItem[] = [];
+  private readonly wantedCounts = new Map<ItemId, number>();
+  private readonly wantedSet = new Set<ItemId>();
+  private propBarTextCache?: { key: string; runs: TextRun[] };
+  private codexTextCache?: { key: string; runs: TextRun[] };
   profile: PlayerProfile | null = null;
   profileOpen = false;
   profileAvatarPicker = false;
@@ -721,10 +734,16 @@ export class Renderer implements GardenKit, RankKit {
 
   private get canRetainFrame(): boolean {
     const scene = this.game.scene;
-    if (scene !== 'menu' && scene !== 'levels') return false;
+    const isStaticSubscene = scene === 'shop' || scene === 'stickers' || scene === 'prep'
+      || scene === 'sign' || scene === 'piggy'
+      || (scene === 'play' && this.game.paused && this.pauseT >= 0.35);
+    if (scene !== 'menu' && scene !== 'levels' && !isStaticSubscene) return false;
     if (scene !== this.prevScene || this.sceneT < 0.5 || this.sceneFadeT > 0 ||
         this.game.shake > 0 || this.btnKick.size || this.toast ||
         this.particles.length || this.rings.length || this.texts.length) return false;
+    if (scene === 'shop' && (this.displayCoins !== this.prevCoins || this.shopStampT.some(t => t < 0.45))) return false;
+    if (scene === 'stickers' && (this.pageT < 0.45 || this.stickerArm !== null)) return false;
+    if (isStaticSubscene) return true;
     return scene === 'menu' || (!this.mapDragging && this.mapTarget === null && !this.mapVel &&
       this.displayCoins === this.prevCoins && !this.garden.animatingHouse);
   }
@@ -786,6 +805,7 @@ export class Renderer implements GardenKit, RankKit {
   closePropPopup(): void {
     if (!this.pendingProp) return;
     this.pendingProp = null;
+    this.ctx.releaseTextBatch('prop-popup');
     this.invalidate();
   }
 
@@ -811,6 +831,11 @@ export class Renderer implements GardenKit, RankKit {
     }
     if (g.scene === 'fail') return this.sceneT >= 0.28;
     return true;
+  }
+
+  /** 结算页次级按钮（重玩 / 分享 / 返回选关）是否已渐显；动画前 1.8s 点屏幕只跳动画不误触 */
+  get winButtonsReady(): boolean {
+    return this.game.scene !== 'win' || REDUCED || this.winSkipped || (this.prevScene === 'win' && this.sceneT >= 1.8);
   }
 
   skipWinAnimation(): void {
@@ -893,9 +918,13 @@ export class Renderer implements GardenKit, RankKit {
         : { x: 324, y: 28, w: 30, h: 30 };
     }
     if (this.game.scene === 'garden') {
-      return capBottom !== null && capBottom + 6 > 28
-        ? { x: 324, y: Math.min(64, Math.round(capBottom + 6)), w: 30, h: 30 }
-        : { x: 324, y: 28, w: 30, h: 30 };
+      if (capBottom !== null && capBottom + 6 > 28) {
+        // 16:9 挖孔屏等高胶囊机型（capBottom > 58）切到左侧指南钮旁，彻底避免胶囊底边遮挡
+        return capBottom + 6 > 64
+          ? { x: 82, y: 63, w: 30, h: 30 }
+          : { x: 324, y: Math.round(capBottom + 6), w: 30, h: 30 };
+      }
+      return { x: 324, y: 28, w: 30, h: 30 };
     }
     if (this.game.scene === 'rank') {
       return capBottom !== null && capBottom + 6 > 24
@@ -907,6 +936,7 @@ export class Renderer implements GardenKit, RankKit {
   private syncWeChatSafeControls(): void {
     this.homeMute.y = homeMuteTop(this.capsuleBottom, this.mapLayout.safeTop);
     this.garden.setCapsuleBottom(this.capsuleBottom);
+    this.rank.setCapsuleBottom(this.capsuleBottom);
   }
   setHomeMuteTop(capsuleBottom: number | null): void {
     this.capsuleBottom = capsuleBottom;
@@ -1518,7 +1548,7 @@ export class Renderer implements GardenKit, RankKit {
     if (Math.abs(g.coins - this.displayCoins) < 0.5) this.displayCoins = g.coins;
     this.coinBumpT += raw;
     if (g.scene === 'shop') {
-      this.shopStampT = this.shopStampT.map(t => t + raw);
+      for (let i = 0; i < this.shopStampT.length; i++) this.shopStampT[i] += raw;
       g.shopOffers.forEach((offer, i) => {
         if (offer.sold && !this.shopSoldPrev[i]) {
           this.shopSoldPrev[i] = true;
@@ -1542,8 +1572,8 @@ export class Renderer implements GardenKit, RankKit {
     });
     this.displayScore += (g.score - this.displayScore) * Math.min(1, raw * 12);
     if (Math.abs(g.score - this.displayScore) < 0.5) this.displayScore = g.score;
-    this.slotKick = this.slotKick.map(t => t + raw);
-    this.slotRipple = this.slotRipple.map(t => t + raw);
+    for (let i = 0; i < this.slotKick.length; i++) this.slotKick[i] += raw;
+    for (let i = 0; i < this.slotRipple.length; i++) this.slotRipple[i] += raw;
     this.trayCheerT = Math.max(0, this.trayCheerT - raw);
     this.barPulseT += raw;
     this.barSweepT += raw;
@@ -2005,12 +2035,12 @@ export class Renderer implements GardenKit, RankKit {
       const fogY = game.fogY;
       if (night) this.ruleView.drawNight();
       this.drawItemShadows(visibleItems);
-      if (night || fogY === null) visibleItems.forEach(it => this.drawItem(it));
+      if (night || fogY === null) this.drawItemsBatched(visibleItems);
       else {
         // 迷雾：先画池里的，再盖雾，最后画钩上来 / 在飞的（钩出水面才看得清）
-        sortedItems.filter(it => it.state === 'pond').forEach(it => this.drawItem(it));
+        this.drawItemsBatched(sortedItems, 'pond');
         this.drawFog(fogY);
-        sortedItems.filter(it => it.state !== 'pond').forEach(it => this.drawItem(it));
+        this.drawItemsBatched(sortedItems, 'nonPond');
       }
       this.drawItemFlashes(visibleItems);
       game.claws.forEach((c, i) => this.drawClaw(c, i));
@@ -2137,10 +2167,13 @@ export class Renderer implements GardenKit, RankKit {
   starPath(cx: number, cy: number, r: number, inner = 0.5): void {
     const { ctx } = this;
     ctx.beginPath();
-    Array.from({ length: 10 }, (_, i) => {
-      const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * inner : r;
-      return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
-    }).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * (Math.PI / 5);
+      const rr = i % 2 ? r * inner : r;
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
     ctx.closePath();
   }
   private heartPath(s: number): void {
@@ -2396,11 +2429,11 @@ export class Renderer implements GardenKit, RankKit {
       ctx.globalAlpha = 0.25 + 0.45 * flowK;
       ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#FFFFFF';
       ctx.beginPath();
-      Array.from({ length: 9 }, (_, i) => i).forEach(i => {
+      for (let i = 0; i < 9; i++) {
         const x = P.x0 + ((((i * 71 + this.flowX * (1 + (i % 3) * 0.25)) % w) + w) % w);
         const y = P.y0 + 26 + ((i * 53) % (h - 52));
         ctx.moveTo(x, y); ctx.lineTo(x - dir * (8 + 16 * flowK), y);
-      });
+      }
       ctx.stroke();
       ctx.restore();
     }
@@ -2891,13 +2924,17 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /* ------------------------------ 物品 ------------------------------ */
-  /** 收集当前槽位中恰好已有 2 只的团子 ID（用于池塘同款呼吸呼应） */
+  /** 收集当前槽位中恰好已有 2 只的团子 ID（复用成员 Map/Set，零帧分配） */
   private pairWantedSet(): Set<ItemId> {
-    const counts = new Map<ItemId, number>();
-    this.game.tray.forEach(it => {
+    const counts = this.wantedCounts;
+    const wanted = this.wantedSet;
+    counts.clear();
+    wanted.clear();
+    const tray = this.game.tray;
+    for (let i = 0; i < tray.length; i++) {
+      const it = tray[i];
       if (it && it.typeId !== 'wild') counts.set(it.typeId, (counts.get(it.typeId) ?? 0) + 1);
-    });
-    const wanted = new Set<ItemId>();
+    }
     counts.forEach((n, id) => { if (n === 2) wanted.add(id); });
     return wanted;
   }
@@ -3030,6 +3067,73 @@ export class Renderer implements GardenKit, RankKit {
     return clamp01((d + it.r * 0.1) / (it.r * 1.1));
   }
 
+  /**
+   * 物品分层合批绘制：把非边缘裁剪的池中物品拆为「1) 炸弹底环/导火索矢量 → 2) 全部物品本体精灵 → 3) 炸弹热光/特性角标/变脸点/冰块矢量与文字」三趟，
+   * 彻底消除逐只炸弹或特性团子穿插 Graphics/Sprite/Label 导致的数十次合批打断与 2.25 MB Graphics VBO 膨胀。
+   */
+  private drawItemsBatched(items: readonly PondItem[], filter: 'all' | 'pond' | 'nonPond' = 'all'): void {
+    let hasUnder = false;
+    let hasOver = false;
+    let hasClipped = false;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') continue;
+      if (filter === 'pond' && it.state !== 'pond') continue;
+      if (filter === 'nonPond' && it.state === 'pond') continue;
+      const fade = this.beltFade(it);
+      if (fade <= 0) continue;
+      if (fade < 1) { hasClipped = true; continue; }
+      const k = it.type.kind;
+      if (k === 'puffer') { hasUnder = true; hasOver = true; }
+      else if (k === 'doll' && (it.honey || it.magnet || it.morphId !== null || it.typeId === this.game.goldenId)) hasOver = true;
+      else if (k === 'star' && this.game.isHookLimited) hasOver = true;
+      if (it.frozen) hasOver = true;
+    }
+    if (hasUnder) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') continue;
+        if (filter === 'pond' && it.state !== 'pond') continue;
+        if (filter === 'nonPond' && it.state === 'pond') continue;
+        if (it.type.kind !== 'puffer' || this.beltFade(it) < 1) continue;
+        this.drawItemBody(it, 'under');
+      }
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') continue;
+      if (filter === 'pond' && it.state !== 'pond') continue;
+      if (filter === 'nonPond' && it.state === 'pond') continue;
+      if (this.beltFade(it) < 1) continue;
+      this.drawItemBody(it, 'sprite');
+    }
+    if (hasOver) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') continue;
+        if (filter === 'pond' && it.state !== 'pond') continue;
+        if (filter === 'nonPond' && it.state === 'pond') continue;
+        if (this.beltFade(it) < 1) continue;
+        const k = it.type.kind;
+        if (k === 'puffer' || it.frozen || (k === 'star' && this.game.isHookLimited)
+          || (k === 'doll' && (it.honey || it.magnet || it.morphId !== null || it.typeId === this.game.goldenId))) {
+          this.drawItemBody(it, 'over');
+        }
+      }
+    }
+    if (hasClipped) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') continue;
+        if (filter === 'pond' && it.state !== 'pond') continue;
+        if (filter === 'nonPond' && it.state === 'pond') continue;
+        const fade = this.beltFade(it);
+        if (fade <= 0 || fade >= 1) continue;
+        this.drawItem(it);
+      }
+    }
+  }
+
   private drawItem(it: PondItem): void {
     if (it.state === 'gone' || it.state === 'tray' || it.state === 'stash' || it.state === 'deliver') return;
     const fade = this.beltFade(it);
@@ -3041,12 +3145,12 @@ export class Renderer implements GardenKit, RankKit {
       const a = ctx.globalAlpha;
       ctx.pushClip(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
       ctx.globalAlpha = a * fade;
-      this.drawItemBody(it);
+      this.drawItemBody(it, 'all');
       ctx.globalAlpha = a;
       ctx.popClip();
       return;
     }
-    this.drawItemBody(it);
+    this.drawItemBody(it, 'all');
   }
 
   private hookedLift(it: PondItem): number {
@@ -3059,7 +3163,7 @@ export class Renderer implements GardenKit, RankKit {
     return hookPose ? [hookPose.dx, hookPose.dy + this.hookedLift(it)] : [0, 0];
   }
 
-  private drawItemBody(it: PondItem): void {
+  private drawItemBody(it: PondItem, pass: 'all' | 'under' | 'sprite' | 'over' = 'all'): void {
     const { ctx, game } = this;
     const fx = this.fxOf(it);
     // 过关收尾时池里团子原地蹦跳欢呼；狂热中也换上开心脸
@@ -3113,56 +3217,69 @@ export class Renderer implements GardenKit, RankKit {
     }
     const k = it.type.kind;
     if (k === 'doll' || k === 'wild') {
-      const face = it.state === 'falling' ? 'shock'
-        : (joyful || it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
-      if (it.twinPair) {
-        // 丝带双胞胎：两只并肩小团子 + 顶部珊瑚色蝴蝶结
-        const subR = it.r * 0.62;
-        [-1, 1].forEach(side => {
+      if (pass === 'all' || pass === 'sprite') {
+        const face = it.state === 'falling' ? 'shock'
+          : (joyful || it.state === 'hooked' || it.state === 'deliver' || it.state === 'moving') ? 'happy' : 'normal';
+        if (it.twinPair) {
+          // 丝带双胞胎：两只并肩小团子 + 顶部珊瑚色蝴蝶结
+          const subR = it.r * 0.62;
+          for (const side of [-1, 1]) {
+            ctx.save();
+            ctx.translate(side * it.r * 0.36, it.r * 0.12);
+            ctx.rotate(side * 0.08);
+            this.drawDollSprite({ typeId: it.typeId, r: subR, blink: it.blink }, face, 'dolls');
+            ctx.restore();
+          }
+          this.drawRareSparkles(it.typeId, it.r);
+          this.drawTwinBow(it.r);
+        } else {
+          this.drawDoll(it, face, 'dolls');
+        }
+        if (it.shiny && !game.inFog(it)) this.drawShinySparkles(it.r, it.phase);
+        if (it.typeId !== game.goldenId && game.level.goal.type === 'order' && it.state === 'pond' && !game.inFog(it)
+          && (game.level.goal.order ?? []).some(l => l.id === it.typeId && (game.kindDone[l.id] ?? 0) < l.n)) {
+          // 订单关未完成的目标款：右上角一枚清新薄荷小星徽（图集精灵）
           ctx.save();
-          ctx.translate(side * it.r * 0.36, it.r * 0.12);
-          ctx.rotate(side * 0.08);
-          this.drawDollSprite({ typeId: it.typeId, r: subR, blink: it.blink }, face, 'dolls');
+          ctx.translate(it.r * 0.76, -it.r * 0.84);
+          ctx.sprite('items/order-star');
           ctx.restore();
-        });
-        this.drawRareSparkles(it.typeId, it.r);
-        this.drawTwinBow(it.r);
-      } else {
-        this.drawDoll(it, face, 'dolls');
+        }
+        if (k === 'doll' && it.morphId !== null && !game.inFog(it)) this.drawMorphBadge(it, pass === 'sprite' ? 'sprite' : 'all');
       }
-      if (it.morphId !== null && it.morphWarn && it.state === 'pond' && !REDUCED && !game.inFog(it)) {
-        ctx.save();
-        ctx.globalAlpha = 0.25 + 0.3 * Math.abs(Math.sin(game.pondT * 24));
-        ctx.beginPath(); ctx.arc(0, 0, it.r * 1.02, 0, 7);
-        ctx.fillStyle = PAL.warmGlow; ctx.fill();
-        ctx.restore();
+      if (pass === 'all' || pass === 'over') {
+        if (it.morphId !== null && it.morphWarn && it.state === 'pond' && !REDUCED && !game.inFog(it)) {
+          ctx.save();
+          ctx.globalAlpha = 0.25 + 0.3 * Math.abs(Math.sin(game.pondT * 24));
+          ctx.beginPath(); ctx.arc(0, 0, it.r * 1.02, 0, 7);
+          ctx.fillStyle = PAL.warmGlow; ctx.fill();
+          ctx.restore();
+        }
+        if (it.typeId === game.goldenId && it.state === 'pond') {   // 金光团子头顶闪烁金星 + 迷你 ×2 角标
+          ctx.save();
+          ctx.translate(it.r * 0.78, -it.r * 0.92);
+          ctx.roundRect(-10, -7, 20, 14, 7);
+          ctx.fillStyle = PAL.gold; ctx.fill();
+          ctx.lineWidth = 1.2; ctx.strokeStyle = PAL.line; ctx.stroke();
+          this.label('×2', 0, 0.5, { size: 9, weight: 800, color: PAL.btnInk });
+          ctx.restore();
+        }
+        if (pass === 'over' && k === 'doll' && it.morphId !== null && !game.inFog(it)) this.drawMorphBadge(it, 'dot');
+        if (k === 'doll' && (it.honey || it.magnet) && !game.inFog(it)) this.drawTraitBadge(it);
       }
-      if (it.shiny && !game.inFog(it)) this.drawShinySparkles(it.r, it.phase);
-      if (it.typeId === game.goldenId && it.state === 'pond') {   // 金光团子头顶闪烁金星 + 迷你 ×2 角标
-        ctx.save();
-        ctx.translate(it.r * 0.78, -it.r * 0.92);
-        ctx.roundRect(-10, -7, 20, 14, 7);
-        ctx.fillStyle = PAL.gold; ctx.fill();
-        ctx.lineWidth = 1.2; ctx.strokeStyle = PAL.line; ctx.stroke();
-        this.label('×2', 0, 0.5, { size: 9, weight: 800, color: PAL.btnInk });
-        ctx.restore();
-      } else if (game.level.goal.type === 'order' && it.state === 'pond' && !game.inFog(it)
-        && (game.level.goal.order ?? []).some(l => l.id === it.typeId && (game.kindDone[l.id] ?? 0) < l.n)) {
-        // 订单关未完成的目标款：右上角一枚清新薄荷小星徽（图集精灵）
-        ctx.save();
-        ctx.translate(it.r * 0.76, -it.r * 0.84);
-        ctx.sprite('items/order-star');
-        ctx.restore();
-      }
-      if (k === 'doll' && it.morphId !== null && !game.inFog(it)) this.drawMorphBadge(it);
-    } else if (k === 'rock') this.drawRock(it);
-    else if (k === 'puffer') this.drawBombDoll(it);
-    else if (k === 'star') this.drawClockItem(it);
-    else if (k === 'bubble') this.drawBubble(it);
-    else if (k === 'firefly') this.ruleView.drawFirefly(it.r, it.phase);
-    else if (k === 'treasure') this.drawTreasure(it);
-    if (k === 'doll' && (it.honey || it.magnet) && !game.inFog(it)) this.drawTraitBadge(it);
-    if (it.frozen) this.ruleView.drawItemOverlay(it);
+    } else if (k === 'rock') {
+      if (pass === 'all' || pass === 'sprite') this.drawRock(it);
+    } else if (k === 'puffer') {
+      this.drawBombDoll(it, pass);
+    } else if (k === 'star') {
+      this.drawClockItem(it, pass);
+    } else if (k === 'bubble') {
+      if (pass === 'all' || pass === 'sprite') this.drawBubble(it);
+    } else if (k === 'firefly') {
+      if (pass === 'all' || pass === 'sprite') this.ruleView.drawFirefly(it.r, it.phase);
+    } else if (k === 'treasure') {
+      if (pass === 'all' || pass === 'sprite') this.drawTreasure(it);
+    }
+    if ((pass === 'all' || pass === 'over') && it.frozen) this.ruleView.drawItemOverlay(it);
     ctx.restore();
   }
 
@@ -3233,14 +3350,16 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  /** 变脸团子头顶小星星变身徽章（图集精灵；morphWarn 时切金底，旁附次形态色点） */
-  private drawMorphBadge(it: PondItem): void {
+  /** 变脸团子头顶小星星变身徽章（支持拆分精灵与色点两趟，避免打断团子精灵合批） */
+  private drawMorphBadge(it: PondItem, mode: 'all' | 'sprite' | 'dot' = 'all'): void {
     const { ctx, game } = this;
     const warnTint = it.morphWarn && (REDUCED || Math.sin(game.pondT * 24) > 0);
     ctx.save();
     ctx.translate(0, -it.r * 0.96);
-    ctx.sprite(warnTint ? 'items/morph-star-warn' : 'items/morph-star');
-    if (it.morphId) {
+    if (mode === 'all' || mode === 'sprite') {
+      ctx.sprite(warnTint ? 'items/morph-star-warn' : 'items/morph-star');
+    }
+    if ((mode === 'all' || mode === 'dot') && it.morphId) {
       ctx.beginPath(); ctx.arc(7.5, 2, 3.2, 0, 7);
       this.fillStroke(DOLL_BODY[it.morphId] ?? PAL.paper, 1.1);
     }
@@ -3268,24 +3387,31 @@ export class Renderer implements GardenKit, RankKit {
     ctx.restore();
   }
 
-  private drawClockItem(it: PondItem): void {
+  private drawClockItem(it: PondItem, pass: 'all' | 'under' | 'sprite' | 'over' = 'all'): void {
     const { ctx, game } = this;
     const k = it.r / REF_R;
-    ctx.sprite('fx/clock-glow', { scale: k * (1.7 + 0.15 * Math.sin(game.pondT * 3)) / 1.7 });
-    ctx.save();
-    ctx.rotate(REDUCED ? 0 : Math.sin(game.pondT * 9) * 0.08);
-    if (game.isHookLimited) {
-      // 限钩关：「+2 钩」金钩牌精灵
-      ctx.sprite('items/hook-card', { scale: k });
+    if (pass === 'all' || pass === 'sprite') {
+      ctx.sprite('fx/clock-glow', { scale: k * (1.7 + 0.15 * Math.sin(game.pondT * 3)) / 1.7 });
+      ctx.save();
+      ctx.rotate(REDUCED ? 0 : Math.sin(game.pondT * 9) * 0.08);
+      if (game.isHookLimited) {
+        // 限钩关：「+2 钩」金钩牌精灵
+        ctx.sprite('items/hook-card', { scale: k });
+        if (pass === 'all') this.label(`+${CONFIG.starHooks}钩`, 0, 4.5, { size: 9.5, weight: 800, color: PAL.btnInk });
+      } else {
+        ctx.sprite('items/clock', { scale: k });
+      }
+      ctx.restore();
+    } else if (pass === 'over' && game.isHookLimited) {
+      ctx.save();
+      ctx.rotate(REDUCED ? 0 : Math.sin(game.pondT * 9) * 0.08);
       this.label(`+${CONFIG.starHooks}钩`, 0, 4.5, { size: 9.5, weight: 800, color: PAL.btnInk });
-    } else {
-      ctx.sprite('items/clock', { scale: k });
+      ctx.restore();
     }
-    ctx.restore();
   }
 
-  /** 红色炸弹团子：心跳膨胀 + 导火索火星 + 钩子逼近警戒动画 */
-  private drawBombDoll(it: Pick<PondItem, 'r' | 'phase' | 'x' | 'y' | 'blink'>): void {
+  /** 红色炸弹团子：支持分三趟（under 警示圈/导火索 → sprite 本体 → over 热光/热气）以合批全部炸弹 */
+  private drawBombDoll(it: Pick<PondItem, 'r' | 'phase' | 'x' | 'y' | 'blink'>, pass: 'all' | 'under' | 'sprite' | 'over' = 'all'): void {
     const { ctx, game } = this;
     // 双钩模式下左右任一钩子靠近都触发警戒惊恐
     const alert = game.scene === 'play' && game.claws.some(claw => {
@@ -3306,88 +3432,92 @@ export class Renderer implements GardenKit, RankKit {
     ctx.save();
     ctx.translate(jitterX, 0);
 
-    // 1) 外圈脉动红色警示光环（临撞时叠加淡红虚线警示圈；降动效下保留静态警示圈）
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, r * (1.22 + beat * (alert ? 0.25 : 0.12)), 0, 7);
-    ctx.globalAlpha = (alert ? 0.34 : 0.18) * (0.45 + 0.55 * beat);
-    ctx.fillStyle = '#FF4D5E';
-    ctx.fill();
-    if (alert) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * (1.42 + beat * 0.15), 0, 7);
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1.6;
-      ctx.globalAlpha = 0.55 + 0.35 * beat;
-      ctx.strokeStyle = '#FF4D5E';
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    ctx.restore();
-
-    // 2) 顶部金属帽 + 弯曲导火索 + 双层动态 4 芒火星
-    ctx.save();
-    ctx.roundRect(-r * 0.26, -r * 1.12, r * 0.52, r * 0.24, 3);
-    this.fillStroke('#8A6A5A', 1.8);
-    // 导火索弯曲弧线
-    const fuseTipX = r * 0.45;
-    const fuseTipY = -r * 1.25;
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 1.12);
-    ctx.quadraticCurveTo(r * 0.14, -r * 1.38, fuseTipX, fuseTipY);
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = PAL.line;
-    ctx.stroke();
-    // 火星动态闪烁（旋转 + 呼吸缩放）
-    const sparkPulse = REDUCED ? 1 : 0.78 + 0.42 * Math.abs(Math.sin(t * 18 + it.phase));
-    ctx.save();
-    ctx.translate(fuseTipX, fuseTipY);
-    ctx.rotate(REDUCED ? 0.2 : t * 7 + it.phase);
-    ctx.scale(sparkPulse, sparkPulse);
-    this.starPath(0, 0, r * 0.36, 0.36);
-    ctx.fillStyle = '#FF6B3D';
-    ctx.fill();
-    this.starPath(0, 0, r * 0.24, 0.38);
-    ctx.fillStyle = '#FFE270';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.1, 0, 7);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.restore();
-    ctx.restore();
-
-    // 3) 团子本体：IP 小魔鬼贴图（警戒惊讶 / 平时偶尔眨眼），心跳峰值叠加淡红热光
-    const blinking = !alert && it.blink % 3.2 < 0.12;
-    ctx.sprite(`dolls/puffer-${alert ? 'shock' : blinking ? 'blink' : 'normal'}`, { scale: r / REF_R });
-    if (!REDUCED && beat > 0.35) {
+    if (pass === 'all' || pass === 'under') {
+      // 1) 外圈脉动红色警示光环（临撞时叠加淡红虚线警示圈；降动效下保留静态警示圈）
       ctx.save();
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.94, 0, 7);
-      ctx.globalAlpha = (beat - 0.35) * (alert ? 0.22 : 0.12);
-      ctx.fillStyle = '#FF8FA3';
+      ctx.arc(0, 0, r * (1.22 + beat * (alert ? 0.25 : 0.12)), 0, 7);
+      ctx.globalAlpha = (alert ? 0.34 : 0.18) * (0.45 + 0.55 * beat);
+      ctx.fillStyle = '#FF4D5E';
+      ctx.fill();
+      if (alert) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.42 + beat * 0.15), 0, 7);
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.55 + 0.35 * beat;
+        ctx.strokeStyle = '#FF4D5E';
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      // 2) 顶部金属帽 + 弯曲导火索 + 双层动态 4 芒火星
+      ctx.save();
+      ctx.roundRect(-r * 0.26, -r * 1.12, r * 0.52, r * 0.24, 3);
+      this.fillStroke('#8A6A5A', 1.8);
+      const fuseTipX = r * 0.45;
+      const fuseTipY = -r * 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.12);
+      ctx.quadraticCurveTo(r * 0.14, -r * 1.38, fuseTipX, fuseTipY);
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = PAL.line;
+      ctx.stroke();
+      const sparkPulse = REDUCED ? 1 : 0.78 + 0.42 * Math.abs(Math.sin(t * 18 + it.phase));
+      ctx.save();
+      ctx.translate(fuseTipX, fuseTipY);
+      ctx.rotate(REDUCED ? 0.2 : t * 7 + it.phase);
+      ctx.scale(sparkPulse, sparkPulse);
+      this.starPath(0, 0, r * 0.36, 0.36);
+      ctx.fillStyle = '#FF6B3D';
+      ctx.fill();
+      this.starPath(0, 0, r * 0.24, 0.38);
+      ctx.fillStyle = '#FFE270';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.1, 0, 7);
+      ctx.fillStyle = '#FFFFFF';
       ctx.fill();
       ctx.restore();
+      ctx.restore();
     }
 
-    // 5) 右上角跳动热气符号（3 条放射短线，随脉动闪现）
-    if (!REDUCED && (alert || beat > 0.35)) {
-      const pop = alert ? 1 : (beat - 0.35) / 0.65;
-      ctx.save();
-      ctx.globalAlpha = clamp01(pop);
-      ctx.translate(-r * 0.78, -r * 0.78);
-      ctx.strokeStyle = '#FF4D5E';
-      ctx.lineWidth = 1.8;
-      ctx.lineCap = 'round';
-      [-0.45, 0, 0.45].forEach(ang => {
-        const a = -Math.PI * 0.75 + ang;
+    if (pass === 'all' || pass === 'sprite') {
+      // 3) 团子本体：IP 小魔鬼贴图（警戒惊讶 / 平时偶尔眨眼）
+      const blinking = !alert && it.blink % 3.2 < 0.12;
+      ctx.sprite(`dolls/puffer-${alert ? 'shock' : blinking ? 'blink' : 'normal'}`, { scale: r / REF_R });
+    }
+
+    if (pass === 'all' || pass === 'over') {
+      if (!REDUCED && beat > 0.35) {
+        ctx.save();
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r * 0.14, Math.sin(a) * r * 0.14);
-        ctx.lineTo(Math.cos(a) * r * (0.28 + 0.08 * pop), Math.sin(a) * r * (0.28 + 0.08 * pop));
-        ctx.stroke();
-      });
-      ctx.restore();
+        ctx.arc(0, 0, r * 0.94, 0, 7);
+        ctx.globalAlpha = (beat - 0.35) * (alert ? 0.22 : 0.12);
+        ctx.fillStyle = '#FF8FA3';
+        ctx.fill();
+        ctx.restore();
+      }
+      // 5) 右上角跳动热气符号（3 条放射短线，随脉动闪现）
+      if (!REDUCED && (alert || beat > 0.35)) {
+        const pop = alert ? 1 : (beat - 0.35) / 0.65;
+        ctx.save();
+        ctx.globalAlpha = clamp01(pop);
+        ctx.translate(-r * 0.78, -r * 0.78);
+        ctx.strokeStyle = '#FF4D5E';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        for (const ang of [-0.45, 0, 0.45]) {
+          const a = -Math.PI * 0.75 + ang;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r * 0.14, Math.sin(a) * r * 0.14);
+          ctx.lineTo(Math.cos(a) * r * (0.28 + 0.08 * pop), Math.sin(a) * r * (0.28 + 0.08 * pop));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -3423,7 +3553,7 @@ export class Renderer implements GardenKit, RankKit {
           ctx.strokeStyle = '#D9BC94'; ctx.stroke();
         }
       });
-    });
+    }, 0, 0, 1, 1, 0, true);
 
     // 2) 纯精灵层：全部槽位团子一次性合批绘制
     game.tray.forEach((it, i) => {
@@ -3558,28 +3688,56 @@ export class Renderer implements GardenKit, RankKit {
     const allStill = items.every(item => item.sc === 1);
     if (allStill) {
       const propKey = 'play-propbar-' + items.map(it => (it.disabled ? 'd' : it.activePower ? 'a' : 'n')).join('');
-      ctx.drawStaticGraphics(propKey, drawButtons);
+      ctx.drawStaticGraphics(propKey, drawButtons, 0, 0, 1, 1, 0, true);
     } else {
       drawButtons();
     }
 
-    // 2) 纯文字层：道具名称（强力抓生效时显式标出剩余次数）与角标数字连续绘制
-    items.forEach(({ id, b, cnt, activePower, disabled, sc }) => {
-      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(sc, sc);
-      ctx.translate(-cx, -cy);
-      if (disabled) ctx.globalAlpha = 0.5;
-      this.label(activePower ? `生效×${game.powerLeft}` : PROPS[id].name, cx, b.y + 37, { size: 10.5, weight: 800, color: activePower ? PAL.scoreInk : PAL.ink });
-      ctx.restore();
+    // 3) 纯文字层：静止且无弹窗时把全部 10 个道具名与角标数字合成单张文字图集（10 DC → 1 DC）
+    if (allStill && !popupOpen) {
+      const textKey = `${game.powerLeft}|` + items.map(it => `${it.cnt}:${it.disabled ? 1 : 0}:${it.activePower ? 1 : 0}`).join(',');
+      if (this.propBarTextCache?.key !== textKey) {
+        const runs: TextRun[] = [];
+        for (let idx = 0; idx < items.length; idx++) {
+          const { id, b, cnt, activePower, disabled } = items[idx];
+          const cx = b.x + b.w / 2;
+          runs.push({
+            text: activePower ? `生效×${game.powerLeft}` : PROPS[id].name,
+            x: cx,
+            y: b.y + 37,
+            options: {
+              size: 10.5, weight: 800,
+              color: disabled ? 'rgba(90,61,49,0.5)' : activePower ? PAL.scoreInk : PAL.ink,
+            },
+          });
+          runs.push({
+            text: String(cnt),
+            x: b.x + 53,
+            y: b.y + 5,
+            options: { size: 9, weight: 800, color: PAL.btnInk },
+          });
+        }
+        this.propBarTextCache = { key: textKey, runs };
+      }
+      ctx.drawTextBatch(this.propBarTextCache.runs, 'play-propbar');
+    } else {
+      items.forEach(({ id, b, cnt, activePower, disabled, sc }) => {
+        const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+        ctx.translate(-cx, -cy);
+        if (disabled) ctx.globalAlpha = 0.5;
+        this.label(activePower ? `生效×${game.powerLeft}` : PROPS[id].name, cx, b.y + 37, { size: 10.5, weight: 800, color: activePower ? PAL.scoreInk : PAL.ink });
+        ctx.restore();
 
-      ctx.save();
-      ctx.translate(b.x + 53, b.y + 5);
-      ctx.scale(sc, sc);
-      this.label(String(cnt), 0, 0, { size: 9, weight: 800, color: PAL.btnInk });
-      ctx.restore();
-    });
+        ctx.save();
+        ctx.translate(b.x + 53, b.y + 5);
+        ctx.scale(sc, sc);
+        this.label(String(cnt), 0, 0, { size: 9, weight: 800, color: PAL.btnInk });
+        ctx.restore();
+      });
+    }
 
   }
 
@@ -3620,7 +3778,7 @@ export class Renderer implements GardenKit, RankKit {
   private drawPropPopup(popup: Readonly<PropPopup>): void {
     const { ctx } = this;
     ctx.drawStaticGraphics(popup.geometryKey, this.drawPropPopupGeometry);
-    ctx.drawTextBatch(popup.text);
+    ctx.drawTextBatch(popup.text, 'prop-popup');
   }
 
   releaseTextBatch(): void { this.ctx.releaseTextBatch(); }
@@ -4052,7 +4210,7 @@ export class Renderer implements GardenKit, RankKit {
     const comboOn = game.combo >= 1 && game.clearT <= 0;
     const comboK = fever ? clamp01(game.feverT / CONFIG.feverTime) : clamp01(game.comboT / CONFIG.comboWindow);
 
-    // 1) 静态 HUD 底卡与关卡圆章：用静态矢量网格缓存并由节点位移/缩放对齐安全区，避免 60FPS 重建圆角网格
+    // 1) 静态 HUD 底卡与关卡圆章：走持久化静态矢量缓存并折叠安全区偏移与震屏平移，避免 60FPS 击穿重建
     const hudDy = this.playHudOffset - (CONFIG.H / 2) * (1 - this.playHudScale);
     ctx.drawStaticGraphics(
       settledWin ? 'play-hud-base-win' : 'play-hud-base',
@@ -4068,6 +4226,8 @@ export class Renderer implements GardenKit, RankKit {
       hudDy,
       1,
       this.playHudScale,
+      0,
+      true,
     );
 
     // 2) 动态矢量层：进度条 + 连击胶囊 + 倒计时圆盘
@@ -4498,7 +4658,9 @@ export class Renderer implements GardenKit, RankKit {
     const wechat = !this.profileBusy && this.profileWeChat;
     const shell = `profile-card-${wechat ? 'wechat' : 'local'}`;
     const baked = ctx.hasSprite(`ui/shell-${shell}`);
-    uiShell(ctx, baked ? shell : 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
+    if (baked) uiShell(ctx, shell, PROFILE_PANEL, 24, PAL.cream, 6);
+    else if (ctx.isSpritePending(`ui/shell-${shell}`)) this.card(PROFILE_PANEL.x, PROFILE_PANEL.y, PROFILE_PANEL.w, PROFILE_PANEL.h, 24, PAL.cream, 6);
+    else uiShell(ctx, 'profile', PROFILE_PANEL, 24, PAL.cream, 6);
     if (!baked) this.drawProfileClose(PROFILE_BTN.close);
     ctx.save();
     ctx.translate(184, 278);
@@ -4834,16 +4996,18 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx } = this;
     const { screenTop, screenBottom } = this.mapLayout;
     const h = screenBottom - screenTop;
-    ctx.fillStyle = '#FFF9EF';
-    ctx.fillRect(0, screenTop, CONFIG.W, h);
-    ctx.beginPath();
-    const slope = 1.72;
-    for (let x = -h / slope; x < CONFIG.W; x += 14) {
-      const a = Math.max(0, x), b = Math.min(CONFIG.W, x + h / slope);
-      ctx.moveTo(a, screenBottom - (a - x) * slope);
-      ctx.lineTo(b, screenBottom - (b - x) * slope);
-    }
-    ctx.strokeStyle = '#FBE7DE'; ctx.lineWidth = 5.6; ctx.stroke();
+    ctx.drawStaticGraphics(`map-paper-${screenTop}-${screenBottom}`, () => {
+      ctx.fillStyle = '#FFF9EF';
+      ctx.fillRect(0, screenTop, CONFIG.W, h);
+      ctx.beginPath();
+      const slope = 1.72;
+      for (let x = -h / slope; x < CONFIG.W; x += 14) {
+        const a = Math.max(0, x), b = Math.min(CONFIG.W, x + h / slope);
+        ctx.moveTo(a, screenBottom - (a - x) * slope);
+        ctx.lineTo(b, screenBottom - (b - x) * slope);
+      }
+      ctx.strokeStyle = '#FBE7DE'; ctx.lineWidth = 5.6; ctx.stroke();
+    }, 0, 0, 1, 1, 0, true);
   }
 
   private drawPaperBleed(): void {
@@ -4865,7 +5029,7 @@ export class Renderer implements GardenKit, RankKit {
       }
       ctx.fillStyle = '#EAD0AD';
       ctx.fill();
-    });
+    }, 0, 0, 1, 1, 0, true);
   }
 
   private levelBadge(x: number, y: number, w: number, text: string, color: string = PAL.butter, h = 24): void {
@@ -5053,7 +5217,9 @@ export class Renderer implements GardenKit, RankKit {
     this.panelIn(334.5, this.sceneT, 140 / 255, '#38231F');
     const shell = `collection-sign-card-${days}-${can ? 1 : 0}`;
     const baked = ctx.hasSprite(`ui/shell-${shell}`);
-    uiShell(ctx, baked ? shell : 'collection-sign', { x: 26, y: 122, w: 323, h: 425 }, 24, PAL.cream, 6);
+    if (baked) uiShell(ctx, shell, { x: 26, y: 122, w: 323, h: 425 }, 24, PAL.cream, 6);
+    else if (ctx.isSpritePending(`ui/shell-${shell}`)) this.card(26, 122, 323, 425, 24, PAL.cream, 6);
+    else uiShell(ctx, 'collection-sign', { x: 26, y: 122, w: 323, h: 425 }, 24, PAL.cream, 6);
     if (!baked) this.washiTape(CONFIG.W / 2, 123, 94, 20, -Math.PI / 36, PAL.blush);
     // 1) 矢量层：格子底（已领薄荷色、今天可领奶黄色带呼吸描边）+ 奖励图标
     cells.forEach(({ c, done, today, parts }) => {
@@ -5158,19 +5324,49 @@ export class Renderer implements GardenKit, RankKit {
       }
       ctx.restore();
     }));
-    // 3) 文字层
-    this.label(`池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, CONFIG.W / 2, 78, { size: 11, weight: 800, color: PAL.ink2 });
-    cells.forEach(x => at(x, () => {
-      const { c, e, locked } = x;
-      this.label(e.name, c.x + 61, c.y + 22, { size: 12, weight: 700, align: 'left' });
-      this.label(e.tag, c.x + 133, c.y + 5, { size: 9, weight: 650 });
-      const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
-      if (best > 0) {
-        this.label(best >= 3 ? `★${best}闪` : `★${best}`, c.x + 80, c.y + 5, { size: 9, weight: 800 });
+    // 3) 文字层：翻页入场动画落稳后整页 ~55 个文字合成单张图集，微信端直降 ~54 Draw Call
+    const settledCodex = cells.every(x => Math.abs(x.pop - 1) < 0.001);
+    if (settledCodex) {
+      const key = `${page}|` + cells.map(x => {
+        const best = !x.locked && !x.e.trait && ITEMS[x.e.id].kind === 'doll' ? game.gardenBest(x.e.id as DollId) : 0;
+        return `${x.locked ? 1 : 0}:${best}`;
+      }).join(',');
+      if (this.codexTextCache?.key !== key) {
+        const runs: TextRun[] = [
+          { text: `池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, x: CONFIG.W / 2, y: 78, options: { size: 11, weight: 800, color: PAL.ink2 } },
+        ];
+        for (let idx = 0; idx < cells.length; idx++) {
+          const { c, e, locked } = cells[idx];
+          runs.push(
+            { text: e.name, x: c.x + 61, y: c.y + 22, options: { size: 12, weight: 700, color: PAL.ink, align: 'left' } },
+            { text: e.tag, x: c.x + 133, y: c.y + 5, options: { size: 9, weight: 650, color: PAL.ink } },
+          );
+          const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
+          if (best > 0) {
+            runs.push({ text: best >= 3 ? `★${best}闪` : `★${best}`, x: c.x + 80, y: c.y + 5, options: { size: 9, weight: 800, color: PAL.ink } });
+          }
+          runs.push(
+            { text: e.lines[0], x: c.x + 61, y: c.y + 40, options: { size: 9.5, color: PAL.ink2, align: 'left' } },
+            { text: e.lines[1], x: c.x + 61, y: c.y + 54, options: { size: 8, color: PAL.ink2, align: 'left' } },
+          );
+        }
+        this.codexTextCache = { key, runs };
       }
-      this.label(e.lines[0], c.x + 61, c.y + 40, { size: 9.5, color: PAL.ink2, align: 'left' });
-      this.label(e.lines[1], c.x + 61, c.y + 54, { size: 8, color: PAL.ink2, align: 'left' });
-    }));
+      ctx.drawTextBatch(this.codexTextCache.runs, 'codex-page');
+    } else {
+      this.label(`池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, CONFIG.W / 2, 78, { size: 11, weight: 800, color: PAL.ink2 });
+      cells.forEach(x => at(x, () => {
+        const { c, e, locked } = x;
+        this.label(e.name, c.x + 61, c.y + 22, { size: 12, weight: 700, align: 'left' });
+        this.label(e.tag, c.x + 133, c.y + 5, { size: 9, weight: 650 });
+        const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
+        if (best > 0) {
+          this.label(best >= 3 ? `★${best}闪` : `★${best}`, c.x + 80, c.y + 5, { size: 9, weight: 800 });
+        }
+        this.label(e.lines[0], c.x + 61, c.y + 40, { size: 9.5, color: PAL.ink2, align: 'left' });
+        this.label(e.lines[1], c.x + 61, c.y + 54, { size: 8, color: PAL.ink2, align: 'left' });
+      }));
+    }
     // 4) 特性团子的小标记画在头像上
     cells.forEach(x => at(x, () => {
       const { c, e } = x;

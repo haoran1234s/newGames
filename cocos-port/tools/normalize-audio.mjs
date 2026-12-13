@@ -47,8 +47,8 @@ export const AUDIO_TIERS = {
     quietTolerance: 6.0,
     shortSec: 0.45,
     rate: 32000,
-    kbps: '64k',
-    channels: 2,
+    kbps: '48k',
+    channels: 1,
   },
   bgm: {
     dir: 'bgm',
@@ -218,7 +218,7 @@ const CRITICAL_SFX_MIN_PEAK = {
   'crisis.mp3': -24, 'clear.mp3': -24, 'win.mp3': -24, 'fail.mp3': -24,
   'twinPair.mp3': -24, 'praiseClutch.mp3': -24,
   'praise-1.mp3': -24, 'praise-2.mp3': -24, 'praise-3.mp3': -24, 'praise-4.mp3': -24, 'praise-5.mp3': -24,
-  'praisePhew.mp3': -24, 'praiseShiny.mp3': -24,
+  'praisePhew.mp3': -24, 'praiseShiny.mp3': -24, 'explode.mp3': -10,
   'lotusFlip.mp3': -30, 'morph.mp3': -28, 'rankUp.mp3': -24, 'vortexWarn.mp3': -28,
 };
 
@@ -385,11 +385,16 @@ async function withWebAudioSession(fn) {
       };
       const pcmL = toInt16(left);
       const pcmR = toInt16(right);
-      const enc = new lame.Mp3Encoder(2, rate, kbps);
+      const channels = opts.channels ?? tier.channels ?? 1;
+      const enc = new lame.Mp3Encoder(channels, rate, kbps);
       const BLOCK = 1152;
       const chunks = [];
       for (let i = 0; i < pcmL.length; i += BLOCK) {
-        chunks.push(Buffer.from(enc.encodeBuffer(pcmL.subarray(i, i + BLOCK), pcmR.subarray(i, i + BLOCK))));
+        if (channels === 1) {
+          chunks.push(Buffer.from(enc.encodeBuffer(pcmL.subarray(i, i + BLOCK))));
+        } else {
+          chunks.push(Buffer.from(enc.encodeBuffer(pcmL.subarray(i, i + BLOCK), pcmR.subarray(i, i + BLOCK))));
+        }
       }
       chunks.push(Buffer.from(enc.flush()));
       const tmpPath = `${filePath}.norm.tmp.mp3`;

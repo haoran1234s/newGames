@@ -81,8 +81,15 @@ const ROW_AVATAR_X = 25;
 const ROW_NAME_X = 49;
 const hit = (x: number, y: number, r: RankRect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
-const textW = (s: string, size: number) =>
-  Array.from(s).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? size * 1.05 : size * 0.6), 0);
+const textW = (s: string, size: number): number => {
+  let w = 0;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) { w += size * 1.05; i++; }
+    else w += code > 255 ? size * 1.05 : size * 0.6;
+  }
+  return w;
+};
 
 function fitText(text: string, maxW: number, maxSize: number, minSize = 8): { text: string; size: number } {
   for (let size = maxSize; size >= minSize - 1e-6; size -= 0.5) {
@@ -384,10 +391,24 @@ export class RankView {
     return r !== null && hit(x, y, r);
   }
 
+  private capsuleBottom: number | null = null;
+
+  setCapsuleBottom(bottom: number | null): void {
+    this.capsuleBottom = bottom;
+  }
+
+  /** 微信 16:9 挖孔屏等高胶囊机型下，将关闭按钮下移避开系统胶囊底边，同时保留与顶栏页签（y=113）间距 */
+  private get closeBtnRect(): RankRect {
+    if (this.capsuleBottom !== null && this.capsuleBottom + 4 > RANK_CLOSE_BTN.y) {
+      return { ...RANK_CLOSE_BTN, y: Math.min(82, Math.round(this.capsuleBottom + 4)) };
+    }
+    return RANK_CLOSE_BTN;
+  }
+
   get controls(): Record<string, RankButton> {
     const controls: Record<string, RankButton> = {
       rankBack: { ...BACK_BTN_RECT, label: '返回' },
-      rankClose: { ...RANK_CLOSE_BTN, label: '关闭' },
+      rankClose: { ...this.closeBtnRect, label: '关闭' },
     };
     for (const { tab, rect, label } of RANK_TABS) controls['rankTab_' + tab] = { ...rect, label };
     if (this.onShare) controls.rankShare = RANK_SHARE_BTN;
@@ -482,8 +503,9 @@ export class RankView {
       this.onShare(this.shareCard());
       return true;
     }
-    if (hit(x, y, BACK_BTN_RECT) || hit(x, y, RANK_CLOSE_BTN)) {
-      const btn = hit(x, y, BACK_BTN_RECT) ? BACK_BTN_RECT : RANK_CLOSE_BTN;
+    const closeBtn = this.closeBtnRect;
+    if (hit(x, y, BACK_BTN_RECT) || hit(x, y, closeBtn)) {
+      const btn = hit(x, y, BACK_BTN_RECT) ? BACK_BTN_RECT : closeBtn;
       kit.pressBtn(btn === BACK_BTN_RECT ? 'rankBack' : 'rankClose', btn.x + btn.w / 2, btn.y + btn.h / 2);
       kit.leaveRank();
       return true;
@@ -689,14 +711,15 @@ export class RankView {
 
   private drawCloseBtn(baked: boolean): void {
     const { ctx, kit } = this;
-    const r = RANK_CLOSE_BTN;
+    const r = this.closeBtnRect;
+    const shifted = r.y !== RANK_CLOSE_BTN.y;
     const cx = r.x + r.w / 2;
     const cy = r.y + r.h / 2;
     const s = kit.btnScale('rankClose');
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(s, s);
-    if (!baked) {
+    if (!baked || shifted) {
       ctx.beginPath();
       ctx.arc(0, 2, r.w / 2, 0, 7);
       ctx.fillStyle = PAL.shadow;

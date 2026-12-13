@@ -19,15 +19,14 @@ const { openPage } = require('../../claw-machine-demo/test/cdp.js');
 
 function pcm(audio) {
   const left = audio.getChannelData(0);
-  const right = audio.getChannelData(1);
+  const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left;
   let samples = audio.length;
   while (samples > 1 && Math.max(Math.abs(left[samples - 1]), Math.abs(right[samples - 1])) < 0.00018) --samples;
   samples = Math.min(audio.length, samples + Math.round(audio.sampleRate * 0.015));
-  const result = new Int16Array(samples * 2);
+  const result = new Int16Array(samples);
   for (let i = 0; i < samples; ++i) {
-    const offset = 2 * i;
-    result[offset] = Math.round(Math.max(-1, Math.min(1, left[i])) * 32767);
-    result[offset + 1] = Math.round(Math.max(-1, Math.min(1, right[i])) * 32767);
+    const mono = 0.5 * (left[i] + right[i]);
+    result[i] = Math.round(Math.max(-1, Math.min(1, mono)) * 32767);
   }
   const bytes = new Uint8Array(result.buffer);
   const chunks = [];
@@ -36,7 +35,7 @@ function pcm(audio) {
 }
 
 function encode(data, rate, kbps, dest) {
-  const result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', '2',
+  const result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', '1',
     '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', kbps, '-map_metadata', '-1', dest], {
     input: Buffer.from(data, 'base64'), encoding: 'utf8',
   });
@@ -87,8 +86,8 @@ async function renderEffects() {
       const file = soundFile(name, arg);
       if (selected && !selected.has(file)) continue;
       const dest = join(sfx, file + '.mp3');
-      encode(await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`), 32000, '64k', dest);
-      if (!skipNorm && normalizeAudioFile(dest, 'sfx', { rate: 32000, kbps: '64k', channels: 2 }).changed) {
+      encode(await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`), 32000, '48k', dest);
+      if (!skipNorm && normalizeAudioFile(dest, 'sfx', { rate: 32000, kbps: '48k', channels: 1 }).changed) {
         ++normalized;
       }
       ++count;

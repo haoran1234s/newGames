@@ -26,6 +26,7 @@ export interface ArtSource {
   meta(name: string): SpriteMeta | undefined;
   readonly scale: number;
   endFrame?(): void;
+  isPending?(name: string): boolean;
 }
 
 /** 仿射矩阵 [a, b, c, d, e, f]：x' = a·x + c·y + e，y' = b·x + d·y + f */
@@ -93,46 +94,31 @@ function ccColor(s: string, alpha: number): Color {
   return tmpColor.set(r, g, b, Math.round(a * alpha));
 }
 
+/** 节点池项接口：缓存上次写入的变换值，避免每帧重复 setPosition/angle/setScale 触发引擎标脏 */
+interface CachedTransform { x: number; y: number; sx: number; sy: number; ang: number }
+interface SpriteSlot { s: Sprite; ut: UITransform; tr: CachedTransform }
+interface LabelSlot {
+  l: Label; ut: UITransform; op: UIOpacity; tr: CachedTransform;
+  fontSize: number; bold: boolean; color: string; outline: string; align: string;
+}
+interface ClipSlot { n: Node; ut: UITransform; tr: CachedTransform }
+interface TextAtlasEntry {
+  runs: readonly TextRun[]; scale: number;
+  texture: Texture2D; entries: { frame: SpriteFrame; w: number; h: number }[];
+}
+interface PersistentGfxSlot { g: Graphics; ut: UITransform; tr: CachedTransform; lastFrame: number }
+
+const emptyTransform = (): CachedTransform => ({ x: NaN, y: NaN, sx: NaN, sy: NaN, ang: NaN });
+
 /* ------------------------------ 节点池 ------------------------------ */
-/** 按种类复用节点；每帧按调用顺序取用（支持按语义优先匹配以减少 Label 纹理错位重建） */
+/** 按种类复用节点；每帧按调用顺序取用 */
 class Pool<T> {
-  private items: T[] = [];
-  private used = 0;
-  constructor(private readonly create: () => T) {}
+  items: T[] = [];
+  used = 0;
+  constructor(readonly create: () => T) {}
   take(): T {
     if (this.used >= this.items.length) this.items.push(this.create());
     return this.items[this.used++];
-  }
-  /** 优先在未用槽位中匹配精确命中项，其次匹配空闲未激活项；若剩余槽位上帧都在使用且未达上限则新开槽位避免挤掉后续静态项 */
-  takeStable(exact: (item: T) => boolean, idle: (item: T) => boolean, maxAlloc: number): T {
-    const len = this.items.length;
-    let idleIdx = -1;
-    for (let i = this.used; i < len; i++) {
-      const item = this.items[i];
-      if (exact(item)) {
-        if (i !== this.used) {
-          this.items[i] = this.items[this.used];
-          this.items[this.used] = item;
-        }
-        return this.items[this.used++];
-      }
-      if (idleIdx < 0 && idle(item)) idleIdx = i;
-    }
-    if (idleIdx >= 0) {
-      const item = this.items[idleIdx];
-      if (idleIdx !== this.used) {
-        this.items[idleIdx] = this.items[this.used];
-        this.items[this.used] = item;
-      }
-      return this.items[this.used++];
-    }
-    if (len < maxAlloc && this.used < len) {
-      const item = this.create();
-      this.items.push(this.items[this.used]);
-      this.items[this.used] = item;
-      return this.items[this.used++];
-    }
-    return this.take();
   }
   reset(): void { this.used = 0; }
   forUsed(visit: (item: T) => void): void {
@@ -164,9 +150,11 @@ export class Ctx2D {
   private pathLen = 0;
   private cur: SubPath | null = null;
   private dashBuf: number[] = [];
+  private dashSegBuf: number[] = [];
 
   /** 本帧按顺序排列的节点（决定遮挡关系） */
   private order: Node[] = [];
+  private prevOrder: Node[] = [];
   private readonly siblingCounts = new Map<Node, number>();
   /** 当前父节点栈（pushClip 时进入遮罩节点） */
   private parents: Node[] = [];
@@ -174,15 +162,16 @@ export class Ctx2D {
   private activeGfx: Graphics | null = null;
   private readonly staticGeometry = new WeakMap<Graphics, string>();
   private readonly transformedGraphics = new WeakSet<Graphics>();
-  private textAtlas?: {
-    runs: readonly TextRun[]; scale: number; alpha: number;
-    texture: Texture2D; entries: { frame: SpriteFrame; w: number; h: number }[];
-  };
+  private readonly gfxTransforms = new WeakMap<Graphics, UITransform>();
+  private readonly persistentGfx = new Map<string, PersistentGfxSlot>();
+  private frameSeq = 0;
+  private readonly textAtlases = new Map<string, TextAtlasEntry>();
+  private readonly textBatchUsed = new Set<string>();
 
   private gfxPool: Pool<Graphics>;
-  private spritePool: Pool<{ s: Sprite; ut: UITransform }>;
-  private labelPool: Pool<{ l: Label; ut: UITransform; op: UIOpacity }>;
-  private clipPool: Pool<{ n: Node; ut: UITransform }>;
+  private spritePool: Pool<SpriteSlot>;
+  private labelPool: Pool<LabelSlot>;
+  private clipPool: Pool<ClipSlot>;
 
   constructor(root: Node, art: ArtSource, W: number, H: number, private readonly fontFamily = 'sans-serif') {
     this.root = root;
@@ -195,13 +184,18 @@ export class Ctx2D {
       const ut = n.addComponent(UITransform);
       return { n, ut };
     };
-    this.gfxPool = new Pool(() => mk('gfx').n.addComponent(Graphics));
+    this.gfxPool = new Pool(() => {
+      const { n, ut } = mk('gfx');
+      const g = n.addComponent(Graphics);
+      this.gfxTransforms.set(g, ut);
+      return g;
+    });
     this.spritePool = new Pool(() => {
       const { n, ut } = mk('sprite');
       const s = n.addComponent(Sprite);
       s.sizeMode = Sprite.SizeMode.CUSTOM;
       s.trim = false;
-      return { s, ut };
+      return { s, ut, tr: emptyTransform() };
     });
     this.labelPool = new Pool(() => {
       const { n, ut } = mk('label');
@@ -211,21 +205,20 @@ export class Ctx2D {
       l.useSystemFont = true;
       l.fontFamily = fontFamily;
       l.overflow = Label.Overflow.NONE;
-      // 统一使用 CacheMode.BITMAP：与 NONE 共用同一套 TTF Canvas 管线（完整支持 isBold、描边与原生 DPR 清晰度，
-      // 彻底绕开 CHAR 1024x1024 字符图集永不清空导致的 12100 溢出丢字），同时通过 dynamicAtlasManager 自动合批，
-      // 保持与 CHAR 相同的低 Draw Call；图集满时引擎自动回退独立纹理，不会丢字。
+      // 统一使用 CacheMode.BITMAP：完整支持 isBold、描边与原生 DPR 清晰度，避开 CHAR 1024 图集溢出；
+      // 微信端高频静态文字组额外通过多键 drawTextBatch 合并纹理降 Draw Call。
       l.cacheMode = Label.CacheMode.BITMAP;
       l.fontSize = 14;
       l.lineHeight = 19;
       l.horizontalAlign = Label.HorizontalAlign.CENTER;
       l.verticalAlign = Label.VerticalAlign.CENTER;
-      return { l, ut, op };
+      return { l, ut, op, tr: emptyTransform(), fontSize: 14, bold: false, color: '', outline: '', align: 'center' };
     });
     this.clipPool = new Pool(() => {
       const { n, ut } = mk('clip');
       const mask = n.addComponent(Mask);
       mask.type = Mask.Type.GRAPHICS_RECT;
-      return { n, ut };
+      return { n, ut, tr: emptyTransform() };
     });
   }
 
@@ -265,10 +258,12 @@ export class Ctx2D {
   /* ============================ 帧生命周期 ============================ */
   /** 开始一帧 */
   begin(): void {
+    this.frameSeq++;
     this.gfxPool.reset();
     this.spritePool.reset();
     this.labelPool.reset();
     this.clipPool.reset();
+    this.textBatchUsed.clear();
     this.order.length = 0;
     this.parents.length = 0;
     this.parents.push(this.root);
@@ -279,7 +274,7 @@ export class Ctx2D {
     this.cur = null;
   }
 
-  /** 结束一帧：隐藏未用节点，按调用顺序排列兄弟节点 */
+  /** 结束一帧：隐藏未用节点，按调用顺序排列兄弟节点（顺序不变时 O(N) 跳过引擎数组搬移） */
   end(): void {
     this.gfxPool.forUnused(g => {
       if (g.node.active) {
@@ -288,27 +283,62 @@ export class Ctx2D {
         g.node.active = false;
       }
     });
+    for (const [key, entry] of this.persistentGfx) {
+      if (entry.lastFrame < this.frameSeq) {
+        if (entry.g.node.active) entry.g.node.active = false;
+        // 超过 180 帧（~3 秒）未复用的历史静态缓存节点立即释放，避免 2.25 MB Graphics GPU Buffer 滞留
+        if (this.frameSeq - entry.lastFrame > 180) {
+          entry.g.clear();
+          entry.g.node.destroy();
+          this.persistentGfx.delete(key);
+        }
+      }
+    }
     this.spritePool.forUnused(({ s }) => {
-      s.node.active = false;
-      s.spriteFrame = null;
+      if (s.node.active) s.node.active = false;
+      if (s.spriteFrame !== null) s.spriteFrame = null;
     });
-    this.labelPool.forUnused(({ l }) => { l.node.active = false; });
-    this.clipPool.forUnused(({ n }) => { n.active = false; });
-    // 同一父节点下按出现顺序排列；顺序未变时 setSiblingIndex 不会产生开销
-    const counters = this.siblingCounts;
-    this.order.forEach(n => {
-      const parent = n.parent as Node;
-      const idx = counters.get(parent) ?? 0;
-      counters.set(parent, idx + 1);
-      if (n.getSiblingIndex() !== idx) n.setSiblingIndex(idx);
-    });
-    counters.clear();
+    this.labelPool.forUnused(({ l }) => { if (l.node.active) l.node.active = false; });
+    this.clipPool.forUnused(({ n }) => { if (n.active) n.active = false; });
+
+    // 快路径：所有节点都直挂 root 且相对顺序与上帧完全一致时，直接跳过 setSiblingIndex 遍历
+    const order = this.order;
+    const prev = this.prevOrder;
+    let sameOrder = order.length === prev.length;
+    if (sameOrder) {
+      for (let i = 0; i < order.length; i++) {
+        if (order[i] !== prev[i] || order[i].parent !== this.root) { sameOrder = false; break; }
+      }
+    }
+    if (!sameOrder) {
+      const counters = this.siblingCounts;
+      for (let i = 0; i < order.length; i++) {
+        const n = order[i];
+        const parent = n.parent as Node;
+        const idx = counters.get(parent) ?? 0;
+        counters.set(parent, idx + 1);
+        if (n.getSiblingIndex() !== idx) n.setSiblingIndex(idx);
+      }
+      counters.clear();
+      prev.length = order.length;
+      for (let i = 0; i < order.length; i++) prev[i] = order[i];
+    }
     this.art.endFrame?.();
   }
 
-  /** 切页或页面稳定后释放上一场景剩余的矢量、精灵、文字与遮罩节点，并压缩多张动态图集 */
+  /** 切页或页面稳定后释放上一场景剩余的矢量、精灵、文字、静态缓存与遮罩节点，并压缩多张动态图集 */
   releaseUnusedGraphics(): void {
     this.gfxPool.releaseUnused(g => g.node.destroy());
+    for (const [key, entry] of this.persistentGfx) {
+      if (entry.lastFrame < this.frameSeq) {
+        entry.g.clear();
+        entry.g.node.destroy();
+        this.persistentGfx.delete(key);
+      }
+    }
+    for (const key of [...this.textAtlases.keys()]) {
+      if (!this.textBatchUsed.has(key)) this.releaseTextBatch(key);
+    }
     this.spritePool.releaseUnused(({ s }) => {
       s.spriteFrame = null;
       s.node.destroy();
@@ -327,6 +357,7 @@ export class Ctx2D {
       });
     }
     this.order.length = 0;
+    this.prevOrder.length = 0;
     this.path.length = 0;
     this.pathLen = 0;
     this.cur = null;
@@ -515,10 +546,62 @@ export class Ctx2D {
   }
 
   /* ============================== 绘制 ============================== */
-  /** 缓存一段纯矢量绘制；可绕画布中心变换节点，不重新构建几何。 */
-  drawStaticGraphics(key: string, draw: () => void, dx = 0, dy = 0, sx = 1, sy = 1, rotation = 0): void {
+  private applyTransform(n: Node, tr: CachedTransform, x: number, y: number, sx: number, sy: number, ang: number): void {
+    if (tr.x !== x || tr.y !== y) {
+      n.setPosition(x, y, 0);
+      tr.x = x; tr.y = y;
+    }
+    if (tr.ang !== ang) {
+      n.angle = ang;
+      tr.ang = ang;
+    }
+    if (tr.sx !== sx || tr.sy !== sy) {
+      n.setScale(sx, sy, 1);
+      tr.sx = sx; tr.sy = sy;
+    }
+  }
+
+  /** 缓存一段纯矢量绘制；persistent=true 时按键独立固定槽位并折叠纯平移（如震屏），彻底免疫上游动态特效槽位错位 */
+  drawStaticGraphics(key: string, draw: () => void, dx = 0, dy = 0, sx = 1, sy = 1, rotation = 0, persistent = false): void {
     const [a, b, c, d, x, y] = this.st.m;
     const transformed = dx !== 0 || dy !== 0 || sx !== 1 || sy !== 1 || rotation !== 0;
+    const pureTranslate = a === 1 && !b && !c && d === 1 && this.st.alpha === 1;
+    if (persistent && pureTranslate) {
+      let slot = this.persistentGfx.get(key);
+      let needDraw = false;
+      if (!slot) {
+        const n = new Node('gfxStatic');
+        n.layer = Layers.Enum.UI_2D;
+        const ut = n.addComponent(UITransform);
+        ut.setContentSize(this.W, this.H);
+        const g = n.addComponent(Graphics);
+        slot = { g, ut, tr: emptyTransform(), lastFrame: 0 };
+        this.persistentGfx.set(key, slot);
+        needDraw = true;
+      }
+      slot.lastFrame = this.frameSeq;
+      if (slot.ut.width !== this.W || slot.ut.height !== this.H) slot.ut.setContentSize(this.W, this.H);
+      this.applyTransform(slot.g.node, slot.tr, x + dx, -(y + dy), sx, sy, -rotation * 180 / Math.PI);
+      this.attach(slot.g.node);
+      if (!needDraw) {
+        this.activeGfx = null;
+        return;
+      }
+      try {
+        slot.g.clear();
+        this.activeGfx = slot.g;
+        this.save();
+        this.resetState();
+        try { draw(); } finally { this.restore(); }
+      } catch (err) {
+        slot.g.node.destroy();
+        this.persistentGfx.delete(key);
+        throw err;
+      } finally {
+        this.activeGfx = null;
+      }
+      return;
+    }
     if (a !== 1 || b || c || d !== 1 || x || y || this.st.alpha !== 1) {
       this.save();
       try {
@@ -559,8 +642,8 @@ export class Ctx2D {
       g.node.setScale(1, 1, 1);
       g.node.angle = 0;
     }
-    const ut = g.node.getComponent(UITransform) as UITransform;
-    if (ut.width !== this.W || ut.height !== this.H) ut.setContentSize(this.W, this.H);
+    const ut = this.gfxTransforms.get(g) ?? (g.node.getComponent(UITransform) as UITransform);
+    if (ut && (ut.width !== this.W || ut.height !== this.H)) ut.setContentSize(this.W, this.H);
     this.attach(g.node);
     return g;
   }
@@ -624,8 +707,7 @@ export class Ctx2D {
       const p = this.path[i];
       if (p.pts.length < 4) continue;
       if (dash.length) {
-        const pts = p.closed ? [...p.pts, p.pts[0], p.pts[1]] : p.pts;
-        this.emitDashed(g, pts, dash);
+        this.emitDashed(g, p.pts, p.closed, dash);
       } else {
         this.emit(g, p.pts, p.closed);
       }
@@ -633,14 +715,18 @@ export class Ctx2D {
     g.stroke();
   }
 
-  /** 虚线：沿折线按 dash 数组切段 */
-  private emitDashed(g: Graphics, pts: number[], dash: number[]): void {
+  /** 虚线：沿折线按 dash 数组切段（零临时数组与闭包分配） */
+  private emitDashed(g: Graphics, pts: number[], closed: boolean, dash: number[]): void {
+    const seg = this.dashSegBuf;
+    const count = pts.length;
+    const edges = closed ? count : count - 2;
     let di = 0, left = dash[0], on = true;
-    let seg: number[] = [pts[0], pts[1]];
-    const flush = () => { if (on && seg.length >= 4) this.emit(g, seg, false); };
-    for (let i = 0; i < pts.length - 2; i += 2) {
+    seg.length = 2;
+    seg[0] = pts[0]; seg[1] = pts[1];
+    for (let i = 0; i < edges; i += 2) {
       let x0 = pts[i], y0 = pts[i + 1];
-      const x1 = pts[i + 2], y1 = pts[i + 3];
+      const ni = i + 2 < count ? i + 2 : 0;
+      const x1 = pts[ni], y1 = pts[ni + 1];
       let len = Math.hypot(x1 - x0, y1 - y0);
       while (len > 0) {
         const step = Math.min(left, len);
@@ -649,13 +735,15 @@ export class Ctx2D {
         seg.push(x0, y0);
         len -= step; left -= step;
         if (left <= 1e-6) {
-          flush();
+          if (on && seg.length >= 4) this.emit(g, seg, false);
           on = !on; di = (di + 1) % dash.length; left = dash[di];
-          seg = [x0, y0];
+          seg.length = 2;
+          seg[0] = x0; seg[1] = y0;
         }
       }
     }
-    flush();
+    if (on && seg.length >= 4) this.emit(g, seg, false);
+    seg.length = 0;
   }
 
   fillRect(x: number, y: number, w: number, h: number): void {
@@ -684,6 +772,7 @@ export class Ctx2D {
   }
 
   hasSprite(name: string): boolean { return !!this.art.frame(name); }
+  isSpritePending(name: string): boolean { return this.art.isPending?.(name) ?? false; }
 
   slicedSprite(name: string, width: number, height: number): boolean {
     const meta = this.art.meta(name), frame = this.art.frame(name);
@@ -698,14 +787,15 @@ export class Ctx2D {
 
   spriteFrame(frame: SpriteFrame, width: number, height: number, anchorX = 0.5, anchorY = 0.5, sliced = false): void {
     this.activeGfx = null;
-    const { s, ut } = this.spritePool.take();
+    const slot = this.spritePool.take();
+    const { s, ut, tr } = slot;
     if (s.spriteFrame !== frame) s.spriteFrame = frame;
     const type = sliced ? Sprite.Type.SLICED : Sprite.Type.SIMPLE;
     if (s.type !== type) s.type = type;
     const n = s.node;
-    ut.setContentSize(width, height);
-    ut.setAnchorPoint(anchorX, anchorY);
-    this.placeNode(n);
+    if (ut.width !== width || ut.height !== height) ut.setContentSize(width, height);
+    if (ut.anchorX !== anchorX || ut.anchorY !== anchorY) ut.setAnchorPoint(anchorX, anchorY);
+    this.placeNode(n, tr);
     const sc = ccColor('#FFFFFF', this.st.alpha);
     if (!s.color.equals(sc)) s.color = sc;
     this.attach(n);
@@ -728,34 +818,64 @@ export class Ctx2D {
     this.spriteFrame(frame, meta.w / scale, meta.h / scale, 0, 1);
   }
 
-  /** 用当前矩阵设置节点位置/旋转/缩放（矩阵按 T·R·S 分解，保留负缩放镜像符号） */
-  private placeNode(n: Node): void {
+  /** 用当前矩阵设置节点位置/旋转/缩放（带相等短路避免每帧无效标脏） */
+  private placeNode(n: Node, tr: CachedTransform): void {
     const [a, b, c, d, e, f] = this.st.m;
     const sx = Math.hypot(a, b);
     const det = a * d - b * c;
     const sy = det < 0 ? -Math.hypot(c, d) : Math.hypot(c, d);
     const rot = Math.atan2(b, a);
-    n.setPosition(e - this.W / 2, this.H / 2 - f, 0);
-    n.angle = -rot * 180 / Math.PI;
-    n.setScale(sx, sy, 1);
+    this.applyTransform(n, tr, e - this.W / 2, this.H / 2 - f, sx, sy, -rot * 180 / Math.PI);
   }
 
-  /** 文字（对应原型 label()），基线居中；按文本稳定复用节点并用 UIOpacity 承载淡出透明度，消除小游戏每帧 Canvas 重绘与纹理上传 */
+  /** 零闭包稳定取 Label 槽位：按「文本 + 字号 + 粗细 + 颜色 + 描边 + 对齐」完整签名命中，杜绝同字异样式撞车重绘 */
+  private takeLabel(text: string, fontSize: number, bold: boolean, color: string, outline: string, align: string): LabelSlot {
+    const pool = this.labelPool;
+    const items = pool.items;
+    const used = pool.used;
+    const len = items.length;
+    let idleIdx = -1;
+    for (let i = used; i < len; i++) {
+      const it = items[i];
+      if (it.l.string === text && it.fontSize === fontSize && it.bold === bold
+        && it.color === color && it.outline === outline && it.align === align) {
+        if (i !== used) { items[i] = items[used]; items[used] = it; }
+        return items[pool.used++];
+      }
+      if (idleIdx < 0 && !it.l.node.active) idleIdx = i;
+    }
+    if (idleIdx >= 0) {
+      const it = items[idleIdx];
+      if (idleIdx !== used) { items[idleIdx] = items[used]; items[used] = it; }
+      return items[pool.used++];
+    }
+    if (len < 40 && used < len) {
+      const it = pool.create();
+      items.push(items[used]);
+      items[used] = it;
+      return items[pool.used++];
+    }
+    return pool.take();
+  }
+
+  /** 文字（对应原型 label()），基线居中；按文本+样式稳定复用节点并用 UIOpacity 承载淡出透明度，消除小游戏每帧 Canvas 重绘 */
   text(str: string, x: number, y: number, o: TextOpts = {}): void {
     const text = str == null ? '' : String(str);
     if (!text) return;
     this.activeGfx = null;
-    const { l, ut, op } = this.labelPool.takeStable(
-      item => item.l.string === text,
-      item => !item.l.node.active,
-      48,
-    );
-    this.styleLabel(l, ut, text, o, this.st.alpha, op);
+    const fontSize = Math.max(9, Math.round(o.size ?? 14));
+    const bold = (o.weight ?? 700) >= 600;
+    const color = o.color ?? '#000000';
+    const outline = o.outline ?? '';
+    const align = o.align ?? 'center';
+    const slot = this.takeLabel(text, fontSize, bold, color, outline, align);
+    this.styleLabel(slot.l, slot.ut, text, o, this.st.alpha, slot.op);
+    slot.fontSize = fontSize; slot.bold = bold; slot.color = color; slot.outline = outline; slot.align = align;
     this.save();
     this.translate(x, y);
-    this.placeNode(l.node);
+    this.placeNode(slot.l.node, slot.tr);
     this.restore();
-    this.attach(l.node);
+    this.attach(slot.l.node);
   }
 
   private styleLabel(l: Label, ut: UITransform, text: string, o: TextOpts, alpha: number, op?: UIOpacity): void {
@@ -796,35 +916,47 @@ export class Ctx2D {
     if (ut.anchorX !== ax || ut.anchorY !== 0.5) ut.setAnchorPoint(ax, 0.5);
   }
 
-  /** 同一组静态文字复用 TTF 画布字形，在微信禁用全局动态图集时仍按同一纹理合批。 */
-  drawTextBatch(runs: readonly TextRun[]): void {
-    const scale = view.getScaleX(), alpha = this.st.alpha;
-    if (this.textAtlas?.runs !== runs || this.textAtlas.scale !== scale || this.textAtlas.alpha !== alpha) {
-      this.releaseTextBatch();
-      this.textAtlas = this.createTextAtlas(runs, scale, alpha);
+  /** 同一组静态文字复用 TTF 画布字形，支持多 cacheKey 共存；在微信禁用全局动态图集时仍按单纹理合批。 */
+  drawTextBatch(runs: readonly TextRun[], cacheKey = 'default'): void {
+    if (!runs.length) return;
+    const scale = view.getScaleX();
+    this.textBatchUsed.add(cacheKey);
+    let atlas = this.textAtlases.get(cacheKey);
+    if (!atlas || atlas.runs !== runs || atlas.scale !== scale) {
+      this.releaseTextBatch(cacheKey);
+      atlas = this.createTextAtlas(runs, scale);
+      if (atlas) this.textAtlases.set(cacheKey, atlas);
     }
-    const atlas = this.textAtlas;
     if (!atlas) {
-      for (const { text, x, y, options } of runs) this.text(text, x, y, options);
+      for (let i = 0; i < runs.length; i++) {
+        const { text, x, y, options } = runs[i];
+        this.text(text, x, y, options);
+      }
       return;
     }
     this.activeGfx = null;
-    runs.forEach(({ x, y, options }, i) => {
+    const sc = ccColor('#FFFFFF', this.st.alpha);
+    for (let i = 0; i < runs.length; i++) {
+      const { x, y, options } = runs[i];
       const { frame, w, h } = atlas.entries[i];
-      const { s, ut } = this.spritePool.take();
+      const slot = this.spritePool.take();
+      const { s, ut, tr } = slot;
       if (s.spriteFrame !== frame) s.spriteFrame = frame;
-      ut.setContentSize(w, h);
-      ut.setAnchorPoint(options.align === 'left' ? 0 : options.align === 'right' ? 1 : 0.5, 0.5);
-      if (!s.color.equals(Color.WHITE)) s.color = Color.WHITE;
+      // 复用池化 Sprite 时务必重置为 SIMPLE，避免被此前 slicedSprite 的 SLICED 状态拉伸畸变
+      if (s.type !== Sprite.Type.SIMPLE) s.type = Sprite.Type.SIMPLE;
+      if (ut.width !== w || ut.height !== h) ut.setContentSize(w, h);
+      const ax = options.align === 'left' ? 0 : options.align === 'right' ? 1 : 0.5;
+      if (ut.anchorX !== ax || ut.anchorY !== 0.5) ut.setAnchorPoint(ax, 0.5);
+      if (!s.color.equals(sc)) s.color = sc;
       this.save();
       this.translate(x, y);
-      this.placeNode(s.node);
+      this.placeNode(s.node, tr);
       this.restore();
       this.attach(s.node);
-    });
+    }
   }
 
-  private createTextAtlas(runs: readonly TextRun[], scale: number, alpha: number): Ctx2D['textAtlas'] {
+  private createTextAtlas(runs: readonly TextRun[], scale: number): TextAtlasEntry | undefined {
     if (typeof document === 'undefined' || !runs.length) return;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
@@ -835,9 +967,9 @@ export class Ctx2D {
       const label = node.addComponent(Label);
       label.fontFamily = this.fontFamily;
       label.overflow = Label.Overflow.NONE;
-      this.styleLabel(label, ut, text, options, alpha);
+      this.styleLabel(label, ut, text, options, 1);
       label.updateRenderData(true);
-      return { node, canvas: label.assemblerData?.canvas, w: ut.width, h: ut.height };
+      return { node, label, canvas: label.assemblerData?.canvas, w: ut.width, h: ut.height };
     });
     try {
       if (sources.some(source => !source.canvas?.width || !source.canvas.height)) return;
@@ -860,32 +992,47 @@ export class Ctx2D {
         frame.packable = false;
         return { frame, w, h };
       });
-      return { runs, scale, alpha, texture, entries };
+      return { runs, scale, texture, entries };
     } finally {
-      for (const { node } of sources) node.destroy();
+      // 未挂场景树的离屏 Label 销毁时引擎不会触发 onDestroy，须显式释放 renderData 与 canvas 池引用
+      for (const { node, label } of sources) {
+        (label as unknown as { destroyRenderData?: () => void }).destroyRenderData?.();
+        (label as unknown as { assemblerData?: { reset?: () => void } }).assemblerData?.reset?.();
+        node.destroy();
+      }
     }
   }
 
-  releaseTextBatch(): void {
-    if (!this.textAtlas) return;
-    for (const { frame } of this.textAtlas.entries) frame.destroy();
-    this.textAtlas.texture.destroy();
-    this.textAtlas = undefined;
+  releaseTextBatch(cacheKey?: string): void {
+    if (cacheKey !== undefined) {
+      const atlas = this.textAtlases.get(cacheKey);
+      if (!atlas) return;
+      for (const { frame } of atlas.entries) frame.destroy();
+      atlas.texture.destroy();
+      this.textAtlases.delete(cacheKey);
+      this.textBatchUsed.delete(cacheKey);
+      return;
+    }
+    for (const atlas of this.textAtlases.values()) {
+      for (const { frame } of atlas.entries) frame.destroy();
+      atlas.texture.destroy();
+    }
+    this.textAtlases.clear();
+    this.textBatchUsed.clear();
   }
 
   /* ============================== 裁剪 ============================== */
   /** 矩形遮罩：之后的绘制都放进遮罩节点，直到 popClip（同步当前平移矩阵，震屏时不错位） */
   pushClip(x: number, y: number, w: number, h: number): void {
     this.activeGfx = null;
-    const { n, ut } = this.clipPool.take();
-    ut.setContentSize(w, h);
+    const { n, ut, tr } = this.clipPool.take();
+    if (ut.width !== w || ut.height !== h) ut.setContentSize(w, h);
     // 遮罩按 UITransform 锚点绘制矩形（见引擎 mask.ts _updateGraphics）：
     // 节点留在原点，用锚点把矩形放到 (x + tx, y + ty, w, h)，这样遮罩内子节点坐标与外部完全一致
     const cx = x + this.st.m[4], cy = y + this.st.m[5];
-    ut.setAnchorPoint((this.W / 2 - cx) / w, (cy + h - this.H / 2) / h);
-    n.setPosition(0, 0, 0);
-    n.angle = 0;
-    n.setScale(1, 1, 1);
+    const ax = (this.W / 2 - cx) / w, ay = (cy + h - this.H / 2) / h;
+    if (ut.anchorX !== ax || ut.anchorY !== ay) ut.setAnchorPoint(ax, ay);
+    this.applyTransform(n, tr, 0, 0, 1, 1, 0);
     this.attach(n);
     this.parents.push(n);
   }

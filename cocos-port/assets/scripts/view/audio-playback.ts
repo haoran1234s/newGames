@@ -22,22 +22,25 @@ const PRELOAD_WORKERS = 2;
 const LOAD_TIMEOUT_MS = 2500;
 const BOOT_AUDIO_BUDGET_MS = 500;
 const FIRST_SOUNDS = new Set([
-  'tap', 'drop', 'splash', 'clamp', 'grab', 'miss', 'deposit', 'slip', 'gardenNo',
-  'pairHint-0', 'eliminate-1', 'praise-1', 'reel-1', 'crisis', 'clear', 'win', 'fail',
+  'tap', 'drop', 'splash', 'clamp', 'grab', 'miss', 'deposit', 'gardenNo',
+  'pairHint-0', 'eliminate-1', 'eliminate-2', 'praise-1', 'reel-1',
+  'progressHit-0', 'progressHit-1', 'progressHit-2', 'explode', 'feverOn',
+  'coin', 'heart-0', 'tick-1', 'tick-2', 'tick-3', 'starPop-0', 'starPop-1', 'starPop-2',
+  'crisis', 'clear', 'win', 'fail',
 ]);
 const PRIMARY_SFX = new Set<SoundName>([
   'drop', 'clamp', 'grab', 'miss', 'deposit', 'slip', 'eliminate', 'pairHint', 'explode',
   'rescue', 'power', 'shuffle', 'wand', 'hammer', 'stash', 'unstash', 'twinPair',
+  'praise', 'praiseShiny', 'praiseClutch', 'praisePhew', 'bonusTick', 'star', 'firefly', 'coin', 'rankUp',
 ]);
 const CRITICAL_SFX = new Set<SoundName>([
-  'crisis', 'tick', 'clear', 'win', 'fail', 'starPop', 'beltWarn', 'vortexWarn',
+  'crisis', 'tick', 'clear', 'win', 'fail', 'starPop', 'beltWarn', 'vortexWarn', 'feverOn', 'heart',
 ]);
-/** 节拍/持续循环类音效组：同组内永远独占 1 轨，避免棘轮/心跳/狂热节拍互叠 */
-const RHYTHM_CHANNEL_SFX = new Set<SoundName>(['reel', 'feverBeat', 'heart', 'bonusTick']);
-/** 长旋律/庆贺类音效组：同组内新音平滑淡出旧尾音，避免连消与夸奖不同调性撞车 */
-const MELODY_CHANNEL_SFX = new Set<SoundName>(['eliminate', 'praise', 'praiseShiny', 'praiseClutch', 'praisePhew', 'clear', 'feverOn']);
-/** 同款高频撞击音效：同名最多同时播 1 轨，避免相位叠加嗡鸣 */
+/** 夸奖盖章组：同组新印章平滑顶替旧印章，绝不打断消除和弦 / 狂热 / 过关旋律 */
+const PRAISE_CHANNEL_SFX = new Set<SoundName>(['praise', 'praiseShiny', 'praiseClutch', 'praisePhew']);
+/** 同款互斥音效：同名最多同时播 1 轨，平滑淡出旧尾音（不跨音色互切，避免 reel 切碎心跳或 praise 腰斩消除） */
 const SAME_NAME_EXCLUSIVE_SFX = new Set<SoundName>([
+  'reel', 'heart', 'feverBeat', 'bonusTick', 'eliminate', 'feverOn', 'clear',
   'progressHit', 'splash', 'explode', 'deposit', 'grab', 'clamp',
   'iceBreak', 'iceClink', 'iceKick', 'lotusFlip', 'coin', 'pairHint',
 ]);
@@ -48,10 +51,13 @@ export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
 ]);
 /** 播速微扰幅度（±3.5%，去机械重复感且不改变音色辨识度） */
 export const PITCH_JITTER = 0.035;
+/** 微信上下文 resume/suspend 超时上限（毫秒），防止 iOS 非手势恢复 Promise 永久挂起锁死音频 */
+const CONTEXT_OP_TIMEOUT_MS = 1500;
+/** 对局/非对局按需提权解码最大并发数，避免突发多路并发解码拖垮帧率 */
+const MAX_ONDEMAND_DECODES = 2;
 
 function channelForEffect(name: SoundName): string | undefined {
-  if (RHYTHM_CHANNEL_SFX.has(name)) return 'rhythm';
-  if (MELODY_CHANNEL_SFX.has(name)) return 'melody';
+  if (PRAISE_CHANNEL_SFX.has(name)) return 'praise';
   if (SAME_NAME_EXCLUSIVE_SFX.has(name)) return `sfx:${name}`;
   return undefined;
 }
@@ -114,6 +120,9 @@ export class WeChatPlayback implements ClipPlayback {
   private readonly pendingLoads = new Map<string, Promise<void>>();
   private readonly playing = new Set<Playing>();
   private readonly fadeTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly fadingCleanups = new Set<() => void>();
+  private duckTimer?: ReturnType<typeof setTimeout>;
+  private onDemandActive = 0;
   private activeVoice?: Playing;
   private readonly fallback: AudioSource[] = [];
   private muted = false;
@@ -170,9 +179,26 @@ export class WeChatPlayback implements ClipPlayback {
       this.masterGain = master;
       this.sfxBus = sfxBus;
       this.voiceBus = voiceBus;
+      this.updateMasterGain();
     } catch {
       this.masterGain = this.sfxBus = this.voiceBus = undefined;
       this.compressor = undefined;
+    }
+  }
+
+  private masterNominalGain(): number {
+    return this.compressor ? MASTER_GAIN_COMPRESSED : MASTER_GAIN_SAFE;
+  }
+
+  private updateMasterGain(): void {
+    if (!this.masterGain) return;
+    this.masterGain.gain.value = this.muted ? 0 : this.masterNominalGain();
+  }
+
+  private clearDuckTimer(): void {
+    if (this.duckTimer !== undefined) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = undefined;
     }
   }
 
@@ -285,13 +311,21 @@ export class WeChatPlayback implements ClipPlayback {
       while (!this.destroyed && next < entries.length) {
         if (deferDuringGameplay && this.gameplayBusy) {
           await this.waitUntilIdle();
-          if (this.destroyed) break;
+          if (this.destroyed || next >= entries.length) break;
         }
         const entry = entries[next++];
-        if (this.buffers.has(entry.name) || this.clips.has(entry.name)) continue;
+        if (!entry || this.buffers.has(entry.name) || this.clips.has(entry.name)) continue;
         await this.ensureEntryLoading(entry);
       }
     }));
+  }
+
+  private requestOnDemand(entry: AudioEntry): void {
+    if (this.pendingLoads.has(entry.name) || this.onDemandActive >= MAX_ONDEMAND_DECODES) return;
+    this.onDemandActive++;
+    void this.ensureEntryLoading(entry).finally(() => {
+      this.onDemandActive = Math.max(0, this.onDemandActive - 1);
+    });
   }
 
   private async loadEntry({ uuid, path, name }: AudioEntry): Promise<void> {
@@ -331,16 +365,23 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   async resume(userGesture = true): Promise<void> {
-    if (userGesture) this.unlocked = true;
+    if (userGesture) {
+      this.unlocked = true;
+      // 玩家显式点击交互时解除可能漏发 onAudioInterruptionEnd 导致的永久中断死锁
+      this.interrupted = false;
+    }
     if (this.destroyed || this.hidden || this.interrupted || !this.unlocked) return;
     const context = this.context;
     if (!context?.resume || (!this.suspending && String(context.state) === 'running')) return;
     if (this.resuming) return this.resuming;
     const generation = this.generation;
     const pending = (async () => {
-      if (this.suspending) await this.suspending;
-      if (generation !== this.generation || String(context.state) === 'running') return;
-      await context.resume?.();
+      if (this.suspending) await withTimeout(this.suspending, CONTEXT_OP_TIMEOUT_MS);
+      if (this.destroyed || generation !== this.generation || String(context.state) === 'running') return;
+      const res = context.resume?.();
+      if (res && typeof (res as Promise<void>).then === 'function') {
+        await withTimeout(res as Promise<void>, CONTEXT_OP_TIMEOUT_MS);
+      }
     })().catch(error => console.warn('小游戏音频恢复失败:', error));
     this.resuming = pending;
     try {
@@ -352,6 +393,8 @@ export class WeChatPlayback implements ClipPlayback {
 
   show(): void {
     this.hidden = false;
+    // 部分微信机型来电/切后台返回时不补发 onAudioInterruptionEnd，切回前台时自愈中断标志
+    this.interrupted = false;
     void this.resume(false);
   }
 
@@ -372,14 +415,19 @@ export class WeChatPlayback implements ClipPlayback {
 
   private suspendOutput(): void {
     this.generation++;
-    this.stop();
+    this.stop(true);
     const resume = this.resuming;
     this.resuming = undefined;
     const context = this.context;
     if (!context?.suspend || this.suspending) return;
     const pending = (async () => {
-      if (resume) await resume;
-      if (!this.destroyed && String(context.state) === 'running') await context.suspend?.();
+      if (resume) await withTimeout(resume, CONTEXT_OP_TIMEOUT_MS);
+      if (!this.destroyed && String(context.state) === 'running') {
+        const res = context.suspend?.();
+        if (res && typeof (res as Promise<void>).then === 'function') {
+          await withTimeout(res as Promise<void>, CONTEXT_OP_TIMEOUT_MS);
+        }
+      }
     })().catch(error => console.warn('小游戏音频挂起失败:', error));
     this.suspending = pending;
     void pending.finally(() => {
@@ -389,7 +437,13 @@ export class WeChatPlayback implements ClipPlayback {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted) this.stop();
+    this.updateMasterGain();
+    if (muted) this.stop(true);
+  }
+
+  /** 当前是否处于可即时发声状态（避免未解锁或挂起态提前写入 Sfx 冷却） */
+  isPlayable(): boolean {
+    return !(this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || this.resuming || (this.wx && !this.unlocked));
   }
 
   /** 为高频非定音高音效生成轻微播速偏移；定音阶音效与人声恒返回 1 */
@@ -402,7 +456,7 @@ export class WeChatPlayback implements ClipPlayback {
 
   playEffect(name: SoundName, arg: number, pan = 0): void {
     const priority = CRITICAL_SFX.has(name) ? 3 : PRIMARY_SFX.has(name) ? 2 : 1;
-    const vol = name === 'praise' ? 0.72 : 1;
+    const vol = PRAISE_CHANNEL_SFX.has(name) ? 0.72 : 1;
     this.playKey(soundFile(name, arg), vol, priority, this.nextPitchRate(name), pan, channelForEffect(name));
   }
 
@@ -413,15 +467,19 @@ export class WeChatPlayback implements ClipPlayback {
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲（带母带压缩、分组独占、12ms 防爆淡出与超期自愈），其次 AudioSource 兜底 */
   private playKey(key: string, volume: number, priority: number, playbackRate = 1, pan = 0, channel?: string): void {
-    if (this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || this.resuming || (this.wx && !this.unlocked)) return;
+    if (!this.isPlayable()) return;
     const buffer = this.buffers.get(key);
     const context = this.context;
     const clip = this.clips.get(key);
+    if (buffer && context && String(context.state) !== 'running') {
+      // iOS 微信静默进入 interrupted/suspended 时自动触发非阻塞恢复
+      void this.resume(false);
+    }
     const native = buffer && context && String(context.state) === 'running';
     if (!native && !clip) {
-      // 对局暂停后台批量解码期间，若某音效尚未就绪则按需单条解码供后续使用
+      // 无论对局还是结算/乐园，命中未解码条目时均按需提权单条解码（受并发上限保护）
       const entry = this.catalog.get(key);
-      if (entry && this.gameplayBusy) void this.ensureEntryLoading(entry);
+      if (entry) this.requestOnDemand(entry);
       return;
     }
     const exclusiveVoice = priority === 4;
@@ -430,10 +488,10 @@ export class WeChatPlayback implements ClipPlayback {
     for (const voice of this.playing) {
       if (voice.freeAt !== undefined && voice.freeAt <= now) this.finish(voice, true, true);
     }
-    // 同分组（节拍 / 旋律 / 同款撞击）独占替换：新音柔和淡出旧尾音，杜绝相位叠加与旋律撞车
+    // 同分组（夸奖组 / 同名高频音）独占替换且尊重优先级：低优先级不抢杀高优先级
     if (channel && !exclusiveVoice) {
       for (const active of [...this.playing]) {
-        if (active.channel === channel) this.finish(active, true, false);
+        if (active.channel === channel && active.priority <= priority) this.finish(active, true, false);
       }
     }
     let slot = native ? undefined : this.fallback.find(s => ![...this.playing].some(v => v.slot === s));
@@ -447,19 +505,30 @@ export class WeChatPlayback implements ClipPlayback {
       this.finish(victim, true, false);
     }
     if (native) {
-      const source = context.createBufferSource();
-      const baseBus = (exclusiveVoice ? this.voiceBus : this.sfxBus) ?? this.masterGain ?? context.destination;
-      const dest = exclusiveVoice ? baseBus : this.panNodeFor(context, pan, baseBus);
-      const voiceGain = context.createGain ? context.createGain() : undefined;
-      if (voiceGain) voiceGain.gain.value = volume;
+      let source: AudioBufferSourceNode;
+      let dest: AudioNode;
+      let voiceGain: GainNode | undefined;
+      try {
+        source = context.createBufferSource();
+        const baseBus = (exclusiveVoice ? this.voiceBus : this.sfxBus) ?? this.masterGain ?? context.destination;
+        dest = exclusiveVoice ? baseBus : this.panNodeFor(context, pan, baseBus);
+        voiceGain = context.createGain ? context.createGain() : undefined;
+        if (voiceGain) voiceGain.gain.value = volume;
+      } catch (error) {
+        console.warn('小游戏音频节点创建失败:', error);
+        return;
+      }
       const owned: AudioNode[] = voiceGain ? [source, voiceGain] : [source];
+      let disconnected = false;
       const disconnectOwned = () => {
+        if (disconnected) return;
+        disconnected = true;
         for (const node of owned) {
           try { node.disconnect(); } catch { /* 节点已断开 */ }
         }
       };
       const durationSec = typeof buffer.duration === 'number' && Number.isFinite(buffer.duration) && buffer.duration > 0
-        ? buffer.duration : undefined;
+        ? buffer.duration : (exclusiveVoice ? 2.5 : undefined);
       const freeAt = durationSec !== undefined
         ? now + Math.ceil((durationSec / Math.max(0.5, playbackRate)) * 1000) + 120
         : undefined;
@@ -477,11 +546,18 @@ export class WeChatPlayback implements ClipPlayback {
               voiceGain.gain.setValueAtTime(Math.max(0.0001, voiceGain.gain.value), t);
               voiceGain.gain.linearRampToValueAtTime(0.0001, t + STOP_FADE_SEC);
               source.stop(t + STOP_FADE_SEC + 0.003);
+              const hardStop = () => {
+                this.fadingCleanups.delete(hardStop);
+                try { source.stop(); } catch { /* 已停 */ }
+                disconnectOwned();
+              };
               const timer = setTimeout(() => {
                 this.fadeTimers.delete(timer);
+                this.fadingCleanups.delete(hardStop);
                 disconnectOwned();
               }, Math.ceil((STOP_FADE_SEC + 0.025) * 1000));
               this.fadeTimers.add(timer);
+              this.fadingCleanups.add(hardStop);
               return;
             } catch { /* 回退立即停止 */ }
           }
@@ -512,14 +588,15 @@ export class WeChatPlayback implements ClipPlayback {
       const source = slot;
       const duration = [clip.getDuration?.(), clip.duration].find(
         seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0,
-      ) ?? 0.2;
+      ) ?? (exclusiveVoice ? 1.2 : 0.25);
       const voice: Playing = {
         priority, channel, slot: source, freeAt: now + 1000 * duration,
         stop: () => { if (source.isValid) source.stop(); },
       };
       try {
         source.clip = clip;
-        source.volume = exclusiveVoice ? volume : Math.min(1, volume * FALLBACK_SFX_VOL);
+        const duckScale = !exclusiveVoice && this.activeVoice ? VOICE_DUCK_GAIN : 1;
+        source.volume = exclusiveVoice ? volume : Math.min(1, volume * FALLBACK_SFX_VOL * duckScale);
         this.track(voice, exclusiveVoice);
         source.play();
       } catch (error) {
@@ -534,6 +611,13 @@ export class WeChatPlayback implements ClipPlayback {
     if (exclusive) {
       this.activeVoice = voice;
       this.setSfxDucking(true);
+      this.clearDuckTimer();
+      // 若微信端漏发 onended，按估算时长兜底恢复 sfxBus，避免背景音效永久被压低 -3.8dB
+      const delayMs = voice.freeAt !== undefined ? Math.max(200, voice.freeAt - Date.now() + 80) : 2800;
+      this.duckTimer = setTimeout(() => {
+        this.duckTimer = undefined;
+        if (this.activeVoice === voice) this.finish(voice, false, true);
+      }, delayMs);
     }
   }
 
@@ -541,6 +625,7 @@ export class WeChatPlayback implements ClipPlayback {
     const wasVoice = this.activeVoice === voice;
     if (wasVoice) {
       this.activeVoice = undefined;
+      this.clearDuckTimer();
       this.setSfxDucking(false);
     }
     this.playing.delete(voice);
@@ -549,15 +634,21 @@ export class WeChatPlayback implements ClipPlayback {
 
   stop(immediate = true): void {
     for (const voice of [...this.playing]) this.finish(voice, true, immediate);
+    if (immediate && this.fadingCleanups.size) {
+      for (const cleanup of [...this.fadingCleanups]) cleanup();
+      this.fadingCleanups.clear();
+    }
   }
 
   destroy(): void {
     this.destroyed = true;
     this.generation++;
     this.setGameplayBusy(false);
+    this.clearDuckTimer();
     this.stop(true);
     for (const timer of this.fadeTimers) clearTimeout(timer);
     this.fadeTimers.clear();
+    this.fadingCleanups.clear();
     for (const panner of this.panners.values()) {
       try { panner.disconnect(); } catch { /* 忽略 */ }
     }

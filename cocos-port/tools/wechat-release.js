@@ -34,7 +34,7 @@ const BASE_CONFIG_PATH = path.join(ROOT, 'wechatgame-build.json');
 const PREPARE_SCRIPT = path.join(__dirname, 'prepare-wechat-cloud.js');
 const BUILD_LOG_PATH = path.join(ROOT, 'build-cli.log');
 const DEFAULT_CREATOR = 'D:\\Cocos\\Creator\\3.8.8\\CocosCreator.exe';
-const ATLAS_REL_PATH = 'cocos-port/assets/game-art/art/atlas';
+const ATLAS_REL_PATHS = ['cocos-port/assets/game-art/art/atlas', 'cocos-port/assets/game-art/art/home-atlas'];
 const COCOS_SUCCESS_CODE = 36;
 const MAIN_LIMIT_BYTES = 4 * 1024 * 1024;
 
@@ -191,7 +191,7 @@ function resolveDefaultDesc(version) {
  * 读取图集目录当前已有改动的相对路径集合，用于构建后仅还原本次误触的 .png.meta
  */
 function snapshotDirtyAtlasMetas() {
-  const r = spawnSync('git', ['status', '--porcelain', '--', ATLAS_REL_PATH], {
+  const r = spawnSync('git', ['status', '--porcelain', '--', ...ATLAS_REL_PATHS], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     windowsHide: true,
@@ -404,6 +404,25 @@ function patchSettingsDebugFalse(outDir) {
 }
 
 /**
+ * 修正低内存构建（debug=true）生成的 application.js：
+ *  - 关闭 this.showFPS（避免正式/体验版弹出 Cocos 性能面板）
+ *  - 将 DebugMode.INFO 降级为 DebugMode.ERROR（减少生产环境引擎日志开销）
+ */
+function patchApplicationRelease(outDir) {
+  const appPath = path.join(outDir, 'application.js');
+  if (!fs.existsSync(appPath)) {
+    throw new Error(`未找到构建产物 application.js：${appPath}`);
+  }
+  let src = fs.readFileSync(appPath, 'utf8');
+  src = src.replace(/(\bthis\.showFPS\s*=\s*)(?:true|!0)\b/g, '$1false');
+  src = src.replace(/(\bDebugMode\.)INFO\b/g, '$1ERROR');
+  if (/\bthis\.showFPS\s*=\s*(?:true|!0)\b/.test(src) || /\bDebugMode\.INFO\b/.test(src)) {
+    throw new Error(`application.js 生产发布参数修正未生效：${appPath}`);
+  }
+  fs.writeFileSync(appPath, src, 'utf8');
+}
+
+/**
  * 收集构建产物下除 cloudfunctions 外的全部 .js 文件
  */
 function collectJsFiles(dir, out = []) {
@@ -465,9 +484,10 @@ async function minifyDirInProcess(outDir, terser) {
  * 阶段 3：关闭 engine.debug 并单进程 Terser 压缩所有产物 JS
  */
 async function runSingleProcessMinify(outDir = OUT_DIR) {
-  console.log('[3/5] 关闭 engine.debug 并单进程 Terser 压缩产物 JS…');
+  console.log('[3/5] 关闭 engine.debug / showFPS / DebugMode.INFO 并单进程 Terser 压缩产物 JS…');
   const t0 = Date.now();
   patchSettingsDebugFalse(outDir);
+  patchApplicationRelease(outDir);
 
   const localTerser = tryLoadTerser();
   if (localTerser) {
@@ -673,7 +693,8 @@ async function main() {
       await runSingleProcessMinify(OUT_DIR);
     } else {
       patchSettingsDebugFalse(OUT_DIR);
-      console.log('⚠ [3/5] 已按 --skip-minify 跳过 Terser 压缩（仍已关闭 engine.debug）');
+      patchApplicationRelease(OUT_DIR);
+      console.log('⚠ [3/5] 已按 --skip-minify 跳过 Terser 压缩（仍已关闭 engine.debug / showFPS）');
     }
   } else {
     verifyWechatBundleConfig(OUT_DIR);
@@ -709,6 +730,7 @@ module.exports = {
   parseArgs,
   verifyWechatBundleConfig,
   patchSettingsDebugFalse,
+  patchApplicationRelease,
   patchProjectConfigForLowMemUpload,
   measurePackageSizes,
   isUploadLogSuccessful,

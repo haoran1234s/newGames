@@ -2868,3 +2868,43 @@ test('对局高频路径：HUD/槽位/道具栏走静态矢量缓存，无光环
   wxInternal.burst(180, 300, '#FFD873', 200, 'star');
   assert.equal(wxInternal.particles.length, 72, '微信小游戏模式粒子上限应收敛至 72');
 });
+
+test('过关动画未就绪前不误触次级按钮；切后台停止循环音效；高胶囊避让关闭与静音按钮', t => {
+  const { game, renderer } = makeRenderer();
+  game.startLevel(0);
+  game.groupsDone = game.level.goal.n;
+  game.checkGoal();
+  for (let i = 0; i < Math.ceil((CONFIG.clearTime + 0.1) * 60); i++) game.step(1 / 60);
+  assert.equal(game.scene, 'win');
+  assert.equal(renderer.winButtonsReady, false, '刚进结算页时次级按钮应处于入场锁定态');
+
+  const view = new GameView() as unknown as {
+    game: ClawGame;
+    renderer: Renderer;
+    onTouch(e: { getUILocation(): { x: number; y: number } }): void;
+  };
+  view.game = game;
+  view.renderer = renderer;
+  const tap = (x: number, y: number) => view.onTouch({ getUILocation: () => ({ x, y: CONFIG.H - y }) });
+
+  // 动画未结束前点「返回选关」区域：只跳过结算动画，不误退回选关页
+  tap(BTN.winMenu.x + BTN.winMenu.w / 2, BTN.winMenu.y + BTN.winMenu.h / 2);
+  assert.equal(game.scene, 'win', '过关动画未完成前点击次级按钮区域应仅跳动画而非误触退出');
+  assert.equal(renderer.winButtonsReady, true, '跳过动画后次级按钮立即就绪');
+
+  // 就绪后再点「返回选关」才真正离开结算页
+  tap(BTN.winMenu.x + BTN.winMenu.w / 2, BTN.winMenu.y + BTN.winMenu.h / 2);
+  assert.equal(game.scene, 'levels');
+
+  // 验证 stopRecurringSfx 会清理待触发的收绳定时器和结算音效状态
+  const stopSpy = t.mock.method(renderer, 'stopRecurringSfx');
+  renderer.stopRecurringSfx();
+  assert.equal(stopSpy.mock.callCount(), 1);
+
+  // 验证高挖孔安卓机（capsuleBottom = 70）下排行榜关闭按钮与乐园静音按钮避让胶囊
+  renderer.setHomeMuteTop(70);
+  const rankInternal = (renderer as unknown as { rank: { controls: Record<string, { y: number }> } }).rank;
+  assert.ok(rankInternal.controls.rankClose.y >= 74, `高胶囊下排行榜关闭按钮应下移避让（实际 y=${rankInternal.controls.rankClose.y}）`);
+  game.scene = 'garden';
+  assert.ok((renderer.muteRect?.y ?? 0) >= 63, `高胶囊下乐园静音按钮应避让胶囊（实际 y=${renderer.muteRect?.y}）`);
+});

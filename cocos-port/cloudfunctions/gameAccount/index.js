@@ -65,8 +65,11 @@ async function updateProfile(id, openid, event) {
     let best;
     try { best = JSON.parse(account?.snapshot?.values?.tt_garden ?? 'null')?.best; } catch { /* 旧存档没有可用图鉴 */ }
     const current = await login(id);
-    if (avatarId !== current.starterAvatarId && avatarId !== current.avatarId && best && typeof best === 'object' && !Array.isArray(best)
-        && (!Number.isInteger(best[avatarId]) || best[avatarId] < 3)) return { error: 'AVATAR_LOCKED' };
+    if (avatarId !== current.starterAvatarId && avatarId !== current.avatarId && account) {
+      const unlocked = best && typeof best === 'object' && !Array.isArray(best)
+        && Number.isInteger(best[avatarId]) && best[avatarId] >= 3;
+      if (!unlocked) return { error: 'AVATAR_LOCKED' };
+    }
     await users().where({ _id: id }).update({ data: {
       avatarId, starterAvatarId: current.starterAvatarId, avatar: null, updatedAt: db.serverDate(),
     } });

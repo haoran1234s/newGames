@@ -203,18 +203,23 @@ export class GardenView {
     this.t += raw;
     this.enterT += raw;
     this.houseKick += raw;
-    // 飞进小屋：到达时小屋挤压回弹 + 一声轻响
-    this.flights.forEach(f => {
+    // 飞进小屋：到达时小屋挤压回弹 + 仅停留在选关页时发声（避免离开选关后播幽灵音）
+    let write = 0;
+    for (let i = 0; i < this.flights.length; i++) {
+      const f = this.flights[i];
       const before = f.t;
       f.t += raw;
       if (before < 0.6 && f.t >= 0.6) {
         this.houseKick = 0;
-        this.kit.sfx.play('deposit');
-        const r = this.house;
-        this.kit.burst(r.x + r.w / 2, r.y + r.h / 2, [PAL.gold, PAL.coral, '#FFFFFF'], 4, 'star', 260);
+        if (this.game.scene === 'levels') {
+          this.kit.sfx.play('deposit');
+          const r = this.house;
+          this.kit.burst(r.x + r.w / 2, r.y + r.h / 2, [PAL.gold, PAL.coral, '#FFFFFF'], 4, 'star', 260);
+        }
       }
-    });
-    this.flights = this.flights.filter(f => f.t < 0.6);
+      if (f.t < 0.6) this.flights[write++] = f;
+    }
+    this.flights.length = write;
     if (this.game.scene !== 'garden') return;
 
     const { slots } = this.game.gardenBoard;

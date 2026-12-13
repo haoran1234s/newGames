@@ -50,6 +50,7 @@ export class Art implements ArtSource {
   private attemptedShellPages = new Set<string>();
   private visibleShellPages = new Set<string>();
   private drawnShellPages = new Set<string>();
+  private shellRetryAfter = new Map<string, number>();
   onShellReady?: () => void;
 
   /** 加载 manifest 与全部素材；onProgress 回调 0..1 */
@@ -90,18 +91,29 @@ export class Art implements ArtSource {
     return this.frames.get(name) ?? null;
   }
 
+  isPending(name: string): boolean {
+    const group = this.shellGroup(name);
+    if (!group || this.frames.has(name)) return false;
+    return this.pendingShellPages.has(group) || this.drawnShellPages.has(group) || this.visibleShellPages.has(group);
+  }
+
   endFrame(): void {
     const previous = this.visibleShellPages;
     this.visibleShellPages = this.drawnShellPages;
     this.drawnShellPages = previous;
     this.drawnShellPages.clear();
+    const now = Date.now();
     for (const group of this.attemptedShellPages) {
       if (this.visibleShellPages.has(group)) continue;
       this.attemptedShellPages.delete(group);
+      this.shellRetryAfter.delete(group);
       this.releaseShellPage(group);
     }
     for (const group of this.visibleShellPages) {
       if (this.attemptedShellPages.has(group) || this.pendingShellPages.has(group)) continue;
+      const retryAfter = this.shellRetryAfter.get(group);
+      if (retryAfter !== undefined && now < retryAfter) continue;
+      this.shellRetryAfter.delete(group);
       this.attemptedShellPages.add(group);
       this.pendingShellPages.add(group);
       void this.loadShellPage(group);
@@ -112,6 +124,7 @@ export class Art implements ArtSource {
     this.visibleShellPages.clear();
     this.drawnShellPages.clear();
     this.attemptedShellPages.clear();
+    this.shellRetryAfter.clear();
     for (const group of this.shellPages.keys()) this.releaseShellPage(group);
     this.onShellReady = undefined;
   }
@@ -135,8 +148,14 @@ export class Art implements ArtSource {
       } catch { return null; }
     }));
     this.pendingShellPages.delete(group);
-    if (!this.visibleShellPages.has(group) || page.some(frame => !frame)) {
+    const failed = page.some(frame => !frame);
+    if (!this.visibleShellPages.has(group) || failed) {
       for (const frame of page) frame?.decRef();
+      // 弱网加载失败时移除已尝试标记并延迟重试，避免停留在当前页永久缺失装饰壳
+      if (failed) {
+        this.attemptedShellPages.delete(group);
+        this.shellRetryAfter.set(group, Date.now() + 2000);
+      }
       return;
     }
     this.attemptedShellPages.add(group);

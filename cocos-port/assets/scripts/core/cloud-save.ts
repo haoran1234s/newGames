@@ -79,6 +79,43 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
       stampCount: Math.max(nonnegative(aa.stampCount), nonnegative(bb.stampCount)),
     });
   }
+  if (a.tt_garden && b.tt_garden && a.tt_garden !== b.tt_garden) {
+    const aa = object(parse(a.tt_garden));
+    const bb = object(parse(b.tt_garden));
+    const mergedBest: Record<string, number> = {};
+    for (const src of [object(aa.best), object(bb.best)]) {
+      for (const [k, v] of Object.entries(src)) {
+        const n = nonnegative(v);
+        if (n > 0) mergedBest[k] = Math.max(mergedBest[k] ?? 0, n);
+      }
+    }
+    const aaZones = object(aa.zones);
+    const bbZones = object(bb.zones);
+    const mergedZones: Record<string, unknown> = { ...aaZones, ...bbZones };
+    for (const zoneId of new Set([...Object.keys(aaZones), ...Object.keys(bbZones)])) {
+      const za = object(aaZones[zoneId]);
+      const zb = object(bbZones[zoneId]);
+      const resA = Array.isArray(za.residents) ? za.residents : [];
+      const resB = Array.isArray(zb.residents) ? zb.residents : [];
+      mergedZones[zoneId] = {
+        ...za,
+        ...zb,
+        open: Boolean(za.open || zb.open),
+        facilities: union(za.facilities, zb.facilities),
+        floors: Math.max(nonnegative(za.floors), nonnegative(zb.floors)),
+        residents: resB.length >= resA.length ? resB : resA,
+      };
+    }
+    values.tt_garden = JSON.stringify({
+      ...aa,
+      ...bb,
+      best: mergedBest,
+      ordersDone: Math.max(nonnegative(aa.ordersDone), nonnegative(bb.ordersDone)),
+      visited: Boolean(aa.visited || bb.visited),
+      open: union(aa.open, bb.open),
+      zones: mergedZones,
+    });
+  }
   for (const key of ['tt_shop_ad_day', 'tt_share'] as const) {
     if (a[key] && b[key]) values[key] = a[key] > b[key] ? a[key] : b[key];
   }
@@ -89,8 +126,33 @@ function sameSave(a: SaveSnapshot, b: SaveSnapshot): boolean {
   return a.modified === b.modified && SAVE_KEYS.every(key => a.values[key] === b.values[key]);
 }
 
+/** 带内存写穿缓存的 KV 存储包装器：消除微信小游戏热路径高频 wx.getStorageSync 同步 IPC */
+export class CachedKVStorage implements KVStorage {
+  private readonly backing: KVStorage;
+  private readonly cache = new Map<string, string | null>();
+  constructor(backing: KVStorage) {
+    this.backing = backing;
+  }
+  getItem(key: string): string | null {
+    if (this.cache.has(key)) return this.cache.get(key) ?? null;
+    const val = this.backing.getItem(key) || null;
+    this.cache.set(key, val);
+    return val;
+  }
+  setItem(key: string, value: string): void {
+    const normalized = value || null;
+    if (this.cache.has(key) && this.cache.get(key) === normalized) return;
+    this.cache.set(key, normalized);
+    this.backing.setItem(key, value);
+  }
+  invalidate(): void { this.cache.clear(); }
+}
+
+const MAX_RETRY_BACKOFF = 3;
+
 export class CloudSave implements KVStorage {
   private readonly local: KVStorage;
+  private readonly cache = new Map<string, string | null>();
   private readonly transport: SaveTransport;
   private readonly canApply: () => boolean;
   private readonly onApply: () => void;
@@ -98,6 +160,9 @@ export class CloudSave implements KVStorage {
   private active = false;
   private disposed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryCount = 0;
+  private dirtyWhileUnsafe = false;
   private pending: Promise<void> | undefined;
 
   constructor(local: KVStorage, transport: SaveTransport, canApply: () => boolean, onApply: () => void) {
@@ -105,19 +170,26 @@ export class CloudSave implements KVStorage {
     this.transport = transport;
     this.canApply = canApply;
     this.onApply = onApply;
-    this.modified = nonnegative(local.getItem(MODIFIED));
+    this.modified = nonnegative(this.getItem(MODIFIED));
   }
 
   getItem(key: string): string | null {
-    return this.local.getItem(key) || null;
+    if (this.cache.has(key)) return this.cache.get(key) ?? null;
+    const value = this.local.getItem(key) || null;
+    this.cache.set(key, value);
+    return value;
   }
 
   setItem(key: string, value: string): void {
     if (value === this.getItem(key)) return;
+    this.cache.set(key, value || null);
     this.local.setItem(key, value);
     if (this.active && KEYS.has(key)) {
       this.modified = Math.max(Date.now(), this.modified + 1);
-      this.local.setItem(MODIFIED, String(this.modified));
+      const modStr = String(this.modified);
+      this.cache.set(MODIFIED, modStr);
+      this.local.setItem(MODIFIED, modStr);
+      if (!this.canApply()) this.dirtyWhileUnsafe = true;
       this.schedule();
     }
   }
@@ -141,26 +213,77 @@ export class CloudSave implements KVStorage {
     if (this.disposed || this.timer !== undefined) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      if (!this.canApply()) {
+        this.dirtyWhileUnsafe = true;
+        return;
+      }
       void this.sync();
     }, 2000);
   }
 
   sync(): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    if (!this.canApply()) return this.pending ?? Promise.resolve();
-    if (this.timer !== undefined) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
+    if (!this.canApply()) {
+      this.dirtyWhileUnsafe = true;
+      return this.pending ?? Promise.resolve();
     }
+    this.dirtyWhileUnsafe = false;
+    this.clearTimers();
     if (!this.pending) {
-      this.pending = this.reconcile().catch(() => {}).finally(() => { this.pending = undefined; });
+      this.pending = this.runReconcile(false).finally(() => { this.pending = undefined; });
     }
     return this.pending;
   }
 
+  /** 切后台保底同步：即便当前位于对局中（canApply=false），仍把本地变更合并上传云端而不覆写局内态 */
+  syncOnHide(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    if (this.canApply()) return this.sync();
+    this.clearTimers();
+    if (!this.pending) {
+      this.pending = this.runReconcile(true).finally(() => { this.pending = undefined; });
+    }
+    return this.pending;
+  }
+
+  flushIfDirty(): void {
+    if (this.dirtyWhileUnsafe && this.canApply()) void this.sync();
+  }
+
   dispose(): void {
     this.disposed = true;
-    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.clearTimers();
+  }
+
+  private clearTimers(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (this.retryTimer !== undefined) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
+  }
+
+  private scheduleRetry(): void {
+    if (this.disposed || this.retryTimer !== undefined || this.retryCount >= MAX_RETRY_BACKOFF) return;
+    const delay = 5000 * Math.pow(2, this.retryCount);
+    this.retryCount++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (this.canApply()) void this.sync();
+      else this.dirtyWhileUnsafe = true;
+    }, delay);
+  }
+
+  private async runReconcile(uploadOnly: boolean): Promise<void> {
+    try {
+      await this.reconcile(uploadOnly);
+      this.retryCount = 0;
+    } catch {
+      this.scheduleRetry();
+    }
   }
 
   private snapshot(): SaveSnapshot {
@@ -172,22 +295,26 @@ export class CloudSave implements KVStorage {
     return { modified: this.modified, values };
   }
 
-  private async reconcile(): Promise<void> {
+  private async reconcile(uploadOnly: boolean): Promise<void> {
     for (let retry = 0; retry < 3; retry++) {
       const remote = await this.transport.read();
-      if (this.disposed || !this.canApply()) return;
+      if (this.disposed || (!uploadOnly && !this.canApply())) return;
       const local = this.snapshot();
       const merged = mergeSaves(local, remote.snapshot);
-      if (!sameSave(local, merged)) {
+      if (!uploadOnly && !sameSave(local, merged)) {
         let changed = false;
         for (const key of SAVE_KEYS) {
           if (merged.values[key] !== local.values[key]) {
-            this.local.setItem(key, merged.values[key] ?? '');
+            const nextVal = merged.values[key] ?? '';
+            this.cache.set(key, nextVal || null);
+            this.local.setItem(key, nextVal);
             changed = true;
           }
         }
         this.modified = merged.modified;
-        this.local.setItem(MODIFIED, String(this.modified));
+        const modStr = String(this.modified);
+        this.cache.set(MODIFIED, modStr);
+        this.local.setItem(MODIFIED, modStr);
         if (changed) this.onApply();
       }
       if (remote.snapshot && sameSave(merged, remote.snapshot)) return;
@@ -196,7 +323,7 @@ export class CloudSave implements KVStorage {
         if (!sameSave(merged, this.snapshot())) this.schedule();
         return;
       }
-      if (this.disposed || !this.canApply()) return;
+      if (this.disposed || (!uploadOnly && !this.canApply())) return;
     }
     this.schedule();
   }

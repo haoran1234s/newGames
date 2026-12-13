@@ -32,6 +32,25 @@ interface FxRing { x: number; y: number; maxR: number; life: number; max: number
 /** 双钩点击时对应半屏的闪光 */
 interface HalfFlash { left: boolean; life: number }
 
+/** 原地过滤数组，避免 60FPS update 中每帧分配临时数组与闭包 */
+function compactInPlace<T>(arr: T[], keep: (item: T) => boolean): void {
+  let w = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const item = arr[i];
+    if (keep(item)) arr[w++] = item;
+  }
+  arr.length = w;
+}
+
+interface LotusDrawInfo {
+  leaf: ClawGame['lotusLeaves'][number];
+  lx: number;
+  ly: number;
+  rot: number;
+  peek: PondItem | null;
+  hasWanted: boolean;
+}
+
 /** 规则表现层（由 Renderer 持有，在画池塘物品前后各调用一次） */
 export class RuleView {
   private scratches: Scratch[] = [];
@@ -39,6 +58,9 @@ export class RuleView {
   private petals: LeafPetal[] = [];
   private fxRings: FxRing[] = [];
   private halfFlash: HalfFlash | null = null;
+  private readonly lotusBuf: LotusDrawInfo[] = [];
+  private readonly wantedCounts = new Map<ItemId, number>();
+  private readonly wantedSet = new Set<ItemId>();
   /** 传送带反向预警的剩余秒数（箭头闪烁） */
   private beltWarnT = 0;
   /** 漩涡反转预警的剩余秒数（流向箭头高亮闪烁） */
@@ -96,20 +118,26 @@ export class RuleView {
     this.halfFlash = { left: x < CONFIG.W / 2, life: 0.22 };
   }
 
-  /** 每帧推进特效计时 */
+  /** 每帧推进特效计时（原地压缩零临时数组分配） */
   update(raw: number): void {
     this.beltWarnT = Math.max(0, this.beltWarnT - raw);
     this.vortexWarnT = Math.max(0, this.vortexWarnT - raw);
     this.swapT = Math.max(0, this.swapT - raw);
     this.lightPop = Math.max(0, this.lightPop - raw);
-    this.scratches.forEach(s => { s.life -= raw; });
-    this.scratches = this.scratches.filter(s => s.life > 0);
-    this.motes.forEach(m => { m.life -= raw; m.x += m.vx * raw; m.y += m.vy * raw; m.vy += 120 * raw; });
-    this.motes = this.motes.filter(m => m.life > 0);
-    this.petals.forEach(p => { p.life -= raw; p.x += p.vx * raw; p.y += p.vy * raw; p.vy += 150 * raw; p.rot += p.vr * raw; });
-    this.petals = this.petals.filter(p => p.life > 0);
-    this.fxRings.forEach(r => { r.life -= raw; });
-    this.fxRings = this.fxRings.filter(r => r.life > 0);
+    if (this.scratches.length) compactInPlace(this.scratches, s => { s.life -= raw; return s.life > 0; });
+    if (this.motes.length) {
+      compactInPlace(this.motes, m => {
+        m.life -= raw; m.x += m.vx * raw; m.y += m.vy * raw; m.vy += 120 * raw;
+        return m.life > 0;
+      });
+    }
+    if (this.petals.length) {
+      compactInPlace(this.petals, p => {
+        p.life -= raw; p.x += p.vx * raw; p.y += p.vy * raw; p.vy += 150 * raw; p.rot += p.vr * raw;
+        return p.life > 0;
+      });
+    }
+    if (this.fxRings.length) compactInPlace(this.fxRings, r => { r.life -= raw; return r.life > 0; });
     if (this.halfFlash) {
       this.halfFlash.life -= raw;
       if (this.halfFlash.life <= 0) this.halfFlash = null;
@@ -117,11 +145,12 @@ export class RuleView {
     // 冰面：正在滑动的物品身后留下擦痕
     const g = this.game;
     if (g.rule('ice') && !REDUCED) {
-      g.items.forEach(it => {
+      for (let i = 0; i < g.items.length; i++) {
+        const it = g.items[i];
         if (it.state === 'pond' && it.sliding && Math.random() < 0.5 && this.scratches.length < 40) {
           this.scratches.push({ x: it.x, y: it.y + it.r * 0.6, dx: -Math.sign(it.sx) * 10, life: 0.45 });
         }
-      });
+      }
     }
   }
 
@@ -158,9 +187,11 @@ export class RuleView {
       ctx.strokeStyle = this.beltWarnT > 0 ? PAL.coral : PAL.mintDeep;
       ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
-      Array.from({ length: Math.ceil((P.x1 - P.x0) / step) + 2 }, (_, k) => P.x0 - step + k * step + off).forEach(x => {
+      const arrowCount = Math.ceil((P.x1 - P.x0) / step) + 2;
+      for (let k = 0; k < arrowCount; k++) {
+        const x = P.x0 - step + k * step + off;
         ctx.moveTo(x - 4 * dir, y - 4); ctx.lineTo(x + 2 * dir, y); ctx.lineTo(x - 4 * dir, y + 4);
-      });
+      }
       ctx.stroke();
       ctx.restore();
     });
@@ -431,54 +462,82 @@ export class RuleView {
     if (game.ruleFirst && game.scene === 'play' && !game.intro && game.groupsDone === 0) this.drawTeach();
   }
 
-  /** 统计槽内恰好已有 2 只的团子 ID（用于在荷叶边缘提示「差一虚线环」） */
+  /** 统计槽内恰好已有 2 只的团子 ID（复用成员 Map/Set，零帧分配） */
   private pairWantedSet(): Set<ItemId> {
-    const counts = new Map<ItemId, number>();
-    this.game.tray.forEach(it => {
+    const counts = this.wantedCounts;
+    const wanted = this.wantedSet;
+    counts.clear();
+    wanted.clear();
+    const tray = this.game.tray;
+    for (let i = 0; i < tray.length; i++) {
+      const it = tray[i];
       if (it) counts.set(it.typeId, (counts.get(it.typeId) ?? 0) + 1);
-    });
-    const wanted = new Set<ItemId>();
+    }
     let hasPair = false;
     counts.forEach((n, id) => { if (id !== 'wild' && n === 2) { wanted.add(id); hasPair = true; } });
     if (hasPair || (counts.get('wild') ?? 0) >= 2) wanted.add('wild');
     return wanted;
   }
 
-  /** 荷叶遮掩：嫩绿缺口圆叶 + 2px 深棕描边 + 叶脉 + 叶下微抖色点 / 差一虚线环 */
+  /** 荷叶遮掩：拆成「全部阴影 → 全部荷叶精灵 → 全部叶上提示色点/虚线环」三趟绘制，消除逐叶合批打断 */
   private drawLotus(): void {
     const { ctx, game } = this;
+    const leaves = game.lotusLeaves;
+    if (!leaves.length) return;
     const P = CONFIG.pond;
     const pairWanted = this.pairWantedSet();
-    ctx.pushClip(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
-    game.lotusLeaves.forEach((leaf, idx) => {
-      const covered = game.items.filter(it => it.state === 'pond' && Math.hypot(it.x - leaf.x, it.y - leaf.y) <= leaf.r);
-      const hasWanted = covered.some(it => pairWanted.has(it.typeId));
+    const buf = this.lotusBuf;
+    buf.length = 0;
+    const items = game.items;
+    for (let idx = 0; idx < leaves.length; idx++) {
+      const leaf = leaves[idx];
+      let peek: PondItem | null = null;
+      let hasWanted = false;
+      for (let j = 0; j < items.length; j++) {
+        const it = items[j];
+        if (it.state !== 'pond') continue;
+        if (Math.hypot(it.x - leaf.x, it.y - leaf.y) <= leaf.r) {
+          if (!peek) peek = it;
+          if (!hasWanted && pairWanted.has(it.typeId)) hasWanted = true;
+        }
+      }
       const wigglePhase = (game.pondT + idx * 1.15) % 2.6;
-      const wiggling = covered.length > 0 && wigglePhase < 0.72;
+      const wiggling = peek !== null && wigglePhase < 0.72;
       const jx = wiggling && !REDUCED ? Math.sin(game.pondT * 28 + idx) * 1.4 : 0;
       const lx = leaf.x + jx, ly = leaf.y;
       const rot = (REDUCED ? 0 : Math.sin(game.pondT * 1.3 + idx * 1.6) * 0.09) + idx * 0.85 + (leaf.ring >= 0 ? leaf.angle * 0.25 : 0);
+      buf.push({ leaf, lx, ly, rot, peek: wiggling || REDUCED ? peek : null, hasWanted });
+    }
+    ctx.pushClip(P.x0, P.y0, P.x1 - P.x0, P.y1 - P.y0);
 
-      // 水面投影
+    // 1) 统一阴影层（单 Graphics 合批）
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = PAL.line;
+    for (let i = 0; i < buf.length; i++) {
+      const info = buf[i];
+      ctx.beginPath(); ctx.arc(info.lx, info.ly + 4, info.leaf.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+
+    // 2) 统一荷叶精灵层（单图集连续合批）
+    for (let i = 0; i < buf.length; i++) {
+      const info = buf[i];
       ctx.save();
-      ctx.globalAlpha = 0.16;
-      ctx.fillStyle = PAL.line;
-      ctx.beginPath(); ctx.arc(lx, ly + 4, leaf.r, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(info.lx, info.ly);
+      ctx.rotate(info.rot);
+      ctx.sprite('items/lotus-leaf', { scale: info.leaf.r / RULE_CFG.lotus.radius });
       ctx.restore();
+    }
 
-      // 精绘荷叶精灵（带缺口嫩绿圆叶 + 叶脉 + 露珠）
-      ctx.save();
-      ctx.translate(lx, ly);
-      ctx.rotate(rot);
-      ctx.sprite('items/lotus-leaf', { scale: leaf.r / RULE_CFG.lotus.radius });
-      ctx.restore();
-
-      // 叶下团子定时微抖露出色点（提示下方有东西但保持神秘）
-      if (covered.length > 0 && (wiggling || REDUCED)) {
-        const peek = covered[0];
-        const ang = Math.atan2(peek.y - leaf.y, peek.x - leaf.x) || -0.6;
-        const px = lx + Math.cos(ang) * (leaf.r - 2);
-        const py = ly + Math.sin(ang) * (leaf.r - 2);
+    // 3) 统一前景提示层（叶下微抖色点 + 差一珊瑚红虚线环）
+    for (let i = 0; i < buf.length; i++) {
+      const info = buf[i];
+      if (info.peek) {
+        const peek = info.peek;
+        const ang = Math.atan2(peek.y - info.leaf.y, peek.x - info.leaf.x) || -0.6;
+        const px = info.lx + Math.cos(ang) * (info.leaf.r - 2);
+        const py = info.ly + Math.sin(ang) * (info.leaf.r - 2);
         const dotColor = (peek.type.kind === 'doll' ? DOLL_COLOR[peek.typeId as DollId] : undefined)
           ?? (peek.type.kind === 'puffer' ? PAL.danger : peek.type.kind === 'rock' ? PAL.ink2 : PAL.gold);
         ctx.save();
@@ -488,20 +547,18 @@ export class RuleView {
         ctx.lineWidth = 1.4; ctx.strokeStyle = PAL.line; ctx.stroke();
         ctx.restore();
       }
-
-      // 差一只凑三时在荷叶外圈提示珊瑚红虚线环
-      if (hasWanted) {
+      if (info.hasWanted) {
         const pulse = REDUCED ? 0 : Math.sin(game.pondT * 6) * 1.8;
         ctx.save();
         ctx.globalAlpha = 0.82;
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = PAL.coral;
         ctx.lineWidth = 2.1;
-        ctx.beginPath(); ctx.arc(lx, ly, leaf.r + 4 + pulse, 0, 7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(info.lx, info.ly, info.leaf.r + 4 + pulse, 0, 7); ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
       }
-    });
+    }
     ctx.popClip();
   }
 
