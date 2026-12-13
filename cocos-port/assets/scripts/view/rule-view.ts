@@ -356,7 +356,7 @@ export class RuleView {
       const top = P.y0 + 2, bottom = P.y1 - 2;
       ctx.save();
       const xAt = (x: number) => Math.max(left, Math.min(right, x));
-      const centers = game.claws.map(cl => cl.x).sort((a, b) => a - b);
+      const centers = game.claws.map((cl, i) => i === 0 ? game.beamX : cl.x).sort((a, b) => a - b);
       ctx.fillStyle = NIGHT_INK;
       ctx.globalAlpha = dark * .24;
       ctx.fillRect(left, top, right - left, bottom - top);

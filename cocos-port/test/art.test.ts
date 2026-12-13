@@ -3,6 +3,32 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+test('航海预渲染精灵按需加载，方形画布和 Cocos 采样区域一致', () => {
+  const base = new URL('../assets/game-art/art/', import.meta.url);
+  const { sprites } = JSON.parse(readFileSync(new URL('manifest.json', base), 'utf8'));
+  const names = ['gear', 'bloom', 'shell', 'stamp', 'mail', 'carriage',
+    'cake', 'key', 'lantern', 'notes', 'pearl', 'snow', 'star', 'wreath',
+    'honey', 'jelly', 'block', 'plane', 'bud', 'sprout', 'flag', 'rim'];
+  for (const id of ['cat', 'bear', 'rabbit']) {
+    for (const face of ['normal', 'happy', 'blink', 'shock']) names.push(id + '-' + face);
+  }
+  for (let i = 0; i < 10; i++) names.push('island-' + i);
+  const ids = new Set<string>();
+  for (const name of names) {
+    const { file, w, h } = sprites['voyage/' + name];
+    assert.match(file, /^shells\/voyage-/);
+    const png = readFileSync(new URL(file, base));
+    assert.equal(png.readUInt32BE(16), w);
+    assert.equal(png.readUInt32BE(20), h);
+    const meta = JSON.parse(readFileSync(new URL(file + '.meta', base), 'utf8'));
+    const frame = meta.subMetas.f9941.userData;
+    assert.deepEqual(frame.vertices.uv, [0, h, w, h, 0, 0, w, 0], name);
+    assert.deepEqual(frame.vertices.maxPos, [w / 2, h / 2, 0], name);
+    assert.ok(!ids.has(meta.uuid), name);
+    ids.add(meta.uuid);
+  }
+});
+
 test('new element and chapter pond sticker sprites exist on disk with valid .meta files', () => {
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const required = [
