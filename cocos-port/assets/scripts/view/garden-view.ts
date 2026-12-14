@@ -3,7 +3,7 @@
  * 规则都在 game-core（tt_garden 存档），这里只管画和手势；团子闲逛、戳一戳等状态纯视觉，不进存档。
  */
 import type { Ctx2D, TextOpts } from './ctx2d';
-import { LANDMARKS, LANDMARK_LEVELS, SEAS, CONFIG, GARDEN, GARDEN_COLS, GARDEN_ROWS, GARDEN_SLOTS, GARDEN_MAX_TIER, GARDEN_ZONE_IDS, ITEMS } from '../core/game-core';
+import { LANDMARKS, LANDMARK_LEVELS, landmarkCapacity, SEAS, CONFIG, GARDEN, GARDEN_COLS, GARDEN_ROWS, GARDEN_SLOTS, GARDEN_MAX_TIER, GARDEN_ZONE_IDS, ITEMS } from '../core/game-core';
 import type { ClawGame, GardenDoll, GardenMergeStep, GardenOrder, GardenZoneId, ItemId } from '../core/game-core';
 import type { Sfx } from './audio';
 import { PAL } from './theme';
@@ -1002,9 +1002,12 @@ export class GardenView {
     const residents = game.gardenResidents;
     if (!residents.length) return '去工坊安排入住';
     const r = residents[this.candidate % residents.length];
+    const staff = game.landmarkStaff(i);
+    const name = r.doll.tier + ' 星' + ITEMS[r.doll.id].name;
+    if (staff.includes(r.key)) return name + ' · 休息';
+    if (staff.length >= landmarkCapacity(i)) return name + (i === 9 ? ' · 换人上车' : ' · 接班');
     const job = i === 2 ? '当邮差' : i === 9 ? '登上花车' : '来表演';
-    const action = game.landmarkStaff(i).includes(r.key) ? '休息' : job;
-    return ITEMS[r.doll.id].name + ' · ' + action;
+    return name + ' · ' + job;
   }
 
   private drawHarbor(): void {
@@ -1069,9 +1072,14 @@ export class GardenView {
       for (let k = 0; k < 6; k++) this.sprite('fx/sparkle-gold', 62 + k * 50, 156 + 8 * Math.sin(k + t), .65);
     }
     const r = residents.length ? residents[this.candidate % residents.length] : undefined;
+    // assignResident 按派职顺序换下最早加入者，舞台上的排列则按园区和床位。
+    const leaving = r && !keys.includes(r.key) && keys.length >= landmarkCapacity(i)
+      ? residents.find(resident => resident.key === keys[0]) : undefined;
+    const place = r ? GARDEN.zones[r.zone].name + ' ' + (r.slot + 1) + ' 号' : '';
     const status = !built ? (game.landmarkAvailable(i) ? '图纸已收集' : '航线预览')
-      : !r ? '先把工坊里的团子安排入住' : GARDEN.zones[r.zone].name + ' · ' + (r.slot + 1) + ' 号居民' +
-        (parade ? '  上车 ' + keys.length + '/3' : '');
+      : !r ? '先把工坊里的团子安排入住'
+      : leaving ? place + ' · 将换下' + GARDEN.zones[leaving.zone].name + ' ' + (leaving.slot + 1) + ' 号' + ITEMS[leaving.doll.id].name
+      : place + (parade ? ' · 上车 ' + keys.length + '/' + landmarkCapacity(i) : '');
     this.label(status, 187, 338, { size: 12, weight: 800, color: night ? PAL.paper : PAL.ink });
     if (built && residents.length > 1) {
       this.pill(PREV, '‹', PAL.butter, 21);

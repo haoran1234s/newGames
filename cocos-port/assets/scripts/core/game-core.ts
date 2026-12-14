@@ -709,7 +709,7 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
     else basket.push(moved(doll));
   }
   for (const [index, refs] of Object.entries(staff)) {
-    staff[Number(index)] = Array.from(new Set(refs.filter(uid => housed.has(uid)))).slice(0, Number(index) === 9 ? 3 : 1);
+    staff[Number(index)] = Array.from(new Set(refs.filter(uid => housed.has(uid)))).slice(0, landmarkCapacity(Number(index)));
   }
   return { slots, basket, open, zones, staff, issued };
 }
@@ -964,6 +964,9 @@ export const CHAPTER_BLUEPRINTS: ChapterBlueprint[] = [
 /** 前十章兼作每日挑战的固定候选集。主线长度独立于它和远航随机序列。 */
 export const SEAS = ['初见群岛', '星灯群岛', '潮汐邮路', '琉璃珊瑚海', '蜜糖工坊', '月光剧场', '发条玩具湾', '云上花市', '极光观测站', '庆典归航'];
 export const LANDMARK_LEVELS = [50, 100, 110, 200, 250, 300, 350, 400, 450, 500];
+export function landmarkCapacity(index: number): number {
+  return index === 9 ? 3 : 1;
+}
 export const LANDMARKS = ['迎宾拱门', '百关灯塔', '海风邮局', '贝壳音乐台', '糖果铺', '露天影院', '发条列车', '云朵温室', '星图观测台', '巡游花车'];
 export const CAMPAIGN_COUNT = SEAS.length * 50;
 export type Feature = 'gate' | 'shell' | 'batch' | 'light' | 'gear' | 'bloom' | 'relay' | 'finale';
@@ -2862,7 +2865,7 @@ export class ClawGame {
     if (this.scene !== 'garden' || !this.landmarkBuilt(index) || !this.gardenResidents.some(r => r.key === key)) return false;
     const rec = this.garden;
     const old = this.landmarkStaff(index);
-    const keys = old.includes(key) ? old.filter(k => k !== key) : [...old, key].slice(index === 9 ? -3 : -1);
+    const keys = old.includes(key) ? old.filter(k => k !== key) : [...old, key].slice(-landmarkCapacity(index));
     // 保留最后一张合影，卸任、换岗不会让已收藏的合影消失。
     const photo = this.gardenResidents.filter(r => keys.includes(r.key)).map(r => r.doll.id);
     const photos = photo.length ? { ...rec.photos, [index]: photo } : rec.photos;
