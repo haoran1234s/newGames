@@ -39,6 +39,29 @@ test('旧房号在各自的设备上迁移，合档换房后保留两台设备�
   assert.deepEqual(reloaded.gardenResidents.map(r => r.key), game.gardenResidents.map(r => r.key));
 });
 
+test('无编号旧档跨篮子、工坊和园区移动，按同款同级逐只匹配并迁移派职', () => {
+  const cat = { id: 'cat', tier: 1 };
+  const basket = gardenSave(1, { visited: true, basket: [cat, cat, { ...cat, tier: 2 }] });
+  const board = gardenSave(2, { visited: true, slots: [cat], basket: [cat] });
+  const merged = mergeSaves(board, basket);
+  const first = loadGarden(merged).game;
+  assert.equal(first.gardenSlots.filter(Boolean).length, 1);
+  assert.deepEqual(first.gardenBasket.map(d => d.tier), [1, 2]);
+  const home = gardenSave(3, {
+    visited: true, landmarks: [2], staff: { 2: ['strawberry/0/cat'] },
+    zones: { strawberry: { residents: [cat] } }, basket: [cat],
+  });
+  for (const modified of [1, 4]) {
+    const result = mergeSaves({ ...merged, modified }, home);
+    const { game } = loadGarden(mergeSaves(result, basket));
+    assert.equal(game.gardenResidents.length, 1);
+    assert.equal(game.gardenSlots.filter(Boolean).length, 0);
+    assert.deepEqual(game.landmarkStaff(2), [game.gardenResidents[0].key]);
+    assert.deepEqual(game.gardenBasket.map(d => d.tier), [1, 2]);
+    assert.equal(game.gardenRate, 1);
+  }
+});
+
 test('从同一工坊分开入住同款团子，旧位置和重复同步均不增加金币产量', () => {
   const base = gardenSave(1, {
     visited: true, landmarks: [2, 9], basket: [{ id: 'cat', tier: 1 }, { id: 'cat', tier: 1 }],
@@ -101,6 +124,25 @@ test('合档先合并设施、公寓楼层和工坊解锁格，再按新容量�
   assert.deepEqual(game.gardenBoard.open.slice(4, 7), [true, true, false]);
 });
 
+test('工坊反复换位不会覆盖另一端的入住和派职', () => {
+  const base = gardenSave(1, { visited: true, landmarks: [2], slots: [{ id: 'cat', tier: 1 }] });
+  const a = loadGarden(base), b = loadGarden(base);
+  a.game.goGarden();
+  b.game.goGarden();
+  const uid = a.game.gardenSlots[0]!.uid;
+  assert.equal(a.game.gardenHouseDoll(0), 'strawberry');
+  assert.ok(a.game.assignResident(2, uid));
+  assert.ok(b.game.gardenMove(0, 1));
+  assert.ok(b.game.gardenMove(1, 2));
+  for (const time of [1, 3]) {
+    const { game } = loadGarden(mergeSaves(a.save(time), b.save(2)));
+    assert.deepEqual(game.gardenResidents.map(r => r.key), [uid]);
+    assert.deepEqual(game.landmarkStaff(2), [uid]);
+    assert.equal(game.gardenSlots.filter(Boolean).length, 0);
+    assert.equal(game.gardenRate, 1);
+  }
+});
+
 test('同一编号跨区冲突只保留最新入住，工坊重复记录和错误记录不产金', () => {
   const cat = { uid: 'cat-a', id: 'cat', tier: 1 };
   const a = gardenSave(1, { zones: { strawberry: { residents: [cat] } }, staff: { 2: [cat.uid] }, landmarks: [2] });
@@ -157,6 +199,81 @@ test('两端合成同一组只升星一次，交付后旧快照不会复活材�
   const { game } = loadGarden(mergeSaves(after, b.save(5)));
   assert.equal(game.gardenRate, 0);
   assert.equal(game.gardenBasket.length, 0);
+});
+
+test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
+  const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
+  const devices = slots.map((_, spare) => {
+    const device = loadGarden(gardenSave(1, { visited: true, slots }));
+    device.game.goGarden();
+    if (spare !== 3) assert.ok(device.game.gardenMove(spare, 3));
+    assert.ok(device.game.gardenMerge(0, 1));
+    return device;
+  });
+  for (const a of devices) for (const b of devices) {
+    const merged = mergeSaves(a.save(2), b.save(3));
+    const { game } = loadGarden(mergeSaves(merged, a.save(2)));
+    const expected = b.game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort();
+    assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort(), expected);
+    assert.equal(game.gardenRate, 5);
+    assert.equal(game.gardenBasket.length, 0);
+  }
+});
+
+test('两端分别用不同三只同款合成，两次升星都保留', () => {
+  const slots = Array.from({ length: 6 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'cat' + i }));
+  const base = gardenSave(1, { visited: true, slots, open: Array(28).fill(true) });
+  const a = loadGarden(base), b = loadGarden(base);
+  a.game.goGarden();
+  b.game.goGarden();
+  assert.ok(a.game.gardenMerge(0, 1));
+  for (let i = 0; i < 3; i++) assert.ok(b.game.gardenMove(i, 3 + i));
+  assert.ok(b.game.gardenMerge(0, 1));
+  const merged = mergeSaves(a.save(1), b.save(2));
+  const { game } = loadGarden(mergeSaves(merged, a.save(1)));
+  assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort(), [['cat0', 2], ['cat3', 2]]);
+  assert.equal(game.gardenBasket.length, 0);
+});
+
+test('同款的独立合成和交单都保留，不受设备时间和旧快照重放影响', () => {
+  for (const tier of [1, 2]) {
+    const slots = [tier, tier, tier, 2].map((level, i) => ({ id: 'cat', tier: level, uid: 'cat' + i }));
+    const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
+    const a = loadGarden(base), b = loadGarden(base);
+    a.game.goGarden();
+    b.game.goGarden();
+    assert.ok(a.game.gardenMerge(0, 1));
+    assert.ok(b.game.gardenDeliverOrder(3));
+    for (const timestamp of [1, 3]) {
+      const fusion = a.save(timestamp), delivery = b.save(2);
+      const merged = mergeSaves(fusion, delivery);
+      for (const snapshot of [merged, mergeSaves(merged, fusion), mergeSaves(merged, delivery)]) {
+        const { game } = loadGarden(snapshot);
+        assert.equal(JSON.parse(snapshot.values.tt_garden!).ordersDone, 1);
+        assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]), [['cat0', tier + 1]]);
+        assert.equal(game.gardenBasket.length, 0);
+      }
+    }
+  }
+});
+
+test('同一笔订单两端各交不同团子，合档只扣一只，保留另一只和各端新带回的团子', () => {
+  const slots = ['first', 'second'].map(uid => ({ id: 'cat', tier: 2, uid }));
+  const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
+  const a = loadGarden(base), b = loadGarden(base);
+  for (const [i, device] of [a, b].entries()) {
+    device.game.goGarden();
+    assert.ok(device.game.gardenDeliverOrder(i));
+    device.game['addToGarden']([{ id: 'cat', tier: 2 }]);
+  }
+  const merged = mergeSaves(a.save(2), b.save(3));
+  const repeated = mergeSaves(merged, a.save(2));
+  const { game } = loadGarden(repeated);
+  assert.equal(JSON.parse(repeated.values.tt_garden!).ordersDone, 1);
+  assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => d!.uid), ['first']);
+  assert.equal(game.gardenBasket.length, 2);
+  assert.equal(game.gardenRate, 4);
+  assert.deepEqual(game.gardenZone('strawberry').facilities, [0]);
 });
 
 function server(initial: SaveSnapshot | null = null) {

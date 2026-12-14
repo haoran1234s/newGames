@@ -427,8 +427,11 @@ function gardenSerial(uid: string): [string, number] {
   return match && Number.isSafeInteger(Number(match[2])) ? [match[1], Number(match[2])] : [uid, 1];
 }
 
-function furtherAlong(doll: GardenMember, current: GardenMember): boolean {
-  return doll.tier !== current.tier ? doll.tier > current.tier : doll.moves > current.moves;
+function furtherAlong(candidate: GardenPosition, current: GardenPosition): boolean {
+  if (candidate.doll.tier !== current.doll.tier) return candidate.doll.tier > current.doll.tier;
+  // 入住优先于工坊换位，最终能否保留床位仍由合档后的园区容量决定。
+  if (!!candidate.zone !== !!current.zone) return !!candidate.zone;
+  return candidate.doll.moves > current.doll.moves;
 }
 
 /** 先在各自的存档里解析旧房号，避免把一台设备上的派职绑到另一台的同款团子。 */
@@ -453,9 +456,9 @@ function gardenPositions(raw: Partial<GardenRec>) {
     const [source, serial] = gardenSerial(uid);
     issued[source] = Math.max(issued[source] ?? 0, serial);
     if (location.zone) keys.set(place + '/' + index + '/' + d.id, uid);
-    const doll = { id: d.id, tier: d.tier, uid, moves };
-    const prev = positions.get(uid)?.doll;
-    if (!prev || furtherAlong(doll, prev)) positions.set(uid, { ...location, doll });
+    const pos = { ...location, doll: { id: d.id, tier: d.tier, uid, moves } };
+    const prev = positions.get(uid);
+    if (!prev || furtherAlong(pos, prev)) positions.set(uid, pos);
   }
   for (const zone of GARDEN_ZONE_IDS) {
     const residents = raw.zones?.[zone]?.residents;
@@ -478,21 +481,95 @@ function gardenPositions(raw: Partial<GardenRec>) {
   return { positions, issued, open, staff };
 }
 
+type GardenInventorySource = ReturnType<typeof gardenPositions>;
+
+function knowsMember(source: GardenInventorySource, uid: string): boolean {
+  const [origin, serial] = gardenSerial(uid);
+  return source.issued[origin] >= serial;
+}
+
+/** 无编号旧档只能推断移动。先按原位置匹配，剩余同款同级逐只配对，保留较大数量。 */
+function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySource) {
+  const unmatched = new Map<string, string[]>();
+  for (const [uid, { doll }] of latest.positions) {
+    if (!uid.startsWith('old-') || knowsMember(old, uid)) continue;
+    const key = doll.id + ':' + doll.tier;
+    const group = unmatched.get(key) ?? [];
+    group.push(uid);
+    unmatched.set(key, group);
+  }
+  const aliases = new Map<string, string>();
+  for (const [uid, pos] of old.positions) {
+    if (!uid.startsWith('old-') || knowsMember(latest, uid)) continue;
+    const match = unmatched.get(pos.doll.id + ':' + pos.doll.tier)?.pop();
+    if (!match) continue;
+    aliases.set(uid, match);
+    old.positions.delete(uid);
+    old.positions.set(match, { ...pos, doll: { ...pos.doll, uid: match } });
+    old.issued[match] = 1;
+  }
+  for (const [index, refs] of Object.entries(old.staff)) {
+    old.staff[Number(index)] = refs.map(uid => aliases.get(uid) ?? uid);
+  }
+}
+
+interface InventoryChange { spent: number; balance: number; deliveryOnly: boolean }
+
+/** 按三合一折算为一级数量。只比较双方都见过的编号，完整合成的净变化为零。 */
+function inventoryChanges(source: GardenInventorySource, other: GardenInventorySource) {
+  const changes = new Map<DollId, InventoryChange>();
+  const units = (tier: number) => 3 ** (tier - 1);
+  for (const [uid, { doll }] of other.positions) {
+    if (!knowsMember(source, uid)) continue;
+    const current = source.positions.get(uid)?.doll;
+    if (current && current.tier <= doll.tier) continue;
+    const change = changes.get(doll.id) ?? { spent: 0, balance: 0, deliveryOnly: true };
+    if (current) {
+      change.balance += units(current.tier) - units(doll.tier);
+      change.deliveryOnly = false;
+    } else {
+      change.spent++;
+      change.balance -= units(doll.tier);
+      if (doll.tier !== 2 && doll.tier !== 3) change.deliveryOnly = false;
+    }
+    changes.set(doll.id, change);
+  }
+  return changes;
+}
+
 /** 本地读档和跨设备合并共用容量、去重、派职校验。 */
 export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<GardenRec>) {
-  const { positions, issued, open, staff } = gardenPositions(newest);
+  const latest = gardenPositions(newest);
+  const { positions, issued, open, staff } = latest;
   if (older) {
     const old = gardenPositions(older);
-    // 另一端已见过这个编号但已消耗它，旧快照不能让它重新出现。
-    for (const [uid] of positions) {
-      const [source, serial] = gardenSerial(uid);
-      if (!old.positions.has(uid) && old.issued[source] >= serial) positions.delete(uid);
+    matchLegacyMoves(latest, old);
+    // 只有两端的材料无法分别对账时才整组选择，避免同款的独立操作互相回滚。
+    const changedNew = inventoryChanges(latest, old);
+    const changedOld = inventoryChanges(old, latest);
+    const orderLead = (older.ordersDone ?? 0) - (newest.ordersDone ?? 0);
+    const conflict = new Map<DollId, 'old' | 'new'>();
+    for (const [id, a] of changedOld) {
+      const b = changedNew.get(id);
+      if (!b) continue;
+      if (a.balance === 0 && b.balance === 0) continue;
+      if (a.balance === 0 && b.deliveryOnly && b.spent <= -orderLead) continue;
+      if (b.balance === 0 && a.deliveryOnly && a.spent <= orderLead) continue;
+      const preferOld = orderLead > 0 || (orderLead === 0 && a.spent > b.spent);
+      conflict.set(id, preferOld ? 'old' : 'new');
+    }
+    for (const [uid, { doll }] of positions) {
+      if (conflict.get(doll.id) !== 'new' && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
     }
     for (const [uid, pos] of old.positions) {
-      const current = positions.get(uid)?.doll;
-      const [source, serial] = gardenSerial(uid);
-      if (!current && issued[source] >= serial) continue;
-      if (!current || furtherAlong(pos.doll, current)) {
+      const current = positions.get(uid);
+      const winner = conflict.get(pos.doll.id);
+      if (!current && knowsMember(latest, uid) && winner !== 'old') continue;
+      if (winner && current && pos.doll.tier !== current.doll.tier) {
+        if (winner === 'old') positions.set(uid, pos);
+        continue;
+      }
+      if (!current || furtherAlong(pos, current)) {
         // 先给较新存档中保留原位的团子分房。
         positions.delete(uid);
         positions.set(uid, pos);
