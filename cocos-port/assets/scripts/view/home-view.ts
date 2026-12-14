@@ -220,7 +220,6 @@ export class HomeView {
   private progressStars = -1;
   private progressLeftText = '';
   private progressRightText = '';
-  private progressSemantic = '';
   private screenTop = 0;
   private screenBottom = DESIGN_H;
 
@@ -488,11 +487,9 @@ export class HomeView {
       if (level <= 1 && stars <= 0) {
         this.progressLeftText = '第 1 章 · 治愈浮岛开启啦';
         this.progressRightText = '';
-        this.progressSemantic = this.progressLeftText;
       } else {
         this.progressLeftText = `已解锁 第 ${level} 关`;
         this.progressRightText = String(stars);
-        this.progressSemantic = `已解锁 第 ${level} 关 · ★ ${stars}`;
       }
     }
 
@@ -511,6 +508,12 @@ export class HomeView {
       const starW = 13;
       const gapNum = 4.5;
       const totalW = leftW + gapDot + 4 + gapStar + starW + gapNum + rightW;
+      // 无限远航的关卡和星数可能同时超过四位，整组居中收窄。
+      if (totalW > 158) {
+        ctx.translate(CX, ty);
+        ctx.scale(158 / totalW, 158 / totalW);
+        ctx.translate(-CX, -ty);
+      }
       const startX = CX - totalW / 2;
 
       ctx.text(this.progressLeftText, startX, ty, { ...PILL_OPT, align: 'left' });
@@ -519,10 +522,6 @@ export class HomeView {
       const starCx = dotX + 2 + gapStar + starW / 2;
       this.spriteAt(HOME_STAR_3D_SPRITE, starCx, ty - 0.5, 1);
       ctx.text(this.progressRightText, starCx + starW / 2 + gapNum, ty, { ...PILL_NUM_OPT, align: 'left' });
-
-      // 兼容单测校验整体进度文案（极微透明不重影）
-      ctx.globalAlpha = 0.004;
-      ctx.text(this.progressSemantic, CX, ty, PILL_OPT);
     }
     ctx.restore();
   }

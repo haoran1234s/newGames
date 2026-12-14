@@ -3624,6 +3624,10 @@ export class ClawGame {
     return true;
   }
 
+  get shareHelpRewardAvailable(): boolean {
+    return this.storage.getItem('tt_share') !== this.todayFn();
+  }
+
   /** 失败面板「分享求助」：调起平台分享；每天第一次分享送 1 个挪一挪 */
   shareHelp(): boolean {
     if (this.scene !== 'fail') return false;
