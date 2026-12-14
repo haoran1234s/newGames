@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 875,
+  "count": 879,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -8694,6 +8694,42 @@
       "anchorY": 0.5,
       "left": -96.0,
       "top": -96.0
+    },
+    "garden-tier/sailor": {
+      "file": "shells/garden-tiers/sailor.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "garden-tier/crown": {
+      "file": "shells/garden-tiers/crown.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "garden-tier/wings": {
+      "file": "shells/garden-tiers/wings.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "garden-tier/regalia": {
+      "file": "shells/garden-tiers/regalia.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
     }
   }
 }

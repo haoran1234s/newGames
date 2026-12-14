@@ -2909,6 +2909,37 @@ test('过关动画未就绪前不误触次级按钮；切后台停止循环音�
   assert.ok((renderer.muteRect?.y ?? 0) >= 63, `高胶囊下乐园静音按钮应避让胶囊（实际 y=${renderer.muteRect?.y}）`);
 });
 
+test('乐园每款团子按等级穿戴星章、金冠和星翼披风，羽翼在身体后面', () => {
+  const { game, renderer, sprites, ctx } = makeRenderer();
+  ctx.hasSprite = name => name.startsWith('garden-tier/');
+  game.goGarden();
+  for (const id of DOLL_IDS) {
+    const body = 'dolls/' + id + '-normal';
+    for (const [index, expected] of [
+      [body],
+      [body, 'garden-tier/sailor'],
+      [body, 'garden-tier/crown'],
+      ['garden-tier/wings', body, 'garden-tier/regalia'],
+    ].entries()) {
+      sprites.length = 0;
+      renderer.garden.drawTierDoll({ id, tier: index + 1 }, 'normal', 1);
+      assert.deepEqual(sprites.filter(name => !name.startsWith('fx/')), expected);
+    }
+  }
+});
+
+test('图鉴的已解锁团子头像显示乐园最高升星造型', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_garden', JSON.stringify({ best: { cat: 4, bear: 3, rabbit: 2 } }));
+  const { game, renderer, ctx, sprites } = makeRenderer(storage);
+  ctx.hasSprite = name => name.startsWith('garden-tier/');
+  game.goCodex();
+  renderer.update(1, 1);
+  renderer.render();
+  assert.deepEqual(sprites.filter(s => s.startsWith('garden-tier/')).sort(),
+    ['garden-tier/crown', 'garden-tier/regalia', 'garden-tier/sailor', 'garden-tier/wings']);
+});
+
 test('航海地标从乐园主屏进入，建造邮局并让工坊入住的橘猫送信', () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '111');

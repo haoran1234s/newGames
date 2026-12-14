@@ -60,7 +60,9 @@ const cellAt = (x: number, y: number): number => {
 };
 /** 团子显示半径（等级越高越大） */
 const TIER_SCALE = [1, 1, 1.12, 1.25, 1.4];
-const dollR = (tier: number) => 20 * TIER_SCALE[clamp(tier, 1, GARDEN_MAX_TIER)];
+// 预留水手领、冠尖和羽翼的外沿，避免在工坊、多人巡游和图鉴中盖住相邻团子。
+const TIER_SPAN = [1, 2.2, 2.45, 2.7, 3.55];
+const TIER_ART = ['', '', 'garden-tier/sailor', 'garden-tier/crown', 'garden-tier/regalia'];
 
 /** 顶栏：返回 / 图鉴胶囊；草地上方的金币泡泡；篮子；一键合成；去捞团子 */
 const BACK: Rect = { x: 19, y: 28, w: 30, h: 30 };
@@ -785,10 +787,10 @@ export class GardenView {
     this.line([x - 5, y, x - 3, y - 3, x, y, x + 1, y - 5, x + 4, y - 1], '#739D76', 1.25);
   }
 
-  private miniDoll(d: GardenDoll, x: number, y: number, scale: number, phase = 0): void {
+  private miniDoll(d: GardenDoll, x: number, y: number, scale: number, phase = 0, maxSpan = 66 * scale): void {
     const { ctx } = this;
     ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
-    this.drawTierDoll(d, 'normal', this.t + phase);
+    this.drawTierDoll(d, 'normal', this.t + phase, maxSpan / scale);
     ctx.restore();
   }
 
@@ -863,7 +865,7 @@ export class GardenView {
       else this.shapeRect(x - 23, y - 12, 46, 13, 5, PAL.coral);
       passengers.forEach(({ doll }, i) => {
         const px = x + (i - (passengers.length - 1) / 2) * 15;
-        this.miniDoll(doll, px, y - 18, .36, i);
+        this.miniDoll(doll, px, y - 18, .36, i, 17);
       });
     }
     kit.drawWelcomeSign(206, 346);
@@ -989,10 +991,7 @@ export class GardenView {
       const phase = i * 1.21;
       const dx = REDUCED ? 0 : Math.sin(this.t * 1.08 + phase) * 4;
       const dy = REDUCED ? 0 : Math.cos(this.t * 0.67 + phase) * 2;
-      const { ctx, kit } = this, d = dolls[i];
-      ctx.save(); ctx.translate(x + width * (i + 0.5) / n + dx, y + dy);
-      kit.drawDoll({ typeId: d.id, r: dollR(d.tier) * scale, blink: this.t + phase }, 'normal', 'dolls');
-      ctx.restore();
+      this.miniDoll(dolls[i], x + width * (i + 0.5) / n + dx, y + dy, scale, phase, width / n);
     }
   }
 
@@ -1009,7 +1008,7 @@ export class GardenView {
   }
 
   private drawHarbor(): void {
-    const { game, ctx, kit } = this;
+    const { game, ctx } = this;
     const i = this.landmark, built = game.landmarkBuilt(i);
     const parade = i === 9, post = i === 2;
     const night = parade && game.stars[499] === 3;
@@ -1053,7 +1052,7 @@ export class GardenView {
       const dx = post ? origin + walking * (266 - origin) : x + (j - (passengers.length - 1) / 2) * 39;
       const seat = parade ? 228 : i === 6 ? 211 : 262;
       ctx.save(); ctx.translate(dx, seat - Math.abs(Math.sin(t * 4 + j)) * 6);
-      kit.drawDoll({ typeId: doll.id, r: 21, blink: t + j }, post && walking > .95 ? 'happy' : 'normal', 'dolls');
+      this.drawTierDoll(doll, post && walking > .95 ? 'happy' : 'normal', t + j, passengers.length > 1 ? 41 : 64);
       if (post) {
         this.line([-12, -8, 10, 10], '#9A573D', 2);
         this.shapeRect(2, 5, 16, 11, 3, PAL.honey);
@@ -1121,7 +1120,7 @@ export class GardenView {
     for (let i = 0; i < n; i++) {
       const d = stars[i], x = W / 2 + (i - (n - 1) / 2) * (n === 4 ? 53 : 61);
       const y = (i === 1 ? 239 : 253) + (REDUCED ? 0 : Math.sin(this.t * 2.1 + i) * 3);
-      this.miniDoll(d, x, y, 0.91, i);
+      this.miniDoll(d, x, y, .91, i, n === 4 ? 55 : 65);
     }
     const order = game.gardenOrder;
     if (game.gardenBoard.slots.some(d => d?.id === order.id && d.tier === order.tier))
@@ -1254,48 +1253,47 @@ export class GardenView {
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.scale(0.40 * s * (1 + q), 0.40 * s * (1 - q));
-    this.drawTierDoll(d, p.happy > 0 ? 'happy' : 'normal', p.blink);
+    this.drawTierDoll(d, p.happy > 0 ? 'happy' : 'normal', p.blink, CELL_W / .40);
     ctx.restore();
   }
 
   /** 画一只带等级配饰的团子（原点 = 团子中心）；blink = 0 表示闭眼 */
-  drawTierDoll(d: GardenDoll, face: 'normal' | 'happy' | 'shock', blink: number): void {
+  drawTierDoll(d: GardenDoll, face: 'normal' | 'happy' | 'shock', blink: number, maxSpan = Infinity): void {
     const { ctx, kit } = this;
-    const r = dollR(d.tier);
-    // 4 级：背后一圈呼吸金光
-    if (d.tier >= 4) {
+    const tier = clamp(d.tier, 1, GARDEN_MAX_TIER);
+    const r = Math.min(20 * TIER_SCALE[tier], maxSpan / TIER_SPAN[tier]);
+    const size = r * 192 / 52;
+    const art = TIER_ART[tier];
+    const legendary = tier === GARDEN_MAX_TIER;
+    if (legendary && ctx.hasSprite('garden-tier/wings')) {
+      ctx.spriteSized('garden-tier/wings', size, size);
+    } else if (legendary) {
       const k = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(this.t * 3);
       ctx.beginPath(); ctx.arc(0, 0, r * (1.28 + k * 0.08), 0, 7);
       ctx.save(); ctx.globalAlpha = 0.28 + k * 0.15; ctx.fillStyle = PAL.gold; ctx.fill(); ctx.restore();
     }
     kit.drawDoll({ typeId: d.id, r, blink: face === 'normal' ? blink : 1 }, face, 'dolls');
-    if (d.tier === 2) this.drawBow(r);
-    if (d.tier >= 3) this.drawCrown(r);
-    if (d.tier >= 4 && !REDUCED) {
+    if (art && ctx.hasSprite(art)) ctx.spriteSized(art, size, size);
+    else if (tier === 2) this.drawSailor(r);
+    else if (tier >= 3) this.drawCrown(r);
+    if (legendary && !REDUCED) {
       [0, 1, 2].forEach(k => {
         const a = this.t * 1.4 + k * 2.1;
         ctx.save();
         ctx.globalAlpha = 0.5 + 0.5 * Math.sin(this.t * 4 + k);
-        kit.starPath(Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.1, 3.2, 0.45);
+        kit.starPath(Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.1, r * .12, 0.45);
         ctx.fillStyle = '#FFFFFF'; ctx.fill();
         ctx.restore();
       });
     }
   }
 
-  /** 2 级：头顶右侧一个珊瑚色蝴蝶结 */
-  private drawBow(r: number): void {
-    const { ctx, kit } = this;
-    ctx.save();
-    ctx.translate(r * 0.5, -r * 0.82);
-    ctx.rotate(0.25);
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-r * 0.42, -r * 0.24); ctx.lineTo(-r * 0.42, r * 0.24); ctx.closePath();
-    kit.fillStroke(PAL.coral, 1.4);
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 0.42, -r * 0.24); ctx.lineTo(r * 0.42, r * 0.24); ctx.closePath();
-    kit.fillStroke(PAL.coral, 1.4);
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.11, 0, 7);
-    kit.fillStroke(PAL.berry, 1.2);
-    ctx.restore();
+  /** 二级水手领贴图加载期间的简版。 */
+  private drawSailor(r: number): void {
+    const { kit } = this;
+    this.line([-.77 * r, .55 * r, 0, .91 * r, .77 * r, .55 * r], '#20B9C8', .26 * r);
+    kit.starPath(0, r * .93, r * .31, .5);
+    kit.fillStroke(PAL.gold, 1.2);
   }
 
   /** 3 级起：头顶金皇冠 */

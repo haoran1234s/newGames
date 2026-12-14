@@ -2321,7 +2321,7 @@ export class Renderer implements GardenKit, RankKit {
     const { ctx } = this;
     const blinking = d.blink % 3 < 0.12 && (face === 'normal' || face === 'worried');
     const key = face === 'normal' ? (blinking ? 'blink' : 'normal') : face === 'worried' ? (blinking ? 'worried-blink' : 'worried') : face;
-    if (set === 'dolls' && (this.game.scene === 'garden' || this.game.level.feature)
+    if (set === 'dolls' && (this.game.scene === 'garden' || this.game.scene === 'codex' || this.game.level.feature)
       && (d.typeId === 'cat' || d.typeId === 'rabbit' || d.typeId === 'bear')) {
       const toyFace = face === 'worried' ? (blinking ? 'blink' : 'shock') : key;
       const toy = `voyage/${d.typeId}-${toyFace}`;
@@ -5402,6 +5402,7 @@ export class Renderer implements GardenKit, RankKit {
       const e: CodexEntry = locked ? { ...e0, name: '？？？', lines: [`第 ${ch + 1} 章登场`, '敬请期待'] } : e0;
       return {
         e, i, c: CODEX_CELL(i), locked,
+        best: !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0,
         pop: REDUCED ? 1 : easeOutBack(clamp01((this.pageT - i * 0.03) / 0.24)),
       };
     }).filter(x => x.pop > 0.01);
@@ -5429,10 +5430,9 @@ export class Renderer implements GardenKit, RankKit {
       }
     }));
     cells.forEach(x => at(x, () => {
-      const { c, e, locked } = x;
+      const { c, e } = x;
       // 乐园最高等级徽标（已解锁的普通/稀有/传说团子显示当前在乐园的最高等级）
-      const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
-      if (best > 0) {
+      if (x.best > 0) {
         rounded(ctx, c.x + 55, c.y - 5, 50, 20, 10, PAL.butter, '#B88B69');
       }
       if (e.id === 'puffer') {
@@ -5456,7 +5456,9 @@ export class Renderer implements GardenKit, RankKit {
       if (e.id === 'rock') ctx.sprite('items/rock-0', { scale: 16 / REF_R });
       else if (e.id === 'star') ctx.sprite('items/clock', { scale: 16 / REF_R });
       else if (e.id === 'bubble') this.drawBubble({ r: 16, phase: 0 });
-      else {
+      else if (x.best >= 2) {
+        this.garden.drawTierDoll({ id: e.id as DollId, tier: x.best }, 'normal', t + i * .7, 45);
+      } else {
         if (x.locked) ctx.globalAlpha *= 0.25;
         const blink = t + i * 0.7;
         const icon = `ui/shell-collection-codex-face-${e.id}-${blink % 3 < 0.12 ? 'blink' : 'normal'}`;
@@ -5468,21 +5470,17 @@ export class Renderer implements GardenKit, RankKit {
     // 3) 文字层：翻页入场动画落稳后整页 ~55 个文字合成单张图集，微信端直降 ~54 Draw Call
     const settledCodex = cells.every(x => Math.abs(x.pop - 1) < 0.001);
     if (settledCodex) {
-      const key = `${page}|` + cells.map(x => {
-        const best = !x.locked && !x.e.trait && ITEMS[x.e.id].kind === 'doll' ? game.gardenBest(x.e.id as DollId) : 0;
-        return `${x.locked ? 1 : 0}:${best}`;
-      }).join(',');
+      const key = `${page}|` + cells.map(x => `${x.locked ? 1 : 0}:${x.best}`).join(',');
       if (this.codexTextCache?.key !== key) {
         const runs: TextRun[] = [
           { text: `池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, x: CONFIG.W / 2, y: 78, options: { size: 11, weight: 800, color: PAL.ink2 } },
         ];
         for (let idx = 0; idx < cells.length; idx++) {
-          const { c, e, locked } = cells[idx];
+          const { c, e, best } = cells[idx];
           runs.push(
             { text: e.name, x: c.x + 61, y: c.y + 22, options: { size: 12, weight: 700, color: PAL.ink, align: 'left' } },
             { text: e.tag, x: c.x + 133, y: c.y + 5, options: { size: 9, weight: 650, color: PAL.ink } },
           );
-          const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
           if (best > 0) {
             runs.push({ text: best >= 3 ? `★${best}闪` : `★${best}`, x: c.x + 80, y: c.y + 5, options: { size: 9, weight: 800, color: PAL.ink } });
           }
@@ -5497,10 +5495,9 @@ export class Renderer implements GardenKit, RankKit {
     } else {
       this.label(`池塘里都住着谁 · ${page + 1}/${CODEX_PAGES}`, CONFIG.W / 2, 78, { size: 11, weight: 800, color: PAL.ink2 });
       cells.forEach(x => at(x, () => {
-        const { c, e, locked } = x;
+        const { c, e, best } = x;
         this.label(e.name, c.x + 61, c.y + 22, { size: 12, weight: 700, align: 'left' });
         this.label(e.tag, c.x + 133, c.y + 5, { size: 9, weight: 650 });
-        const best = !locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
         if (best > 0) {
           this.label(best >= 3 ? `★${best}闪` : `★${best}`, c.x + 80, c.y + 5, { size: 9, weight: 800 });
         }
