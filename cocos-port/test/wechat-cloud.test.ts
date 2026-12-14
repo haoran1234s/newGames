@@ -64,6 +64,36 @@ test('WeChat first screen fills the tall native canvas while keeping the cover a
   assert.ok(Math.abs(scales[0][1] - (852 / (393 * 1334 / 750))) < 1e-9);
 });
 
+test('微信首屏不依赖进度回调驱动动画，移交 Cocos 后停止绘制', async () => {
+  const source = readFileSync(new URL('../build-templates/wechatgame/first-screen.js', import.meta.url), 'utf8');
+  const module = { exports: { start: async (..._args: string[]) => {}, end: async () => {} } };
+  const motion: number[][] = [];
+  let now = 0;
+  let tick = () => {};
+  let cancelled = false;
+  const gl = new Proxy({
+    drawingBufferWidth: 750, drawingBufferHeight: 1334,
+    uniform4f: (_location: unknown, ...values: number[]) => motion.push(values),
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => ({})) });
+  runInNewContext(source, {
+    module, window: { canvas: { getContext: () => gl } }, setTimeout, clearTimeout,
+    Date: { now: () => now },
+    requestAnimationFrame: (fn: () => void) => { tick = fn; return 42; },
+    cancelAnimationFrame: (id: number) => { cancelled = id === 42; },
+    wx: { createImage: () => ({ onload() {}, set src(_path: string) { this.onload(); } }) },
+  });
+  await module.exports.start('false', 'false', 'false');
+  now = 500;
+  tick();
+  assert.equal(motion.length, 2);
+  assert.ok(motion[1].every(v => Math.abs(v) > 1));
+  await module.exports.end();
+  assert.ok(cancelled);
+  now = 1000;
+  tick();
+  assert.equal(motion.length, 2);
+});
+
 test('微信云客户端初始化已配置的小游戏云环境', () => {
   const root = globalThis as typeof globalThis & { wx?: object };
   const previous = root.wx;

@@ -32,7 +32,7 @@
       background-color: #FFF6E9;
       overflow: hidden;
     }
-    /* 方案 C1 旗舰全元素精雕版首屏浮层：与 Cocos SHOW_ALL (375×667) 及微信首屏 1:1 严格同机位 */
+    /* 晴空热气球首屏：与 Cocos SHOW_ALL (375×667) 及微信首屏同机位 */
     #boot-overlay {
       position: fixed;
       inset: 0;
@@ -56,6 +56,47 @@
       background: #FFF6E9 url('./tuanzi-first-screen.jpg') center / 100% 100% no-repeat;
       box-sizing: border-box;
       overflow: hidden;
+    }
+    .boot-balloon, .boot-claw, .boot-bubble {
+      position: absolute;
+      pointer-events: none;
+    }
+    .boot-balloon {
+      width: 16.533%;
+      left: 12.267%;
+      top: 23.238%;
+    }
+    .boot-far { width: 5.621%; left: 89.456%; top: 26.222%; }
+    .boot-claw { width: 20.267%; left: 54.8%; top: 24.138%; }
+    .boot-bubble {
+      width: 3.4%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 1px solid #fff;
+      background: radial-gradient(circle at 30% 25%, white 8%, transparent 20%, #ffebfc61);
+      top: 70%;
+      left: 6%;
+      opacity: 0;
+    }
+    .boot-bubble-right { left: 91%; }
+    @media (prefers-reduced-motion: no-preference) {
+      .boot-balloon { animation: float-balloon 4s ease-in-out infinite; }
+      .boot-far { animation-direction: reverse; }
+      .boot-claw { animation: float-claw 4s ease-in-out infinite; }
+      .boot-bubble { animation: rise-bubble 4s linear infinite; }
+      .boot-bubble-right { animation-delay: -2s; }
+      @keyframes float-balloon {
+        25% { transform: translate(10%, 4%) rotate(5deg); }
+        75% { transform: translate(-10%, 1%) rotate(-5deg); }
+      }
+      @keyframes float-claw {
+        25% { transform: translate(27%, 3%); }
+        75% { transform: translate(-27%, -2%); }
+      }
+      @keyframes rise-bubble {
+        50% { opacity: .9; }
+        100% { transform: translate(80%, -1650%); }
+      }
     }
     /* 糖果斜纹草莓果冻实时进度条：精准落在 tuanzi-first-screen.jpg 凹陷焦糖槽内 (86,1070,452,34 / 750×1334) */
     .boot-track-overlay {
@@ -202,9 +243,13 @@
     </div>
   </div>
 
-  <!-- 方案 C1 旗舰精雕首屏启动浮层：与微信首屏及 Cocos 首页 1:1 零跳变衔接 -->
   <div id="boot-overlay" role="status" aria-live="polite">
     <div class="boot-stage">
+      <img class="boot-balloon" src="./home-balloon.png" alt="">
+      <img class="boot-balloon boot-far" src="./home-balloon.png" alt="">
+      <img class="boot-claw" src="./home-claw.png" alt="">
+      <span class="boot-bubble"></span>
+      <span class="boot-bubble boot-bubble-right"></span>
       <div id="boot-track" class="boot-track-overlay">
         <div id="boot-bar" class="boot-bar"></div>
         <svg id="boot-drop" class="boot-drop" viewBox="0 0 32 36" aria-hidden="true">

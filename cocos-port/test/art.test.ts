@@ -40,6 +40,7 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
     'pond/tint-creek', 'pond/tint-lotus', 'pond/tint-ice', 'pond/tint-vortex',
     'pond/tint-night', 'pond/tint-pier', 'pond/tint-tide', 'pond/tint-star', 'pond/tint-carnival',
     'bg/home-island', 'ui/home-claw-loading', 'ui/home-logo', 'ui/home-ribbon',
+    'ui/home-balloon', 'ui/home-kitten', 'ui/home-bunny', 'ui/home-berry', 'ui/home-tiger', 'ui/home-donut',
     'ui/home-load-dock', 'ui/home-load-fill', 'ui/home-drop-paw',
     'ui/home-cta-btn', 'ui/home-prog-pill', 'ui/home-star-3d',
     'ui/home-mute-on', 'ui/home-mute-off',
@@ -57,23 +58,30 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
   }
 
   const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
-  const startupPngs = readdirSync(startupDir).filter(name => name.endsWith('.png'));
+  const images = readdirSync(startupDir).filter(name => !name.startsWith('.') && !name.endsWith('.meta'));
   const expectedStartup = [
-    'home-island.png', 'home-claw-loading.png', 'home-logo.png', 'home-ribbon.png',
+    'home-island.jpg', 'home-claw-loading.png', 'home-logo.png', 'home-ribbon.png',
+    'home-balloon.png', 'home-kitten.png', 'home-bunny.png', 'home-berry.png', 'home-tiger.png', 'home-donut.png',
     'home-load-dock.png', 'home-load-fill.png', 'home-drop-paw.png',
     'home-cta-btn.png', 'home-prog-pill.png', 'home-star-3d.png',
     'home-mute-on.png', 'home-mute-off.png',
   ];
-  assert.equal(startupPngs.length, expectedStartup.length, 'home-loading 应包含 12 张浮岛启动精灵');
-  for (const name of expectedStartup) assert.ok(startupPngs.includes(name), `缺少浮岛启动精灵: ${name}`);
+  assert.deepEqual(images.sort(), expectedStartup.sort());
   let totalStartupBytes = 0;
-  for (const png of startupPngs) {
-    const pngUrl = new URL(png, startupDir);
-    const metaUrl = new URL(`${png}.meta`, startupDir);
-    assert.ok(existsSync(metaUrl), `缺少启动精灵 meta 文件: ${png}.meta`);
-    totalStartupBytes += statSync(pngUrl).size;
+  for (const file of images) {
+    const meta = JSON.parse(readFileSync(new URL(`${file}.meta`, startupDir), 'utf8'));
+    const frame = meta.subMetas.f9941.userData;
+    if (file === 'home-island.jpg') assert.deepEqual([frame.rawWidth, frame.rawHeight], [750, 1334]);
+    totalStartupBytes += statSync(new URL(file, startupDir)).size;
   }
   assert.ok(totalStartupBytes < 220 * 1024, `启动精灵总大小须小于 220KB，当前 ${(totalStartupBytes / 1024).toFixed(1)}KB`);
+  for (const file of ['../assets/resources/home-loading/home-island.jpg',
+    '../build-templates/web-mobile/tuanzi-first-screen.jpg', '../build-templates/wechatgame/tuanzi-first-screen.jpg']) {
+    const jpg = readFileSync(new URL(file, import.meta.url));
+    const sof = Math.max(jpg.indexOf(Buffer.from([0xff, 0xc0])), jpg.indexOf(Buffer.from([0xff, 0xc2])));
+    assert.ok(sof > 0, file);
+    assert.deepEqual([jpg.readUInt16BE(sof + 7), jpg.readUInt16BE(sof + 5)], [750, 1334]);
+  }
 });
 
 test('ranking row sprites retain both rounded ends as unsliced cards in the shared atlas', () => {
@@ -130,8 +138,16 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
     },
   });
   try {
-    const { Art } = await import('../assets/scripts/view/art.ts');
+    const { Art, StartupArt } = await import('../assets/scripts/view/art.ts');
     const { calls } = await import(mockUrl);
+    const startup = new StartupArt();
+    startup.load();
+    for (const name of ['balloon', 'claw-loading', 'kitten', 'bunny', 'berry', 'tiger', 'donut']) {
+      const key = `ui/home-${name}`;
+      assert.ok(startup.frame(key));
+      assert.deepEqual(startup.meta(key), { ...manifest.sprites[key], file: `home-${name}` });
+    }
+    calls.length = 0;
     const art = new Art();
     const progress: number[] = [];
     await art.load(p => progress.push(p));

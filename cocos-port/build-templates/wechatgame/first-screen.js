@@ -13,6 +13,9 @@ let position;
 let ready = false;
 let progress = 0;
 let generation = 0;
+let frameId;
+let motion;
+let startedAt;
 
 function shader(type, text) {
   const result = gl.createShader(type);
@@ -42,14 +45,33 @@ function setup(modern) {
     uniform sampler2D cover;
     uniform float progress;
     uniform vec2 coverScale;
+    uniform vec4 motion;
+    // 羽化只落在切片周围的天空/水面，标题、角色内部与进度条不拉伸。
+    float region(vec2 p, vec2 center, vec2 halfSize, vec2 edge) {
+      vec2 fade = smoothstep(halfSize, halfSize + edge, abs(p - center));
+      return (1.0 - fade.x) * (1.0 - fade.y);
+    }
     void main() {
       vec2 artUV = (uv - 0.5) * coverScale + 0.5;
-      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, artUV);
+      vec2 size = vec2(750.0, 1334.0);
+      vec2 p = artUV * size;
+      vec2 offset = vec2(0.0);
+      if (p.y > 311.0 && p.y < 600.0) {
+        offset += motion.xy * region(p, vec2(154.0, 390.0), vec2(66.0, 74.0), vec2(32.0, 5.0));
+        offset += motion.zw * region(p, vec2(487.0, 455.0), vec2(90.0, 131.0), vec2(28.0, 12.0));
+        offset -= motion.xy * region(p, vec2(692.0, 377.0), vec2(31.0, 34.0), vec2(16.0, 20.0));
+      } else if (p.y >= 600.0 && p.y < 840.0) {
+        offset.y = motion.w * (
+          region(p, vec2(272.0, 745.0), vec2(35.0, 41.0), vec2(16.0)) -
+          region(p, vec2(401.0, 665.0), vec2(32.0), vec2(16.0)) +
+          region(p, vec2(563.0, 722.0), vec2(38.0), vec2(16.0)) -
+          region(p, vec2(375.0, 774.0), vec2(40.0, 32.0), vec2(16.0)));
+      }
+      vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, artUV - offset / size);
       if (any(lessThan(artUV, vec2(0.0))) || any(greaterThan(artUV, vec2(1.0)))) {
         ${modern ? 'pixel' : 'gl_FragColor'} = art;
         return;
       }
-      vec2 p = artUV * vec2(750.0, 1334.0);
       float barP = 0.04 + 0.26 * clamp(progress, 0.0, 1.0);
       float start = 103.0;
       float stop = start + 418.0 * barP;
@@ -77,6 +99,7 @@ function setup(modern) {
   gl.deleteShader(fragment);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
   uniform = gl.getUniformLocation(program, 'progress');
+  motion = gl.getUniformLocation(program, 'motion');
   position = gl.getAttribLocation(program, 'point');
   buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -102,12 +125,33 @@ function draw() {
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
   gl.uniform1f(uniform, progress);
+  const a = startedAt == null ? 0 : ((Date.now() - startedAt) % 4000) * Math.PI / 2000;
+  const sway = Math.sin(a);
+  const bob = Math.sin(a * 2);
+  gl.uniform4f(motion, 10 * sway, 2 * bob, 16 * sway, 3 * bob);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.disableVertexAttribArray(position);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.useProgram(null);
   gl.viewport(0, 0, w, h);
+}
+
+function animate(id) {
+  if (typeof requestAnimationFrame !== 'function' ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  startedAt = Date.now();
+  let last = startedAt;
+  function tick() {
+    if (generation !== id || !ready) return;
+    const now = Date.now();
+    if (now - last >= 32) {
+      draw();
+      last = now;
+    }
+    frameId = requestAnimationFrame(tick);
+  }
+  frameId = requestAnimationFrame(tick);
 }
 
 function start(alpha, antialias, useWebgl2) {
@@ -144,6 +188,7 @@ function start(alpha, antialias, useWebgl2) {
         gl.bindTexture(gl.TEXTURE_2D, null);
         ready = true;
         draw();
+        animate(id);
       }
       clearTimeout(time);
       resolve();
@@ -164,6 +209,8 @@ function setProgress(value) {
 
 function end() {
   generation++;
+  if (frameId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
+  frameId = startedAt = null;
   if (gl) {
     if (texture) gl.deleteTexture(texture);
     if (buffer) gl.deleteBuffer(buffer);
