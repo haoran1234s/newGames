@@ -2949,6 +2949,40 @@ test('图鉴的已解锁团子头像显示乐园最高升星造型', () => {
     ['garden-tier/crown', 'garden-tier/regalia', 'garden-tier/sailor', 'garden-tier/wings']);
 });
 
+test('地标换人预告按上岗顺序显示原居民，区分同款团子的星级和床位', () => {
+  const storage = new MemoryStorage();
+  const residents = [1, 4, 2, 3].map(tier => ({ id: 'cat', tier }));
+  storage.setItem('tt_garden', JSON.stringify({
+    zones: { strawberry: { residents } }, visited: true, landmarks: [2, 9],
+  }));
+  storage.setItem('tt_unlock', '501');
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goGarden();
+  renderer.update(1 / 60, 1 / 60);
+  const keys = game.gardenResidents.map(r => r.key);
+  const garden = renderer.garden;
+  const press = (key: string) => {
+    const rect = garden.controls[key];
+    garden.touchStart(rect.x + rect.w / 2, rect.y + rect.h / 2, 1);
+    garden.touchEnd(1);
+  };
+  press('gardenHarbor');
+  for (const index of [2, 9]) {
+    press('landmark' + index);
+    const initial = index === 2 ? [keys[2]] : [keys[2], keys[0], keys[3]];
+    initial.forEach(key => assert.ok(game.assignResident(index, key)));
+    press('residentNext');
+    labels.length = 0;
+    garden.draw();
+    assert.ok(labels.some(s => s.includes('将换下草莓花园 3 号小猫团子')));
+    assert.equal(garden.controls.gardenBuildLandmark.label, '4 星小猫团子 · ' + (index === 2 ? '接班' : '换人上车'));
+    assert.deepEqual(game.landmarkStaff(index), initial);
+    press('gardenBuildLandmark');
+    assert.deepEqual(game.landmarkStaff(index), [...initial.slice(1), keys[1]]);
+    assert.equal(garden.controls.gardenBuildLandmark.label, '4 星小猫团子 · 休息');
+  }
+});
+
 test('航海地标从乐园主屏进入，建造邮局并让工坊入住的橘猫送信', () => {
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '111');
