@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 879,
+  "count": 887,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -8219,12 +8219,12 @@
     },
     "ui/home-claw-loading": {
       "file": "home-atlas/home-claw-loading.png",
-      "w": 288,
-      "h": 582,
+      "w": 228,
+      "h": 360,
       "anchorX": 0.5,
       "anchorY": 0.5,
-      "left": -48,
-      "top": -97
+      "left": -38,
+      "top": -60
     },
     "ui/home-ribbon": {
       "file": "home-atlas/home-ribbon.png",
@@ -8749,6 +8749,60 @@
       "left": 0,
       "top": 0,
       "rasterScale": 1
+    },
+    "ui/home-balloon": {
+      "file": "home-atlas/home-balloon.png",
+      "w": 186,
+      "h": 240,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -31,
+      "top": -40
+    },
+    "ui/home-kitten": {
+      "file": "home-atlas/home-kitten.png",
+      "w": 135,
+      "h": 126,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -22.5,
+      "top": -21
+    },
+    "ui/home-bunny": {
+      "file": "home-atlas/home-bunny.png",
+      "w": 174,
+      "h": 186,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -29,
+      "top": -31
+    },
+    "ui/home-tiger": {
+      "file": "home-atlas/home-tiger.png",
+      "w": 174,
+      "h": 186,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -29,
+      "top": -31
+    },
+    "ui/home-berry": {
+      "file": "home-atlas/home-berry.png",
+      "w": 174,
+      "h": 186,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -29,
+      "top": -31
+    },
+    "ui/home-donut": {
+      "file": "home-atlas/home-donut.png",
+      "w": 174,
+      "h": 186,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -29,
+      "top": -31
     }
   }
 }

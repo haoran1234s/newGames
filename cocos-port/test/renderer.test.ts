@@ -48,7 +48,7 @@ const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'cc') return { url: mockCocos, shortCircuit: true };
-    if (specifier === './ease' && context.parentURL?.endsWith('/renderer.ts?reduced-motion')) {
+    if (specifier === './ease' && context.parentURL?.endsWith('.ts?reduced-motion')) {
       const ease = new URL('./ease.ts', context.parentURL);
       const source = `export * from ${JSON.stringify(ease.href)}; export const REDUCED = true;`;
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
@@ -78,6 +78,7 @@ const [
   { ShareCards },
   { HomeLoadingState, HomeView, HOME_HANDOFF_TIME, HOME_MUTE, HOME_RELEASE_TIME, HOME_RETRY, HOME_SHORTCUTS, HOME_START_TIME },
   { Renderer: ReducedMotionRenderer },
+  { HomeView: ReducedHomeView },
 ] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'),
   import('../assets/scripts/view/rule-view.ts'),
@@ -86,6 +87,7 @@ const [
   import('../assets/scripts/view/share-card.ts'),
   import('../assets/scripts/view/home-view.ts'),
   import('../assets/scripts/view/renderer.ts?reduced-motion'),
+  import('../assets/scripts/view/home-view.ts?reduced-motion'),
 ]).finally(() => hook.deregister());
 
 function makeRenderer(
@@ -590,6 +592,54 @@ test('loading draws from initial progress, advances monotonically, and hands off
   assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), false);
   loading.finish();
   assert.equal(loading.tick(HOME_HANDOFF_TIME / 2), true);
+});
+
+test('晴空热气球在进度停滞与首页空闲时持续运动，交接不重置相位，减少动态效果时静止', () => {
+  const { ctx, game, renderer } = makeRenderer();
+  const loading = new HomeLoadingState(0.3);
+  const home = new HomeView(ctx);
+  const positions = new Map<string, number[]>();
+  let position: number[] = [];
+  ctx.translate = (x, y) => { position = [x, y]; };
+  ctx.sprite = name => { if (!positions.has(name)) positions.set(name, position); };
+  function sample(draw: () => void) {
+    positions.clear();
+    draw();
+    return ['balloon', 'claw-loading', 'kitten', 'bunny', 'tiger', 'donut', 'berry'].map(name => {
+      const point = positions.get(`ui/home-${name}`);
+      assert.ok(point, name);
+      return point;
+    });
+  }
+  const frame = () => sample(() => renderer.drawHomeHandoff(loading, home));
+  const initial = frame();
+  loading.tick(0.75);
+  frame().forEach((point, i) => assert.notDeepEqual(point, initial[i]));
+  assert.equal(loading.displayed, 0.3);
+  loading.tick(3.25);
+  assert.deepEqual(frame(), initial);
+  loading.finish();
+  loading.tick(HOME_RELEASE_TIME);
+  loading.tick(HOME_HANDOFF_TIME - 0.01);
+  const last = frame();
+  assert.equal(loading.tick(0.01), true);
+  assert.deepEqual(sample(() => renderer.render()), last);
+  for (let i = 0; i < 30; i++) {
+    game.step(1 / 30);
+    renderer.advanceHome(1 / 30);
+    renderer.update(1 / 30, 1 / 30);
+    renderer.renderIfNeeded();
+  }
+  game.step(1 / 30);
+  renderer.advanceHome(1 / 30);
+  sample(() => renderer.renderIfNeeded()).forEach((point, i) => assert.notDeepEqual(point, last[i]));
+  const reduced = new ReducedHomeView(ctx);
+  const still = (time: number) => {
+    positions.clear();
+    reduced.drawMenu(time, 1, 0, -1);
+    return new Map(positions);
+  };
+  assert.deepEqual(still(0), still(1));
 });
 
 test('failed loading does not complete, hides percentage, and renders retry CTA', () => {

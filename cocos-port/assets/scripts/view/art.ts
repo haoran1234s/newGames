@@ -178,7 +178,13 @@ export class Art implements ArtSource {
 
 const STARTUP_SPRITES: Record<string, SpriteMeta> = {
   'bg/home-island': { file: 'home-island', w: 1125, h: 2001, anchorX: 0, anchorY: 1, left: 0, top: 0 },
-  'ui/home-claw-loading': { file: 'home-claw-loading', w: 288, h: 582, anchorX: 0.5, anchorY: 0.5, left: -48, top: -97 },
+  'ui/home-claw-loading': { file: 'home-claw-loading', w: 228, h: 360, anchorX: 0.5, anchorY: 0.5, left: -38, top: -60 },
+  'ui/home-balloon': { file: 'home-balloon', w: 186, h: 240, anchorX: 0.5, anchorY: 0.5, left: -31, top: -40 },
+  'ui/home-kitten': { file: 'home-kitten', w: 135, h: 126, anchorX: 0.5, anchorY: 0.5, left: -22.5, top: -21 },
+  'ui/home-bunny': { file: 'home-bunny', w: 174, h: 186, anchorX: 0.5, anchorY: 0.5, left: -29, top: -31 },
+  'ui/home-berry': { file: 'home-berry', w: 174, h: 186, anchorX: 0.5, anchorY: 0.5, left: -29, top: -31 },
+  'ui/home-tiger': { file: 'home-tiger', w: 174, h: 186, anchorX: 0.5, anchorY: 0.5, left: -29, top: -31 },
+  'ui/home-donut': { file: 'home-donut', w: 174, h: 186, anchorX: 0.5, anchorY: 0.5, left: -29, top: -31 },
   'ui/home-logo': { file: 'home-logo', w: 975, h: 327, anchorX: 0.5, anchorY: 0.5, left: -162.5, top: -54.5 },
   'ui/home-ribbon': { file: 'home-ribbon', w: 726, h: 120, anchorX: 0.5, anchorY: 0.5, left: -121, top: -20 },
   'ui/home-load-dock': { file: 'home-load-dock', w: 1083, h: 354, anchorX: 0.5, anchorY: 0.5, left: -180.5, top: -59 },

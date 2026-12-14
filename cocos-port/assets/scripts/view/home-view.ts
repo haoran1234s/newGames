@@ -1,8 +1,7 @@
 /**
- * 首页与启动加载视图（方案 C1 旗舰全元素精雕版 · 云端草莓烘焙温泉岛 · 纯净单主按钮）：
+ * 首页与启动加载视图（晴空热气球 · 云端草莓烘焙温泉岛）：
  *  - 顶部猫耳立体糖霜 Logo + 3D 折叠草莓粉燕尾丝带副标，两页严丝合缝同机位零位移
- *  - 中央 2.5D 烘焙温泉浮岛与 5 只入水团子（含奶油黄小老虎）+ 烤漆珍珠白香槟金云朵抓爪：
- *    加载页呈现金爪轻提橘猫滴水涟漪（ui/home-claw-loading），满进度后无缝交叉淡出衔接橘猫落水嬉戏（bg/home-island）
+ *  - 热气球、金爪提猫、泡泡和温泉团子共享四秒循环，不依赖加载进度
  *  - 首页底部保持极简聚焦：仅保留「开始游戏」金边草莓果冻 3D 主按钮 + 极简双层描边立体金星进度徽章
  *  - 所有二级功能入口（团子乐园 / 签到 / 排行榜 / 图鉴等）统一保留在选关大厅，首页零重复堆砌
  */
@@ -43,7 +42,13 @@ export const HOME_STAR_3D_SPRITE = 'ui/home-star-3d';
 /** 全部坐标严格按 UIForge 750×1334 精雕设计稿的精确 0.5× 映射至 375×667 */
 const LOGO_POS = { x: 187, y: 95 };
 const RIBBON_POS = { x: 188, y: 144 };
-const CLAW_PATCH_POS = { x: 234, y: 306 };
+const BATHERS = [
+  ['ui/home-bunny', 136, 372.5], ['ui/home-berry', 200.5, 332.5],
+  ['ui/home-tiger', 281.5, 361], ['ui/home-donut', 187.5, 387],
+] as const;
+const BUBBLES = [
+  [27, 7], [337, 5], [50, 4], [353, 8], [18, 4], [326, 6], [34, 5], [358, 3],
+] as const;
 const LOAD_DOCK_POS = { x: CX, y: 560 };
 const LOAD_FILL_CENTER = { x: 156, y: 543.5 };
 const LOAD_TRACK = { x: 43, y: 535, w: 226, h: 17 };
@@ -74,14 +79,14 @@ export const homeMuteTop = (capsuleBottom: number | null, safeTop = 0): number =
 
 /** 浮岛主景顶/底边缘 15 列实测平均色带，用于全面屏上下出血无缝渐变延展（与微信首屏 CLAMP_TO_EDGE 零缝衔接） */
 const HOME_BLEED_TOP: readonly string[] = [
-  '#FFF5D8', '#FFF4D7', '#FEF1D3', '#FCEBC8', '#FDEAC5',
-  '#FDE9C5', '#FDE7BE', '#FCE5BB', '#FBE3B9', '#FAE1B7',
-  '#FCDEB5', '#FBDDB5', '#FADAB5', '#F9D8B6', '#F9D6B8',
+  '#FDFBD5', '#FDF7CB', '#FDE2A4', '#FEE4AA', '#FBDFAB',
+  '#CDD1B3', '#98CDC5', '#78CAD2', '#6BC7D3', '#59C1D6',
+  '#4BBDD9', '#43B9D8', '#36B7D7', '#2BB4D5', '#29B5D5',
 ];
 const HOME_BLEED_BOTTOM: readonly string[] = [
-  '#F5CFC2', '#F4CDC3', '#F3CBC3', '#F6D1C5', '#F6D8C8',
-  '#FAE1CA', '#F7DAC5', '#F8DDC5', '#F8DCC6', '#F7DBCC',
-  '#F5D5CB', '#F4CEC5', '#F2C9C2', '#F2C9C2', '#F2C9C2',
+  '#DCA5BD', '#E6B5C6', '#EBABB3', '#F6C7C4', '#F5D9D4',
+  '#F2D0D0', '#EFC8CC', '#E3BCCC', '#E1BACD', '#E6C1CE',
+  '#F2C7C7', '#FBC6CD', '#EDA2B9', '#DD9EBD', '#D6A7C4',
 ];
 
 /** 通用手账静音小圆章矢量绘制（供选关/签到/小卖部/局内暂停等非首页界面及精灵加载前兜底使用） */
@@ -200,16 +205,14 @@ export class HomeLoadingState {
 
   tick(dt: number): boolean {
     if (this.failed) return false;
+    this.age += dt;
     this.displayed = Math.min(this.target, this.displayed + dt * 2.4);
     if (this.release >= 0 && this.release < 1) {
       this.release = clamp01(this.release + dt / HOME_RELEASE_TIME);
       if (this.release === 1) this.completeRelease();
       return false;
     }
-    if (this.handoff < 0) {
-      this.age += dt;
-      return false;
-    }
+    if (this.handoff < 0) return false;
     this.handoff = REDUCED ? 1 : clamp01(this.handoff + dt / HOME_HANDOFF_TIME);
     return this.handoff >= 1;
   }
@@ -236,9 +239,7 @@ export class HomeView {
     const bob = REDUCED ? 0 : Math.sin(t * 1.85);
     const push = start < 0 ? 0 : clamp01(start / HOME_START_TIME);
 
-    // 1) 全屏 2.5D 烘焙浮岛主景（含 5 只入水团子与张开的云朵金爪）
-    this.islandBackdrop();
-    this.ambientSparkles(t, 1);
+    this.sunnyIsland(t);
 
     // 2) 顶部猫耳立体糖霜 Logo + 3D 折叠燕尾丝带副标（轻微柔和呼吸悬浮）
     const titleDy = REDUCED ? 0 : bob * 1.4;
@@ -268,19 +269,9 @@ export class HomeView {
     const completion = Math.max(0, state.handoff);
     const p = smooth(clamp01((completion - 0.16) / 0.84));
     const cheer = state.handoff < 0 || state.failed || REDUCED ? 0 : Math.sin(Math.PI * clamp01(completion / 0.6));
-    const release = smooth(Math.max(0, state.release));
     const t = REDUCED || state.failed ? 0 : state.age;
 
-    // 1) 浮岛主景底图 + 金爪轻提橘猫滴水层（满进度后原地柔和淡出，无缝露出橘猫落水嬉戏）
-    this.islandBackdrop();
-    const clawAlpha = state.handoff < 0 ? 1 - release * 0.18 : 1 - smooth(clamp01(completion / 0.56));
-    if (clawAlpha > 0.01) {
-      this.ctx.save();
-      this.ctx.globalAlpha = clawAlpha;
-      this.spriteAt(HOME_CLAW_LOADING_SPRITE, CLAW_PATCH_POS.x, CLAW_PATCH_POS.y, 1);
-      this.ctx.restore();
-    }
-    this.ambientSparkles(t, 1);
+    this.sunnyIsland(t, state.failed);
 
     // 2) 满进度释放瞬间的温泉欢呼星芒
     if (cheer > 0.02) {
@@ -289,7 +280,7 @@ export class HomeView {
     }
 
     // 3) 顶部猫耳立体 Logo + 3D 折叠丝带副标（与微信首屏及首页 0px 位移锁死同机位）
-    this.headerAndRibbon(0, 1);
+    this.headerAndRibbon(p * Math.sin(t * 1.85) * 1.4, 1);
 
     // 4) 异常态：展示错误说明与可点击「重新加载」按钮
     if (state.failed) {
@@ -312,6 +303,55 @@ export class HomeView {
       this.ctaButton(t, ctaScale, reveal);
       this.progressPill(level, stars, reveal, (1 - reveal) * 8);
     }
+  }
+
+  private sunnyIsland(t: number, failed = false): void {
+    this.islandBackdrop();
+    const still = REDUCED || failed;
+    const cycle = still ? 0 : (t % 4) / 4;
+    const a = cycle * Math.PI * 2;
+    const drift = Math.sin(a);
+    this.spriteAt('ui/home-balloon', 77 + 6 * drift, 195 + 4 * Math.sin(2 * a), 1, 0.08 * drift);
+    this.spriteAt('ui/home-balloon', 346 - 4 * drift, 188.5 + 6 * drift, 0.34, -0.06 * drift);
+    const x = 243.5 + 21 * drift;
+    const y = 221 + 4 * Math.sin(2 * a) + 2 * Math.min(0, drift);
+    this.spriteAt(HOME_CLAW_LOADING_SPRITE, x, y, 1);
+    this.spriteAt('ui/home-kitten', x + 1.4 * drift, y + 51.5, 1, 0.1 * drift);
+    if (still) return;
+
+    // 羽化切片覆盖底图原位，幅度小于切片边缘的水面留白。
+    for (let i = 0; i < BATHERS.length; i++) {
+      const [name, bx, by] = BATHERS[i];
+      const phase = 2 * a - i * 1.4;
+      this.spriteAt(name, bx + Math.sin(phase), by + 1.8 * Math.cos(phase), 1, 0.035 * Math.sin(phase));
+    }
+    const { ctx } = this;
+    ctx.save();
+    for (let i = 0; i < BUBBLES.length; i++) {
+      const [bx, size] = BUBBLES[i];
+      const h = (cycle + i * 0.37) % 1;
+      const r = size * Math.sin(Math.PI * h);
+      if (r < 0.6) continue;
+      const px = bx + 9 * Math.sin(a + i * 2);
+      const py = 485 - 313 * h;
+      this.dot(px, py, r, 'rgba(255,241,250,0.2)', 'rgba(255,255,246,0.84)', 0.85);
+      this.dot(px - r * 0.36, py - r * 0.48, r * 0.2, '#FFFFFF');
+    }
+    // 抓爪经过池面时滴水，落点不随抓爪移动。
+    const drop = (cycle * 4) % 2;
+    if (drop < 0.4) {
+      this.dot(243.5, lerp(292, 348, (drop / 0.4) ** 2), 2, '#BCF9FA', '#FFFFFF', 0.8);
+    } else if (drop < 1) {
+      const ripple = (drop - 0.4) / 0.6;
+      ctx.globalAlpha = 1 - ripple;
+      ctx.beginPath();
+      ctx.ellipse(243.5, 348, 4 + 15 * ripple, 1 + 5 * ripple, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+    this.ambientSparkles(t, 1);
   }
 
   /** 全屏 2.5D 烘焙浮岛主景（保持 375×667 居中零拉伸；长屏上下按边缘 15 段实测色带无缝延展天空与云霞） */
@@ -548,10 +588,11 @@ export class HomeView {
     ctx.stroke();
   }
 
-  private spriteAt(name: string, x: number, y: number, scale: number): void {
+  private spriteAt(name: string, x: number, y: number, scale: number, angle = 0): void {
     const { ctx } = this;
     ctx.save();
     ctx.translate(x, y);
+    if (angle) ctx.rotate(angle);
     ctx.scale(scale, scale);
     ctx.sprite(name);
     ctx.restore();

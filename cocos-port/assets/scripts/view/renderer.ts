@@ -1870,7 +1870,10 @@ export class Renderer implements GardenKit, RankKit {
     };
   }
 
+  private homeTimeOffset = 0;
+
   drawHomeHandoff(loading: HomeLoadingState, startup: HomeView): void {
+    this.homeTimeOffset = loading.age - this.game.pondT;
     startup.drawLoading(loading, this.game.unlock, this.totalHomeStars(), this.homeBadges(), this.homeMute.y);
   }
 
@@ -4801,7 +4804,7 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawMenu(): void {
-    this.home.drawMenu(this.game.pondT, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
+    this.home.drawMenu(this.game.pondT + this.homeTimeOffset, this.game.unlock, this.totalHomeStars(), this.homeStartT, this.homeBadges());
     this.drawWelcomeSign(CONFIG.W / 2, 475);
     if (this.profile && !this.profileOpen) this.drawProfileButton(this.profileHomeButton, 'profile-entry', 11);
   }
