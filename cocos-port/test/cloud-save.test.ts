@@ -157,6 +157,31 @@ test('同一编号跨区冲突只保留最新入住，工坊重复记录和错�
   assert.equal(game.gardenRate, 1);
 });
 
+test('两端分别合成并入住最后一张床，保留较新一端的居民和派职', () => {
+  const residents = [0, 1, 2].map(i => ({ uid: 'bear' + i, id: 'bear', tier: 1 }));
+  const slots = ['cat', 'cat', 'cat', 'rabbit', 'rabbit', 'rabbit'].map((id, i) => ({ uid: id + i, id, tier: 1 }));
+  const base = gardenSave(1, { visited: true, landmarks: [2], zones: { strawberry: { residents } },
+    slots, open: Array(28).fill(true) });
+  const devices = [0, 3].map(i => {
+    const device = loadGarden(base);
+    const { game } = device;
+    game.goGarden();
+    assert.ok(game.gardenMerge(i, i + 1));
+    assert.equal(game.gardenHouseDoll(i + 1, 'strawberry'), 'strawberry');
+    assert.ok(game.assignResident(2, slots[i].uid));
+    return { ...device, uid: slots[i].uid };
+  });
+  for (const [a, b] of [devices, [...devices].reverse()]) {
+    const merged = mergeSaves(a.save(2), b.save(3));
+    for (const snapshot of [merged, mergeSaves(merged, a.save(2))]) {
+      const { game } = loadGarden(snapshot);
+      assert.deepEqual(game.gardenResidents.map(r => r.key), [...residents.map(d => d.uid), b.uid]);
+      assert.deepEqual(game.landmarkStaff(2), [b.uid]);
+      assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]), [[a.uid, 2]]);
+    }
+  }
+});
+
 test('同区超员回工坊，工坊和篮子全满也保留团子，离岗保留合影', () => {
   const cat = (uid: string) => ({ uid, id: 'cat', tier: 1 });
   const a = gardenSave(1, {

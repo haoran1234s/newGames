@@ -552,7 +552,8 @@ function restoreMergeHistory(source: GardenInventorySource, other: GardenInvento
 }
 
 /** 合档前把材料还原到各自抓回时的等级，按子合成在前的顺序记下重放步骤。 */
-function expandMerges(source: GardenInventorySource): GardenPosition[] {
+function expandMerges(source: GardenInventorySource) {
+  const original = [...source.positions.values()];
   const steps: GardenPosition[] = [];
   function expand(pos: GardenPosition) {
     const { id, tier, uid, inputs } = pos.doll;
@@ -565,10 +566,10 @@ function expandMerges(source: GardenInventorySource): GardenPosition[] {
     }
     steps.push(pos);
   }
-  for (const pos of [...source.positions.values()]) {
+  for (const pos of original) {
     if (pos.doll.inputs) expand(pos);
   }
-  return steps;
+  return { original, steps };
 }
 
 /** 新档先合。材料被占用时整步跳过，独立完成的子合成和剩余材料原级退回。 */
@@ -626,7 +627,8 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
     const old = gardenPositions(older);
     restoreMergeHistory(latest, old);
     restoreMergeHistory(old, latest);
-    const steps = [...expandMerges(latest), ...expandMerges(old)];
+    const latestMerges = expandMerges(latest);
+    const oldMerges = expandMerges(old);
     matchLegacyMoves(latest, old);
     // 只有两端的材料无法分别对账时才整组选择，避免同款的独立操作互相回滚。
     const changedNew = inventoryChanges(latest, old);
@@ -659,7 +661,15 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
         positions.set(uid, pos);
       }
     }
-    replayMerges(positions, steps);
+    replayMerges(positions, [...latestMerges.steps, ...oldMerges.steps]);
+    // 合成结果复用第一只材料的编号，不能沿用材料在 Map 中的分房顺序。
+    // 仅将最终采用的旧档位置按原顺序排到新档之后。
+    for (const pos of oldMerges.original) {
+      const uid = pos.doll.uid;
+      if (positions.get(uid) !== pos) continue;
+      positions.delete(uid);
+      positions.set(uid, pos);
+    }
     for (const [source, n] of Object.entries(old.issued)) issued[source] = Math.max(issued[source] ?? 0, n);
     old.open.forEach((v, i) => { if (v) open[i] = true; });
     for (const [index, refs] of Object.entries(old.staff)) staff[Number(index)] ??= refs;
