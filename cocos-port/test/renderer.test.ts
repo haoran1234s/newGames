@@ -1185,7 +1185,7 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   assert.equal(report.mock.callCount(), 0);
   assert.ok(labels.includes('继续闯关 · 第 350 关'));
   assert.ok(!labels.includes('第 1 章 · 新手浅滩'), '滚到第 35 章时第 1 章不得进入渲染窗口');
-  assert.ok(labels.some(l => l.includes('· II') || l.includes('· IV') || l.includes('· III')), '11+ 章标题应带季次后缀');
+  assert.ok(labels.includes('玩具总站'), '第 35 章使用正式主线名称');
   assert.ok(renderer.mapControls.rank.w > 0, '选关页应保留常驻奖杯排行入口');
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
 });
@@ -1234,7 +1234,7 @@ test('活页贴纸册在 unlock=115 时可翻到第 11~12 页且无渲染异常'
   labels.length = 0;
   renderer.update(0.3, 0.3);
   renderer.render();
-  assert.ok(labels.includes('第 12 页 · 流水小湾 · II'));
+  assert.ok(labels.includes('第 12 页 · 漂流信湾'));
   assert.equal(report.mock.callCount(), 0);
 });
 
@@ -2907,4 +2907,134 @@ test('过关动画未就绪前不误触次级按钮；切后台停止循环音�
   assert.ok(rankInternal.controls.rankClose.y >= 74, `高胶囊下排行榜关闭按钮应下移避让（实际 y=${rankInternal.controls.rankClose.y}）`);
   game.scene = 'garden';
   assert.ok((renderer.muteRect?.y ?? 0) >= 63, `高胶囊下乐园静音按钮应避让胶囊（实际 y=${renderer.muteRect?.y}）`);
+});
+
+test('航海地标从乐园主屏进入，建造邮局并让工坊入住的橘猫送信', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_unlock', '111');
+  const { game, renderer, sprites, labels, ctx } = makeRenderer(storage);
+  ctx.hasSprite = name => name.startsWith('voyage/');
+  game.goGarden();
+  renderer.update(1 / 60, 1 / 60);
+  const garden = renderer.garden;
+  const press = (key: string) => {
+    const rect = garden.controls[key];
+    assert.ok(rect, key);
+    garden.touchStart(rect.x + rect.w / 2, rect.y + rect.h / 2, 1);
+    garden.touchEnd(1);
+  };
+  press('gardenBasket');
+  press('gardenDoll_0');
+  press('gardenResidence_strawberry');
+  press('gardenHarbor');
+  press('landmark2');
+  garden.draw();
+  assert.ok(labels.includes('使用图纸 · 建造海风邮局'));
+  press('gardenBuildLandmark');
+  press('gardenBuildLandmark');
+  garden.draw();
+  assert.equal(game.landmarkStaff(2).length, 1);
+  assert.ok(sprites.includes('voyage/island-2'));
+  assert.ok(sprites.includes('voyage/mail'));
+  assert.ok(sprites.some(name => name.startsWith('voyage/cat-')));
+  press('gardenDecor0');
+  assert.equal(game.landmarkDecor(2, 0), 1);
+  press('gardenBack');
+  assert.ok(garden.controls.gardenHarbor);
+  game.goStickers();
+  renderer.update(.3, .3);
+  for (let i = 0; i < 10; i++) assert.ok(renderer.turnStickerPage(1));
+  renderer.update(.3, .3);
+  renderer.render();
+  assert.ok(labels.includes('合影'));
+});
+
+test('风铃邮港使用立体机头和信件，游玩时显示当前闸门状态', t => {
+  const report = t.mock.method(console, 'error', () => {});
+  const { game, renderer, sprites, labels, ctx } = makeRenderer();
+  ctx.hasSprite = name => name.startsWith('voyage/');
+  game.startLevel(103);
+  renderer.update(1 / 60, 1 / 60);
+  renderer.render();
+  assert.equal(report.mock.callCount(), 0);
+  assert.ok(sprites.includes('voyage/carriage'));
+  assert.ok(sprites.includes('voyage/rim'));
+  assert.ok(sprites.includes('voyage/mail'));
+  assert.ok(labels.some(label => label.includes('风铃邮港') && label.includes('闭闸')));
+  game.modT = 2;
+  renderer.render();
+  assert.ok(labels.some(label => label.includes('风铃邮港') && label.includes('开闸')));
+});
+
+test('开贝、齿轮和最终巡游都能从机关预览切换到实物', t => {
+  const report = t.mock.method(console, 'error', () => {});
+  const { game, renderer, sprites, labels, ctx } = makeRenderer();
+  ctx.hasSprite = name => name.startsWith('voyage/');
+  const draw = () => {
+    sprites.length = 0;
+    renderer.update(1 / 60, 1 / 60);
+    renderer.render();
+  };
+  game.startLevel(150);
+  draw();
+  assert.ok(sprites.includes('voyage/shell'));
+  game.groupsDone = 1;
+  draw();
+  assert.ok(sprites.includes('voyage/pearl'));
+  assert.ok(!sprites.includes('voyage/shell'));
+  game.startLevel(300);
+  draw();
+  assert.ok(sprites.includes('voyage/gear'));
+
+  game.startLevel(499);
+  game.groupsDone = 2;
+  game.checkGoal();
+  for (let i = 0; i < 60; i++) game.step(1 / 60);
+  game.rescueDone = 1;
+  game.checkGoal();
+  for (let i = 0; i < 60; i++) game.step(1 / 60);
+  draw();
+  assert.ok(labels.some(text => text.includes('3/3 段')));
+  assert.ok(sprites.includes('voyage/lantern'));
+  game.rescueDone = 2;
+  game.checkGoal();
+  for (let i = 0; i < 120; i++) game.step(1 / 60);
+  game.goGarden();
+  draw();
+  const garden = renderer.garden;
+  for (const key of ['gardenHarbor', 'landmark9', 'gardenBuildLandmark']) {
+    const rect = garden.controls[key];
+    garden.touchStart(rect.x + rect.w / 2, rect.y + rect.h / 2, 1);
+    garden.touchEnd(1);
+  }
+  draw();
+  assert.ok(game.landmarkBuilt(9));
+  assert.ok(sprites.includes('voyage/island-9'));
+  assert.ok(labels.includes('巡游纪念票 · 500'));
+  const back = garden.controls.gardenBack;
+  garden.touchStart(back.x + 10, back.y + 10, 1);
+  garden.touchEnd(1);
+  draw();
+  assert.ok(garden.controls.gardenHarbor);
+  assert.ok(sprites.includes('voyage/island-9'), '花车在乐园主屏巡游');
+  assert.equal(report.mock.callCount(), 0);
+});
+
+test('第 110、500 关地图同步展示海域地标，进入 501 关后可继续选关', t => {
+  const report = t.mock.method(console, 'error', () => {});
+  const { game, renderer, sprites, labels, ctx } = makeRenderer();
+  ctx.hasSprite = name => name.startsWith('voyage/');
+  game.goLevels();
+  renderer.update(.6, .6);
+  for (const [level, island, heading] of [[110, 2, '风铃邮港'], [500, 9, '团子归家夜'], [501, -1, '远航 · 1']] as const) {
+    labels.length = sprites.length = 0;
+    game.unlock = level;
+    renderer.focusLevel(level - 1, false);
+    renderer.render();
+    const node = renderer.nodeOnScreen(level - 1);
+    assert.equal(renderer.hitLevelAt(node.x, node.y), level - 1);
+    assert.ok(labels.includes(heading), heading);
+    if (island >= 0) assert.ok(sprites.includes('voyage/island-' + island));
+  }
+  assert.equal(report.mock.callCount(), 0);
 });

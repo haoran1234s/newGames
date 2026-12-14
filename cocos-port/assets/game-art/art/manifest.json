@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 474,
+  "count": 875,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -8298,6 +8298,402 @@
       "anchorY": 0.5,
       "left": -22.5,
       "top": -25.5
+    },
+    "voyage/cat-normal": {
+      "file": "shells/voyage-cast/cat-normal.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/cat-blink": {
+      "file": "shells/voyage-cast/cat-blink.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/cat-shock": {
+      "file": "shells/voyage-cast/cat-shock.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/cat-happy": {
+      "file": "shells/voyage-cast/cat-happy.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/bear-normal": {
+      "file": "shells/voyage-cast/bear-normal.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/bear-blink": {
+      "file": "shells/voyage-cast/bear-blink.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/bear-shock": {
+      "file": "shells/voyage-cast/bear-shock.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/bear-happy": {
+      "file": "shells/voyage-cast/bear-happy.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/rabbit-normal": {
+      "file": "shells/voyage-cast/rabbit-normal.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/rabbit-blink": {
+      "file": "shells/voyage-cast/rabbit-blink.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/rabbit-shock": {
+      "file": "shells/voyage-cast/rabbit-shock.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/rabbit-happy": {
+      "file": "shells/voyage-cast/rabbit-happy.png",
+      "w": 128,
+      "h": 128,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -21.333333333333332,
+      "top": -21.333333333333332
+    },
+    "voyage/island-0": {
+      "file": "shells/voyage-islands/island-0.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-1": {
+      "file": "shells/voyage-islands/island-1.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-2": {
+      "file": "shells/voyage-islands/island-2.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-3": {
+      "file": "shells/voyage-islands/island-3.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-4": {
+      "file": "shells/voyage-islands/island-4.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-5": {
+      "file": "shells/voyage-islands/island-5.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-6": {
+      "file": "shells/voyage-islands/island-6.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-7": {
+      "file": "shells/voyage-islands/island-7.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-8": {
+      "file": "shells/voyage-islands/island-8.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/island-9": {
+      "file": "shells/voyage-islands/island-9.png",
+      "w": 192,
+      "h": 192,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -32.0,
+      "top": -32.0
+    },
+    "voyage/mail": {
+      "file": "shells/voyage-cast/mail.png",
+      "w": 96,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -16.0,
+      "top": -16.0
+    },
+    "voyage/carriage": {
+      "file": "shells/voyage-cast/carriage.png",
+      "w": 96,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -16.0,
+      "top": -16.0
+    },
+    "voyage/gear": {
+      "file": "shells/voyage-cast/gear.png",
+      "w": 156,
+      "h": 156,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -26.0,
+      "top": -26.0
+    },
+    "voyage/bloom": {
+      "file": "shells/voyage-cast/bloom.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/shell": {
+      "file": "shells/voyage-cast/shell.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/stamp": {
+      "file": "shells/voyage-cast/stamp.png",
+      "w": 112,
+      "h": 112,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18.666666666666668,
+      "top": -18.666666666666668
+    },
+    "voyage/lantern": {
+      "file": "shells/voyage-cargo/lantern.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/pearl": {
+      "file": "shells/voyage-cargo/pearl.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/cake": {
+      "file": "shells/voyage-cargo/cake.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/key": {
+      "file": "shells/voyage-cargo/key.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/snow": {
+      "file": "shells/voyage-cargo/snow.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/star": {
+      "file": "shells/voyage-cargo/star.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/wreath": {
+      "file": "shells/voyage-cargo/wreath.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/notes": {
+      "file": "shells/voyage-cargo/notes.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/honey": {
+      "file": "shells/voyage-cargo/honey.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/jelly": {
+      "file": "shells/voyage-cargo/jelly.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/block": {
+      "file": "shells/voyage-cargo/block.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/plane": {
+      "file": "shells/voyage-cargo/plane.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/sprout": {
+      "file": "shells/voyage-cargo/sprout.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/bud": {
+      "file": "shells/voyage-cargo/bud.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/flag": {
+      "file": "shells/voyage-cargo/flag.png",
+      "w": 120,
+      "h": 120,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -20.0,
+      "top": -20.0
+    },
+    "voyage/rim": {
+      "file": "shells/voyage-cast/rim.png",
+      "w": 576,
+      "h": 576,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -96.0,
+      "top": -96.0
     }
   }
 }

@@ -35,6 +35,7 @@ function putTray(g: ClawGame, i: number, id: ItemId, shiny = false) {
 }
 
 const d = (id: DollId, tier = 1): GardenDoll => ({ id, tier });
+const appearance = (doll: GardenDoll | null) => doll && d(doll.id, doll.tier);
 
 test('第一次进乐园送 3 只见面礼，之后不再送', () => {
   const { g } = makeGame();
@@ -81,7 +82,7 @@ test('失败后放弃只带回一半（至少 1 只），优先留等级高的',
   assert.deepEqual(g.catchPreview(), { all: 3, kept: 1 });
   g['endFail']('time');
   g.goLevels();
-  assert.deepEqual(g.gardenBasket, [d('bear', 2)]);
+  assert.deepEqual(g.gardenBasket.map(appearance), [d('bear', 2)]);
 });
 
 test('拖拽合成：同款同级凑够 3 只（含篮子里的）合成高一级，落在目标格', () => {
@@ -91,7 +92,7 @@ test('拖拽合成：同款同级凑够 3 只（含篮子里的）合成高一�
   const step = g.gardenMerge(0, 1);
   assert.deepEqual(step, { id: 'cat', tier: 2, slot: 1 });
   assert.equal(g.gardenSlots[0], null);
-  assert.deepEqual(g.gardenSlots[1], d('cat', 2));
+  assert.deepEqual(appearance(g.gardenSlots[1]), d('cat', 2));
   assert.equal(g.gardenBasket.length, 0);
   assert.equal(g.gardenBest('cat'), 2);
 });
@@ -114,7 +115,7 @@ test('一键合成连锁：9 只 1 级 → 1 只 3 级，并解锁闪光', () =>
   assert.equal(g.shinyUnlocked('rabbit'), false);
   const steps = g.gardenMergeAll();
   assert.deepEqual(steps.map(s => s.tier), [2, 2, 2, 3]);
-  assert.deepEqual(g.gardenSlots.filter(Boolean), [d('rabbit', 3)]);
+  assert.deepEqual(g.gardenSlots.filter(Boolean).map(appearance), [d('rabbit', 3)]);
   assert.equal(g.shinyUnlocked('rabbit'), true);
 });
 
@@ -124,7 +125,7 @@ test('一键合成后结果放回草地，草地满时留在篮子里', () => {
   g.goGarden();
   // 见面礼不再送（visited = true）
   g.gardenMergeAll();
-  assert.deepEqual(g.gardenSlots[0], d('cat', 2));
+  assert.deepEqual(appearance(g.gardenSlots[0]), d('cat', 2));
   assert.equal(g.gardenBasket.length, 0);
 });
 
@@ -141,7 +142,7 @@ test('放团子：篮子 → 草地第一个空位；草地满了不放', () => 
   setGarden(storage, [d('cat')], [d('bear'), d('rabbit')]);
   g.goGarden();
   assert.equal(g.gardenPlace(), 1);
-  assert.deepEqual(g.gardenSlots[1], d('bear'));
+  assert.deepEqual(appearance(g.gardenSlots[1]), d('bear'));
   setGarden(storage, Array(GARDEN_SLOTS).fill(d('cat')), [d('bear')]);
   assert.equal(g.gardenPlace(), -1);
   assert.equal(g.gardenBasket.length, 1);
@@ -152,9 +153,9 @@ test('换位置：目标格有团子就互换', () => {
   setGarden(storage, [d('cat'), d('bear')]);
   g.goGarden();
   assert.ok(g.gardenMove(0, 1));
-  assert.deepEqual(g.gardenSlots.slice(0, 2), [d('bear'), d('cat')]);
+  assert.deepEqual(g.gardenSlots.slice(0, 2).map(appearance), [d('bear'), d('cat')]);
   assert.ok(g.gardenMove(0, 5));
-  assert.deepEqual(g.gardenSlots[5], d('bear'));
+  assert.deepEqual(appearance(g.gardenSlots[5]), d('bear'));
 });
 
 test('离线产出：按等级与稀有度计算，只算草地，封顶 8 小时', () => {
@@ -236,11 +237,11 @@ test('旧 4×4 存档迁到工坊左四列，保留团子、篮子、已攒金�
   assert.equal(g.gardenCoins, 12);
   assert.equal(g.gardenBest('rabbit'), 3);
   assert.equal(g.gardenBoard.open.filter(Boolean).length, 16);
-  assert.deepEqual(g.gardenBoard.slots.filter(Boolean), slots);
-  assert.deepEqual(g.gardenSlots[GARDEN_COLS], slots[4]);
+  assert.deepEqual(g.gardenBoard.slots.filter(Boolean).map(appearance), slots);
+  assert.deepEqual(appearance(g.gardenSlots[GARDEN_COLS]), slots[4]);
   assert.equal(g.gardenSlots[4], null);
   g.goGarden();
-  assert.deepEqual(g.gardenBasket, [d('rabbit', 3)]);
+  assert.deepEqual(g.gardenBasket.map(appearance), [d('rabbit', 3)]);
   assert.equal(g.gardenCollect(), 12);
   assert.equal(JSON.parse(storage.getItem('tt_garden')!).pending, 0.5);
 });
@@ -267,7 +268,7 @@ test('一键合成的篮子结果仍能放进开放格，但不会绕过草丛',
   setGarden(storage, slots, [d('cat'), d('cat'), d('cat')], { open });
   g.goGarden();
   assert.deepEqual(g.gardenMergeAll(), [{ ...d('cat', 2), slot: 3, opened: 4 }]);
-  assert.deepEqual(g.gardenSlots[3], d('cat', 2));
+  assert.deepEqual(appearance(g.gardenSlots[3]), d('cat', 2));
   assert.equal(g.gardenSlots[4], null);
   assert.equal(g.gardenSlots[5], null);
 });

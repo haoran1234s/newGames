@@ -586,7 +586,8 @@ export class WeChatPlayback implements ClipPlayback {
       }
     } else if (slot && clip) {
       const source = slot;
-      const duration = [clip.getDuration?.(), clip.duration].find(
+      const legacyDuration = 'duration' in clip && typeof clip.duration === 'number' ? clip.duration : undefined;
+      const duration = [clip.getDuration?.(), legacyDuration].find(
         seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0,
       ) ?? (exclusiveVoice ? 1.2 : 0.25);
       const voice: Playing = {

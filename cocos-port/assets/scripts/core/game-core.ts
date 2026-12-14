@@ -293,6 +293,12 @@ export const ECONOMY = {
 /* ============================ 团子乐园 ============================ */
 /** 乐园里一只团子：款式 + 等级（1~4） */
 export interface GardenDoll { id: DollId; tier: number }
+/** 进入乐园后，团子在篮子、工坊和园区之间共用同一个编号。 */
+export interface GardenMember extends GardenDoll { uid: string; moves: number }
+
+function moved(doll: GardenMember): GardenMember {
+  return { ...doll, moves: doll.moves + 1 };
+}
 
 export const GARDEN_COLS = 7;
 export const GARDEN_ROWS = 4;
@@ -356,7 +362,7 @@ interface GardenZone {
   open: boolean;
   facilities: number[];
   floors: number;
-  residents: GardenDoll[];
+  residents: GardenMember[];
 }
 export type GardenReward = { kind: 'facility'; zone: GardenZoneId; facility: number }
   | { kind: 'zone'; zone: GardenZoneId } | { kind: 'coins'; coins: number };
@@ -383,14 +389,21 @@ interface MergeGroup { id: DollId; tier: number; at: { slot: number; basket: num
 
 /** 乐园存档 */
 interface GardenRec {
+  landmarks: number[];
+  /** 按团子编号保存派职，房号变化后仍能找到同一位居民。 */
+  staff: Record<number, string[]>;
+  /** 每个来源已发放的最大序号。已发号但不在库存中的团子已合成或交付。 */
+  issued: Record<string, number>;
+  decor: Record<number, [number, number]>;
+  photos: Record<number, DollId[]>;
   /** 工坊棋盘；旧存档的 16 格依序迁入左四列 */
-  slots: (GardenDoll | null)[];
+  slots: (GardenMember | null)[];
   open: boolean[];
   zones: Record<GardenZoneId, GardenZone>;
   ordersDone: number;
   order: { id: DollId; tier: number } | null;
   /** 门口篮子（草地满了才往这里放） */
-  basket: GardenDoll[];
+  basket: GardenMember[];
   /** 已产出还没领的金币（保留小数） */
   pending: number;
   /** 上一次结算产出的时间戳（毫秒，0 = 还没结算过） */
@@ -403,10 +416,139 @@ interface GardenRec {
   visited: boolean;
 }
 
+function validGardenDoll(d: GardenDoll | null | undefined): d is GardenDoll {
+  return !!d && DOLL_IDS.includes(d.id) && Number.isInteger(d.tier) && d.tier >= 1 && d.tier <= GARDEN_MAX_TIER;
+}
+
+interface GardenPosition { doll: GardenMember; zone?: GardenZoneId; slot?: number }
+
+function gardenSerial(uid: string): [string, number] {
+  const match = /^(gift|catch-[a-z0-9]+):([1-9]\d*)$/.exec(uid);
+  return match && Number.isSafeInteger(Number(match[2])) ? [match[1], Number(match[2])] : [uid, 1];
+}
+
+function furtherAlong(doll: GardenMember, current: GardenMember): boolean {
+  return doll.tier !== current.tier ? doll.tier > current.tier : doll.moves > current.moves;
+}
+
+/** 先在各自的存档里解析旧房号，避免把一台设备上的派职绑到另一台的同款团子。 */
+function gardenPositions(raw: Partial<GardenRec>) {
+  const positions = new Map<string, GardenPosition>();
+  const keys = new Map<string, string>();
+  const issued: GardenRec['issued'] = Object.create(null);
+  for (const [source, n] of Object.entries(raw.issued ?? {})) {
+    if (Number.isSafeInteger(n) && n > 0) issued[source] = n;
+  }
+  function add(d: GardenMember | null, place: string, index: number, location: Omit<GardenPosition, 'doll'>) {
+    if (!validGardenDoll(d)) return;
+    // 旧档首次迁移以原位置区分同款同级。混合版本中旧格可能已被新团子复用。
+    let uid = d.uid;
+    if (typeof uid !== 'string' || !uid.trim()) {
+      const base = ['old', place, index, d.id, d.tier].join('-');
+      uid = base;
+      let suffix = 0;
+      while (issued[uid]) uid = base + '-' + (++suffix);
+    }
+    const moves = Number.isSafeInteger(d.moves) && d.moves > 0 ? d.moves : 0;
+    const [source, serial] = gardenSerial(uid);
+    issued[source] = Math.max(issued[source] ?? 0, serial);
+    if (location.zone) keys.set(place + '/' + index + '/' + d.id, uid);
+    const doll = { id: d.id, tier: d.tier, uid, moves };
+    const prev = positions.get(uid)?.doll;
+    if (!prev || furtherAlong(doll, prev)) positions.set(uid, { ...location, doll });
+  }
+  for (const zone of GARDEN_ZONE_IDS) {
+    const residents = raw.zones?.[zone]?.residents;
+    if (Array.isArray(residents)) residents.forEach((d, i) => add(d, zone, i, { zone }));
+  }
+  const slots = Array.isArray(raw.slots) ? raw.slots : [];
+  const legacy = !Array.isArray(raw.open) && slots.length <= GARDEN_START_COLS * GARDEN_ROWS;
+  const open = defaultGardenCells().map((v, i) => v || raw.open?.[i] === true);
+  slots.slice(0, GARDEN_SLOTS).forEach((d, i) => {
+    const slot = legacy ? Math.floor(i / GARDEN_START_COLS) * GARDEN_COLS + i % GARDEN_START_COLS : i;
+    if (validGardenDoll(d)) open[slot] = true;
+    add(d, 'slot', slot, { slot });
+  });
+  if (Array.isArray(raw.basket)) raw.basket.forEach((d, i) => add(d, 'basket', i, {}));
+  const staff: GardenRec['staff'] = {};
+  for (let i = 0; i < LANDMARKS.length; i++) {
+    const refs = raw.staff?.[i];
+    if (Array.isArray(refs)) staff[i] = refs.map(k => keys.get(k) ?? k);
+  }
+  return { positions, issued, open, staff };
+}
+
+/** 本地读档和跨设备合并共用容量、去重、派职校验。 */
+export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<GardenRec>) {
+  const { positions, issued, open, staff } = gardenPositions(newest);
+  if (older) {
+    const old = gardenPositions(older);
+    // 另一端已见过这个编号但已消耗它，旧快照不能让它重新出现。
+    for (const [uid] of positions) {
+      const [source, serial] = gardenSerial(uid);
+      if (!old.positions.has(uid) && old.issued[source] >= serial) positions.delete(uid);
+    }
+    for (const [uid, pos] of old.positions) {
+      const current = positions.get(uid)?.doll;
+      const [source, serial] = gardenSerial(uid);
+      if (!current && issued[source] >= serial) continue;
+      if (!current || furtherAlong(pos.doll, current)) {
+        // 先给较新存档中保留原位的团子分房。
+        positions.delete(uid);
+        positions.set(uid, pos);
+      }
+    }
+    for (const [source, n] of Object.entries(old.issued)) issued[source] = Math.max(issued[source] ?? 0, n);
+    old.open.forEach((v, i) => { if (v) open[i] = true; });
+    for (const [index, refs] of Object.entries(old.staff)) staff[Number(index)] ??= refs;
+  }
+
+  const zones = {} as GardenRec['zones'];
+  for (const id of GARDEN_ZONE_IDS) {
+    const a = newest.zones?.[id], b = older?.zones?.[id];
+    const unlocked = id === 'strawberry' || a?.open === true || b?.open === true;
+    const facilities = [a, b].flatMap(z => Array.isArray(z?.facilities) ? z.facilities : []);
+    const floors = [a?.floors, b?.floors].filter((n): n is number => Number.isSafeInteger(n));
+    zones[id] = {
+      open: unlocked,
+      facilities: unlocked ? Array.from(new Set(facilities.filter(i =>
+        Number.isInteger(i) && i >= 0 && i < GARDEN.zones[id].facilities.length))) : [],
+      floors: unlocked && id === 'apartment' ? Math.max(1, ...floors) : 0,
+      residents: [],
+    };
+  }
+  const slots: GardenRec['slots'] = Array(GARDEN_SLOTS).fill(null);
+  const basket: GardenMember[] = [];
+  const displaced: GardenMember[] = [];
+  const housed = new Set<string>();
+  for (const { doll, zone, slot } of positions.values()) {
+    if (zone) {
+      const z = zones[zone];
+      if (z.residents.length < gardenCapacity(zone, z)) {
+        z.residents.push(doll);
+        housed.add(doll.uid);
+      } else displaced.push(doll);
+    } else if (slot !== undefined) {
+      if (!slots[slot]) slots[slot] = doll;
+      else displaced.push(doll);
+    } else basket.push(doll);
+  }
+  // 先保留原工坊位置。同步退回时即使篮子已满也保留团子。
+  for (const doll of displaced) {
+    const free = slots.findIndex((d, i) => !d && open[i]);
+    if (free >= 0) slots[free] = moved(doll);
+    else basket.push(moved(doll));
+  }
+  for (const [index, refs] of Object.entries(staff)) {
+    staff[Number(index)] = Array.from(new Set(refs.filter(uid => housed.has(uid)))).slice(0, Number(index) === 9 ? 3 : 1);
+  }
+  return { slots, basket, open, zones, staff, issued };
+}
+
 /* ============================ 手账贴纸册 ============================ */
 /** 每章关卡数（从第 11 关起每 10 关一章，支持无限关） */
 export const CHAPTER_LEVELS = 10;
-/** 初始精排关卡总数（1~100 关；101+ 由 getLevelDef 确定性无限生成） */
+/** 初始精排关卡总数（1~100 关，兼作每日挑战候选池） */
 export const INITIAL_LEVEL_COUNT = 100;
 export const DAILY_UNLOCK_LEVEL = 5;
 /** 每页贴纸数（一页对应一章 10 关） */
@@ -649,6 +791,93 @@ export const CHAPTER_BLUEPRINTS: ChapterBlueprint[] = [
   },
 ];
 
+
+/** 前十章兼作每日挑战的固定候选集。主线长度独立于它和远航随机序列。 */
+export const SEAS = ['初见群岛', '星灯群岛', '潮汐邮路', '琉璃珊瑚海', '蜜糖工坊', '月光剧场', '发条玩具湾', '云上花市', '极光观测站', '庆典归航'];
+export const LANDMARK_LEVELS = [50, 100, 110, 200, 250, 300, 350, 400, 450, 500];
+export const LANDMARKS = ['迎宾拱门', '百关灯塔', '海风邮局', '贝壳音乐台', '糖果铺', '露天影院', '发条列车', '云朵温室', '星图观测台', '巡游花车'];
+export const CAMPAIGN_COUNT = SEAS.length * 50;
+export type Feature = 'gate' | 'shell' | 'batch' | 'light' | 'gear' | 'bloom' | 'relay' | 'finale';
+interface VoyageChapter {
+  name: string;
+  theme: number;
+  feature: Feature;
+  rule: RuleId;
+  cargo: string;
+  finale: LevelGoal['type'];
+  /** 第 4、5、8、9、10 站的预算。限钩关计钩，其余计秒。邮港单独编排。 */
+  budgets?: [number, number, number, number, number];
+}
+
+export const VOYAGE_CHAPTERS: VoyageChapter[] = [
+  { name: '风铃邮港', theme: 6, feature: 'gate', rule: 'belt', cargo: '信件', finale: 'rescue' },
+  { name: '漂流信湾', theme: 1, feature: 'gate', rule: 'belt', cargo: '信件', finale: 'rescue', budgets: [20, 51, 20, 50, 72] },
+  { name: '贝壳印房', theme: 0, feature: 'batch', rule: 'ice', cargo: '印章', finale: 'order', budgets: [26, 57, 21, 59, 56] },
+  { name: '雨帆栈桥', theme: 7, feature: 'gate', rule: 'lotus', cargo: '信件', finale: 'order', budgets: [21, 61, 22, 47, 57] },
+  { name: '鲸尾灯塔', theme: 8, feature: 'gate', rule: 'belt', cargo: '灯芯', finale: 'rescue', budgets: [19, 60, 23, 66, 65] },
+  { name: '水晶浅礁', theme: 2, feature: 'shell', rule: 'ice', cargo: '珍珠', finale: 'rescue', budgets: [20, 56, 22, 60, 58] },
+  { name: '汽泡花园', theme: 7, feature: 'shell', rule: 'belt', cargo: '珍珠', finale: 'order', budgets: [22, 66, 22, 49, 72] },
+  { name: '珍珠阶梯', theme: 3, feature: 'shell', rule: 'lotus', cargo: '珍珠', finale: 'rescue', budgets: [24, 53, 24, 59, 51] },
+  { name: '珊瑚乐坊', theme: 8, feature: 'shell', rule: 'ice', cargo: '音符', finale: 'combo', budgets: [19, 61, 22, 47, 40] },
+  { name: '海底剧场', theme: 9, feature: 'shell', rule: 'twin', cargo: '八音盒', finale: 'rescue', budgets: [21, 38, 26, 39, 38] },
+  { name: '莓果烘房', theme: 4, feature: 'batch', rule: 'belt', cargo: '点心', finale: 'order', budgets: [20, 57, 22, 62, 52] },
+  { name: '蜂蜜巷', theme: 0, feature: 'batch', rule: 'lotus', cargo: '蜂蜜', finale: 'groups', budgets: [20, 62, 22, 62, 57] },
+  { name: '焦糖滑道', theme: 3, feature: 'batch', rule: 'ice', cargo: '果冻', finale: 'order', budgets: [26, 56, 22, 58, 59] },
+  { name: '布丁车站', theme: 6, feature: 'batch', rule: 'belt', cargo: '蛋糕', finale: 'order', budgets: [21, 66, 18, 41, 53] },
+  { name: '云顶茶会', theme: 9, feature: 'batch', rule: 'twin', cargo: '蛋糕', finale: 'rescue', budgets: [24, 37, 22, 37, 35] },
+  { name: '暮色入口', theme: 5, feature: 'light', rule: 'night', cargo: '门票', finale: 'groups', budgets: [23, 45, 26, 62, 51] },
+  { name: '萤火座席', theme: 8, feature: 'light', rule: 'night', cargo: '门票', finale: 'rescue', budgets: [24, 50, 26, 62, 62] },
+  { name: '幕布小径', theme: 5, feature: 'gate', rule: 'lotus', cargo: '门票', finale: 'order', budgets: [24, 66, 22, 59, 60] },
+  { name: '星尘舞池', theme: 9, feature: 'light', rule: 'night', cargo: '星星', finale: 'combo', budgets: [23, 46, 21, 62, 42] },
+  { name: '满月穹顶', theme: 5, feature: 'light', rule: 'night', cargo: '门票', finale: 'rescue', budgets: [24, 47, 26, 65, 65] },
+  { name: '积木船坞', theme: 6, feature: 'gear', rule: 'ice', cargo: '积木', finale: 'rescue', budgets: [20, 22, 22, 26, 22] },
+  { name: '摇摆齿轮', theme: 4, feature: 'gear', rule: 'belt', cargo: '发条', finale: 'groups', budgets: [20, 24, 20, 46, 23] },
+  { name: '纸飞机场', theme: 7, feature: 'gear', rule: 'lotus', cargo: '飞机', finale: 'rescue', budgets: [24, 20, 22, 23, 20] },
+  { name: '发条仓库', theme: 6, feature: 'gear', rule: 'ice', cargo: '钥匙', finale: 'order', budgets: [22, 22, 21, 43, 26] },
+  { name: '玩具总站', theme: 9, feature: 'gear', rule: 'belt', cargo: '钥匙', finale: 'rescue', budgets: [18, 18, 21, 24, 20] },
+  { name: '蒲公英渡口', theme: 2, feature: 'bloom', rule: 'lotus', cargo: '花苞', finale: 'order', budgets: [22, 53, 21, 64, 59] },
+  { name: '风车苗圃', theme: 1, feature: 'bloom', rule: 'belt', cargo: '幼苗', finale: 'groups', budgets: [20, 62, 22, 52, 50] },
+  { name: '雨露回廊', theme: 2, feature: 'bloom', rule: 'ice', cargo: '露珠', finale: 'rescue', budgets: [24, 58, 24, 60, 54] },
+  { name: '晚香花街', theme: 5, feature: 'bloom', rule: 'night', cargo: '花灯', finale: 'combo', budgets: [22, 61, 22, 62, 46] },
+  { name: '浮空花园', theme: 8, feature: 'bloom', rule: 'twin', cargo: '花冠', finale: 'rescue', budgets: [24, 35, 26, 40, 36] },
+  { name: '雪糕浮桥', theme: 3, feature: 'relay', rule: 'ice', cargo: '雪花', finale: 'rescue', budgets: [22, 43, 21, 62, 49] },
+  { name: '长夜营地', theme: 5, feature: 'light', rule: 'night', cargo: '营灯', finale: 'order', budgets: [23, 47, 26, 62, 65] },
+  { name: '北风转盘', theme: 4, feature: 'gear', rule: 'ice', cargo: '礼盒', finale: 'rescue', budgets: [24, 22, 24, 24, 22] },
+  { name: '双星码头', theme: 6, feature: 'relay', rule: 'twin', cargo: '星星', finale: 'order', budgets: [20, 62, 26, 66, 35] },
+  { name: '极光山巅', theme: 8, feature: 'relay', rule: 'night', cargo: '星图', finale: 'rescue', budgets: [21, 43, 24, 56, 52] },
+  { name: '邮船回港', theme: 1, feature: 'gate', rule: 'belt', cargo: '信件', finale: 'rescue', budgets: [18, 61, 21, 56, 69] },
+  { name: '甜点长街', theme: 4, feature: 'batch', rule: 'ice', cargo: '点心', finale: 'order', budgets: [21, 60, 20, 55, 58] },
+  { name: '繁花夜市', theme: 2, feature: 'bloom', rule: 'lotus', cargo: '花环', finale: 'rescue', budgets: [24, 53, 22, 58, 52] },
+  { name: '双星彩排', theme: 6, feature: 'relay', rule: 'twin', cargo: '彩旗', finale: 'rescue', budgets: [22, 62, 26, 55, 31] },
+  { name: '团子归家夜', theme: 9, feature: 'finale', rule: 'twin', cargo: '灯笼', finale: 'rescue', budgets: [22, 35, 24, 43, 80] },
+];
+
+export function voyageFor(idx: number): VoyageChapter | undefined {
+  if (idx < INITIAL_LEVEL_COUNT || idx >= CAMPAIGN_COUNT) return undefined;
+  return VOYAGE_CHAPTERS[Math.floor((idx - INITIAL_LEVEL_COUNT) / CHAPTER_LEVELS)];
+}
+
+export function themeIndex(idx: number): number {
+  return voyageFor(idx)?.theme ?? Math.floor(idx / CHAPTER_LEVELS) % CHAPTER_BLUEPRINTS.length;
+}
+
+export function chapterName(ch: number): string {
+  const idx = ch * CHAPTER_LEVELS;
+  if (idx >= CAMPAIGN_COUNT) return '远航 · ' + (ch + 1 - CAMPAIGN_COUNT / CHAPTER_LEVELS);
+  return voyageFor(idx)?.name ?? CHAPTER_BLUEPRINTS[ch].name;
+}
+
+export const FEATURE_TIP: Record<Feature, string> = {
+  gate: '浮标升起后开闸，趁空隙抓深处',
+  shell: '先消团子，贝壳张开再抓宝物',
+  batch: '分两批交货，提前收集也算数',
+  light: '跟随移动光圈，抓萤火虫照亮全场',
+  gear: '每三钩齿轮换位，看准深水缺口',
+  bloom: '消除不同款团子，花开后再抓宝物',
+  relay: '先消团子点亮星图，再收集宝物',
+  finale: '消两组团子，抓请帖，再用双钩点灯',
+};
+
 /** 判断两条规则是否命中黑名单（无视顺序） */
 function isBlacklistedPair(a: RuleId, b: RuleId): boolean {
   return RULE_PAIR_BLACKLIST.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
@@ -702,7 +931,18 @@ export function rulesForLevel(idx: number): LevelRule[] {
     return [{ id: a, lv, boss }, { id: b, lv: p === 9 ? 2 : lv, boss: false }];
   }
 
-  // 第 101 关起（ch >= 10）：基于索引的确定性无限巡回
+  const chapter = voyageFor(idx);
+  if (chapter) {
+    if (idx === 499 || (idx < 110 && p !== 8)) return [];
+    if (idx === 179 || idx === 479) return [{ id: 'lotus', lv: 2, boss: false }];
+    if (idx === 488) return [{ id: 'lotus', lv: 3, boss: false }];
+    // 教学只展示新机关；追光本身需要夜幕。
+    if (idx === 491) return [{ id: 'night', lv: 2, boss: false }];
+    if (chapter.feature !== 'light' && (p === 0 || p === 5)) return [];
+    return [{ id: chapter.rule, lv: boss ? 3 : lv, boss }];
+  }
+
+  // 第 501 关起保留原索引的确定性无限巡回
   const rng = seededRandom(hashStr(`rules-v2-${idx}`));
   if (p === 0 || p === 5) {
     const id = RULE_IDS[Math.floor(rng() * RULE_IDS.length)];
@@ -735,6 +975,10 @@ export type LevelKind = 'normal' | 'breather' | 'hard' | 'boss';
 
 /** 关卡配置 */
 export interface LevelDef {
+  feature?: Feature;
+  cargo?: string;
+  /** 结算前顺序接力，后续阶段共享剩余预算。 */
+  stages?: { goal: LevelGoal; cargo: string; twin?: boolean }[];
   goal: LevelGoal;
   time: number;
   /** 限钩模式总钩数（与关卡目标正交；未设置表示普通限时关） */
@@ -783,6 +1027,8 @@ const SET5_UNICORN: DollSet = { cat: 6, rabbit: 6, strawberry: 6, shiba: 3, unic
 const SET6: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 6, shiba: 6, unicorn: 3 };
 const SET5_BOSS: DollSet = { cat: 6, rabbit: 6, bear: 3, strawberry: 6, shiba: 6 };
 const SET5_RESCUE: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 3, shiba: 3 };
+/** 初次打捞保留四款、五组，给深水目标留出可见的下钩路线。 */
+const SET4_RESCUE: DollSet = { cat: 6, rabbit: 3, bear: 3, strawberry: 3 };
 const SET6_SCORE: DollSet = { cat: 3, rabbit: 3, bear: 3, strawberry: 6, shiba: 9, unicorn: 6 };
 
 /** 配比随机化时单款团子最多几组 */
@@ -816,7 +1062,7 @@ export const CHAPTER_ROSTERS: DollId[][] = [
   ['rabbit', 'cucumber', 'blueberry', 'corn', 'unicorn', 'onion', 'persimmon', 'octopus2'],
   ['cat', 'sheep', 'lotus', 'persimmon', 'blueberry', 'octopus2', 'unicorn', 'broccoli', 'mushroom', 'cheese'],
 ];
-/** 关卡所在章节（0 起，第 101 关起按 10 章巡回） */
+/** 关卡所在章节（团子名单从第 101 关起按 10 章巡回） */
 const chapterOfLevel = (idx: number): number => Math.floor(idx / CHAPTER_LEVELS) % CHAPTER_ROSTERS.length;
 /** 第 idx 关可以出现的团子 */
 export const rosterOf = (idx: number): DollId[] => CHAPTER_ROSTERS[chapterOfLevel(idx)];
@@ -917,8 +1163,8 @@ export const HANDCRAFTED_LEVELS: LevelDef[] = [
     dolls: SET6, rocks: 3, puffers: 2, stars: 1, wilds: 2 },
   { goal: { type: 'groups', n: 6 },  time: 60, swing: 1.88, tip: '卡住了别硬撑，善用底部道具翻盘',
     dolls: SET5, rocks: 3, puffers: 2, stars: 1, wilds: 1 },
-  { goal: { type: 'groups', n: 6 },  time: 64, swing: 1.92, kind: 'boss', tip: '新手 Boss 关：要消 6 组，稳住节奏',
-    dolls: SET6, rocks: 3, puffers: 2, stars: 2, wilds: 1 },
+  { goal: { type: 'groups', n: 6 },  time: 64, swing: 1.92, kind: 'boss', tip: '先抓槽中已有的款，彩虹能补成第三只',
+    dolls: SET6, rocks: 3, puffers: 2, stars: 2, wilds: 2 },
 ];
 
 /** 订单关的订单总组数 / 连击关要打出的连击数 */
@@ -939,12 +1185,156 @@ function capObstacles(rocks: number, puffers: number, bubbles: number, boss: boo
   return { rocks: r, puffers: p, bubbles: b };
 }
 
-/**
- * 确定性获取第 idx 关配置（0 起，支持 1~100 关精排与 101+ 无限生成）：
- *  - Ch.1 (0..9): HANDCRAFTED_LEVELS
- *  - Ch.2~Ch.10 (10..99) 与 Ch.11+ (100..∞): 统一遵循章内 10 关锯齿波节拍
- */
+/** 风铃邮港，先教等闸，再叠加订单、限钩和水道。 */
+const PORT: [LevelGoal['type'], number, number, number, string][] = [
+  ['rescue', 1, 55, 0, '闸门常开，抓起深水里的信封'],
+  ['rescue', 2, 60, 0, '浮标抬起后响铃，开闸持续三秒'],
+  ['groups', 4, 55, 0, '闭闸时先凑对，开闸后抓彩虹'],
+  ['rescue', 2, 55, 19, '碰到闭闸退还一钩，可以慢慢等'],
+  ['order', 4, 47, 0, '深水区的订单，等绿灯再出手'],
+  ['rescue', 2, 55, 0, '常开闸，抓起两份靠岸礼物'],
+  ['rescue', 2, 61, 0, '两岸交替开闸，左右各取一封'],
+  ['order', 4, 60, 22, '先清浅层，再等开闸交付订单'],
+  ['rescue', 3, 57, 0, '看准流水空隙，取回三封信'],
+  ['rescue', 2, 60, 0, '先取两封信，再捞邮戳建邮局'],
+];
+
+function portLevel(pos: number): LevelDef {
+  const [type, n, time, hookLimit, tip] = PORT[pos];
+  return {
+    feature: 'gate', cargo: pos === 5 ? '礼盒' : '信件', goal: { type, n }, time, hookLimit, tip,
+    kind: pos === 9 ? 'boss' : pos === 4 || pos === 8 ? 'hard' : pos % 5 === 0 ? 'breather' : undefined,
+    dolls: { ...(pos === 0 ? SET4_RESCUE : type === 'rescue' ? SET5_RESCUE : SET5) }, swing: 1.62 + pos * .04,
+    rocks: pos % 5 === 0 ? 0 : 1, puffers: pos < 3 ? 0 : 1, stars: 1, wilds: 2,
+    stages: pos === 9 ? [{ goal: { type: 'rescue', n: 1 }, cargo: '邮戳' }] : undefined,
+  };
+}
+
+/** 各章以教学、限钩、难关和章末作锚点。其余站轮换目标，按机关控制障碍与预算。 */
+function voyageLevel(idx: number, chapter: VoyageChapter): LevelDef {
+  const pos = idx % CHAPTER_LEVELS;
+  if (!chapter.budgets) return portLevel(pos);
+  const variant = Math.floor(idx / CHAPTER_LEVELS) % 5;
+  const boss = pos === 9;
+  const easy = pos === 0 || pos === 5;
+  const hard = pos === 4 || pos === 8;
+  const feature = chapter.feature === 'finale' && !boss
+    ? (['gate', 'light', 'batch', 'gear', 'bloom', 'shell', 'batch', 'gate', 'relay'] as Feature[])[pos]
+    : chapter.feature;
+  const lessons: Record<Feature, LevelGoal['type']> = {
+    gate: 'rescue', shell: 'rescue', batch: 'order', light: 'groups',
+    gear: 'rescue', bloom: 'rescue', relay: 'groups', finale: 'groups',
+  };
+  const rota: LevelGoal['type'][] = ['order', 'groups', 'rescue', 'score', 'combo'];
+  const types: LevelGoal['type'][] = [
+    lessons[feature], rota[variant], variant % 2 ? 'order' : 'score',
+    (['rescue', 'groups', 'order'] as const)[variant % 3], lessons[feature],
+    variant % 2 ? 'score' : 'groups', rota[(variant + 2) % 5], variant % 2 ? 'groups' : 'rescue',
+    variant % 2 ? 'score' : 'order', chapter.finale,
+  ];
+  const type = idx === 267 ? 'rescue' : types[pos];
+  const counts = {
+    groups: easy ? 4 : boss ? 6 : 5, score: easy ? 900 : hard ? 1500 : 1200,
+    order: easy ? 3 : hard || boss ? 5 : 4, combo: 3, rescue: easy ? 1 : hard || boss || pos === 7 ? 3 : 2,
+  };
+  const limited = pos === 3 || pos === 7 || (feature === 'gear' && type !== 'score' && type !== 'combo');
+  const lv: LevelDef = {
+    feature, cargo: chapter.cargo, goal: { type, n: counts[type] },
+    kind: boss ? 'boss' : easy ? 'breather' : hard ? 'hard' : undefined,
+    swing: 1.72 + variant * .035 + (hard || boss ? .23 : easy ? 0 : .12),
+    dolls: { ...(type === 'score' ? SET6_SCORE : type === 'rescue' ? SET5_RESCUE : easy ? SET4 : SET5_BOSS) },
+    time: boss ? 68 : hard ? 62 : easy ? 51 : 58,
+    hookLimit: limited ? (pos === 7 || boss ? 26 : 24) : undefined,
+    rocks: easy ? 1 : 2, puffers: easy ? 0 : hard || boss ? 2 : 1, bubbles: variant === 1 ? 2 : 0,
+    magnets: pos === 1 ? 2 : 0, honey: pos === 6 ? 1 : 0, twinPairs: pos === 5 ? 1 : 0,
+    stars: 1, wilds: easy || type === 'combo' ? 2 : 1, tip: FEATURE_TIP[feature],
+  };
+  if (easy && type === 'rescue' && !limited) {
+    lv.dolls = { ...SET4_RESCUE };
+    lv.time = 57;
+  }
+  // 休整关与双钩积分关的失败主要来自满槽，减少同时出现的款式。
+  if (type === 'score' && (easy || (!hard && chapter.rule === 'twin'))) {
+    lv.dolls = { ...SET5_UNICORN, cat: 3, unicorn: 6 };
+  }
+  if (type === 'order' && chapter.rule === 'belt' && pos === 2) {
+    lv.wilds = 2;
+    if (limited) lv.hookLimit = 27;
+    else lv.time = 65;
+  }
+  if (feature === 'batch' && type === 'order') {
+    lv.goal.n = easy ? 3 : 4;
+    lv.tip = '先交第一批，再补第二批，提前凑齐也算';
+  }
+  if ((feature === 'relay' || feature === 'batch') && type === 'rescue') {
+    lv.goal = { type: feature === 'batch' ? 'order' : 'groups', n: 2 };
+    lv.stages = [{ goal: { type: 'rescue', n: 2 }, cargo: chapter.cargo }];
+  }
+  // 遮挡和深水目标同时存在时，少取一件，比反复延长倒计时更利于规划。
+  if (type === 'rescue' && (chapter.rule === 'lotus' || idx === 114 || idx === 269)) {
+    lv.goal.n = Math.min(2, lv.goal.n);
+    lv.rocks = 1;
+    lv.puffers = 1;
+  }
+  // 幕布小径首次叠加荷叶和闸门，只需取回一张票。
+  if (idx === 271) lv.goal.n = 1;
+  if (type === 'order' && (chapter.rule === 'lotus' || chapter.rule === 'night' || idx === 348)) {
+    lv.goal.n = Math.min(4, lv.goal.n);
+    lv.time += 6;
+    lv.wilds = 2;
+  }
+  if (idx === 149) {
+    lv.goal.n = 2;
+    lv.cargo = '信件';
+    lv.tip = '等绿灯取回两封信，再捞灯芯';
+    lv.stages = [{ goal: { type: 'rescue', n: 1 }, cargo: '灯芯' }];
+  }
+  // 章末的一次性接力，复用原池中的团子与订单计数。
+  if ([159, 199, 309, 349, 399, 429, 459].includes(idx)) {
+    lv.goal.n = 2;
+    lv.stages = [{ goal: { type: 'rescue', n: 1 }, cargo: chapter.cargo }];
+  }
+  if (idx === 499) {
+    lv.dolls = { ...SET6 };
+    lv.goal = { type: 'groups', n: 2 };
+    lv.stages = [
+      { goal: { type: 'rescue', n: 1 }, cargo: '请帖' },
+      { goal: { type: 'rescue', n: 2 }, cargo: '灯笼', twin: true },
+    ];
+  }
+  const anchor = [3, 4, 7, 8, 9].indexOf(pos);
+  const budget = chapter.budgets[anchor];
+  if (budget !== undefined) {
+    if (limited) lv.hookLimit = budget;
+    else lv.time = budget;
+  }
+  // 追光下用两张门票保留找目标的余量。
+  if (idx === 267) lv.goal.n = 2;
+  // 双钩的并行抓取会同时增加连击机会和满槽风险。
+  if (chapter.rule === 'twin' && type === 'combo' && feature !== 'light' && !boss) lv.time = 27;
+  if (idx === 396 || idx === 438) lv.wilds = 2;
+  if (idx === 262) lv.time = 68;
+  // 萤火座席的休整关在暗场多给一次补对机会。
+  if (idx === 265) lv.wilds = 3;
+  // 齿轮的空钩可换位，普通关按打捞和消组分别控制可用钩数。
+  if (feature === 'gear' && (pos === 1 || pos === 6) && limited) {
+    if (type === 'rescue') lv.hookLimit = 21;
+    if (type === 'groups') lv.hookLimit = 19;
+  }
+  if (lv.stages && !['finale', 'gate'].includes(feature)) {
+    lv.tip = (lv.goal.type === 'order' ? '先交订单，再取回' : lv.goal.type === 'groups' ? '先消团子，再取回' : '分两轮打捞') + chapter.cargo;
+  } else if (!lv.stages && (
+    ((feature === 'bloom' || feature === 'shell') && type !== 'rescue') ||
+    (feature === 'batch' && type !== 'order') || feature === 'relay'
+  )) {
+    lv.tip = type === 'score' ? '连续消除可以提高得分' : '优先消除槽里已有的款式';
+  }
+  return lv;
+}
+
 export function getLevelDef(idx: number): LevelDef {
+  const chapter = voyageFor(idx);
+  if (chapter) return voyageLevel(idx, chapter);
   if (idx < HANDCRAFTED_LEVELS.length) {
     const h = HANDCRAFTED_LEVELS[idx];
     return { ...h, goal: { ...h.goal }, dolls: { ...h.dolls } };
@@ -952,7 +1342,7 @@ export function getLevelDef(idx: number): LevelDef {
   const n = idx + 1;
   const ch = Math.floor(idx / CHAPTER_LEVELS);
   const p = idx % CHAPTER_LEVELS;
-  const isEndless = idx >= INITIAL_LEVEL_COUNT;
+  const isEndless = idx >= CAMPAIGN_COUNT;
   const rng = isEndless ? seededRandom(hashStr(`level-v2-${idx}`)) : null;
 
   const chProg = Math.min(4, Math.floor((ch - 1) / 2));
@@ -1025,7 +1415,7 @@ export function getLevelDef(idx: number): LevelDef {
     const dolls = (ch >= 4 && !useVortexSet) || useSixLow ? SET6 : SET5_UNICORN;
     const scoreGoal = ch >= 4 && !useVortexSet ? 1300 : useSixLow ? 1200 : 1100;
     const baseTime = hasTwin && hasLotus ? 52 : ch >= 4 && !useVortexSet ? 53 : useVortexSet ? (hasLotus ? 56 : ch >= 6 ? 51 : 48) : 45;
-    return { ...shared, goal: { type: 'score', n: scoreGoal }, time: baseTime, dolls, wilds: hasTwin && hasLotus ? 2 : 1 };
+    return { ...shared, goal: { type: 'score', n: scoreGoal }, time: idx === 21 ? 48 : baseTime, dolls, wilds: hasTwin && hasLotus ? 2 : 1 };
   }
   if (p === 2) {
     if (rng && rng() < 0.35) {
@@ -1113,7 +1503,7 @@ export function getLevelDef(idx: number): LevelDef {
         : hasIce && hasNight ? 59
         : hasIce ? (ch < 5 ? 51 : 55)
         : hasVortex ? 66
-        : hasLotus ? 59
+        : hasLotus ? (idx === 28 ? 63 : 59)
         : ch < 8 && !hasBelt ? 56 : 59;
       return {
         ...shared, goal: { type: 'order', n: 5 }, time: t, kind: 'hard', dolls: SET6, wilds: hasTwin ? 0 : 1,
@@ -1123,7 +1513,7 @@ export function getLevelDef(idx: number): LevelDef {
   }
   // p === 9: Boss 关
   const bossDolls = (hasVortex || (hasLotus && !hasIce)) && !hasTwin ? SET5_BOSS : SET6;
-  const bossWilds = hasLotus && hasVortex ? 2 : hasVortex || (hasLotus && !hasTwin) || (hasTwin && !hasIce) ? 1 : 0;
+  const bossWilds = idx === 29 ? 2 : hasLotus && hasVortex ? 2 : hasVortex || (hasLotus && !hasTwin) || (hasTwin && !hasIce) ? 1 : 0;
   const bossTime = hasLotus && hasVortex ? 68
     : hasLotus && hasBelt ? 62
     : hasLotus && hasIce ? 60
@@ -1532,6 +1922,7 @@ export interface GameOptions {
 }
 
 /** 游戏逻辑主体 */
+export const GATE_Y = 390;
 export class ClawGame {
   scene: SceneName = 'menu';
   levelIdx = 0;
@@ -1551,6 +1942,84 @@ export class ClawGame {
   hooksMax = 0;
   /** 寻宝目标已打捞的大礼盒数 */
   rescueDone = 0;
+  stage = 0;
+  private gearHooks = 0;
+
+  get beamX(): number {
+    return this.level.feature === 'light' ? CONFIG.W / 2 + 122 * Math.sin(this.modT * 1.25) : this.claw.x;
+  }
+
+  get hasNextStage(): boolean {
+    return this.stage < (this.level.stages?.length ?? 0);
+  }
+
+  get hasGate(): boolean {
+    return this.level.feature === 'gate' || (this.level.feature === 'finale' && this.stage === 1);
+  }
+
+  gateState(x: number, time = this.modT): 'open' | 'warn' | 'closed' {
+    if (!this.hasGate || this.levelIdx === 100 || this.levelIdx === 105) return 'open';
+    const offset = this.levelIdx === 106 && x >= CONFIG.W / 2 ? 2.5 : 0;
+    const t = (time + offset) % 5;
+    if (this.levelIdx === 106) return t < 1.5 ? 'warn' : 'open';
+    if (t < 1) return 'closed';
+    if (t < 2) return 'warn';
+    return 'open';
+  }
+
+  get gearX(): number {
+    return [84, 187.5, 291][Math.floor(this.gearHooks / 3) % 3];
+  }
+
+  get gearLeft(): number { return 3 - this.gearHooks % 3; }
+
+  get bloomCount(): number { return Object.keys(this.kindDone).length; }
+
+  get cargoLocked(): boolean {
+    const lv = this.level;
+    if (lv.goal.type !== 'rescue') return false;
+    if (lv.feature === 'bloom') return this.bloomCount < Math.min(2, lv.goal.n);
+    if (lv.feature === 'shell') return this.groupsDone < Math.min(2, lv.goal.n);
+    return false;
+  }
+
+  private returnBlocked(c: ClawState, text: string): void {
+    this.refundHook();
+    c.state = 'RISE';
+    c.vy = CONFIG.clawRiseBase;
+    c.reboundSpd = CONFIG.clawRiseBase * 1.5;
+    c.aimX = null;
+    this.emit({ type: 'text', style: 'time', x: c.x, y: c.y, text });
+    this.sfx('tap');
+  }
+
+  /** 已经收完所有在途物品才切换目标。订单跨批共用 kindDone，寻宝单独计数。 */
+  private advanceStage(): void {
+    const next = this.active.stages![this.stage++];
+    this.active = { ...this.active, goal: next.goal, cargo: next.cargo };
+    this.rescueDone = 0;
+    this.modT = 0;
+    if (this.level.feature === 'finale') {
+      this.items = this.items.filter(it => it.state === 'pond');
+      this.tray.fill(null);
+      this.stash.fill(null);
+    }
+    if (next.twin) {
+      this.active.rules = [{ id: 'twin', lv: 1, boss: false }];
+      this.setupClaws(this.active);
+    }
+    if (next.goal.type === 'rescue') {
+      for (let i = 0; i < next.goal.n; i++) {
+        const x = next.goal.n === 1 ? CONFIG.W / 2 : 94 + 187 * i;
+        this.items.push(new PondItem('treasure', x, 448, 24, this.rng));
+      }
+      if (this.beltLanes.length) this.placeOnBelt();
+    }
+    this.emit({ type: 'toast', text: next.goal.type === 'order' ? '第二批订单到啦' : '接力 · 取回' + next.cargo });
+    this.sfx('progressHit');
+    this.checkGoal();
+  }
+
   /** 局前「精准虚线」剩余生效钩数 */
   aimGuideLeft = 0;
   /** 本局是否使用过局前加成、局内道具或复活（供日榜 noProp 判定） */
@@ -2093,54 +2562,39 @@ export class ClawGame {
   }
 
   private readGarden(saved: string | null): GardenRec {
-    const emptyZone = (id: GardenZoneId): GardenZone => ({ open: id === 'strawberry', facilities: [], floors: 0, residents: [] });
-    const empty: GardenRec = {
-      slots: Array(GARDEN_SLOTS).fill(null), basket: [], pending: 0, last: 0, best: {}, fresh: 0, visited: false,
-      open: defaultGardenCells(), zones: Object.fromEntries(GARDEN_ZONE_IDS.map(id => [id, emptyZone(id)])) as GardenRec['zones'],
-      ordersDone: 0, order: null,
-    };
+    let raw: Partial<GardenRec>;
     try {
-      const raw = JSON.parse(saved || 'null') as Partial<GardenRec> | null;
-      if (!raw) return empty;
-      const valid = (d: GardenDoll | null | undefined): d is GardenDoll =>
-        !!d && DOLL_IDS.includes(d.id) && Number.isInteger(d.tier) && d.tier >= 1 && d.tier <= GARDEN_MAX_TIER;
-      const number = (n: number | undefined) => typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0;
-      const dolls = Array.isArray(raw.slots) ? raw.slots : [];
-      const legacy = !Array.isArray(raw.open) && dolls.length <= GARDEN_START_COLS * GARDEN_ROWS;
-      const slots = empty.slots;
-      const open = empty.open;
-      for (let i = 0; i < slots.length; i++) {
-        const col = i % GARDEN_COLS;
-        const d = legacy ? (col < GARDEN_START_COLS ? dolls[Math.floor(i / GARDEN_COLS) * GARDEN_START_COLS + col] : null) : dolls[i];
-        if (valid(d)) slots[i] = d;
-        open[i] = open[i] || raw.open?.[i] === true || slots[i] !== null;
-      }
-      const zones = empty.zones;
-      for (const id of GARDEN_ZONE_IDS) {
-        const z = raw.zones?.[id];
-        const open = id === 'strawberry' || z?.open === true;
-        if (!open) continue;
-        zones[id] = {
-          open,
-          facilities: Array.isArray(z?.facilities) ? Array.from(new Set(z.facilities.filter(i => Number.isInteger(i) && i >= 0 && i < GARDEN.zones[id].facilities.length))) : [],
-          floors: id === 'apartment' ? Math.max(1, Math.floor(number(z?.floors))) : 0,
-          residents: Array.isArray(z?.residents) ? z.residents.filter(valid) : [],
-        };
-      }
-      return {
-        slots, open, zones,
-        basket: Array.isArray(raw.basket) ? raw.basket.filter(valid) : [],
-        pending: number(raw.pending),
-        last: number(raw.last),
-        best: raw.best ?? {},
-        fresh: number(raw.fresh),
-        visited: raw.visited === true,
-        ordersDone: Math.floor(number(raw.ordersDone)),
-        order: valid(raw.order) && (raw.order.tier === 2 || raw.order.tier === 3) ? raw.order : null,
-      };
+      raw = JSON.parse(saved || '{}') ?? {};
     } catch {
-      return empty;
+      raw = {};
     }
+    const number = (n: number | undefined) => typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0;
+    const inventory = gardenInventory(raw);
+    const landmarks = Array.isArray(raw.landmarks)
+      ? Array.from(new Set(raw.landmarks.filter(i => Number.isInteger(i) && i >= 0 && i < LANDMARKS.length)))
+      : [];
+    const decor: GardenRec['decor'] = {};
+    const photos: GardenRec['photos'] = {};
+    const decorId = (n: number) => Number.isInteger(n) && n > 0 && n <= 4 ? n : 0;
+    for (const index of Object.keys(inventory.staff)) {
+      if (!landmarks.includes(Number(index))) delete inventory.staff[Number(index)];
+    }
+    for (const i of landmarks) {
+      const pair = raw.decor?.[i];
+      if (Array.isArray(pair)) decor[i] = [decorId(pair[0]), decorId(pair[1])];
+      const photo = raw.photos?.[i];
+      if (Array.isArray(photo)) photos[i] = photo.filter(id => DOLL_IDS.includes(id)).slice(0, 3);
+    }
+    return {
+      ...inventory, landmarks, decor, photos,
+      pending: number(raw.pending),
+      last: number(raw.last),
+      best: raw.best ?? {},
+      fresh: number(raw.fresh),
+      visited: raw.visited === true,
+      ordersDone: Math.floor(number(raw.ordersDone)),
+      order: validGardenDoll(raw.order) && (raw.order.tier === 2 || raw.order.tier === 3) ? raw.order : null,
+    };
   }
   private set garden(rec: GardenRec) {
     const raw = JSON.stringify(rec);
@@ -2149,9 +2603,9 @@ export class ClawGame {
   }
 
   /** 工坊棋盘（只读副本） */
-  get gardenSlots(): (GardenDoll | null)[] { return this.garden.slots.map(d => d ? { ...d } : null); }
+  get gardenSlots(): (GardenMember | null)[] { return this.garden.slots.map(d => d ? { ...d } : null); }
   /** 门口篮子（只读副本） */
-  get gardenBasket(): GardenDoll[] { return this.garden.basket.map(d => ({ ...d })); }
+  get gardenBasket(): GardenMember[] { return this.garden.basket.map(d => ({ ...d })); }
   /** 上次进乐园以后新住进来的只数 */
   get gardenFresh(): number { return this.garden.fresh; }
   /** 乐园入口是否已开放：第 1 关过关后（或已经进过乐园） */
@@ -2175,13 +2629,76 @@ export class ClawGame {
   /** 有没有能合成的团子（草地 + 篮子里同款同级凑够 3 只） */
   get gardenCanMerge(): boolean { return this.mergeGroup(this.garden) !== null; }
 
-  get gardenBoard(): { readonly slots: ReadonlyArray<Readonly<GardenDoll> | null>; readonly open: readonly boolean[]; readonly basket: ReadonlyArray<Readonly<GardenDoll>> } {
+  get gardenBoard(): { readonly slots: ReadonlyArray<Readonly<GardenMember> | null>; readonly open: readonly boolean[]; readonly basket: ReadonlyArray<Readonly<GardenMember>> } {
     return this.garden;
   }
 
-  gardenZone(id: GardenZoneId): { open: boolean; capacity: number; residents: ReadonlyArray<Readonly<GardenDoll>>; facilities: readonly number[]; floors: number; floorCost: number } {
+  gardenZone(id: GardenZoneId): { open: boolean; capacity: number; residents: ReadonlyArray<Readonly<GardenMember>>; facilities: readonly number[]; floors: number; floorCost: number } {
     const z = this.garden.zones[id];
     return { ...z, capacity: gardenCapacity(id, z), floorCost: GARDEN.floorBaseCost + Math.max(0, z.floors - 1) * GARDEN.floorCostStep };
+  }
+
+  /** 图纸直接从历次首通推导。读旧存档和多设备同步都无需补发或扣费。 */
+  landmarkAvailable(index: number): boolean {
+    const level = LANDMARK_LEVELS[index];
+    return !!level && (this.unlock > level || (this.stars[level - 1] ?? 0) > 0);
+  }
+
+  get portStamps(): number {
+    const stars = this.stars;
+    const cleared = this.unlock - 1;
+    let stamps = 0;
+    for (let i = 100; i < 110; i++) if (cleared > i || stars[i] > 0) stamps++;
+    return stamps;
+  }
+
+  landmarkBuilt(index: number): boolean { return this.garden.landmarks.includes(index); }
+
+  buildLandmark(index: number): boolean {
+    if (this.scene !== 'garden' || !this.landmarkAvailable(index) || this.landmarkBuilt(index)) return false;
+    const rec = this.garden;
+    this.garden = { ...rec, landmarks: [...rec.landmarks, index] };
+    this.sfx('rescue');
+    return true;
+  }
+
+  get gardenResidents() {
+    const rec = this.garden;
+    return GARDEN_ZONE_IDS.flatMap(id => rec.zones[id].residents.map((doll, slot) =>
+      ({ key: doll.uid, doll, zone: id, slot })));
+  }
+
+  landmarkStaff(index: number): readonly string[] {
+    return this.garden.staff[index] ?? [];
+  }
+
+  landmarkPhoto(index: number): readonly DollId[] { return this.garden.photos[index] ?? []; }
+
+  landmarkDecor(index: number, side: 0 | 1): number {
+    return this.garden.decor[index]?.[side] ?? 0;
+  }
+
+  cycleDecor(index: number, side: 0 | 1): void {
+    if (this.scene !== 'garden' || !this.landmarkBuilt(index)) return;
+    // 海域内每过一章新增一种装饰，0 代表收起。
+    const chapters = Math.floor((this.unlock - 1 - LANDMARK_LEVELS[index]) / CHAPTER_LEVELS);
+    const count = index === 9 ? 4 : Math.min(4, Math.max(1, chapters + 1));
+    const rec = this.garden;
+    const pair: [number, number] = [this.landmarkDecor(index, 0), this.landmarkDecor(index, 1)];
+    pair[side] = (pair[side] + 1) % (count + 1);
+    this.garden = { ...rec, decor: { ...rec.decor, [index]: pair } };
+  }
+
+  assignResident(index: number, key: string): boolean {
+    if (this.scene !== 'garden' || !this.landmarkBuilt(index) || !this.gardenResidents.some(r => r.key === key)) return false;
+    const rec = this.garden;
+    const old = this.landmarkStaff(index);
+    const keys = old.includes(key) ? old.filter(k => k !== key) : [...old, key].slice(index === 9 ? -3 : -1);
+    // 保留最后一张合影，卸任、换岗不会让已收藏的合影消失。
+    const photo = this.gardenResidents.filter(r => keys.includes(r.key)).map(r => r.doll.id);
+    const photos = photo.length ? { ...rec.photos, [index]: photo } : rec.photos;
+    this.garden = { ...rec, staff: { ...rec.staff, [index]: keys }, photos };
+    return true;
   }
 
   get gardenLevel(): number {
@@ -2260,7 +2777,7 @@ export class ClawGame {
     if (!id) return null;
     const z = rec.zones[id];
     this.garden = { ...this.settled(rec), slots: rec.slots.map((d, i) => i === slot ? null : d),
-      zones: { ...rec.zones, [id]: { ...z, residents: [...z.residents, d] } } };
+      zones: { ...rec.zones, [id]: { ...z, residents: [...z.residents, moved(d)] } } };
     return id;
   }
 
@@ -2332,7 +2849,7 @@ export class ClawGame {
 
   /** 找一组能合成的团子（同款同级 3 只，优先等级低的），返回它们的位置；没有则为 null */
   private mergeGroup(rec: GardenRec): MergeGroup | null {
-    type Pos = { slot: number; basket: number; d: GardenDoll };
+    type Pos = { slot: number; basket: number; d: GardenMember };
     const all: Pos[] = [
       ...rec.slots.map((d, i) => ({ slot: i, basket: -1, d })).filter((p): p is Pos => !!p.d),
       ...rec.basket.map((d, i) => ({ slot: -1, basket: i, d })),
@@ -2355,7 +2872,10 @@ export class ClawGame {
     const dest = target !== undefined && slotIdxs.indexOf(target) >= 0 ? target
       : slotIdxs[0] ?? rec.slots.findIndex((d, i) => !d && rec.open[i]);
     const tier = g.tier + 1;
-    const made: GardenDoll = { id: g.id, tier };
+    // 相同三只在两台设备上合成时，保留同一只的编号并升星。
+    const inputs = g.at.map(p => p.slot >= 0 ? rec.slots[p.slot]! : rec.basket[p.basket]);
+    const survivor = inputs.reduce((a, b) => a.uid < b.uid ? a : b);
+    const made = { ...moved(survivor), tier };
     const slots = rec.slots.map((d, i) => (i === dest ? made : slotIdxs.indexOf(i) >= 0 ? null : d));
     const basket = [...rec.basket.filter((_, i) => basketIdxs.indexOf(i) < 0), ...(dest < 0 ? [made] : [])];
     const best = { ...rec.best, [g.id]: Math.max(rec.best[g.id] ?? 0, tier) };
@@ -2375,16 +2895,22 @@ export class ClawGame {
     }
   }
 
+  // 每次启动独立发号，避免两台设备离线时从同一存档发出相同编号。
+  private readonly gardenSource = 'catch-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+
   /** 把带回来的团子放进乐园：先进篮子并同步图鉴最高等级；篮子满了换成金币 */
   private addToGarden(dolls: GardenDoll[]): void {
     if (dolls.length === 0) return;
     const rec = this.garden;
     const room = Math.max(0, GARDEN.basketCap - rec.basket.length);
-    const kept = dolls.slice(0, room);
+    const issued = { ...rec.issued };
+    let serial = issued[this.gardenSource] ?? 0;
+    const kept = dolls.slice(0, room).map(d => ({ ...d, uid: this.gardenSource + ':' + (++serial), moves: 0 }));
+    if (kept.length) issued[this.gardenSource] = serial;
     const extra = dolls.slice(room).reduce((sum, d) => sum + d.tier * GARDEN.overflowCoins, 0);
     const best = { ...rec.best };
     dolls.forEach(d => { best[d.id] = Math.max(best[d.id] ?? 0, d.tier); });
-    this.garden = { ...rec, basket: [...rec.basket, ...kept], best, fresh: rec.fresh + kept.length };
+    this.garden = { ...rec, issued, basket: [...rec.basket, ...kept], best, fresh: rec.fresh + kept.length };
     if (extra > 0) {
       this.coins += extra;
       this.emit({ type: 'toast', text: `乐园篮子满啦，多出来的团子换成 ${extra} 金币` });
@@ -2419,12 +2945,18 @@ export class ClawGame {
 
   /** 进入乐园：结算离线产出；第一次进来送见面礼（记录来源页以便原路返回） */
   goGarden(): void {
+    if (this.landmarkAvailable(9) && !this.cosmetics.badges.includes('parade_500')) {
+      const cos = this.cosmetics;
+      this.cosmetics = { ...cos, badges: [...cos.badges, 'parade_500'] };
+    }
     if (this.scene === 'menu' || this.scene === 'levels') this.hubReturnScene = this.scene;
     const rec = this.settled(this.garden);
-    const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (): GardenDoll => ({ id: GARDEN.gift.id, tier: 1 }));
+    const gift = rec.visited ? [] : Array.from({ length: GARDEN.gift.n }, (_, i) =>
+      ({ id: GARDEN.gift.id, tier: 1, uid: 'gift:' + (i + 1), moves: 0 }));
+    const issued = rec.visited ? rec.issued : { ...rec.issued, gift: GARDEN.gift.n };
     const catchable = this.campaignDolls();
     const order = rec.order && catchable.has(rec.order.id) ? rec.order : this.makeGardenOrder(rec, catchable);
-    this.garden = { ...rec, basket: [...rec.basket, ...gift], fresh: 0, visited: true, order };
+    this.garden = { ...rec, issued, basket: [...rec.basket, ...gift], fresh: 0, visited: true, order };
     this.setScene('garden');
   }
 
@@ -2440,7 +2972,7 @@ export class ClawGame {
       this.sfx('gardenNo');
       return -1;
     }
-    this.garden = { ...rec, slots: rec.slots.map((d, i) => (i === slot ? first : d)), basket: rest };
+    this.garden = { ...rec, slots: rec.slots.map((d, i) => (i === slot ? moved(first) : d)), basket: rest };
     this.sfx('gardenPlace');
     return slot;
   }
@@ -2450,7 +2982,9 @@ export class ClawGame {
     if (this.scene !== 'garden' || from === to) return false;
     const rec = this.garden;
     if (!rec.slots[from] || !rec.open[from] || !rec.open[to]) return false;
-    const slots = rec.slots.map((d, i) => (i === from ? rec.slots[to] : i === to ? rec.slots[from] : d));
+    const slots = [...rec.slots];
+    slots[to] = moved(rec.slots[from]);
+    slots[from] = rec.slots[to] ? moved(rec.slots[to]) : null;
     this.garden = { ...rec, slots };
     return true;
   }
@@ -2499,7 +3033,7 @@ export class ClawGame {
     }
     // 结果落在篮子里的，草地有空位就顺手放出来
     const free = rec.slots.map((d, i) => (d || !rec.open[i] ? -1 : i)).filter(i => i >= 0);
-    const fromBasket = rec.basket.slice(0, free.length);
+    const fromBasket = rec.basket.slice(0, free.length).map(moved);
     const placed = { ...rec, slots: rec.slots.map((d, i) => d ?? fromBasket[free.indexOf(i)] ?? null), basket: rec.basket.slice(fromBasket.length) };
     this.garden = placed;
     this.mergeToast(start, steps);
@@ -2602,7 +3136,8 @@ export class ClawGame {
     const night = this.rule('night');
     if (!night || it.state !== 'pond' || this.lightT > 0) return true;
     const beam = ruleLv(night, RULE_CFG.night.beam);
-    if (this.claws.some(c => Math.abs(it.x - c.x) < beam + it.r * 0.5)) return true;
+    if (Math.abs(it.x - this.beamX) < beam + it.r * 0.5) return true;
+    if (this.claws.length > 1 && Math.abs(it.x - this.claws[1].x) < beam + it.r * 0.5) return true;
     if (this.flashOn(it)) return true;
     return this.magnetTypes().has(it.typeId);
   }
@@ -2678,12 +3213,16 @@ export class ClawGame {
   /** 估算本次魔法棒消除能否立刻完成本关目标 */
   private wandWouldClear(plan: { id: DollId; trayIdxs: number[]; pondItems: PondItem[] }): boolean {
     const { goal } = this.level;
+    if (goal.type === 'order') {
+      // 跨批共享消除计数；后续仍需打捞或交货时不能消耗最后一棒。
+      const complete = (batch: LevelGoal) => batch.type === 'order' && !!batch.order?.length
+        && batch.order.every(l => (this.kindDone[l.id] ?? 0) + (l.id === plan.id ? 1 : 0) >= l.n);
+      const remaining = this.level.stages?.slice(this.stage) ?? [];
+      return complete(goal) && remaining.every(next => complete(next.goal));
+    }
+    if (this.hasNextStage) return false;
     if (goal.type === 'groups') return this.groupsDone + 1 >= goal.n;
     if (goal.type === 'combo') return Math.max(this.maxCombo, this.combo + 1) >= goal.n;
-    if (goal.type === 'order') {
-      const order = goal.order ?? [];
-      return order.length > 0 && order.every(l => (this.kindDone[l.id] ?? 0) + (l.id === plan.id ? 1 : 0) >= l.n);
-    }
     return false;
   }
   /** 当前是否可以使用魔法棒凑出一组消除 */
@@ -3003,6 +3542,13 @@ export class ClawGame {
   private withOrder(lv: LevelDef): LevelDef {
     if (lv.goal.type !== 'order') return lv;
     const order = makeOrder(lv.dolls, lv.goal.n, this.rng);
+    if (lv.feature === 'batch' && order.length > 1 && !lv.stages) {
+      const cut = Math.ceil(order.length / 2);
+      const batch = (lines: OrderLine[]): LevelGoal => ({
+        type: 'order', order: lines, n: lines.reduce((sum, line) => sum + line.n, 0),
+      });
+      return { ...lv, goal: batch(order.slice(0, cut)), stages: [{ goal: batch(order.slice(cut)), cargo: '第二批' }] };
+    }
     const goal: LevelGoal = { type: 'order', n: order.reduce((sum, l) => sum + l.n, 0), order };
     if (!lv.distract) return { ...lv, goal };
     // 订单干扰：订单外的某一款多 1 组（每款仍是 3 的倍数，且不超过单款上限）
@@ -3022,7 +3568,7 @@ export class ClawGame {
   private pickMod(idx: number, lv: LevelDef): ModId | null {
     if (this.forceMod !== undefined) return this.forceMod;
     if (this.daily) return MOD_IDS[Math.floor(this.rng() * MOD_IDS.length)];   // 每日挑战不看上一局，保证同一天词条一致
-    if (idx + 1 < CONFIG.modFromLevel) return null;
+    if (lv.feature || idx + 1 < CONFIG.modFromLevel) return null;
     const ch = Math.floor(idx / CHAPTER_LEVELS);
     const p = idx % CHAPTER_LEVELS;
     if (lv.rules?.length) {
@@ -3090,6 +3636,8 @@ export class ClawGame {
       ...(hookLimit !== undefined ? { hookLimit } : {}),
     };
     this.active = lv;
+    this.stage = 0;
+    this.gearHooks = 0;
     this.isHookLimited = hookLimited;
     this.hooksMax = hookLimit ?? 0;
     this.hooksLeft = this.hooksMax;
@@ -3146,6 +3694,17 @@ export class ClawGame {
       ['treasure', lv.goal.type === 'rescue' ? lv.goal.n : 0],
     ];
     extras.forEach(([id, n]) => Array.from({ length: n }).forEach(() => spawnOne(id, id)));
+    if (lv.feature === 'gate') {
+      for (const it of this.items) {
+        if (it.typeId === 'treasure') it.ay = it.y = Math.max(450, it.ay);
+      }
+    }
+    if (idx === 106) {
+      this.items.filter(it => it.typeId === 'treasure').forEach((it, i) => { it.x = it.ax = 94 + 187 * i; });
+    }
+    if (idx === 102) {
+      this.items.filter(it => it.typeId === 'wild').forEach(it => { it.ay = it.y = 456; });
+    }
     // 蜂蜜 / 磁铁 / 丝带双胞胎 / 变脸互相排斥（单只最多带 1 个特殊标记）
     const plain = shuffled(this.items.filter(it => it.type.kind === 'doll'), this.rng);
     plain.slice(0, lv.honey ?? 0).forEach(it => { it.honey = true; });
@@ -3933,6 +4492,7 @@ export class ClawGame {
     // 迷雾里 / 夜里看不见 / 荷叶遮挡的不替玩家选（否则等于泄露看不见的信息）；冰封团子抓不上来，也不选
     const isTarget = (it: PondItem | null): it is PondItem =>
       !!it && !this.inFog(it) && this.isLit(it) && !this.isCovered(it) && !it.frozen
+      && !(it.typeId === 'treasure' && this.cargoLocked)
       && ['doll', 'star', 'wild', 'firefly', 'treasure'].includes(it.type.kind);
     const now = this.firstHitAt(claw.x);
     // 冰面关：玩家刻意瞄准障碍擦边带（正下方没有目标物品）时，不拉偏它的擦边轨迹
@@ -4463,14 +5023,14 @@ export class ClawGame {
         const prop: PropId = is100 ? 'wand' : PROP_IDS[ch % PROP_IDS.length];
         const propCount = is100 ? 3 : 1;
         const bonusCoins = is100 ? 280 : 80;
-        const badgeId = is100 ? 'stamp_100' : undefined;
+        const badgeId = is100 ? 'stamp_100' : this.levelIdx === CAMPAIGN_COUNT - 1 ? 'parade_500' : undefined;
         this.coins += bonusCoins;
         const inv = this.props;
         this.props = { ...inv, [prop]: inv[prop] + propCount };
         if (badgeId) {
           const cos = this.cosmetics;
           const badges = cos.badges.includes(badgeId) ? cos.badges : [...cos.badges, badgeId];
-          this.cosmetics = { ...cos, badges, stampCount: cos.stampCount + 1 };
+          this.cosmetics = { ...cos, badges, stampCount: cos.stampCount + (is100 ? 1 : 0) };
         }
         this.bossClaimed = [...claimed, this.levelIdx];
         this.winBossBonus = { coins: bonusCoins, prop, propCount, ...(badgeId ? { badgeId } : {}) };
@@ -4616,6 +5176,7 @@ export class ClawGame {
     const shiny = [...idxs.map(i => this.tray[i]), ...extra].some(it => !!it?.shiny);
     const gained = baseScore * Math.min(mult, CONFIG.comboMultMax)
       * (fever ? CONFIG.feverScoreMult : 1) * (golden ? CONFIG.goldenScoreMult : 1) * (shiny ? GARDEN.shinyScoreMult : 1);
+    const locked = this.cargoLocked;
     this.score += gained;
     if (kind) {
       this.kindDone[kind] = (this.kindDone[kind] ?? 0) + 1;
@@ -4624,6 +5185,7 @@ export class ClawGame {
     const first = this.groupsDone === 0;
     const rescue = this.crisisT > 0;   // 危机时刻里用魔法棒消掉一组（随后 useProp 会解除危机）
     this.groupsDone++;
+    if (locked && !this.cargoLocked) this.emit({ type: 'toast', text: this.level.feature === 'shell' ? '贝壳开启！' : '花苞绽放！' });
     this.maxCombo = Math.max(this.maxCombo, mult);
     const trayPts: MergePoint[] = idxs
       .filter(i => this.tray[i])
@@ -4662,12 +5224,18 @@ export class ClawGame {
       this.claws.forEach(c => {
         c.tapBuffer = 0;
         if (c.state === 'DROP') {
+          if (this.hasNextStage) this.refundHook();
           c.state = 'RISE';
           c.vy = CONFIG.clawRiseBase * CONFIG.riseEmptyStart;
           c.reboundSpd = 0;
           c.aimX = null;
         }
       });
+      if (this.hasNextStage) {
+        this.clearT = .55;
+        this.sfx('progressHit');
+        return;
+      }
       this.emit({ type: 'clear' });
       this.sfx('clear');
     }
@@ -4707,6 +5275,10 @@ export class ClawGame {
 
   /** 命中物品后的分流处理 */
   private onHookHit(claw: ClawState, it: PondItem): void {
+    if (it.typeId === 'treasure' && this.cargoLocked) {
+      this.returnBlocked(claw, this.level.feature === 'shell' ? '先消除开贝' : '先消不同款');
+      return;
+    }
     if (it.frozen) {   // 冰封团子：只碎冰，这一钩算空钩
       this.breakIce(it);
       claw.state = 'RISE';
@@ -4880,7 +5452,7 @@ export class ClawGame {
       const gained = it.type.score ?? 300;
       this.score += gained;
       this.rescueDone += 1;
-      this.emit({ type: 'text', style: 'scoreBig', x: claw.x, y: claw.y + 40, text: `+${gained} 寻宝` });
+      this.emit({ type: 'text', style: 'scoreBig', x: claw.x, y: claw.y + 40, text: `+${gained} ${this.level.cargo ?? '寻宝'}` });
       this.emit({ type: 'burst', preset: 'clock', x: claw.x, y: claw.y + 30 });
       this.emit({ type: 'ring', preset: 'clock', x: claw.x, y: claw.y + 30 });
       it.state = 'gone';
@@ -5024,10 +5596,15 @@ export class ClawGame {
     this.teachT = Math.max(0, this.teachT - dt);
     // 过关庆祝收尾：不再计时，钩子把手上的活干完，结束后进结算
     if (this.clearT > 0) {
-      this.clearT -= dt;
+      // 最后一帧仍保持收尾锁，避免在途投递重复触发过关或消费缓冲点击。
       this.updateClaw(dt);
       this.updateItems(dt);
-      if (this.clearT <= 0) { this.clearT = 0; this.endWin(); }
+      if (this.clearT > dt) this.clearT -= dt;
+      else if (!this.hookBusy()) {
+        this.clearT = 0;
+        if (this.hasNextStage) this.advanceStage();
+        else this.endWin();
+      }
       return;
     }
     // 槽满危机时刻：钩子与倒计时冻结，只等玩家用魔法棒自救
@@ -5042,6 +5619,10 @@ export class ClawGame {
       return;
     }
     // 词条周期：涨潮起落时刷新团子的浮沉偏好；结伴定时换集合点
+    if (this.hasGate && (this.gateState(0) !== this.gateState(0, this.modT + dt)
+      || this.gateState(CONFIG.W) !== this.gateState(CONFIG.W, this.modT + dt))) {
+      this.sfx('progressHit');
+    }
     this.modT += dt;
     if (this.tideUp !== this.tideWas) {
       this.tideWas = this.tideUp;
@@ -5090,7 +5671,11 @@ export class ClawGame {
 
   /** 推进所有钩子（双钩时两个钩子各走各的状态机） */
   private updateClaw(dt: number): void {
-    this.claws.forEach((c, i) => this.updateOneClaw(c, i, dt));
+    this.claws.forEach((c, i) => {
+      const wasDropping = c.state === 'DROP';
+      this.updateOneClaw(c, i, dt);
+      if (wasDropping && c.state !== 'DROP' && this.level.feature === 'gear') this.gearHooks++;
+    });
   }
 
   /** 推进一个钩子的状态机：摆动 → 下落 → 闭合 → 拉升（或眩晕）→ 摆动 */
@@ -5135,6 +5720,16 @@ export class ClawGame {
           const d = claw.aimX - claw.x;
           const s = CONFIG.aimSlide * dt;
           claw.x = Math.abs(d) <= s ? claw.aimX : claw.x + Math.sign(d) * s;
+        }
+        if (tipBefore < GATE_Y && claw.y + CONFIG.hookLen >= GATE_Y) {
+          if (this.hasGate && this.gateState(claw.x) !== 'open') {
+            this.returnBlocked(claw, this.isHookLimited ? '闭闸 · 退一钩' : '等绿灯再抓');
+            break;
+          }
+          if (this.level.feature === 'gear' && Math.abs(claw.x - this.gearX) <= 33) {
+            this.returnBlocked(claw, '齿轮挡住了');
+            break;
+          }
         }
         // 荷叶遮掩：优先检查下落片段是否进入任一荷叶遮盖圆，命中立即掀飞并短弹回
         const leafIdx = this.lotusCollide(claw, tipBefore);

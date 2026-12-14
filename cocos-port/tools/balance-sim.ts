@@ -232,7 +232,7 @@ function worthHooking(g: ClawGame, it: PondItem, waited: number, seen: Map<PondI
   const trayCounts = g.tray.reduce((m, s) => (s ? m.set(s.typeId, (m.get(s.typeId) ?? 0) + 1) : m), new Map<string, number>());
   const { goal } = g.level;
 
-  if (kind === 'treasure') return goal.type === 'rescue';
+  if (kind === 'treasure') return goal.type === 'rescue' && !g.cargoLocked;
   if (kind === 'star') return true;
 
   // 夜里看不见、最近 2 秒也没见过：寻宝关不盲赌团子，限钩模式更保守，常规模式槽很空才赌一把
@@ -357,7 +357,7 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
   while (g.scene === 'play' && guard++ < 60 * 300) {
     if (night) g.items.forEach(it => { if (it.state === 'pond' && g.isLit(it)) seen.set(it, g.pondT); });
     g.claws.forEach((c, i) => {
-      const h = hand[i];
+      const h = hand[i] ?? (hand[i] = { waited: 0, pending: -1, casualWait: .6 });
       if (c.state !== 'SWING' || g.crisisT > 0 || g.clearT > 0) { h.waited = 0; h.pending = -1; return; }
       h.waited += FRAME;
       // 双钩：另一个钩子正在干活或已蓄势出手、槽位剩余不多时，这个钩子先等等

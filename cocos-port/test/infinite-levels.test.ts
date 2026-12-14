@@ -28,7 +28,7 @@ test('流水小湾前段腾出空间学习水道，后段保留障碍密度', ()
 
 test('第 101 关起，章内固定位置也会轮换分数、订单、限钩与寻宝', () => {
   const chapters = Array.from({ length: 16 }, (_, i) => 100 + i * CHAPTER_LEVELS);
-  assert.deepEqual(new Set(chapters.map(i => getLevelDef(i + 2).goal.type)), new Set(['order', 'score']));
+  assert.deepEqual(new Set(chapters.map(i => getLevelDef(i + 2).goal.type)), new Set(['order', 'score', 'groups']));
   assert.deepEqual(new Set(chapters.map(i => getLevelDef(i + 3).goal.type)), new Set(['groups', 'order', 'rescue']));
 });
 
@@ -227,7 +227,8 @@ test('无限解锁与章节 Boss 首通大奖（常规章 Boss + 第 100 关纪�
   // 第 101 关可正常开打与继续解锁 102
   g.startLevel(100);
   assert.equal(g.scene, 'play');
-  g.groupsDone = 99;
+  assert.equal(g.level.goal.type, 'rescue');
+  g.rescueDone = 1;
   g.checkGoal();
   pump(g, CONFIG.clearTime + 0.1);
   assert.equal(g.unlock, 102);
