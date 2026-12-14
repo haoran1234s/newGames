@@ -201,6 +201,27 @@ test('两端合成同一组只升星一次，交付后旧快照不会复活材�
   assert.equal(game.gardenBasket.length, 0);
 });
 
+test('旧客户端保存的二级团子缺少材料记录，合档保留新客户端的三级连锁合成', () => {
+  const slots = [1, 1, 1, 2, 2].map((tier, i) => ({ id: 'cat', uid: 'cat' + i, tier }));
+  const device = loadGarden(gardenSave(1, { visited: true, slots, open: Array(28).fill(true) }));
+  device.game.goGarden();
+  assert.ok(device.game.gardenMerge(0, 1));
+  const legacy = JSON.parse(device.save(2).values.tt_garden!);
+  delete legacy.slots[1].inputs;
+  assert.ok(device.game.gardenMerge(1, 3));
+  const latest = device.save(3);
+  const expected = loadGarden(latest).game.gardenSlots.filter(Boolean);
+  for (const time of [2, 4]) {
+    const old = gardenSave(time, legacy);
+    const merged = mergeSaves(old, latest);
+    for (const snapshot of [merged, mergeSaves(merged, old), mergeSaves(merged, latest)]) {
+      const { game } = loadGarden(snapshot);
+      assert.deepEqual(game.gardenSlots.filter(Boolean), expected);
+      assert.equal(game.gardenBasket.length, 0);
+    }
+  }
+});
+
 test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
   const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
   const devices = slots.map((_, spare) => {
