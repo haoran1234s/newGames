@@ -513,15 +513,26 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
   }
 }
 
-/** 统计发生变动的款式及消耗数量。两端可能扣掉相同材料，却分别升星不同团子。 */
+interface InventoryChange { spent: number; balance: number; deliveryOnly: boolean }
+
+/** 按三合一折算为一级数量。只比较双方都见过的编号，完整合成的净变化为零。 */
 function inventoryChanges(source: GardenInventorySource, other: GardenInventorySource) {
-  const changes = new Map<DollId, number>();
+  const changes = new Map<DollId, InventoryChange>();
+  const units = (tier: number) => 3 ** (tier - 1);
   for (const [uid, { doll }] of other.positions) {
-    const current = source.positions.get(uid);
     if (!knowsMember(source, uid)) continue;
-    const spent = changes.get(doll.id) ?? 0;
-    if (!current) changes.set(doll.id, spent + 1);
-    else if (current.doll.tier > doll.tier) changes.set(doll.id, spent);
+    const current = source.positions.get(uid)?.doll;
+    if (current && current.tier <= doll.tier) continue;
+    const change = changes.get(doll.id) ?? { spent: 0, balance: 0, deliveryOnly: true };
+    if (current) {
+      change.balance += units(current.tier) - units(doll.tier);
+      change.deliveryOnly = false;
+    } else {
+      change.spent++;
+      change.balance -= units(doll.tier);
+      if (doll.tier !== 2 && doll.tier !== 3) change.deliveryOnly = false;
+    }
+    changes.set(doll.id, change);
   }
   return changes;
 }
@@ -533,25 +544,29 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
   if (older) {
     const old = gardenPositions(older);
     matchLegacyMoves(latest, old);
-    // 同款共享库存的升星和扣减必须来自同一端，否则一次合成或交单会扣两份材料。
+    // 只有两端的材料无法分别对账时才整组选择，避免同款的独立操作互相回滚。
     const changedNew = inventoryChanges(latest, old);
     const changedOld = inventoryChanges(old, latest);
     const orderLead = (older.ordersDone ?? 0) - (newest.ordersDone ?? 0);
-    const preferOld = new Set<DollId>();
-    for (const [id, count] of changedOld) {
-      const otherCount = changedNew.get(id);
-      // 单端操作保留该端进度。双方冲突优先订单进度、消耗数量，平局取新档。
-      if (otherCount === undefined || orderLead > 0 || (orderLead === 0 && count > otherCount)) preferOld.add(id);
+    const conflict = new Map<DollId, 'old' | 'new'>();
+    for (const [id, a] of changedOld) {
+      const b = changedNew.get(id);
+      if (!b) continue;
+      if (a.balance === 0 && b.balance === 0) continue;
+      if (a.balance === 0 && b.deliveryOnly && b.spent <= -orderLead) continue;
+      if (b.balance === 0 && a.deliveryOnly && a.spent <= orderLead) continue;
+      const preferOld = orderLead > 0 || (orderLead === 0 && a.spent > b.spent);
+      conflict.set(id, preferOld ? 'old' : 'new');
     }
     for (const [uid, { doll }] of positions) {
-      if (preferOld.has(doll.id) && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
+      if (conflict.get(doll.id) !== 'new' && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
     }
     for (const [uid, pos] of old.positions) {
       const current = positions.get(uid);
-      const useOld = preferOld.has(pos.doll.id);
-      if (!current && knowsMember(latest, uid) && !useOld) continue;
-      if (current && pos.doll.tier !== current.doll.tier) {
-        if (useOld) positions.set(uid, pos);
+      const winner = conflict.get(pos.doll.id);
+      if (!current && knowsMember(latest, uid) && winner !== 'old') continue;
+      if (winner && current && pos.doll.tier !== current.doll.tier) {
+        if (winner === 'old') positions.set(uid, pos);
         continue;
       }
       if (!current || furtherAlong(pos, current)) {

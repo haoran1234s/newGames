@@ -220,6 +220,43 @@ test('两端用四只同款合成不同三只，保留一次升星和一只余�
   }
 });
 
+test('两端分别用不同三只同款合成，两次升星都保留', () => {
+  const slots = Array.from({ length: 6 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'cat' + i }));
+  const base = gardenSave(1, { visited: true, slots, open: Array(28).fill(true) });
+  const a = loadGarden(base), b = loadGarden(base);
+  a.game.goGarden();
+  b.game.goGarden();
+  assert.ok(a.game.gardenMerge(0, 1));
+  for (let i = 0; i < 3; i++) assert.ok(b.game.gardenMove(i, 3 + i));
+  assert.ok(b.game.gardenMerge(0, 1));
+  const merged = mergeSaves(a.save(1), b.save(2));
+  const { game } = loadGarden(mergeSaves(merged, a.save(1)));
+  assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort(), [['cat0', 2], ['cat3', 2]]);
+  assert.equal(game.gardenBasket.length, 0);
+});
+
+test('同款的独立合成和交单都保留，不受设备时间和旧快照重放影响', () => {
+  for (const tier of [1, 2]) {
+    const slots = [tier, tier, tier, 2].map((level, i) => ({ id: 'cat', tier: level, uid: 'cat' + i }));
+    const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
+    const a = loadGarden(base), b = loadGarden(base);
+    a.game.goGarden();
+    b.game.goGarden();
+    assert.ok(a.game.gardenMerge(0, 1));
+    assert.ok(b.game.gardenDeliverOrder(3));
+    for (const timestamp of [1, 3]) {
+      const fusion = a.save(timestamp), delivery = b.save(2);
+      const merged = mergeSaves(fusion, delivery);
+      for (const snapshot of [merged, mergeSaves(merged, fusion), mergeSaves(merged, delivery)]) {
+        const { game } = loadGarden(snapshot);
+        assert.equal(JSON.parse(snapshot.values.tt_garden!).ordersDone, 1);
+        assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]), [['cat0', tier + 1]]);
+        assert.equal(game.gardenBasket.length, 0);
+      }
+    }
+  }
+});
+
 test('同一笔订单两端各交不同团子，合档只扣一只，保留另一只和各端新带回的团子', () => {
   const slots = ['first', 'second'].map(uid => ({ id: 'cat', tier: 2, uid }));
   const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
