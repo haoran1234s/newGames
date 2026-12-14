@@ -534,23 +534,6 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
   }
 }
 
-/** 旧客户端会丢掉合成记录。只有编号、款式、等级一致且其余材料都已消耗，才能补回同一笔合成。 */
-function restoreMergeHistory(source: GardenInventorySource, other: GardenInventorySource) {
-  function visit(material: GardenMaterial, id: DollId, tier: number) {
-    const { uid, inputs } = material;
-    if (!inputs) return;
-    const match = other.positions.get(uid)?.doll;
-    if (match && !match.inputs && match.id === id && match.tier === tier) {
-      const consumed = (item: GardenMaterial): boolean => item.inputs
-        ? item.inputs.every(consumed)
-        : item.uid === uid || (knowsMember(other, item.uid) && !other.positions.has(item.uid));
-      if (inputs.every(consumed)) match.inputs = inputs;
-    }
-    for (const child of inputs) visit(child, id, tier - 1);
-  }
-  for (const { doll } of source.positions.values()) visit(doll, doll.id, doll.tier);
-}
-
 /** 合档前把材料还原到各自抓回时的等级，按子合成在前的顺序记下重放步骤。 */
 function expandMerges(source: GardenInventorySource) {
   const original = [...source.positions.values()];
@@ -569,7 +552,20 @@ function expandMerges(source: GardenInventorySource) {
   for (const pos of original) {
     if (pos.doll.inputs) expand(pos);
   }
-  return { original, steps };
+  // 两端都展开后，positions 也包含已记录的合成材料。补旧档时不能把它们再次分给另一只团子。
+  function restoreMergeHistory(otherSteps: GardenPosition[]) {
+    for (const { doll } of otherSteps) {
+      const match = source.positions.get(doll.uid);
+      if (!match || match.refund || match.doll.id !== doll.id || match.doll.tier !== doll.tier) continue;
+      const consumed = (item: GardenMaterial): boolean => item.inputs
+        ? item.inputs.every(consumed)
+        : item.uid === doll.uid || (knowsMember(source, item.uid) && !source.positions.has(item.uid));
+      if (!doll.inputs?.every(consumed)) continue;
+      match.doll.inputs = doll.inputs;
+      expand(match);
+    }
+  }
+  return { original, steps, restoreMergeHistory };
 }
 
 /** 新档先合。材料被占用时整步跳过，独立完成的子合成和剩余材料原级退回。 */
@@ -625,10 +621,10 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
   const { positions, issued, open, staff } = latest;
   if (older) {
     const old = gardenPositions(older);
-    restoreMergeHistory(latest, old);
-    restoreMergeHistory(old, latest);
     const latestMerges = expandMerges(latest);
     const oldMerges = expandMerges(old);
+    latestMerges.restoreMergeHistory(oldMerges.steps);
+    oldMerges.restoreMergeHistory(latestMerges.steps);
     matchLegacyMoves(latest, old);
     // 只有两端的材料无法分别对账时才整组选择，避免同款的独立操作互相回滚。
     const changedNew = inventoryChanges(latest, old);

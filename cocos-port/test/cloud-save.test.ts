@@ -247,6 +247,34 @@ test('旧客户端保存的二级团子缺少材料记录，合档保留新客�
   }
 });
 
+test('补旧档合成记录时，不能借用另一只团子材料链里的编号', () => {
+  const slots = ['a', 'b', 'c', 'd', 'e', 'f'].map(uid => ({ id: 'cat', uid, tier: 1 }));
+  const base = gardenSave(1, { visited: true, slots, open: Array(28).fill(true) });
+  const regular = loadGarden(base);
+  regular.game.goGarden();
+  assert.ok(regular.game.gardenMerge(2, 3)); // a+c+d
+  const other = loadGarden(base);
+  other.game.goGarden();
+  assert.ok(other.game.gardenMerge(4, 5)); // a+e+f，由旧客户端保存
+  const legacy = JSON.parse(other.save(2).values.tt_garden!);
+  delete legacy.slots[5].inputs;
+  const mixed = loadGarden(gardenSave(2, legacy));
+  mixed.game.goGarden();
+  assert.ok(mixed.game.gardenMerge(2, 3)); // b+c+d，c 和 d 已有明确归属
+  for (const time of [2, 4]) {
+    const first = regular.save(time), second = mixed.save(3);
+    const merged = mergeSaves(first, second);
+    for (const snapshot of [merged, mergeSaves(merged, first), mergeSaves(merged, second)]) {
+      const { game } = loadGarden(snapshot);
+      const cats = game.gardenSlots.filter(d => d !== null);
+      assert.deepEqual(cats.map(d => [d.uid, d.tier]).sort(), [['a', 2], ['b', 2]]);
+      assert.equal(cats.find(d => d.uid === 'a')?.inputs, undefined);
+      assert.deepEqual(cats.find(d => d.uid === 'b')?.inputs?.map(d => d.uid), ['b', 'c', 'd']);
+      assert.equal(game.gardenBasket.length, 0);
+    }
+  }
+});
+
 test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
   const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
   const devices = slots.map((_, spare) => {
