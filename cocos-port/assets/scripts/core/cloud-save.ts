@@ -92,6 +92,7 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
     const aaZones = object(aa.zones);
     const bbZones = object(bb.zones);
     const inventory = gardenInventory(bb, aa);
+    const ordersA = nonnegative(aa.ordersDone), ordersB = nonnegative(bb.ordersDone);
     const mergedZones: Record<string, unknown> = { ...inventory.zones };
     // 兼容旧版使用字符串园区和设施的存档。
     for (const zoneId of new Set([...Object.keys(aaZones), ...Object.keys(bbZones)])) {
@@ -117,7 +118,8 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
       ...inventory,
       decor: { ...object(aa.decor), ...object(bb.decor) },
       photos: { ...object(aa.photos), ...object(bb.photos) },
-      ordersDone: Math.max(nonnegative(aa.ordersDone), nonnegative(bb.ordersDone)),
+      ordersDone: Math.max(ordersA, ordersB),
+      order: ordersA > ordersB ? aa.order : bb.order,
       visited: Boolean(aa.visited || bb.visited),
       open: [aa.open, bb.open].every(cells => Array.isArray(cells) && cells.length && cells.every(v => typeof v === 'string'))
         ? union(aa.open, bb.open) : inventory.open,
@@ -244,8 +246,10 @@ export class CloudSave implements KVStorage {
   }
 
   /** 切后台保底同步：即便当前位于对局中（canApply=false），仍把本地变更合并上传云端而不覆写局内态 */
-  syncOnHide(): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+  async syncOnHide(): Promise<void> {
+    // 前台同步可能在进关后中止，或已经提交了切后台之前的旧快照。
+    if (this.pending) await this.pending;
+    if (this.disposed) return;
     if (this.canApply()) return this.sync();
     this.clearTimers();
     if (!this.pending) {
@@ -306,7 +310,11 @@ export class CloudSave implements KVStorage {
   private async reconcile(uploadOnly: boolean): Promise<void> {
     for (let retry = 0; retry < 3; retry++) {
       const remote = await this.transport.read();
-      if (this.disposed || (!uploadOnly && !this.canApply())) return;
+      if (this.disposed) return;
+      if (!uploadOnly && !this.canApply()) {
+        this.dirtyWhileUnsafe = true;
+        return;
+      }
       const local = this.snapshot();
       const merged = mergeSaves(local, remote.snapshot);
       if (!uploadOnly && !sameSave(local, merged)) {

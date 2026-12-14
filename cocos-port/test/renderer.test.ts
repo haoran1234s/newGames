@@ -345,11 +345,15 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
     get: (target, key) => Reflect.get(target, key) ?? (() => {}),
   }) as unknown as CanvasRenderingContext2D;
   let menu: (() => { title: string; imageUrl?: string }) | undefined;
+  let imageVersion = 1;
   const share = new ShareCards({ wx: {
     createOffscreenCanvas: () => ({
-      width: 0, height: 0, getContext: () => ctx, toTempFilePathSync: () => 'wxfile://card.png',
+      width: 0, height: 0, getContext: () => ctx, toTempFilePathSync: () => 'wxfile://card' + imageVersion + '.png',
     }),
-    shareAppMessage: message => sent.push(message),
+    shareAppMessage: message => {
+      if (imageVersion === 2 && message.imageUrl === 'wxfile://card1.png') throw new Error('expired');
+      sent.push(message);
+    },
     onShareAppMessage: callback => { menu = callback; },
     offShareAppMessage: () => { menu = undefined; },
   } }, name => ({ image: name === 'ui/home-logo' ? logo : cat, x: 20, y: 12, width: 250, height: 100 }));
@@ -363,12 +367,17 @@ test('模拟榜分享入口生成当前玩家卡；微信菜单与按钮复用�
   assert.equal(button.y, RANK_SHARE_BTN.y);
   renderer.rank.onTap(button.cx, button.cy);
   assert.match(sent[0].title, /模拟榜第 \d+ 名/);
-  assert.equal(sent[0].imageUrl, 'wxfile://card.png');
+  assert.equal(sent[0].imageUrl, 'wxfile://card1.png');
   assert.ok(drawn.includes('已解锁关卡 24 · 本地模拟排名'));
   assert.deepEqual(images, [logo, cat]);
   const calls = drawn.length;
   assert.deepEqual(menu?.(), sent[0]);
   assert.equal(drawn.length, calls);
+  imageVersion = 2;
+  share.share(renderer.rank.shareCard());
+  assert.deepEqual(sent[1], { title: sent[0].title }, '临时文件失效时回退为文字');
+  share.share(renderer.rank.shareCard());
+  assert.equal(sent[2].imageUrl, 'wxfile://card2.png', '下一次分享重新生成图片');
   share.dispose();
   assert.equal(menu, undefined);
 });

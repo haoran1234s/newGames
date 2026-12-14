@@ -202,19 +202,21 @@ export class ShareCards {
     if (this.disposed) return false;
     const { wx, tt, document } = this.env;
     const api = wx?.shareAppMessage ? wx : tt;
-    if (api?.shareAppMessage) {
+    const shareMessage = api?.shareAppMessage?.bind(api);
+    if (shareMessage) {
       if (this.busy) return true;
       const key = JSON.stringify(card);
       const send = (path?: string) => {
         if (this.disposed) return false;
-        if (path) this.cached = { key, path };
         try {
-          api.shareAppMessage(path ? { title: card.title, imageUrl: path } : { title: card.title });
+          shareMessage(path ? { title: card.title, imageUrl: path } : { title: card.title });
+          if (path) this.cached = { key, path };
           return true;
         } catch {
           try {
             if (path) {
-              api.shareAppMessage({ title: card.title });
+              this.cached = null;
+              shareMessage({ title: card.title });
               return true;
             }
           } catch { /* Native share is unavailable. */ }
