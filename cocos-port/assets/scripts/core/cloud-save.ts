@@ -1,4 +1,4 @@
-import type { KVStorage } from './game-core';
+import { gardenInventory, GARDEN_ZONE_IDS, type KVStorage } from './game-core.ts';
 
 const SAVE_KEYS = [
   'tt_init2', 'tt_schema_v', 'tt_unlock', 'tt_stars', 'tt_coins', 'tt_props2',
@@ -26,7 +26,7 @@ export interface SaveTransport {
   write(revision: number, snapshot: SaveSnapshot): Promise<boolean>;
 }
 
-function parse(raw: string | undefined): unknown {
+function parse(raw: string | null | undefined): unknown {
   try { return raw ? JSON.parse(raw) : null; } catch { return null; }
 }
 
@@ -91,8 +91,11 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
     }
     const aaZones = object(aa.zones);
     const bbZones = object(bb.zones);
-    const mergedZones: Record<string, unknown> = { ...aaZones, ...bbZones };
+    const inventory = gardenInventory(bb, aa);
+    const mergedZones: Record<string, unknown> = { ...inventory.zones };
+    // 兼容旧版使用字符串园区和设施的存档。
     for (const zoneId of new Set([...Object.keys(aaZones), ...Object.keys(bbZones)])) {
+      if (GARDEN_ZONE_IDS.some(id => id === zoneId)) continue;
       const za = object(aaZones[zoneId]);
       const zb = object(bbZones[zoneId]);
       const resA = Array.isArray(za.residents) ? za.residents : [];
@@ -111,12 +114,13 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
       ...bb,
       best: mergedBest,
       landmarks: union(aa.landmarks, bb.landmarks),
-      staff: { ...object(aa.staff), ...object(bb.staff) },
+      ...inventory,
       decor: { ...object(aa.decor), ...object(bb.decor) },
       photos: { ...object(aa.photos), ...object(bb.photos) },
       ordersDone: Math.max(nonnegative(aa.ordersDone), nonnegative(bb.ordersDone)),
       visited: Boolean(aa.visited || bb.visited),
-      open: union(aa.open, bb.open),
+      open: [aa.open, bb.open].every(cells => Array.isArray(cells) && cells.length && cells.every(v => typeof v === 'string'))
+        ? union(aa.open, bb.open) : inventory.open,
       zones: mergedZones,
     });
   }
