@@ -427,8 +427,11 @@ function gardenSerial(uid: string): [string, number] {
   return match && Number.isSafeInteger(Number(match[2])) ? [match[1], Number(match[2])] : [uid, 1];
 }
 
-function furtherAlong(doll: GardenMember, current: GardenMember): boolean {
-  return doll.tier !== current.tier ? doll.tier > current.tier : doll.moves > current.moves;
+function furtherAlong(candidate: GardenPosition, current: GardenPosition): boolean {
+  if (candidate.doll.tier !== current.doll.tier) return candidate.doll.tier > current.doll.tier;
+  // 入住优先于工坊换位，最终能否保留床位仍由合档后的园区容量决定。
+  if (!!candidate.zone !== !!current.zone) return !!candidate.zone;
+  return candidate.doll.moves > current.doll.moves;
 }
 
 /** 先在各自的存档里解析旧房号，避免把一台设备上的派职绑到另一台的同款团子。 */
@@ -453,9 +456,9 @@ function gardenPositions(raw: Partial<GardenRec>) {
     const [source, serial] = gardenSerial(uid);
     issued[source] = Math.max(issued[source] ?? 0, serial);
     if (location.zone) keys.set(place + '/' + index + '/' + d.id, uid);
-    const doll = { id: d.id, tier: d.tier, uid, moves };
-    const prev = positions.get(uid)?.doll;
-    if (!prev || furtherAlong(doll, prev)) positions.set(uid, { ...location, doll });
+    const pos = { ...location, doll: { id: d.id, tier: d.tier, uid, moves } };
+    const prev = positions.get(uid);
+    if (!prev || furtherAlong(pos, prev)) positions.set(uid, pos);
   }
   for (const zone of GARDEN_ZONE_IDS) {
     const residents = raw.zones?.[zone]?.residents;
@@ -516,14 +519,14 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
       if (preferOld.has(doll.id) && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
     }
     for (const [uid, pos] of old.positions) {
-      const current = positions.get(uid)?.doll;
+      const current = positions.get(uid);
       const useOld = preferOld.has(pos.doll.id);
       if (!current && knowsMember(latest, uid) && !useOld) continue;
-      if (current && pos.doll.tier !== current.tier && spentNew.has(current.id) && spentOld.has(current.id)) {
+      if (current && pos.doll.tier !== current.doll.tier && spentNew.has(pos.doll.id) && spentOld.has(pos.doll.id)) {
         if (useOld) positions.set(uid, pos);
         continue;
       }
-      if (!current || furtherAlong(pos.doll, current)) {
+      if (!current || furtherAlong(pos, current)) {
         // 先给较新存档中保留原位的团子分房。
         positions.delete(uid);
         positions.set(uid, pos);

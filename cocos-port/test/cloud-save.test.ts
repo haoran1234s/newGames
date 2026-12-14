@@ -101,6 +101,25 @@ test('合档先合并设施、公寓楼层和工坊解锁格，再按新容量�
   assert.deepEqual(game.gardenBoard.open.slice(4, 7), [true, true, false]);
 });
 
+test('工坊反复换位不会覆盖另一端的入住和派职', () => {
+  const base = gardenSave(1, { visited: true, landmarks: [2], slots: [{ id: 'cat', tier: 1 }] });
+  const a = loadGarden(base), b = loadGarden(base);
+  a.game.goGarden();
+  b.game.goGarden();
+  const uid = a.game.gardenSlots[0]!.uid;
+  assert.equal(a.game.gardenHouseDoll(0), 'strawberry');
+  assert.ok(a.game.assignResident(2, uid));
+  assert.ok(b.game.gardenMove(0, 1));
+  assert.ok(b.game.gardenMove(1, 2));
+  for (const time of [1, 3]) {
+    const { game } = loadGarden(mergeSaves(a.save(time), b.save(2)));
+    assert.deepEqual(game.gardenResidents.map(r => r.key), [uid]);
+    assert.deepEqual(game.landmarkStaff(2), [uid]);
+    assert.equal(game.gardenSlots.filter(Boolean).length, 0);
+    assert.equal(game.gardenRate, 1);
+  }
+});
+
 test('同一编号跨区冲突只保留最新入住，工坊重复记录和错误记录不产金', () => {
   const cat = { uid: 'cat-a', id: 'cat', tier: 1 };
   const a = gardenSave(1, { zones: { strawberry: { residents: [cat] } }, staff: { 2: [cat.uid] }, landmarks: [2] });
