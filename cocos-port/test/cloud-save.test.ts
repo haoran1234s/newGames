@@ -157,6 +157,31 @@ test('同一编号跨区冲突只保留最新入住，工坊重复记录和错�
   assert.equal(game.gardenRate, 1);
 });
 
+test('两端分别合成并入住最后一张床，保留较新一端的居民和派职', () => {
+  const residents = [0, 1, 2].map(i => ({ uid: 'bear' + i, id: 'bear', tier: 1 }));
+  const slots = ['cat', 'cat', 'cat', 'rabbit', 'rabbit', 'rabbit'].map((id, i) => ({ uid: id + i, id, tier: 1 }));
+  const base = gardenSave(1, { visited: true, landmarks: [2], zones: { strawberry: { residents } },
+    slots, open: Array(28).fill(true) });
+  const devices = [0, 3].map(i => {
+    const device = loadGarden(base);
+    const { game } = device;
+    game.goGarden();
+    assert.ok(game.gardenMerge(i, i + 1));
+    assert.equal(game.gardenHouseDoll(i + 1, 'strawberry'), 'strawberry');
+    assert.ok(game.assignResident(2, slots[i].uid));
+    return { ...device, uid: slots[i].uid };
+  });
+  for (const [a, b] of [devices, [...devices].reverse()]) {
+    const merged = mergeSaves(a.save(2), b.save(3));
+    for (const snapshot of [merged, mergeSaves(merged, a.save(2))]) {
+      const { game } = loadGarden(snapshot);
+      assert.deepEqual(game.gardenResidents.map(r => r.key), [...residents.map(d => d.uid), b.uid]);
+      assert.deepEqual(game.landmarkStaff(2), [b.uid]);
+      assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]), [[a.uid, 2]]);
+    }
+  }
+});
+
 test('同区超员回工坊，工坊和篮子全满也保留团子，离岗保留合影', () => {
   const cat = (uid: string) => ({ uid, id: 'cat', tier: 1 });
   const a = gardenSave(1, {
@@ -201,6 +226,55 @@ test('两端合成同一组只升星一次，交付后旧快照不会复活材�
   assert.equal(game.gardenBasket.length, 0);
 });
 
+test('旧客户端保存的二级团子缺少材料记录，合档保留新客户端的三级连锁合成', () => {
+  const slots = [1, 1, 1, 2, 2].map((tier, i) => ({ id: 'cat', uid: 'cat' + i, tier }));
+  const device = loadGarden(gardenSave(1, { visited: true, slots, open: Array(28).fill(true) }));
+  device.game.goGarden();
+  assert.ok(device.game.gardenMerge(0, 1));
+  const legacy = JSON.parse(device.save(2).values.tt_garden!);
+  delete legacy.slots[1].inputs;
+  assert.ok(device.game.gardenMerge(1, 3));
+  const latest = device.save(3);
+  const expected = loadGarden(latest).game.gardenSlots.filter(Boolean);
+  for (const time of [2, 4]) {
+    const old = gardenSave(time, legacy);
+    const merged = mergeSaves(old, latest);
+    for (const snapshot of [merged, mergeSaves(merged, old), mergeSaves(merged, latest)]) {
+      const { game } = loadGarden(snapshot);
+      assert.deepEqual(game.gardenSlots.filter(Boolean), expected);
+      assert.equal(game.gardenBasket.length, 0);
+    }
+  }
+});
+
+test('补旧档合成记录时，不能借用另一只团子材料链里的编号', () => {
+  const slots = ['a', 'b', 'c', 'd', 'e', 'f'].map(uid => ({ id: 'cat', uid, tier: 1 }));
+  const base = gardenSave(1, { visited: true, slots, open: Array(28).fill(true) });
+  const regular = loadGarden(base);
+  regular.game.goGarden();
+  assert.ok(regular.game.gardenMerge(2, 3)); // a+c+d
+  const other = loadGarden(base);
+  other.game.goGarden();
+  assert.ok(other.game.gardenMerge(4, 5)); // a+e+f，由旧客户端保存
+  const legacy = JSON.parse(other.save(2).values.tt_garden!);
+  delete legacy.slots[5].inputs;
+  const mixed = loadGarden(gardenSave(2, legacy));
+  mixed.game.goGarden();
+  assert.ok(mixed.game.gardenMerge(2, 3)); // b+c+d，c 和 d 已有明确归属
+  for (const time of [2, 4]) {
+    const first = regular.save(time), second = mixed.save(3);
+    const merged = mergeSaves(first, second);
+    for (const snapshot of [merged, mergeSaves(merged, first), mergeSaves(merged, second)]) {
+      const { game } = loadGarden(snapshot);
+      const cats = game.gardenSlots.filter(d => d !== null);
+      assert.deepEqual(cats.map(d => [d.uid, d.tier]).sort(), [['a', 2], ['b', 2]]);
+      assert.equal(cats.find(d => d.uid === 'a')?.inputs, undefined);
+      assert.deepEqual(cats.find(d => d.uid === 'b')?.inputs?.map(d => d.uid), ['b', 'c', 'd']);
+      assert.equal(game.gardenBasket.length, 0);
+    }
+  }
+});
+
 test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
   const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
   const devices = slots.map((_, spare) => {
@@ -218,6 +292,55 @@ test('两端用四只同款合成不同三只，保留一次升星和一只余�
     assert.equal(game.gardenRate, 5);
     assert.equal(game.gardenBasket.length, 0);
   }
+});
+
+test('两端共用两只材料，只保留新档升星，另一端的新团子原级回到工坊', () => {
+  for (const shared of [['s1', 's2'], ['a1', 'a2']]) {
+    const slots = shared.map(uid => ({ id: 'cat', tier: 1, uid }));
+    const base = gardenSave(1, { visited: true, slots });
+    const branches = [loadGarden(base), loadGarden(base)].map(device => {
+      device.game.goGarden();
+      device.game['addToGarden']([{ id: 'cat', tier: 1 }, { id: 'cat', tier: 2 }]);
+      const [material, shiny] = device.game.gardenBasket;
+      assert.ok(device.game.gardenMerge(0, 1));
+      return { ...device, material, shiny };
+    });
+    for (const [a, b] of [branches, [...branches].reverse()]) {
+      const older = a.save(2), newer = b.save(3);
+      const merged = mergeSaves(older, newer);
+      const restored = loadGarden(merged);
+      restored.game.goGarden();
+      const again = mergeSaves(restored.save(4), older);
+      for (const snapshot of [merged, again, mergeSaves(again, newer)]) {
+        const { game } = loadGarden(snapshot);
+        assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort(),
+          [[a.material.uid, 1], [b.game.gardenSlots[1]!.uid, 2]].sort());
+        assert.deepEqual(game.gardenBasket.map(d => d.uid).sort(), [a.shiny.uid, b.shiny.uid].sort());
+      }
+    }
+  }
+});
+
+test('撤销依赖冲突材料的连锁升星，独立合成的两只二级团子原级退回', () => {
+  const slots = ['shared1', 'shared2'].map(uid => ({ id: 'cat', tier: 1, uid }));
+  const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
+  const a = loadGarden(base), b = loadGarden(base);
+  a.game.goGarden();
+  b.game.goGarden();
+  a.game['addToGarden'](Array.from({ length: 7 }, () => ({ id: 'cat', tier: 1 })));
+  const [refund] = a.game.gardenBasket;
+  b.game['addToGarden']([{ id: 'cat', tier: 1 }]);
+  assert.equal(a.game.gardenMergeAll().length, 4);
+  assert.ok(b.game.gardenMerge(0, 1));
+  const merged = mergeSaves(a.save(2), b.save(3));
+  const c = loadGarden(mergeSaves(merged, a.save(2)));
+  c.game.goGarden();
+  assert.deepEqual(c.game.gardenSlots.filter(Boolean).map(d => d!.tier).sort(), [1, 2, 2, 2]);
+  assert.equal(c.game.gardenSlots.find(d => d?.tier === 1)?.uid, refund.uid);
+  assert.ok(c.game.gardenDeliverOrder(c.game.gardenSlots.findIndex(d => d?.uid === b.game.gardenSlots[1]!.uid)));
+  const replay = loadGarden(mergeSaves(c.save(4), a.save(2))).game;
+  assert.deepEqual(replay.gardenSlots.filter(Boolean).map(d => d!.tier).sort(), [1, 2, 2]);
+  assert.equal(replay.gardenBasket.length, 0);
 });
 
 test('两端分别用不同三只同款合成，两次升星都保留', () => {

@@ -293,8 +293,9 @@ export const ECONOMY = {
 /* ============================ 团子乐园 ============================ */
 /** 乐园里一只团子：款式 + 等级（1~4） */
 export interface GardenDoll { id: DollId; tier: number }
-/** 进入乐园后，团子在篮子、工坊和园区之间共用同一个编号。 */
-export interface GardenMember extends GardenDoll { uid: string; moves: number }
+/** 合成树只跟随现存团子，最多三层。每层的三只材料同款、低一级，首个编号也是结果编号。 */
+interface GardenMaterial { uid: string; inputs?: readonly GardenMaterial[] }
+export interface GardenMember extends GardenDoll, GardenMaterial { moves: number }
 
 function moved(doll: GardenMember): GardenMember {
   return { ...doll, moves: doll.moves + 1 };
@@ -330,7 +331,7 @@ export const GARDEN = {
   /** 第一次进乐园的见面礼：3 只同款，保证马上能完成第一次合成 */
   gift: { id: 'cat' as DollId, n: 3 },
   /** 各等级名字后缀（下标 = 等级） */
-  tierNames: ['', '', '蝴蝶结', '皇冠', '传说'],
+  tierNames: ['', '', '星章水手', '翡翠金冠', '星翼传说'],
   baseCapacity: 4,
   floorCapacity: 4,
   floorBaseCost: 200,
@@ -420,7 +421,7 @@ function validGardenDoll(d: GardenDoll | null | undefined): d is GardenDoll {
   return !!d && DOLL_IDS.includes(d.id) && Number.isInteger(d.tier) && d.tier >= 1 && d.tier <= GARDEN_MAX_TIER;
 }
 
-interface GardenPosition { doll: GardenMember; zone?: GardenZoneId; slot?: number }
+interface GardenPosition { doll: GardenMember; zone?: GardenZoneId; slot?: number; refund?: boolean }
 
 function gardenSerial(uid: string): [string, number] {
   const match = /^(gift|catch-[a-z0-9]+):([1-9]\d*)$/.exec(uid);
@@ -429,9 +430,27 @@ function gardenSerial(uid: string): [string, number] {
 
 function furtherAlong(candidate: GardenPosition, current: GardenPosition): boolean {
   if (candidate.doll.tier !== current.doll.tier) return candidate.doll.tier > current.doll.tier;
+  if (!!candidate.refund !== !!current.refund) return !candidate.refund;
   // 入住优先于工坊换位，最终能否保留床位仍由合档后的园区容量决定。
   if (!!candidate.zone !== !!current.zone) return !!candidate.zone;
   return candidate.doll.moves > current.doll.moves;
+}
+
+function validMaterials(result: GardenMaterial, tier: number, issued: GardenRec['issued'], seen = new Set<string>()): boolean {
+  const inputs = result.inputs;
+  if (tier <= 1 || !Array.isArray(inputs) || inputs.length !== 3 || inputs[0]?.uid !== result.uid) return false;
+  for (const input of inputs) {
+    if (typeof input?.uid !== 'string' || !input.uid.trim()) return false;
+    const [source, serial] = gardenSerial(input.uid);
+    if (!(issued[source] >= serial)) return false;
+    if (input.inputs !== undefined) {
+      if (!validMaterials(input, tier - 1, issued, seen)) return false;
+    } else {
+      if (seen.has(input.uid)) return false;
+      seen.add(input.uid);
+    }
+  }
+  return true;
 }
 
 /** 先在各自的存档里解析旧房号，避免把一台设备上的派职绑到另一台的同款团子。 */
@@ -456,7 +475,9 @@ function gardenPositions(raw: Partial<GardenRec>) {
     const [source, serial] = gardenSerial(uid);
     issued[source] = Math.max(issued[source] ?? 0, serial);
     if (location.zone) keys.set(place + '/' + index + '/' + d.id, uid);
-    const pos = { ...location, doll: { id: d.id, tier: d.tier, uid, moves } };
+    const doll: GardenMember = { id: d.id, tier: d.tier, uid, moves };
+    if (d.inputs && validMaterials(d, d.tier, issued)) doll.inputs = d.inputs;
+    const pos = { ...location, doll };
     const prev = positions.get(uid);
     if (!prev || furtherAlong(pos, prev)) positions.set(uid, pos);
   }
@@ -492,7 +513,7 @@ function knowsMember(source: GardenInventorySource, uid: string): boolean {
 function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySource) {
   const unmatched = new Map<string, string[]>();
   for (const [uid, { doll }] of latest.positions) {
-    if (!uid.startsWith('old-') || knowsMember(old, uid)) continue;
+    if (!uid.startsWith('old-') || knowsMember(old, uid) || latest.positions.get(uid)?.refund) continue;
     const key = doll.id + ':' + doll.tier;
     const group = unmatched.get(key) ?? [];
     group.push(uid);
@@ -500,7 +521,7 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
   }
   const aliases = new Map<string, string>();
   for (const [uid, pos] of old.positions) {
-    if (!uid.startsWith('old-') || knowsMember(latest, uid)) continue;
+    if (!uid.startsWith('old-') || knowsMember(latest, uid) || pos.refund) continue;
     const match = unmatched.get(pos.doll.id + ':' + pos.doll.tier)?.pop();
     if (!match) continue;
     aliases.set(uid, match);
@@ -510,6 +531,63 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
   }
   for (const [index, refs] of Object.entries(old.staff)) {
     old.staff[Number(index)] = refs.map(uid => aliases.get(uid) ?? uid);
+  }
+}
+
+/** 合档前把材料还原到各自抓回时的等级，按子合成在前的顺序记下重放步骤。 */
+function expandMerges(source: GardenInventorySource) {
+  const original = [...source.positions.values()];
+  const steps: GardenPosition[] = [];
+  function expand(pos: GardenPosition) {
+    const { id, tier, uid, inputs } = pos.doll;
+    if (!inputs) {
+      source.positions.set(uid, pos);
+      return;
+    }
+    for (const input of inputs) {
+      expand({ doll: { ...input, id, tier: tier - 1, moves: 0 }, refund: true });
+    }
+    steps.push(pos);
+  }
+  for (const pos of original) {
+    if (pos.doll.inputs) expand(pos);
+  }
+  // 两端都展开后，positions 也包含已记录的合成材料。补旧档时不能把它们再次分给另一只团子。
+  function restoreMergeHistory(otherSteps: GardenPosition[]) {
+    for (const { doll } of otherSteps) {
+      const match = source.positions.get(doll.uid);
+      if (!match || match.refund || match.doll.id !== doll.id || match.doll.tier !== doll.tier) continue;
+      const consumed = (item: GardenMaterial): boolean => item.inputs
+        ? item.inputs.every(consumed)
+        : item.uid === doll.uid || (knowsMember(source, item.uid) && !source.positions.has(item.uid));
+      if (!doll.inputs?.every(consumed)) continue;
+      match.doll.inputs = doll.inputs;
+      expand(match);
+    }
+  }
+  return { original, steps, restoreMergeHistory };
+}
+
+/** 新档先合。材料被占用时整步跳过，独立完成的子合成和剩余材料原级退回。 */
+function replayMerges(positions: Map<string, GardenPosition>, steps: GardenPosition[]) {
+  const sameInputs = (a: GardenMaterial, b: GardenMaterial): boolean =>
+    a.uid === b.uid && (a.inputs === b.inputs || !!a.inputs && !!b.inputs &&
+      a.inputs.every((child, i) => sameInputs(child, b.inputs![i])));
+  for (const step of steps) {
+    const result = step.doll;
+    const current = positions.get(result.uid);
+    if (current && sameInputs(current.doll, result)) {
+      if (furtherAlong(step, current)) positions.set(result.uid, step);
+      continue;
+    }
+    const inputs = result.inputs!;
+    const available = inputs.every(input => {
+      const d = positions.get(input.uid)?.doll;
+      return d && d.id === result.id && d.tier === result.tier - 1 && sameInputs(d, input);
+    });
+    if (!available) continue;
+    for (const input of inputs) if (input.uid !== result.uid) positions.delete(input.uid);
+    positions.set(result.uid, step);
   }
 }
 
@@ -543,6 +621,10 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
   const { positions, issued, open, staff } = latest;
   if (older) {
     const old = gardenPositions(older);
+    const latestMerges = expandMerges(latest);
+    const oldMerges = expandMerges(old);
+    latestMerges.restoreMergeHistory(oldMerges.steps);
+    oldMerges.restoreMergeHistory(latestMerges.steps);
     matchLegacyMoves(latest, old);
     // 只有两端的材料无法分别对账时才整组选择，避免同款的独立操作互相回滚。
     const changedNew = inventoryChanges(latest, old);
@@ -575,6 +657,15 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
         positions.set(uid, pos);
       }
     }
+    replayMerges(positions, [...latestMerges.steps, ...oldMerges.steps]);
+    // 合成结果复用第一只材料的编号，不能沿用材料在 Map 中的分房顺序。
+    // 仅将最终采用的旧档位置按原顺序排到新档之后。
+    for (const pos of oldMerges.original) {
+      const uid = pos.doll.uid;
+      if (positions.get(uid) !== pos) continue;
+      positions.delete(uid);
+      positions.set(uid, pos);
+    }
     for (const [source, n] of Object.entries(old.issued)) issued[source] = Math.max(issued[source] ?? 0, n);
     old.open.forEach((v, i) => { if (v) open[i] = true; });
     for (const [index, refs] of Object.entries(old.staff)) staff[Number(index)] ??= refs;
@@ -598,8 +689,9 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
   const basket: GardenMember[] = [];
   const displaced: GardenMember[] = [];
   const housed = new Set<string>();
-  for (const { doll, zone, slot } of positions.values()) {
-    if (zone) {
+  for (const { doll, zone, slot, refund } of positions.values()) {
+    if (refund) displaced.push(doll);
+    else if (zone) {
       const z = zones[zone];
       if (z.residents.length < gardenCapacity(zone, z)) {
         z.residents.push(doll);
@@ -2951,8 +3043,9 @@ export class ClawGame {
     const tier = g.tier + 1;
     // 相同三只在两台设备上合成时，保留同一只的编号并升星。
     const inputs = g.at.map(p => p.slot >= 0 ? rec.slots[p.slot]! : rec.basket[p.basket]);
-    const survivor = inputs.reduce((a, b) => a.uid < b.uid ? a : b);
-    const made = { ...moved(survivor), tier };
+    inputs.sort((a, b) => a.uid < b.uid ? -1 : 1);
+    const materials = inputs.map(({ uid, inputs }) => ({ uid, inputs }));
+    const made = { ...moved(inputs[0]), tier, inputs: materials };
     const slots = rec.slots.map((d, i) => (i === dest ? made : slotIdxs.indexOf(i) >= 0 ? null : d));
     const basket = [...rec.basket.filter((_, i) => basketIdxs.indexOf(i) < 0), ...(dest < 0 ? [made] : [])];
     const best = { ...rec.best, [g.id]: Math.max(rec.best[g.id] ?? 0, tier) };
