@@ -5186,13 +5186,12 @@
     },
     "ui/shell-garden-map": {
       "file": "shells/garden/shell-garden-map.png",
-      "w": 190,
+      "w": 726,
       "h": 552,
       "anchorX": 0.5,
       "anchorY": 0.5,
       "left": 0,
-      "top": 0,
-      "sliceX": 94
+      "top": 0
     },
     "ui/shell-garden-stage": {
       "file": "shells/garden/shell-garden-stage.png",
@@ -8730,6 +8729,26 @@
       "anchorY": 0.5,
       "left": -32.0,
       "top": -32.0
+    },
+    "ui/shell-garden-harbor": {
+      "file": "shells/garden/shell-garden-harbor.png",
+      "w": 353,
+      "h": 254,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "ui/shell-garden-night": {
+      "file": "shells/garden/shell-garden-night.png",
+      "w": 353,
+      "h": 254,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
     }
   }
 }

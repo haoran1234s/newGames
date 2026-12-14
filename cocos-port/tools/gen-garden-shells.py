@@ -1,8 +1,83 @@
 """Generate compact paper surfaces for mockup group 18."""
 import json
 from importlib import import_module
+from math import cos, sin, tau
+from random import Random
 
 ui = import_module('gen-ui-shells')
+
+
+def coastline(b, cx, cy, rx, ry, night=False):
+    """Stack the foam, sand, and grass below the interactive layer."""
+    foam, sand, clay, grass, rim = (
+        ('#C2E5F6', '#F8C69D', '#A97586', '#B3A1DC', '#E8D9FF') if night else
+        ('#F7FFF4', '#FFE3A8', '#D79A6A', '#BBDFA2', '#E0F2B5'))
+    b.ellipse(cx, cy+14, rx+6, ry+4, '#5E91AE' if night else '#70BDBF')
+    b.ellipse(cx, cy+10, rx+6, ry+4, foam)
+    b.ellipse(cx, cy+10, rx, ry, clay, '#99654F')
+    b.ellipse(cx, cy+7, rx, ry, sand, '#E5B17F')
+    for i in range(22):
+        a = (i+.5)*tau/44
+        b.ellipse(cx+(rx-2)*cos(a), cy+4+ry*sin(a), 2, 2.8, '#F4C288')
+    b.ellipse(cx, cy, rx-1, ry, rim, '#91AB76')
+    b.ellipse(cx, cy+1, rx-5, ry-4, grass)
+    rng = Random(38)
+    for _ in range(84):
+        angle = rng.random()*tau
+        radius = rng.random()**.5
+        x = cx + radius*(rx-10)*cos(angle)
+        y = cy + radius*(ry-9)*sin(angle)
+        b.ellipse(x, y, 1.6, 1, rng.choice([rim, '#FFF1BA', '#FFE2DB']))
+
+
+def tree(b, x, y, color):
+    b.ellipse(x+1, y+1, 9, 3, '#92BC89')
+    b.rounded(x-2, y-11, 4, 12, 2, '#CB8C63', '#99654F')
+    b.ellipse(x, y-13, 9, 10, '#669E79', '#5A8A72')
+    b.ellipse(x, y-15, 8, 8, color)
+    b.ellipse(x-3, y-19, 2.5, 1.6, '#FFF4CE')
+
+
+def sea(b, x, y, w, h, night=False):
+    b.gradient(x, y, w, h, 14, *(
+        ('#504875', '#7C99D7') if night else ('#D6F6ED', '#82D4DB')))
+    rng = Random(29)
+    for _ in range(70):
+        xb = x + rng.uniform(14, w-14)
+        yb = y + rng.uniform(9, h-9)
+        b.ellipse(xb, yb, rng.uniform(2, 9), .8, '#A9B6E6' if night else '#F0FFFA')
+
+
+def garden_map(b, x, y, w, h):
+    b.panel(x, y, w, h, 18, '#FFFDF7', '#BFE6DF', 4)
+    sea(b, x+10, y+11, w-20, h-23)
+    cx, cy = x+168, y+121
+    coastline(b, cx, cy, 141, 90)
+    # The parade follows this same 89 x 57 ellipse in GardenView.
+    for rx, ry, color in [(100, 67, '#E2BC81'), (99, 66, '#FFF0C7'),
+                           (79, 47, '#D9B47E'), (78, 46, '#BBDFA2')]:
+        b.ellipse(cx, cy, rx, ry, color)
+    for i in range(55):
+        a = tau*i/55
+        b.ellipse(cx+89*cos(a), cy+57*sin(a), 4, 3, '#F6DBA3', '#F0CA8B', .6)
+    for dx, dy in [(-113, -13), (-104, 3), (-42, 36), (111, -16), (117, 5),
+                   (1, -68), (-16, -63), (7, 28), (-11, 0), (104, 33)]:
+        tree(b, cx+dx, cy+dy, '#FFD99C' if dx % 3 == 0 else '#A5D889')
+
+
+def harbor(b, x, y, w, h, night):
+    b.panel(x, y, w, h, 22, '#FFFDF7', '#DACCF1' if night else '#BFE6DF', 4)
+    sea(b, x+7, y+7, w-14, h-14, night)
+    for dx, dy in [(46, 34), (248, 52), (285, 29), (100, 66)]:
+        if night:
+            ui.sparkle(b, x+dx, y+dy, 5)
+        else:
+            for offset, r in [(-10, 6), (0, 10), (10, 7)]:
+                b.ellipse(x+dx+offset, y+dy-r, r+2, r, '#FFFCED')
+    coastline(b, x+163, y+130, 141, 45, night)
+    for dx in [55, 69, 258, 273]:
+        tree(b, x+dx, y+114+dx % 8, '#FCAFB6' if night else '#A5D889')
+    b.rounded(x+18, y+190, w-36, 25, 12, '#514972' if night else '#FFF8E7')
 
 
 def main():
@@ -18,11 +93,15 @@ def main():
 
     ui.save_shell('garden-residence', 323, 321, residence)
 
-    for name, top, bottom in [('map', '#E6F3E8', '#B7DFD2'), ('stage', '#FDFAEE', '#EDE1D0')]:
-        def scene(b, x, y, w, h):
-            b.panel(x, y, w, h, 18, '#FFFDF7', '#BFE6DF', 4)
-            b.gradient(x + 15, y + 14, 305, 211, 14, top, bottom)
-        ui.save_shell('garden-' + name, 335, 248, scene, slice_x=47)
+    def stage(b, x, y, w, h):
+        b.panel(x, y, w, h, 18, '#FFFDF7', '#BFE6DF', 4)
+        b.gradient(x + 15, y + 14, 305, 211, 14, '#FDFAEE', '#EDE1D0')
+
+    ui.save_shell('garden-stage', 335, 248, stage, slice_x=47)
+    ui.save_shell('garden-map', 335, 248, garden_map)
+    for name in ('harbor', 'night'):
+        ui.save_shell('garden-' + name, 325, 226,
+                      lambda *args: harbor(*args, night=name == 'night'), compact=True)
 
     for name, w, h, r, top, bottom in [
         ('locked', 287, 207, 18, '#FAFBF4', '#BEE3D9'),

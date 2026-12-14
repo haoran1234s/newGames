@@ -774,6 +774,11 @@ export class RankView {
       this.maxScroll = 0;
       return;
     }
+    if (!entries.length) {
+      this.maxScroll = 0;
+      this.statusPanel('好友还没有上榜，通关后再来看看吧', 215, false);
+      return;
+    }
 
     ctx.pushClip(FRIEND_TAB_RECT.x, FRIEND_TAB_RECT.y, FRIEND_TAB_RECT.w, FRIEND_TAB_RECT.h);
     this.drawListRows(entries, FRIEND_TAB_RECT, FRIEND_ROWS, (entry, rx, ry, rw) => {
@@ -843,7 +848,7 @@ export class RankView {
       const row = board.rows[i];
       const y = rect.y + i * step - this.scroll;
       this.drawRankNumber(row.rank, rect.x + ROW_BADGE_X, y + 16);
-      const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13);
+      const name = fitText(row.isSelf && row.name !== '我' ? `${row.name}（我）` : row.name, rect.w - 165, 13, 11);
       kit.label(name.text, rect.x + ROW_NAME_X, y + 26, { size: name.size, weight: 800, align: 'left' });
       kit.label(String(row.score), rect.x + rect.w - 15, y + 26, { size: 13, weight: 800, align: 'right' });
     }

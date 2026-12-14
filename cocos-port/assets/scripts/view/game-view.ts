@@ -827,7 +827,7 @@ export class GameView extends Component {
         if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, BTN.revive.label);
         buttons.failRetry = semBtn(BTN.failRetry, BTN.failRetry.label);
         buttons.failMenu = semBtn(BTN.failMenu, BTN.failMenu.label);
-        buttons.failShare = semBtn(BTN.failShare, BTN.failShare.label);
+        buttons.failShare = semBtn(BTN.failShare, renderer.failShareLabel);
         break;
       case 'shop': {
         const count = game.shopOffers.length;
@@ -860,7 +860,7 @@ export class GameView extends Component {
         for (let i = 0; i < STICKERS_PER_PAGE; i++) buttons[`sticker_${i}`] = semBtn(STICKER_CELL(i), `贴纸${i + 1}`);
         if (renderer.stickerPg > 0) buttons.stickerPrev = semBtn(ALBUM_PAGE_BTN(-1), '上一页');
         if (renderer.stickerPg < game.visibleStickerPages - 1) buttons.stickerNext = semBtn(ALBUM_PAGE_BTN(1), '下一页');
-        buttons.stickerClaim = semBtn(BTN.stickerClaim, BTN.stickerClaim.label);
+        buttons.stickerClaim = semBtn(BTN.stickerClaim, renderer.stickerClaimLabel);
         buttons.stickerTopBack = semBtn(COLLECTION_BACK, '返回');
         break;
     }

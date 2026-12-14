@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, MODS, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
@@ -1464,7 +1464,7 @@ test('tapping the future victory mute target during the intro only skips the ani
   assert.equal(renderer.sfx.muted, !muted);
 });
 
-test('the chapter rule badge blocks taps through to an unlocked ticket, but permits dragging', () => {
+test('the fixed chapter heading leaves tickets tappable across the top of the scrolling map', () => {
   const { game, renderer } = makeRenderer();
   game.unlock = 20;
   game.goLevels();
@@ -1475,7 +1475,8 @@ test('the chapter rule badge blocks taps through to an unlocked ticket, but perm
   assert.equal(renderer.page, 1);
   const { x } = renderer.nodeOnScreen(ticket);
   assert.ok(renderer.isMapPoint(x, y));
-  assert.equal(renderer.hitLevelAt(x, y), -1);
+  assert.equal(renderer.hitLevelAt(x, y), ticket);
+  assert.equal(renderer.isMapPoint(x, 66), false);
   renderer.dragMap(21);
   assert.equal(renderer.hitLevelAt(x, y + 21), ticket);
 });
@@ -1676,6 +1677,74 @@ test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落
     assert.equal(slotX(i) + x, trayCenterX(i));
     assert.equal(CONFIG.trayY + y, TRAY_CENTER_Y);
   }
+});
+
+test('双钩交换时提示占用规则栏，放钩恢复后才显示下次交换倒计时', () => {
+  for (const level of [80, 200, 400]) {
+    const { game, renderer, labels } = makeRenderer();
+    game.startLevel(level - 1);
+    game.beginPlay();
+    game.twinSwapT = 0;
+    game.update(1 / 60);
+    assert.ok(game.twinSwapK < 1);
+    if (level !== 80) assert.ok(game.cargoLocked);
+    renderer.render();
+    assert.ok(labels.includes('双钩交换中'), `第 ${level} 关`);
+    assert.ok(!labels.some(text => text.includes('秒后交换')));
+    if (level === 80) {
+      assert.ok(game.mod);
+      assert.ok(labels.includes(MODS[game.mod].name));
+    }
+
+    labels.length = 0;
+    for (let i = 0; i <= RULE_CFG.twin.swapTime * 60; i++) game.update(1 / 60);
+    assert.equal(game.twinSwapK, 1);
+    renderer.render();
+    assert.ok(!labels.includes('双钩交换中'));
+    assert.ok(labels.some(text => text.includes('秒后交换')));
+  }
+});
+
+test('暂停复用静帧时，小熊眨眼和睁眼分别刷新画面', () => {
+  const { game, renderer, sprites } = makeRenderer();
+  game.startLevel(0);
+  game.beginPlay();
+  game.pause();
+  const advance = (dt: number) => {
+    sprites.length = 0;
+    renderer.update(dt, 0);
+    renderer.renderIfNeeded();
+  };
+  advance(0.6);
+  assert.ok(sprites.includes('dolls/bear-normal'));
+  advance(1);
+  assert.equal(sprites.length, 0);
+  advance(0.45);
+  assert.ok(sprites.includes('dolls/bear-blink'));
+  advance(0.1);
+  assert.ok(sprites.includes('dolls/bear-normal'));
+  assert.ok(!sprites.includes('dolls/bear-blink'));
+});
+
+test('分享求助和贴纸奖励按钮跟随实际领取状态', () => {
+  let day = '2026-12-14';
+  const { game, renderer, labels } = makeRenderer(new MemoryStorage(), { today: () => day });
+  game.startLevel(0);
+  game.scene = 'fail';
+  assert.equal(renderer.failShareLabel, BTN.failShare.label);
+  assert.ok(game.shareHelp());
+  assert.equal(renderer.failShareLabel, '分享求助');
+  renderer.render();
+  assert.ok(labels.includes('分享求助'));
+  day = '2026-12-15';
+  assert.equal(renderer.failShareLabel, BTN.failShare.label);
+  game.goStickers();
+  assert.equal(renderer.stickerClaimLabel, '集齐贴纸后领取');
+  game.stars = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i, 3]));
+  assert.equal(renderer.stickerClaimLabel, BTN.stickerClaim.label);
+  assert.ok(game.claimPage(0));
+  renderer.render();
+  assert.ok(labels.includes('本页已领取'));
 });
 
 test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显示实际可用的暂存格', () => {
@@ -2956,7 +3025,9 @@ test('地标换人预告按上岗顺序显示原居民，区分同款团子的�
     zones: { strawberry: { residents } }, visited: true, landmarks: [2, 9],
   }));
   storage.setItem('tt_unlock', '501');
-  const { game, renderer, labels } = makeRenderer(storage);
+  const { game, renderer, labels, sprites, ctx } = makeRenderer(storage);
+  ctx.hasSprite = name => name.startsWith('ui/shell-garden-');
+  game.stars = { 499: 3 };
   game.goGarden();
   renderer.update(1 / 60, 1 / 60);
   const keys = game.gardenResidents.map(r => r.key);
@@ -2973,7 +3044,9 @@ test('地标换人预告按上岗顺序显示原居民，区分同款团子的�
     initial.forEach(key => assert.ok(game.assignResident(index, key)));
     press('residentNext');
     labels.length = 0;
+    sprites.length = 0;
     garden.draw();
+    assert.ok(sprites.includes(index === 2 ? 'ui/shell-garden-harbor' : 'ui/shell-garden-night'));
     assert.ok(labels.some(s => s.includes('将换下草莓花园 3 号小猫团子')));
     assert.equal(garden.controls.gardenBuildLandmark.label, '4 星小猫团子 · ' + (index === 2 ? '接班' : '换人上车'));
     assert.deepEqual(game.landmarkStaff(index), initial);
