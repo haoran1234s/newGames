@@ -56,7 +56,8 @@ const DRAG_SLOP = 8;
 interface MapDrag {
   /** 触摸 ID（防多指串扰） */
   touchId: number;
-  /** 按下时的 y（原型坐标） */
+  /** 按下位置（原型坐标） */
+  x: number;
   y: number;
   /** 上一次移动的 y 与时间（毫秒），用来估算抬手速度 */
   lastY: number;
@@ -946,11 +947,12 @@ export class GameView extends Component {
       return;
     }
     if (!d || d.touchId !== tid || !renderer || game?.scene !== 'levels') return;
-    const y = DESIGN_H - e.getUILocation().y;
+    const loc = e.getUILocation();
+    const y = DESIGN_H - loc.y;
     const now = performance.now();
-    if (!d.moved && Math.abs(y - d.y) > DRAG_SLOP) d.moved = true;
+    if (!d.moved && Math.hypot(loc.x - d.x, y - d.y) > DRAG_SLOP) d.moved = true;
     if (!d.moved) return;
-    const dt = Math.max(1, now - d.lastT) / 1000;
+    const dt = Math.max(8, now - d.lastT) / 1000;
     // 速度做指数平滑，避免最后一帧抖动导致甩出去的速度忽大忽小
     d.vy = d.vy * 0.4 + ((y - d.lastY) / dt) * 0.6;
     renderer.dragMap(y - d.lastY);
@@ -993,12 +995,14 @@ export class GameView extends Component {
       return;
     }
     if (!d || d.touchId !== tid || !renderer || !game) return;
-    this.mapDrag = null;
     // 抬手前停顿超过 80ms 视为停住，不再甩出惯性
     const still = performance.now() - d.lastT > 80;
+    const loc = e.getUILocation();
+    // 部分触屏将最后一次位移合并到抬手事件。
+    if (DESIGN_H - loc.y !== d.lastY || (!d.moved && loc.x !== d.x)) this.onTouchMove(e);
+    this.mapDrag = null;
     renderer.endMapDrag(d.moved && !still ? d.vy : 0);
     if (d.moved || d.caught || game.scene !== 'levels') return;
-    const loc = e.getUILocation();
     this.tapMapLevel(loc.x, DESIGN_H - loc.y);
   }
 
@@ -1031,6 +1035,7 @@ export class GameView extends Component {
     }
     const { game, renderer } = this;
     if (!game || !renderer) return;
+    if (game.scene === 'levels' && this.mapDrag) return;
     renderer.invalidate();
     void renderer.sfx.resume();
     const muteRect = renderer.muteRect;
@@ -1131,7 +1136,7 @@ export class GameView extends Component {
         // 地图区域（顶栏以下、底部按钮以上）：先记下按下位置，抬手时再判断是拖动还是点关卡
         if (renderer.isMapPoint(x, y)) {
           const caught = renderer.beginMapDrag();
-          this.mapDrag = { touchId: e.getID() ?? 0, y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
+          this.mapDrag = { touchId: e.getID() ?? 0, x, y, lastY: y, lastT: performance.now(), vy: 0, moved: false, caught };
           break;
         }
         const tabIdx = mapControls.tabs.findIndex(b => hitRect(x, y, b));

@@ -1,19 +1,18 @@
 /** 每章关卡数（与 game-core 的 CHAPTER_LEVELS 同步） */
 export const CHAPTER_SIZE = 10;
-/** 默认基础章节数（前 10 章 = 100 关） */
-export const BASE_CHAPTERS = 10;
-export const MAP_TOP_PAD = 190;
+/** 主线全览；通关后继续展开远航。 */
+export const BASE_CHAPTERS = 50;
+export const MAP_TOP_PAD = 110;
 export const MAP_BOTTOM_PAD = 205;
-const TICKET_POSITIONS = [[92, 0], [196, 51], [115, 109], [231, 168], [147, 224]] as const;
-const TICKET_GROUP_H = 350;
-export const CHAPTER_H = 2 * TICKET_GROUP_H;
-/** 默认 10 章总高度（兼容旧 MAP_H 引用） */
+/** 与 map/trail 的十个曲线锚点一一对应，右侧给地标和常驻入口留空。 */
+const TICKET_X = [155, 180, 83, 177, 114, 78, 168, 96, 188, 92] as const;
+export const MAP_STEP = 68;
+export const CHAPTER_H = CHAPTER_SIZE * MAP_STEP;
 export const MAP_H = MAP_TOP_PAD + BASE_CHAPTERS * CHAPTER_H + MAP_BOTTOM_PAD;
 
-/** 根据当前解锁关数计算可见章节数（至少 10 章，进入新章前多展示 1 章预告） */
 export function visibleChaptersForUnlock(unlock: number): number {
   const safeUnlock = Number.isFinite(unlock) ? Math.max(1, Math.floor(unlock)) : 1;
-  return Math.max(BASE_CHAPTERS, Math.ceil(safeUnlock / CHAPTER_SIZE) + 1);
+  return safeUnlock <= BASE_CHAPTERS * CHAPTER_SIZE ? BASE_CHAPTERS : Math.ceil(safeUnlock / CHAPTER_SIZE) + 1;
 }
 
 /** 按章节数计算整张地图总高度 */
@@ -28,15 +27,11 @@ export function calcMapHeight(unlock: number): number {
 }
 
 export function mapNodeAt(index: number, mapHeight: number) {
-  const chapter = Math.floor(index / CHAPTER_SIZE);
-  const within = index % CHAPTER_SIZE;
-  const [x, dy] = TICKET_POSITIONS[within % TICKET_POSITIONS.length];
-  return { x, y: mapHeight - MAP_BOTTOM_PAD - chapter * CHAPTER_H -
-    Math.floor(within / TICKET_POSITIONS.length) * TICKET_GROUP_H - dy };
+  return { x: TICKET_X[index % CHAPTER_SIZE], y: mapHeight - MAP_BOTTOM_PAD - index * MAP_STEP };
 }
 
 export function mapGroupBase(index: number, mapHeight: number) {
-  return mapNodeAt(index - index % TICKET_POSITIONS.length, mapHeight).y;
+  return mapNodeAt(index - index % 5, mapHeight).y;
 }
 
 export interface WeChatWindowInfo {

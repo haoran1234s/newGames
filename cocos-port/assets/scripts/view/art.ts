@@ -64,7 +64,8 @@ export class Art implements ArtSource {
     const names = Object.keys(this.metas).filter(name => {
       const file = this.metas[name].file;
       if (!file.startsWith('shells/')) return true;
-      const group = file.split('/', 3)[1];
+      // 地图每幅场景单独驻留，不能跟随通用按钮一次解码全部章节。
+      const group = file.startsWith('shells/map-scenes/') ? file : file.split('/', 3)[1];
       this.groupByName.set(name, group);
       const entries = this.shellGroups.get(group);
       if (entries) entries.push(name);
@@ -141,7 +142,7 @@ export class Art implements ArtSource {
     const names = this.shellGroups.get(group)!;
     const page = await Promise.all(names.map(async name => {
       try {
-        const path = this.metas[name].file.replace(/\.png$/, '');
+        const path = this.metas[name].file.replace(/\.(png|jpg)$/, '');
         const frame = await loadAsset(this.bundle!, `art/${path}/spriteFrame`, SpriteFrame);
         frame.addRef();
         return frame;

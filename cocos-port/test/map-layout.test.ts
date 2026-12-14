@@ -15,21 +15,14 @@ test('tall iPhone bounds extend beyond the centered design at any backing scale'
   assert.deepEqual(screenVerticalBounds(H, 0, 0), { screenTop: 0, screenBottom: H });
 });
 
-test('CHAPTER_SIZE equals 10 and dynamic mapHeight grows with unlock', () => {
+test('all campaign chapters are browsable before unlock, then the voyage expands', () => {
   assert.equal(CHAPTER_SIZE, 10);
-  const h1 = calcMapHeight(1);
-  const h100 = calcMapHeight(100);
-  const h350 = calcMapHeight(350);
-  assert.equal(h1, MAP_H);
-  assert.ok(h1 < h100 && h100 < h350, `地图高度应随进度递增 (${h1} < ${h100} < ${h350})`);
-
-  const layout350 = createMapLayout(H, h350);
-  assert.ok(layout350.maxScroll > layout350.minScroll);
-  const last = visibleChaptersForUnlock(350) * CHAPTER_SIZE - 1;
-  const finishTop = mapNodeAt(last, h350).y - 16 - layout350.minScroll;
-  const firstLevelBottom = mapNodeAt(0, h350).y + 16 - layout350.maxScroll;
-  assert.ok(finishTop > layout350.viewTop);
-  assert.ok(firstLevelBottom < layout350.footerTop);
+  for (const unlock of [1, 100, 350, 500]) {
+    assert.equal(calcMapHeight(unlock), MAP_H);
+    assert.equal(visibleChaptersForUnlock(unlock), 50);
+  }
+  assert.equal(visibleChaptersForUnlock(501), 52);
+  assert.ok(MAP_H < calcMapHeight(501) && calcMapHeight(501) < calcMapHeight(511));
 });
 
 test('the map uses the extra height on tall screens without stretching its controls', () => {
@@ -55,8 +48,8 @@ test('the start and finish stay fully within the viewport at the scroll limits',
     createMapLayout(H, MAP_H),
     createMapLayout(H, MAP_H, -73, 740, -30, 705, 12),
   ]) {
-    const finishTop = mapNodeAt(99, MAP_H).y - 16 - layout.minScroll;
-    const firstLevelBottom = mapNodeAt(0, MAP_H).y + 16 - layout.maxScroll;
+    const finishTop = mapNodeAt(499, MAP_H).y - 48 - layout.minScroll;
+    const firstLevelBottom = mapNodeAt(0, MAP_H).y + 34 - layout.maxScroll;
     assert.ok(finishTop > layout.viewTop);
     assert.ok(firstLevelBottom < layout.footerTop);
   }

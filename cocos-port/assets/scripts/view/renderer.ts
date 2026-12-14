@@ -34,7 +34,7 @@ import {
   clawLayoutLift, deliveryOffset, trayCenterX, trayOffsetX, trayOffsetY,
 } from './play-layout';
 import {
-  CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_BOTTOM_PAD,
+  CHAPTER_SIZE, CHAPTER_H, MAP_H, MAP_BOTTOM_PAD, MAP_STEP,
   visibleChaptersForUnlock, mapHeightForChapters, createMapLayout, mapNodeAt, mapGroupBase,
 } from './map-layout';
 export { CHAPTER_SIZE, MAP_H };
@@ -374,8 +374,8 @@ export const ALBUM_PAGE_BTN = (dir: -1 | 1): Rect => ({ x: dir < 0 ? 23 : 325, y
 
 export const BTN: Record<string, Button> = {
   start: HOME_START,
-  hubPlay: { x: 18, y: 539, w: 212, h: 39, label: '继续闯关' },
-  hubDaily: { x: 240, y: 539, w: 117, h: 39, label: '每日挑战' },
+  hubPlay: { x: 15, y: 535, w: 222, h: 46, label: '继续闯关' },
+  hubDaily: { x: 245, y: 535, w: 116, h: 46, label: '每日挑战' },
   stickerClaim: { x: 97, y: 520, w: 181, h: 37, label: '领取整页奖励' },
   piggyOpen: { x: 57, y: 393, w: 261, h: 46, label: '看广告砸开' },
   piggyClose: { x: 117, y: 463, w: 141, h: 35, label: '关闭' },
@@ -399,25 +399,22 @@ export const BTN: Record<string, Button> = {
   prepClose: { x: 119, y: 516, w: 137, h: 34, label: '返回' },
 };
 /* ---------------------- 选关页（纵向溯流地图）几何 ---------------------- */
-/** 正式航线总章数，地图按当前进度逐步展开。 */
+/** 正式航线总章数，远航按当前进度逐步展开。 */
 export const CHAPTER_COUNT = Math.ceil(CAMPAIGN_COUNT / CHAPTER_SIZE);
 /** 选关页右上角常驻奖杯圆章（紧贴乐园小屋下方，不遮挡顶栏与小屋） */
 export const RANK_BTN: Rect = { x: 298, y: 197, w: 42, h: 42 };
 type MapTicketState = 'locked' | 'current' | 'passed';
 type MapTicket = { x: number; y: number; w: number; h: number; state: MapTicketState };
 const MAP_TICKET_SIZE: Record<MapTicketState, { w: number; h: number }> = {
-  locked: { w: 61, h: 32 },
-  current: { w: 108, h: 32 },
-  passed: { w: 71, h: 32 },
+  locked: { w: 78, h: 40 },
+  current: { w: 110, h: 52 },
+  passed: { w: 82, h: 42 },
 };
 /** 地图坐标 y 属于第几章 */
 const chapterAtY = (y: number, mapH: number, maxChapters: number): number =>
-  clamp(Math.floor((mapH - MAP_BOTTOM_PAD - y + 60) / CHAPTER_H), 0, Math.max(0, maxChapters - 1));
+  clamp(Math.floor((mapH - MAP_BOTTOM_PAD - y + MAP_STEP / 2) / CHAPTER_H), 0, Math.max(0, maxChapters - 1));
 /** 「回到当前关」浮钮（当前关滚出视野时出现在右下角） */
 const MAP_CUR_BTN: Rect = { x: 244, y: 477, w: 99, h: 24 };
-const MAP_SPARKLES = [[60, 125, 7], [267, 113, 8], [283, 245, 5], [57, 280, 5], [166, 343, 8], [299, 311, 7]];
-const MAP_WAVES = [[80, 182], [272, 196], [142, 298], [237, 342]];
-const MAP_TAB_COLORS = [PAL.honey, PAL.blush, PAL.butter, PAL.mint, PAL.lavender];
 /** 选关页底栏入口（加新入口：这里加一项，并在 game-view 的点击分发里接上） */
 export type HubTabKey = 'shop' | 'codex' | 'sign' | 'stickers' | 'piggy';
 export const HUB_TABS: { key: HubTabKey; label: string }[] = [
@@ -432,7 +429,7 @@ type MapLayout = typeof DEFAULT_MAP_LAYOUT;
 function mapControlsFor({ topOffset, bottomOffset }: MapLayout) {
   const shift = <T extends Rect>(r: T, y: number): T => ({ ...r, y: r.y + y });
   return {
-    back: shift({ x: 19, y: 28, w: 30, h: 30 }, Math.max(0, topOffset - 7)),
+    back: shift({ x: 19, y: 28, w: 30, h: 30 }, topOffset),
     mute: shift({ x: 324, y: 28, w: 30, h: 30 }, topOffset),
     rank: shift(RANK_BTN, topOffset),
     current: shift(MAP_CUR_BTN, bottomOffset),
@@ -633,6 +630,7 @@ export class Renderer implements GardenKit, RankKit {
   private mapDragging = false;
   /** 进入选关页后圆钮入场动画的计时 / 贴纸册翻页后格子入场动画的计时 */
   private mapT = 9;
+  private lastMapScene = '';
   private pageT = 9;
   /** 贴纸册当前页 */
   private stickerPage = 0;
@@ -975,7 +973,7 @@ export class Renderer implements GardenKit, RankKit {
     return clamp(scroll, this.mapLayout.minScroll, this.mapLayout.maxScroll);
   }
   isMapPoint(x: number, y: number): boolean {
-    return x >= 22 && x <= 353 && y > this.mapLayout.viewTop && y < this.mapLayout.footerTop;
+    return x >= 0 && x <= CONFIG.W && y > this.mapLayout.viewTop && y < this.mapLayout.footerTop;
   }
   /** 选关地图当前滚动值 */
   get scroll(): number { return this.mapScroll; }
@@ -1038,10 +1036,15 @@ export class Renderer implements GardenKit, RankKit {
   focusLevel(i: number, smooth = false): void {
     this.invalidate();
     this.syncMapHeight();
-    const s = this.clampMapScroll(mapGroupBase(i, this.trackedMapH) - this.mapLayout.focusY);
+    const base = mapGroupBase(i, this.trackedMapH) - this.mapLayout.focusY;
+    const topLimit = mapNodeAt(i, this.trackedMapH).y - this.mapLayout.viewTop - 48;
+    const s = this.clampMapScroll(Math.min(base, topLimit));
     this.mapVel = 0;
-    if (smooth && !REDUCED) this.mapTarget = s;
-    else { this.mapScroll = s; this.mapTarget = null; }
+    if (smooth && !REDUCED) {
+      // 远距离回程只平滑滚动最后一屏，避免沿途瞬间请求几十张背景。
+      this.mapScroll = clamp(this.mapScroll, s - CHAPTER_H, s + CHAPTER_H);
+      this.mapTarget = s;
+    } else { this.mapScroll = s; this.mapTarget = null; }
   }
   /** 平滑滚回当前关（「回到当前关」浮钮） */
   focusCurrent(): void { this.focusLevel(this.mapCurIdx, true); }
@@ -1053,6 +1056,7 @@ export class Renderer implements GardenKit, RankKit {
   /** 惯性滚动与平滑定位：每帧推进 */
   private updateMapScroll(raw: number): void {
     if (this.mapDragging) return;
+    if (this.mapTarget !== null || this.mapVel) this.invalidate();
     if (this.mapTarget !== null) {
       const d = this.mapTarget - this.mapScroll;
       this.mapScroll += d * Math.min(1, raw * 9);
@@ -1465,6 +1469,7 @@ export class Renderer implements GardenKit, RankKit {
       if ((from === 'rank' || from === 'win') && g.scene !== 'rank' && g.scene !== 'win') {
         this.rank.clearFriendHost();
       }
+      if (!this.hasMapBackdrop) this.lastMapScene = '';
       if (g.scene === 'levels') this.syncMapHeight();
       if (g.scene === 'levels' && (from === 'menu' || from === 'play' || from === 'win' || from === 'fail')) {
         // 从首页进来或打完每日挑战回来定位到玩家自身解锁进度；打完主线一关回来，若解锁了新关就定位到新关，否则停在刚玩的那一关；
@@ -2003,7 +2008,6 @@ export class Renderer implements GardenKit, RankKit {
       const ph = this.shakePhase + 0.45;
       ctx.translate(amp * Math.sin(ph * 1.7), amp * 0.78 * Math.sin(ph * 2.3));
     }
-    if (this.hasMapBackdrop) this.drawMapPaper();
     if (this.hasMenuBackdrop) this.drawMenu();
     else if (this.hasMapBackdrop) this.drawLevelSelect();
     else if (game.scene === 'stickers') this.drawStickers();
@@ -2885,9 +2889,12 @@ export class Renderer implements GardenKit, RankKit {
       : rule ? RULES[rule.id].name : SEAS[Math.floor(first / 50)];
     const title = chapterName(ch);
     const center = CONFIG.W / 2;
-    this.label(title, center, 42 + offset, { size: Math.min(24, 192 / textW(title, 1)), weight: 800 });
+    if (!this.mapSprite('plaque', center, 46 + offset, 222, 87)) {
+      rounded(this.ctx, 88, 12 + offset, 199, 65, 22, PAL.cream, PAL.honey);
+    }
+    this.label(title, center, 45 + offset, { size: Math.min(25, 166 / textW(title, 1)), weight: 800 });
     this.label(first < CAMPAIGN_COUNT ? `第 ${ch + 1} 章 · ${subtitle}` : subtitle,
-      center, 66 + offset, { size: 12, weight: 700, color: PAL.line });
+      center, 68 + offset, { size: 12, weight: 700, color: PAL.line });
     for (let i = 0; i < CHAPTER_SIZE; i++) {
       const active = first + i === current;
       const filled = first + i < current;
@@ -5023,10 +5030,80 @@ export class Renderer implements GardenKit, RankKit {
     ctx.lineWidth = Math.max(.6, r * .10); ctx.stroke();
   }
 
-  /**
-   * 选关页：纵向「溯流而上」船票地图，仅绘制视口附近章节。
-   * 第 1 关在最底部；地图随手指拖动，顶栏与底部按钮固定。
-   */
+  private mapSprite(key: string, x: number, y: number, w: number, h: number): boolean {
+    const name = `map/${key}`;
+    if (!this.ctx.hasSprite(name)) return false;
+    this.ctx.save();
+    this.ctx.translate(x, y);
+    this.ctx.spriteSized(name, w, h);
+    this.ctx.restore();
+    return true;
+  }
+
+  /** 章节中心前后各预读一张。背景轻微视差，交界处按拖动距离双向溶解。 */
+  private drawMapScene(ch: number): void {
+    const { ctx } = this;
+    const { screenTop, screenBottom, centerY } = this.mapLayout;
+    const pos = (this.trackedMapH - MAP_BOTTOM_PAD - this.mapScroll - centerY + MAP_STEP / 2) / CHAPTER_H;
+    const scene = (c: number) => `map/scene-${Math.min(c, CHAPTER_COUNT) + 1}`;
+    const last = this.visibleChapters() - 1;
+    const ready = ctx.hasSprite(scene(ch));
+    const prev = ch > 0 && ctx.hasSprite(scene(ch - 1));
+    const next = ch < last && ctx.hasSprite(scene(ch + 1));
+    const paint = (name: string, c: number, alpha: number) => {
+      const drift = REDUCED ? 0 : clamp(pos - c - .5, -1, 1) * 24;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.translate(CONFIG.W / 2, (screenTop + screenBottom) / 2 + drift);
+      ctx.spriteSized(name, CONFIG.W, screenBottom - screenTop + 48);
+      ctx.restore();
+    };
+    if (!ready) {
+      if (this.lastMapScene && ctx.hasSprite(this.lastMapScene)) paint(this.lastMapScene, ch, 1);
+      else this.drawMapPaper();
+      return;
+    }
+    this.lastMapScene = scene(ch);
+    const adjacent = pos < ch + .5 ? ch - 1 : ch + 1;
+    const distance = Math.abs(pos - Math.max(ch, adjacent));
+    const blend = !REDUCED && distance < .12 && (adjacent < ch ? prev : next) && scene(adjacent) !== scene(ch);
+    if (!blend) {
+      paint(scene(ch), ch, 1);
+      return;
+    }
+    const upper = Math.max(ch, adjacent);
+    const t = clamp01(.5 + (pos - upper) / .24);
+    paint(scene(upper - 1), upper - 1, 1);
+    paint(scene(upper), upper, t * t * (3 - 2 * t));
+  }
+
+  private drawMapTrail(first: number, last: number): void {
+    const { ctx, mapScroll, trackedMapH } = this;
+    const { viewTop, footerTop } = this.mapLayout;
+    const y0 = trackedMapH - MAP_BOTTOM_PAD - mapScroll;
+    const top = Math.max(viewTop, y0 - (this.visibleChapters() * CHAPTER_SIZE - 1) * MAP_STEP);
+    const bottom = Math.min(footerTop, y0);
+    if (bottom <= top) return;
+    ctx.pushClip(0, top, CONFIG.W, bottom - top);
+    if (ctx.hasSprite('map/trail')) {
+      for (let i = first; i < last; i += CHAPTER_SIZE) {
+        const base = y0 - i * MAP_STEP;
+        if (base < top || base - CHAPTER_H > bottom) continue;
+        this.mapSprite('trail', 128, base - CHAPTER_H / 2, 256, CHAPTER_H + .5);
+      }
+    } else {
+      ctx.beginPath();
+      for (let i = first; i < last; i++) {
+        const { x, y } = mapNodeAt(i, trackedMapH);
+        if (i === first) ctx.moveTo(x, y - mapScroll);
+        else ctx.lineTo(x, y - mapScroll);
+      }
+      ctx.lineWidth = 4; ctx.strokeStyle = PAL.honey; ctx.stroke();
+    }
+    ctx.popClip();
+  }
+
+  /** 航线与关卡共用地图坐标，顶栏与底部按钮固定。 */
   private drawLevelSelect(): void {
     const { ctx, game } = this;
     this.syncMapHeight();
@@ -5034,74 +5111,39 @@ export class Renderer implements GardenKit, RankKit {
     const { topOffset, viewTop, footerTop } = this.mapLayout;
     const { back, rank, current, play, daily, tabs } = this.mapControls;
     const ch = this.page;
-    const theme = themeIndex(ch * CHAPTER_SIZE);
-    const chapter = CHAPTERS[theme];
     const curIdx = this.mapCurIdx;
     const stars = game.stars;
     const total = Object.values(stars).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
-    const surface = { x: 16, y: viewTop - 7, w: 343, h: footerTop - viewTop + 14 };
-    const mapShell = ch === 0 ? 'map-beach' : ch === 1 ? 'map-creek' : '';
-    const bakedMap = !!mapShell && ctx.hasSprite(`ui/shell-level-${mapShell}`);
-    if (bakedMap) uiShell(ctx, `level-${mapShell}`, surface, 24);
-    else this.levelSurface(surface.x, surface.y, surface.w, surface.h, 24, '#FFFDF5', 6);
+    this.drawMapScene(ch);
+    const [startCh, endCh] = this.visibleChapterRange();
+    const first = startCh * CHAPTER_SIZE, last = (endCh + 1) * CHAPTER_SIZE;
+    this.drawMapTrail(first, last);
     ctx.save();
-    ctx.pushClip(22, viewTop, 331, footerTop - viewTop);
-    if (!bakedMap) {
-      rounded(ctx, 22, viewTop, 331, footerTop - viewTop, 18, ch === 0 ? '#F6DEAD' : chapter.bg, '#C99D75');
-      ctx.roundRect(25, viewTop + 3, 325, footerTop - viewTop - 6, 15);
-      ctx.strokeStyle = '#FFF9EB'; ctx.lineWidth = .8; ctx.stroke();
-    }
-    const sticker = 'pond/sticker-' + CHAPTER_BLUEPRINTS[theme].themeKey;
+    ctx.pushClip(0, viewTop, CONFIG.W, footerTop - viewTop);
     const sprite = (name: string, x: number, y: number, scale: number, angle = 0, alpha = 1) => {
       ctx.save();
       ctx.translate(x, y); ctx.rotate(angle); ctx.globalAlpha *= alpha;
       ctx.sprite(name, { scale });
       ctx.restore();
     };
-    const cargo = voyageFor(ch * CHAPTER_SIZE)?.cargo;
-    const souvenir = cargo && CARGO_SPRITES[cargo];
-    if (souvenir && ctx.hasSprite('voyage/' + souvenir)) sprite('voyage/' + souvenir, 61, viewTop + 47, 1.06, -.12);
-    else sprite(sticker, 54, viewTop + 52, 1, -.15);
-    sprite(sticker, 318, footerTop - 28, 1, .15);
-    sprite(sticker, 52, footerTop - 71, .63, -.23, .68);
-    for (const [x, dy, r] of MAP_SPARKLES) sprite('fx/sparkle-gold', x, viewTop + dy, r / 8.66, 0, .68);
-    for (const [x, dy] of MAP_WAVES) sprite('pond/wave', x, viewTop + dy, .8, 0, .6);
-
-    const [startCh, endCh] = this.visibleChapterRange();
-    const first = startCh * CHAPTER_SIZE, last = (endCh + 1) * CHAPTER_SIZE;
-    ctx.beginPath();
-    for (let i = first; i + 1 < last; i++) {
-      const a = mapNodeAt(i, mapH), b = mapNodeAt(i + 1, mapH);
-      if (a.y - S < viewTop || b.y - S > footerTop) continue;
-      const length = Math.hypot(b.x - a.x, b.y - a.y);
-      const count = Math.max(1, Math.round(length / 9));
-      for (let k = 1; k < count; k++) {
-        const t = k / count;
-        const x = a.x + (b.x - a.x) * t, y = a.y - S + (b.y - a.y) * t;
-        const r = k % 3 === 0 ? 1.55 : 1.15;
-        ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
-      }
-    }
-    ctx.fillStyle = '#B98A61'; ctx.fill();
-    // 章末船票右侧留给对应海域的小岛，跨章滚动时随航线移动。
+    // 地标关右侧的小岛随航线移动。
     for (let c = startCh; c <= endCh; c++) {
       const sea = Math.floor(c / 5);
       const goal = (c + 1) * CHAPTER_SIZE;
       const y = mapNodeAt(goal - 1, mapH).y - S;
-      if (!SEAS[sea] || y < viewTop - 35 || y > footerTop + 35) continue;
+      if (goal !== LANDMARK_LEVELS[sea] || y < viewTop - 35 || y > footerTop + 35) continue;
       const island = 'voyage/island-' + sea;
       if (!ctx.hasSprite(island)) continue;
-      const blueprint = goal === LANDMARK_LEVELS[sea];
       const bob = REDUCED ? 0 : 2 * Math.sin(this.mapT * 2 + c);
       sprite('pond/wave', 253, y + 18, 1.2);
-      sprite(island, 253, y - 4 + bob, blueprint ? 1.14 : .88, 0, goal <= game.unlock ? 1 : .55);
-      if (blueprint && game.landmarkAvailable(sea)) sprite('fx/sparkle-gold', 279, y - 18 - bob, .8);
+      sprite(island, 253, y - 4 + bob, 1.14, 0, goal <= game.unlock ? 1 : .55);
+      if (game.landmarkAvailable(sea)) sprite('fx/sparkle-gold', 279, y - 18 - bob, .8);
     }
     const tickets: { i: number; n: MapTicket; sc: number }[] = [];
     for (let i = first; i < last; i++) {
       const n = this.mapTicketOnScreen(i, curIdx);
-      if (n.y < viewTop - 25 || n.y > footerTop + 25) continue;
-      const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * 0.05) / 0.24));
+      if (n.y < viewTop - 48 || n.y > footerTop + 48) continue;
+      const pop = REDUCED ? 1 : easeOutBack(clamp01((this.mapT - (i % CHAPTER_SIZE) * .025) / .24));
       const sc = pop * this.btnScale(`lv${i}`);
       if (sc <= .01) continue;
       tickets.push({ i, n, sc });
@@ -5116,25 +5158,36 @@ export class Renderer implements GardenKit, RankKit {
     ctx.popClip();
     ctx.restore();
 
+    this.mapSprite('veil', CONFIG.W / 2, viewTop + 6, CONFIG.W, 48);
+    ctx.save();
+    ctx.translate(0, footerTop);
+    ctx.scale(1, -1);
+    this.mapSprite('veil', CONFIG.W / 2, 6, CONFIG.W, 48);
+    ctx.restore();
     this.drawRoundBtn(back, 'back', 'hubBack');
     this.drawChapterHeading(ch, topOffset, curIdx);
-    this.levelBadge(22, 86 + topOffset, 95, `总星数  ${total}`);
-    this.levelBadge(253, 86 + topOffset, 99, `金币  ${game.coins}`);
+    for (const [name, x, value, label] of [['stars', 65, total, '总星数'], ['coins', 310, game.coins, '金币']] as const) {
+      if (this.mapSprite(name, x, 98 + topOffset, 90, 29)) {
+        this.label(String(value), x + 11, 98 + topOffset, { size: Math.min(14, 50 / textW(String(value), 1)), weight: 800 });
+      } else this.levelBadge(x - 45, 86 + topOffset, 90, `${label}  ${value}`);
+    }
 
     if (this.showMapCurBtn) this.levelButton({ ...current, label: '回到当前关' }, 'mapCur', false, 11);
     this.drawRankBadge(rank);
     this.garden.drawHouse();
 
-    this.levelButton({ ...play, label: `继续闯关 · 第 ${curIdx + 1} 关` }, 'hubPlay', true, 15);
+    this.levelButton({ ...play, label: `继续闯关 · 第 ${curIdx + 1} 关` }, 'hubPlay', true, 17);
     if (game.winStreak >= 1) {
       const text = `连胜 ×${game.winStreak}`;
-      const w = textW(text, 10.5) + 18;
-      this.levelBadge(play.x + play.w - w - 6, play.y - 14, w, text, PAL.butter, 18);
+      const w = textW(text, 11) + 24;
+      const x = play.x + play.w - w / 2 - 6;
+      if (this.mapSprite('ribbon', x, play.y - 4, w, 22)) this.label(text, x, play.y - 4, { size: 11, weight: 800 });
+      else this.levelBadge(x - w / 2, play.y - 14, w, text, PAL.butter, 18);
     }
     const dailyOpen = game.dailyUnlocked;
     const dailyRec = game.dailyRec;
     if (dailyOpen) {
-      this.levelButton({ ...daily, label: dailyRec.wins > 0 ? '每日再挑战' : '每日挑战' }, 'hubDaily', false, 14);
+      this.levelButton({ ...daily, label: dailyRec.wins > 0 ? '每日再挑战' : '每日挑战' }, 'hubDaily', false, 17);
       if (dailyRec.wins === 0 || this.rank.hasUnclaimedDaily) this.redDot(daily.x + daily.w - 10, daily.y + 6);
     } else {
       this.levelButton(daily, 'hubDaily', false, 13, `第 ${DAILY_UNLOCK_LEVEL} 关解锁`);
@@ -5142,14 +5195,15 @@ export class Renderer implements GardenKit, RankKit {
     const dot: Partial<Record<HubTabKey, boolean>> = {
       sign: game.canSign, stickers: game.stickerClaimable, piggy: game.piggyReady,
     };
+    if (!this.mapSprite('dock', CONFIG.W / 2, tabs[0].y + 33, 367, 73)) {
+      rounded(ctx, 9, tabs[0].y, 357, 60, 20, PAL.cream, PAL.honey);
+    }
     HUB_TABS.forEach(({ key, label }, i) => {
       const b = tabs[i], cx = b.x + b.w / 2;
       this.levelPress(b, `tab_${key}`, () => {
-        this.levelSurface(b.x, b.y, b.w, b.h, 11, MAP_TAB_COLORS[i], 2);
-        if (key === 'sign' && ctx.hasSprite('ui/home-icon-sign')) sprite('ui/home-icon-sign', cx, b.y + 18, .43);
-        else this.iconHub(key, cx, b.y + 18, 11);
+        if (!this.mapSprite(key, cx, b.y + 15, 42, 40)) this.iconHub(key, cx, b.y + 15, 11);
         if (dot[key]) this.redDot(b.x + b.w - 8, b.y + 6);
-        this.label(label, cx, b.y + 40, { size: 11, weight: 800 });
+        this.label(label, cx, b.y + 45, { size: 13, weight: 800 });
       });
     });
   }
@@ -5170,26 +5224,31 @@ export class Renderer implements GardenKit, RankKit {
     const { w, h, state } = n;
     const current = state === 'current', passed = state === 'passed';
     if (layer === 'shell') {
-      uiShell(ctx, `level-ticket-${state}`, { x: -w / 2, y: -h / 2, w, h }, 12,
-        current ? PAL.coral : passed ? PAL.honey : PAL.track);
+      if (!this.mapSprite(current ? 'active' : 'ivory', 0, 0, w, h)) {
+        rounded(ctx, -w / 2, -h / 2, w, h, h / 2, current ? PAL.coral : PAL.cream, PAL.honey, 2);
+      }
     } else if (layer === 'label') {
-      const text = `第 ${i + 1} 关`;
-      const x = current ? 11 : state === 'locked' ? -4 : 0;
-      this.label(text, x, -1, { size: Math.min(12, 12 * (w - (current ? 44 : 16)) / textW(text, 12)), weight: 800 });
+      const text = String(i + 1);
+      const x = current ? (n.x < 120 ? -6 : 6) : passed ? 0 : -8;
+      const size = current ? 25 : 18;
+      this.label(text, x, passed ? -2 : 2, { size: Math.min(size, (w - 32) / textW(text, 1)), weight: 800 });
     } else if (state === 'locked' && layer === 'marks') {
-      const cx = w / 2 - 8;
+      const cx = w / 2 - 17;
+      if (this.mapSprite('lock', cx, 2, 14, 16)) return;
       ctx.beginPath(); ctx.arc(cx, -2, 2.6, Math.PI, Math.PI * 2);
       ctx.strokeStyle = PAL.line; ctx.lineWidth = 1.2; ctx.stroke();
       rounded(ctx, cx - 3.5, -2, 7, 6, 1.5, '#C9AB94', PAL.line, .8);
     } else if (current && layer === 'mascot') {
+      const side = n.x < 120 ? 1 : -1;
+      if (themeIndex(i) === 3 && this.mapSprite('sled', 72 * side, -9, 83, 75)) return;
       ctx.save();
-      ctx.translate(-36, -1);
+      ctx.translate(54 * side, -5);
       const chapter = themeIndex(i);
-      ctx.sprite(`dolls/${CHAPTERS[chapter].mascot}-normal`, { scale: .54 });
+      ctx.sprite(`dolls/${CHAPTERS[chapter].mascot}-normal`, { scale: 1.24 });
       ctx.restore();
     } else if (passed && layer === 'marks') {
       for (let k = 0; k < 3; k++) {
-        this.starPath((k - 1) * 13, 19, 5);
+        this.starPath((k - 1) * 14, 17, 6);
         this.fillStroke(k < stars ? PAL.gold : PAL.track, 1);
       }
     }
@@ -5286,7 +5345,9 @@ export class Renderer implements GardenKit, RankKit {
       if (layer !== 'label') {
         const fill = primary ? '#FFB5BE' : key === 'mapCur' ? '#FFE6A7' : '#FFFDF8';
         const shell = LEVEL_BUTTON_SHELLS[key];
-        if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
+        if (shell === 'continue' || shell === 'daily') {
+          if (!this.mapSprite(shell, x, y, b.w, b.h + 4)) this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
+        } else if (shell) uiShell(this.ctx, `level-${shell}`, b, b.h * .4, fill, primary ? 5 : 3);
         else this.levelSurface(b.x, b.y, b.w, b.h, b.h * .4, fill, 3);
       }
       if (layer === 'shell') return;

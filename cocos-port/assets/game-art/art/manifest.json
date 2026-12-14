@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 887,
+  "count": 956,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -8803,6 +8803,696 @@
       "anchorY": 0.5,
       "left": -29,
       "top": -31
+    },
+    "map/plaque": {
+      "file": "shells/map-candy/plaque.png",
+      "w": 489,
+      "h": 207,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/stars": {
+      "file": "shells/map-candy/stars.png",
+      "w": 203,
+      "h": 66,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/coins": {
+      "file": "shells/map-candy/coins.png",
+      "w": 195,
+      "h": 66,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/sled": {
+      "file": "shells/map-candy/sled.png",
+      "w": 259,
+      "h": 233,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/lock": {
+      "file": "shells/map-candy/lock.png",
+      "w": 39,
+      "h": 47,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/ivory": {
+      "file": "shells/map-candy/ivory.png",
+      "w": 225,
+      "h": 116,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/active": {
+      "file": "shells/map-candy/active.png",
+      "w": 279,
+      "h": 136,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/ribbon": {
+      "file": "shells/map-candy/ribbon.png",
+      "w": 186,
+      "h": 61,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/continue": {
+      "file": "shells/map-candy/continue.png",
+      "w": 512,
+      "h": 114,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/daily": {
+      "file": "shells/map-candy/daily.png",
+      "w": 260,
+      "h": 109,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/dock": {
+      "file": "shells/map-candy/dock.png",
+      "w": 838,
+      "h": 202,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/shop": {
+      "file": "shells/map-candy/shop.png",
+      "w": 116,
+      "h": 103,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/stickers": {
+      "file": "shells/map-candy/stickers.png",
+      "w": 126,
+      "h": 112,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/piggy": {
+      "file": "shells/map-candy/piggy.png",
+      "w": 119,
+      "h": 118,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/codex": {
+      "file": "shells/map-candy/codex.png",
+      "w": 111,
+      "h": 108,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/sign": {
+      "file": "shells/map-candy/sign.png",
+      "w": 108,
+      "h": 105,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/trail": {
+      "file": "shells/map-candy/trail.png",
+      "w": 512,
+      "h": 1360,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-1": {
+      "file": "shells/map-scenes/scene-1.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-2": {
+      "file": "shells/map-scenes/scene-2.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-3": {
+      "file": "shells/map-scenes/scene-3.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-4": {
+      "file": "shells/map-scenes/scene-4.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-5": {
+      "file": "shells/map-scenes/scene-5.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-6": {
+      "file": "shells/map-scenes/scene-6.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-7": {
+      "file": "shells/map-scenes/scene-7.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-8": {
+      "file": "shells/map-scenes/scene-8.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-9": {
+      "file": "shells/map-scenes/scene-9.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-10": {
+      "file": "shells/map-scenes/scene-10.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-11": {
+      "file": "shells/map-scenes/scene-11.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-12": {
+      "file": "shells/map-scenes/scene-12.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-13": {
+      "file": "shells/map-scenes/scene-13.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-14": {
+      "file": "shells/map-scenes/scene-14.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-15": {
+      "file": "shells/map-scenes/scene-15.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-16": {
+      "file": "shells/map-scenes/scene-16.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-17": {
+      "file": "shells/map-scenes/scene-17.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-18": {
+      "file": "shells/map-scenes/scene-18.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-19": {
+      "file": "shells/map-scenes/scene-19.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-20": {
+      "file": "shells/map-scenes/scene-20.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-21": {
+      "file": "shells/map-scenes/scene-21.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-22": {
+      "file": "shells/map-scenes/scene-22.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-23": {
+      "file": "shells/map-scenes/scene-23.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-24": {
+      "file": "shells/map-scenes/scene-24.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-25": {
+      "file": "shells/map-scenes/scene-25.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-26": {
+      "file": "shells/map-scenes/scene-26.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-27": {
+      "file": "shells/map-scenes/scene-27.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-28": {
+      "file": "shells/map-scenes/scene-28.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-29": {
+      "file": "shells/map-scenes/scene-29.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-30": {
+      "file": "shells/map-scenes/scene-30.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-31": {
+      "file": "shells/map-scenes/scene-31.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-32": {
+      "file": "shells/map-scenes/scene-32.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-33": {
+      "file": "shells/map-scenes/scene-33.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-34": {
+      "file": "shells/map-scenes/scene-34.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-35": {
+      "file": "shells/map-scenes/scene-35.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-36": {
+      "file": "shells/map-scenes/scene-36.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-37": {
+      "file": "shells/map-scenes/scene-37.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-38": {
+      "file": "shells/map-scenes/scene-38.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-39": {
+      "file": "shells/map-scenes/scene-39.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-40": {
+      "file": "shells/map-scenes/scene-40.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-41": {
+      "file": "shells/map-scenes/scene-41.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-42": {
+      "file": "shells/map-scenes/scene-42.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-43": {
+      "file": "shells/map-scenes/scene-43.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-44": {
+      "file": "shells/map-scenes/scene-44.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-45": {
+      "file": "shells/map-scenes/scene-45.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-46": {
+      "file": "shells/map-scenes/scene-46.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-47": {
+      "file": "shells/map-scenes/scene-47.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-48": {
+      "file": "shells/map-scenes/scene-48.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-49": {
+      "file": "shells/map-scenes/scene-49.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-50": {
+      "file": "shells/map-scenes/scene-50.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/scene-51": {
+      "file": "shells/map-scenes/scene-51.jpg",
+      "w": 500,
+      "h": 1000,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "map/veil": {
+      "file": "shells/map-candy/veil.png",
+      "w": 12,
+      "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
     }
   }
 }

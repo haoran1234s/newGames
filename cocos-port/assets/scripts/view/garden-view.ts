@@ -1380,20 +1380,19 @@ export class GardenView {
     ctx.restore();
     // 红点：篮子里有新团子，或者有能合成的
     if (game.gardenFresh > 0 || game.gardenCanMerge) kit.redDot(r.x + r.w - 6, r.y + 6);
-    // 金币泡泡：贴着小屋左下方浮动，避开顶部章节胶囊（y=68..90）
+    // 徽章放在小屋正下方，避免覆盖右弯处的关卡。
     const coins = game.gardenCoins;
     if (coins > 0) {
       const by = r.y + 32 + (REDUCED ? 0 : Math.sin(this.t * 2.4) * 2);
       const label = `+${coins}`;
-      const bw = 26 + label.length * 7;
-      kit.card(r.x - bw - 4, by, bw, 20, 10, PAL.butter, 2);
-      kit.iconCoin(r.x - bw + 7, by + 10, 5.5);
-      kit.label(label, r.x - bw / 2 + 4, by + 10.5, { size: 11, weight: 800, color: PAL.btnInk });
-    }
-    if (fresh) {
+      const bw = Math.min(86, 26 + label.length * 7);
+      kit.card(cx - bw / 2, by, bw, 20, 10, PAL.butter, 2);
+      kit.iconCoin(cx - bw / 2 + 11, by + 10, 5.5);
+      kit.label(label, cx + 7, by + 10.5, { size: Math.min(11, 100 / label.length), weight: 800, color: PAL.btnInk });
+    } else if (fresh) {
       const bobY = REDUCED ? 0 : Math.sin(this.t * 6) * 1.5;
       const bw = 56, bh = 18;
-      const ty = r.y + r.h + 1 + bobY;
+      const ty = r.y + 34 + bobY;
       kit.card(cx - bw / 2, ty, bw, bh, 9, PAL.butter, 2);
       kit.label('开张啦!', cx, ty + bh / 2 + 0.5, { size: 10.5, weight: 800, color: PAL.btnInk });
     }
@@ -1412,15 +1411,15 @@ export class GardenView {
     });
   }
 
-  /** 选关页小屋的点击判定（没开放时不响应；含左侧金币泡泡） */
+  /** 选关页小屋的点击判定（没开放时不响应；含下方金币泡泡） */
   hitHouse(x: number, y: number): boolean {
     if (!this.game.gardenOpen) return false;
     const r = this.house;
-    if (hit(x, y, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 22 })) return true;
+    if (hit(x, y, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 })) return true;
     const coins = this.game.gardenCoins;
-    if (coins > 0) {
-      const bw = 26 + `+${coins}`.length * 7;
-      if (hit(x, y, { x: r.x - bw - 8, y: r.y + 28, w: bw + 8, h: 28 })) return true;
+    if (coins > 0 || this.game.gardenNew) {
+      const bw = coins > 0 ? Math.min(86, 26 + `+${coins}`.length * 7) : 56;
+      if (hit(x, y, { x: r.x + (r.w - bw) / 2 - 4, y: r.y + 28, w: bw + 8, h: 28 })) return true;
     }
     return false;
   }
