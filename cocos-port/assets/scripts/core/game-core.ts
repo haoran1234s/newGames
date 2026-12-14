@@ -513,15 +513,17 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
   }
 }
 
-/** 对端仍持有、本端已消耗的团子。两端独立带回的团子不参与消耗冲突。 */
-function spentBy(source: GardenInventorySource, other: GardenInventorySource) {
-  const spent = new Map<DollId, number>();
+/** 统计发生变动的款式及消耗数量。两端可能扣掉相同材料，却分别升星不同团子。 */
+function inventoryChanges(source: GardenInventorySource, other: GardenInventorySource) {
+  const changes = new Map<DollId, number>();
   for (const [uid, { doll }] of other.positions) {
-    if (knowsMember(source, uid) && !source.positions.has(uid)) {
-      spent.set(doll.id, (spent.get(doll.id) ?? 0) + 1);
-    }
+    const current = source.positions.get(uid);
+    if (!knowsMember(source, uid)) continue;
+    const spent = changes.get(doll.id) ?? 0;
+    if (!current) changes.set(doll.id, spent + 1);
+    else if (current.doll.tier > doll.tier) changes.set(doll.id, spent);
   }
-  return spent;
+  return changes;
 }
 
 /** 本地读档和跨设备合并共用容量、去重、派职校验。 */
@@ -532,14 +534,14 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
     const old = gardenPositions(older);
     matchLegacyMoves(latest, old);
     // 同款共享库存的升星和扣减必须来自同一端，否则一次合成或交单会扣两份材料。
-    const spentNew = spentBy(latest, old);
-    const spentOld = spentBy(old, latest);
+    const changedNew = inventoryChanges(latest, old);
+    const changedOld = inventoryChanges(old, latest);
     const orderLead = (older.ordersDone ?? 0) - (newest.ordersDone ?? 0);
     const preferOld = new Set<DollId>();
-    for (const [id, count] of spentOld) {
-      const otherCount = spentNew.get(id);
-      // 只有一端消耗就保留该端进度。双方冲突优先订单进度、消耗数量，平局取新档。
-      if (!otherCount || orderLead > 0 || (orderLead === 0 && count > otherCount)) preferOld.add(id);
+    for (const [id, count] of changedOld) {
+      const otherCount = changedNew.get(id);
+      // 单端操作保留该端进度。双方冲突优先订单进度、消耗数量，平局取新档。
+      if (otherCount === undefined || orderLead > 0 || (orderLead === 0 && count > otherCount)) preferOld.add(id);
     }
     for (const [uid, { doll }] of positions) {
       if (preferOld.has(doll.id) && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
@@ -548,7 +550,7 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
       const current = positions.get(uid);
       const useOld = preferOld.has(pos.doll.id);
       if (!current && knowsMember(latest, uid) && !useOld) continue;
-      if (current && pos.doll.tier !== current.doll.tier && spentNew.has(pos.doll.id) && spentOld.has(pos.doll.id)) {
+      if (current && pos.doll.tier !== current.doll.tier) {
         if (useOld) positions.set(uid, pos);
         continue;
       }

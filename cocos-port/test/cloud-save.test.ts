@@ -203,17 +203,18 @@ test('两端合成同一组只升星一次，交付后旧快照不会复活材�
 
 test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
   const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
-  for (const from of [0, 1]) {
-    const base = gardenSave(1, { visited: true, slots });
-    const a = loadGarden(base), b = loadGarden(base);
-    a.game.goGarden();
-    b.game.goGarden();
-    assert.ok(a.game.gardenMerge(0, 1));
-    if (from === 1) assert.ok(b.game.gardenMove(0, 3));
-    assert.ok(b.game.gardenMerge(from, from === 0 ? 3 : 2));
+  const devices = slots.map((_, spare) => {
+    const device = loadGarden(gardenSave(1, { visited: true, slots }));
+    device.game.goGarden();
+    if (spare !== 3) assert.ok(device.game.gardenMove(spare, 3));
+    assert.ok(device.game.gardenMerge(0, 1));
+    return device;
+  });
+  for (const a of devices) for (const b of devices) {
     const merged = mergeSaves(a.save(2), b.save(3));
     const { game } = loadGarden(mergeSaves(merged, a.save(2)));
-    assert.deepEqual(game.gardenSlots.filter(Boolean), b.game.gardenSlots.filter(Boolean));
+    const expected = b.game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort();
+    assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => [d!.uid, d!.tier]).sort(), expected);
     assert.equal(game.gardenRate, 5);
     assert.equal(game.gardenBasket.length, 0);
   }
