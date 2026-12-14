@@ -380,6 +380,17 @@ test('同款的独立合成和交单都保留，不受设备时间和旧快照�
   }
 });
 
+test('旧设备已交单，新设备稍后保存旧订单，合档跟随更高的订单进度', () => {
+  const delivered = gardenSave(1, { ordersDone: 1, order: { id: 'rabbit', tier: 2 } });
+  const stale = gardenSave(2, { ordersDone: 0, order: { id: 'cat', tier: 2 } });
+  const merged = mergeSaves(delivered, stale);
+  for (const snapshot of [merged, mergeSaves(merged, stale)]) {
+    const garden = JSON.parse(snapshot.values.tt_garden!);
+    assert.equal(garden.ordersDone, 1);
+    assert.deepEqual(garden.order, { id: 'rabbit', tier: 2 });
+  }
+});
+
 test('同一笔订单两端各交不同团子，合档只扣一只，保留另一只和各端新带回的团子', () => {
   const slots = ['first', 'second'].map(uid => ({ id: 'cat', tier: 2, uid }));
   const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
@@ -508,6 +519,23 @@ test('离线仍写入本地；恢复后先读取远端；并发写入冲突时�
   assert.equal(storage.getItem('tt_unlock'), '99');
   assert.deepEqual(JSON.parse(storage.getItem('tt_stars')!), { 0: 3, 2: 3 });
   cloud.dispose();
+});
+
+test('启动时云读取未结束就进关并切后台，仍上传最新进度且不覆盖对局', async t => {
+  const storage = new MemoryStorage();
+  const transport = server({ modified: 5, values: { tt_unlock: '8' } });
+  let safe = true;
+  const cloud = new CloudSave(storage, transport, () => safe, () => {});
+  t.after(() => cloud.dispose());
+  cloud.start();
+  safe = false;
+  cloud.setItem('tt_coins', '150');
+  await cloud.syncOnHide();
+  assert.equal(transport.remote.snapshot?.values.tt_coins, '150');
+  assert.equal(storage.getItem('tt_unlock'), null);
+  safe = true;
+  await cloud.sync();
+  assert.equal(storage.getItem('tt_unlock'), '8');
 });
 
 test('同步进行中玩家进入关卡则不覆盖现有存档，安全场景再恢复', async () => {

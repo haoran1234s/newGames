@@ -438,7 +438,7 @@ export class RankView {
 
   shareCard(): ShareCard {
     const { rankTab: tab, unlock } = this.game;
-    const board = RANK_TABS.find(item => item.tab === tab).label;
+    const board = RANK_TABS.find(item => item.tab === tab)?.label ?? '排行榜';
     if (tab === 'global') {
       if (!this.globalBoard) {
         const sim = this.simGlobal.self!;
@@ -484,7 +484,7 @@ export class RankView {
     const entries = tab === 'friends' ? this.friendHost.getSimEntries?.()
       : tab === 'daily' ? this.dailyEntries : this.weeklyState?.entries;
     const i = entries?.findIndex(entry => entry.isSelf) ?? -1;
-    const score = i >= 0 ? entries[i].score : null;
+    const score = entries?.[i]?.score ?? null;
     const unit = tab === 'friends' ? '已解锁关卡' : tab === 'daily' ? '挑战得分' : '周赛积分';
     return {
       title: i >= 0 ? `我的团子抓抓乐${board}手账 · 模拟榜第 ${i + 1} 名` : `一起看看团子抓抓乐的${board}！`,
@@ -898,11 +898,11 @@ export class RankView {
       });
     };
 
-    forEachVisible((entry, _i, y) => this.drawRowSurface(x, y, w, height, entry.isSelf));
+    forEachVisible((entry, _i, y) => this.drawRowSurface(x, y, w, height, !!entry.isSelf));
     forEachVisible((entry, i, _y, cy) => {
       ctx.save();
       ctx.translate(x + ROW_AVATAR_X, cy);
-      this.drawRowAvatar(entry.avatarDoll, entry.isSelf, avatarRadius, i * blinkStep);
+      this.drawRowAvatar(entry.avatarDoll, !!entry.isSelf, avatarRadius, i * blinkStep);
       ctx.restore();
     });
     forEachVisible((_entry, i, y) => {
