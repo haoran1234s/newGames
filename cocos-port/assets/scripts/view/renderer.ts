@@ -2047,7 +2047,9 @@ export class Renderer implements GardenKit, RankKit {
       this.drawStash();
       ctx.restore();
       this.drawTrail();
-      if (showTag && game.level.feature) this.drawVoyageTag();
+      // 交换开始时核心已重置下次倒计时，等两钩都能响应后再显示它。
+      if (showTag && game.claws.length === 2 && game.twinSwapK < 1) this.drawSwapTag();
+      else if (showTag && game.level.feature) this.drawVoyageTag();
       else if (showTag && game.rules.length) this.drawRuleTag();
       if (showTag && game.mod) this.drawModTag(game.mod);
       if (game.scene === 'play' && game.aimGuideLeft > 0) this.drawAimBadge();
@@ -2926,6 +2928,29 @@ export class Renderer implements GardenKit, RankKit {
       this.label(String(game.gearLeft), 0, 0, { size: 15, weight: 800 });
       ctx.restore();
     }
+  }
+
+  private drawSwapTag(): void {
+    const { ctx, game } = this;
+    const cx = game.mod ? TAG_LEFT + RULE_WIDTH / 2 : CONFIG.W / 2;
+    const cy = TAG_Y + TAG_H / 2;
+    ctx.save();
+    rounded(ctx, cx - RULE_WIDTH / 2, TAG_Y, RULE_WIDTH, TAG_H, 10, PAL.butter, '#AC7455');
+    ctx.strokeStyle = PAL.danger;
+    ctx.lineWidth = 2;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (const side of [-1, 1]) {
+      const tip = cx + side * 73;
+      ctx.moveTo(cx + side * 42, cy);
+      ctx.lineTo(tip, cy);
+      ctx.moveTo(tip - side * 6, cy - 4);
+      ctx.lineTo(tip, cy);
+      ctx.lineTo(tip - side * 6, cy + 4);
+    }
+    ctx.stroke();
+    this.label('双钩交换中', cx, cy, { size: 12, weight: 800 });
+    ctx.restore();
   }
 
   private drawVoyageTag(): void {

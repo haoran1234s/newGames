@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, MODS, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
 import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
@@ -1676,6 +1676,32 @@ test('局内布局：新池边与槽位分离，空库存显示为 0，飞行落
     const [x, y] = deliveryOffset(i, 1);
     assert.equal(slotX(i) + x, trayCenterX(i));
     assert.equal(CONFIG.trayY + y, TRAY_CENTER_Y);
+  }
+});
+
+test('双钩交换时提示占用规则栏，放钩恢复后才显示下次交换倒计时', () => {
+  for (const level of [80, 200, 400]) {
+    const { game, renderer, labels } = makeRenderer();
+    game.startLevel(level - 1);
+    game.beginPlay();
+    game.twinSwapT = 0;
+    game.update(1 / 60);
+    assert.ok(game.twinSwapK < 1);
+    if (level !== 80) assert.ok(game.cargoLocked);
+    renderer.render();
+    assert.ok(labels.includes('双钩交换中'), `第 ${level} 关`);
+    assert.ok(!labels.some(text => text.includes('秒后交换')));
+    if (level === 80) {
+      assert.ok(game.mod);
+      assert.ok(labels.includes(MODS[game.mod].name));
+    }
+
+    labels.length = 0;
+    for (let i = 0; i <= RULE_CFG.twin.swapTime * 60; i++) game.update(1 / 60);
+    assert.equal(game.twinSwapK, 1);
+    renderer.render();
+    assert.ok(!labels.includes('双钩交换中'));
+    assert.ok(labels.some(text => text.includes('秒后交换')));
   }
 });
 

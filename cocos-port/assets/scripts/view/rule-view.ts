@@ -11,7 +11,6 @@ import { CONFIG, DOLL_COLOR, RULE_CFG, RULES, ruleLv } from '../core/game-core';
 import type { ClawGame, DollId, ItemId, PondItem, RuleId, RuleFx } from '../core/game-core';
 import { PAL, REF_R } from './theme';
 import { clamp01, rand, REDUCED } from './ease';
-import { PLAY_RAIL_Y } from './play-layout';
 
 /** 规则在标签、胶囊、规则卡上的代表色 */
 export const RULE_COLOR: Record<RuleId, string> = {
@@ -65,8 +64,6 @@ export class RuleView {
   private beltWarnT = 0;
   /** 漩涡反转预警的剩余秒数（流向箭头高亮闪烁） */
   private vortexWarnT = 0;
-  /** 双钩交换时滑轨上的提示剩余秒数 */
-  private swapT = 0;
   /** 萤火虫照亮瞬间的全屏柔光 */
   private lightPop = 0;
 
@@ -75,7 +72,7 @@ export class RuleView {
   /** 新开一关：清空残留特效 */
   reset(): void {
     this.scratches = []; this.motes = []; this.petals = []; this.fxRings = []; this.halfFlash = null;
-    this.beltWarnT = 0; this.vortexWarnT = 0; this.swapT = 0; this.lightPop = 0;
+    this.beltWarnT = 0; this.vortexWarnT = 0; this.lightPop = 0;
   }
 
   /** 规则特效事件 */
@@ -109,7 +106,6 @@ export class RuleView {
       this.fxRings.push({ x, y, maxR: 72, life: 0.42, max: 0.42, color: PAL.coral });
       this.burst(x, y, [PAL.mintSpark, PAL.blush, '#FFFFFF'], REDUCED ? 4 : 10, 2.2);
     } else if (fx === 'firefly') { this.lightPop = 0.5; this.burst(x, y, [PAL.gold, '#FFF6B0', '#FFFFFF'], REDUCED ? 6 : 14, 2.2); }
-    else if (fx === 'twinSwap') this.swapT = RULE_CFG.twin.swapTime;
   }
 
   /** 双钩：玩家点了哪半边（表现层点击分发时调用） */
@@ -122,7 +118,6 @@ export class RuleView {
   update(raw: number): void {
     this.beltWarnT = Math.max(0, this.beltWarnT - raw);
     this.vortexWarnT = Math.max(0, this.vortexWarnT - raw);
-    this.swapT = Math.max(0, this.swapT - raw);
     this.lightPop = Math.max(0, this.lightPop - raw);
     if (this.scratches.length) compactInPlace(this.scratches, s => { s.life -= raw; return s.life > 0; });
     if (this.motes.length) {
@@ -413,7 +408,7 @@ export class RuleView {
     ctx.restore();
   }
 
-  /** 画在最上层的：荷叶遮掩、粒子与叶瓣、双钩交换提示、教学提示 */
+  /** 画在最上层的：荷叶遮掩、粒子与叶瓣、教学提示 */
   drawOver(): void {
     const { ctx, game } = this;
     if (game.lotusLeaves.length > 0) this.drawLotus();
@@ -445,20 +440,6 @@ export class RuleView {
       ctx.lineWidth = 1.1; ctx.strokeStyle = PAL.line; ctx.stroke();
       ctx.restore();
     });
-    if (this.swapT > 0 && game.claws.length === 2) {
-      ctx.save();
-      ctx.globalAlpha = clamp01(this.swapT / RULE_CFG.twin.swapTime);
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      // 放在滑轨下方空白处，避免被顶部 HUD 卡片遮住
-      const y = PLAY_RAIL_Y + 20;
-      const [a, b] = RULE_CFG.twin.centers;
-      ctx.beginPath();
-      ctx.moveTo(a + 10, y); ctx.lineTo(b - 10, y);
-      ctx.moveTo(a + 18, y - 6); ctx.lineTo(a + 10, y); ctx.lineTo(a + 18, y + 6);
-      ctx.moveTo(b - 18, y - 6); ctx.lineTo(b - 10, y); ctx.lineTo(b - 18, y + 6);
-      ctx.stroke();
-      ctx.restore();
-    }
     if (game.ruleFirst && game.scene === 'play' && !game.intro && game.groupsDone === 0) this.drawTeach();
   }
 
