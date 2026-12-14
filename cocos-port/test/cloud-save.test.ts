@@ -39,6 +39,29 @@ test('旧房号在各自的设备上迁移，合档换房后保留两台设备�
   assert.deepEqual(reloaded.gardenResidents.map(r => r.key), game.gardenResidents.map(r => r.key));
 });
 
+test('无编号旧档跨篮子、工坊和园区移动，按同款同级逐只匹配并迁移派职', () => {
+  const cat = { id: 'cat', tier: 1 };
+  const basket = gardenSave(1, { visited: true, basket: [cat, cat, { ...cat, tier: 2 }] });
+  const board = gardenSave(2, { visited: true, slots: [cat], basket: [cat] });
+  const merged = mergeSaves(board, basket);
+  const first = loadGarden(merged).game;
+  assert.equal(first.gardenSlots.filter(Boolean).length, 1);
+  assert.deepEqual(first.gardenBasket.map(d => d.tier), [1, 2]);
+  const home = gardenSave(3, {
+    visited: true, landmarks: [2], staff: { 2: ['strawberry/0/cat'] },
+    zones: { strawberry: { residents: [cat] } }, basket: [cat],
+  });
+  for (const modified of [1, 4]) {
+    const result = mergeSaves({ ...merged, modified }, home);
+    const { game } = loadGarden(mergeSaves(result, basket));
+    assert.equal(game.gardenResidents.length, 1);
+    assert.equal(game.gardenSlots.filter(Boolean).length, 0);
+    assert.deepEqual(game.landmarkStaff(2), [game.gardenResidents[0].key]);
+    assert.deepEqual(game.gardenBasket.map(d => d.tier), [1, 2]);
+    assert.equal(game.gardenRate, 1);
+  }
+});
+
 test('从同一工坊分开入住同款团子，旧位置和重复同步均不增加金币产量', () => {
   const base = gardenSave(1, {
     visited: true, landmarks: [2, 9], basket: [{ id: 'cat', tier: 1 }, { id: 'cat', tier: 1 }],

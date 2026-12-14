@@ -488,6 +488,31 @@ function knowsMember(source: GardenInventorySource, uid: string): boolean {
   return source.issued[origin] >= serial;
 }
 
+/** 无编号旧档只能推断移动。先按原位置匹配，剩余同款同级逐只配对，保留较大数量。 */
+function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySource) {
+  const unmatched = new Map<string, string[]>();
+  for (const [uid, { doll }] of latest.positions) {
+    if (!uid.startsWith('old-') || knowsMember(old, uid)) continue;
+    const key = doll.id + ':' + doll.tier;
+    const group = unmatched.get(key) ?? [];
+    group.push(uid);
+    unmatched.set(key, group);
+  }
+  const aliases = new Map<string, string>();
+  for (const [uid, pos] of old.positions) {
+    if (!uid.startsWith('old-') || knowsMember(latest, uid)) continue;
+    const match = unmatched.get(pos.doll.id + ':' + pos.doll.tier)?.pop();
+    if (!match) continue;
+    aliases.set(uid, match);
+    old.positions.delete(uid);
+    old.positions.set(match, { ...pos, doll: { ...pos.doll, uid: match } });
+    old.issued[match] = 1;
+  }
+  for (const [index, refs] of Object.entries(old.staff)) {
+    old.staff[Number(index)] = refs.map(uid => aliases.get(uid) ?? uid);
+  }
+}
+
 /** 对端仍持有、本端已消耗的团子。两端独立带回的团子不参与消耗冲突。 */
 function spentBy(source: GardenInventorySource, other: GardenInventorySource) {
   const spent = new Map<DollId, number>();
@@ -505,6 +530,7 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
   const { positions, issued, open, staff } = latest;
   if (older) {
     const old = gardenPositions(older);
+    matchLegacyMoves(latest, old);
     // 同款共享库存的升星和扣减必须来自同一端，否则一次合成或交单会扣两份材料。
     const spentNew = spentBy(latest, old);
     const spentOld = spentBy(old, latest);
