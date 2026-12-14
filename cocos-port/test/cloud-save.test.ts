@@ -159,6 +159,43 @@ test('两端合成同一组只升星一次，交付后旧快照不会复活材�
   assert.equal(game.gardenBasket.length, 0);
 });
 
+test('两端用四只同款合成不同三只，保留一次升星和一只余料', () => {
+  const slots = Array.from({ length: 4 }, (_, i) => ({ id: 'cat', tier: 1, uid: 'c' + i }));
+  for (const from of [0, 1]) {
+    const base = gardenSave(1, { visited: true, slots });
+    const a = loadGarden(base), b = loadGarden(base);
+    a.game.goGarden();
+    b.game.goGarden();
+    assert.ok(a.game.gardenMerge(0, 1));
+    if (from === 1) assert.ok(b.game.gardenMove(0, 3));
+    assert.ok(b.game.gardenMerge(from, from === 0 ? 3 : 2));
+    const merged = mergeSaves(a.save(2), b.save(3));
+    const { game } = loadGarden(mergeSaves(merged, a.save(2)));
+    assert.deepEqual(game.gardenSlots.filter(Boolean), b.game.gardenSlots.filter(Boolean));
+    assert.equal(game.gardenRate, 5);
+    assert.equal(game.gardenBasket.length, 0);
+  }
+});
+
+test('同一笔订单两端各交不同团子，合档只扣一只，保留另一只和各端新带回的团子', () => {
+  const slots = ['first', 'second'].map(uid => ({ id: 'cat', tier: 2, uid }));
+  const base = gardenSave(1, { visited: true, slots, order: { id: 'cat', tier: 2 } });
+  const a = loadGarden(base), b = loadGarden(base);
+  for (const [i, device] of [a, b].entries()) {
+    device.game.goGarden();
+    assert.ok(device.game.gardenDeliverOrder(i));
+    device.game['addToGarden']([{ id: 'cat', tier: 2 }]);
+  }
+  const merged = mergeSaves(a.save(2), b.save(3));
+  const repeated = mergeSaves(merged, a.save(2));
+  const { game } = loadGarden(repeated);
+  assert.equal(JSON.parse(repeated.values.tt_garden!).ordersDone, 1);
+  assert.deepEqual(game.gardenSlots.filter(Boolean).map(d => d!.uid), ['first']);
+  assert.equal(game.gardenBasket.length, 2);
+  assert.equal(game.gardenRate, 4);
+  assert.deepEqual(game.gardenZone('strawberry').facilities, [0]);
+});
+
 function server(initial: SaveSnapshot | null = null) {
   let remote: RemoteSave = { snapshot: initial, revision: initial ? 1 : 0 };
   let reads = 0;

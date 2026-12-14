@@ -478,20 +478,51 @@ function gardenPositions(raw: Partial<GardenRec>) {
   return { positions, issued, open, staff };
 }
 
+type GardenInventorySource = ReturnType<typeof gardenPositions>;
+
+function knowsMember(source: GardenInventorySource, uid: string): boolean {
+  const [origin, serial] = gardenSerial(uid);
+  return source.issued[origin] >= serial;
+}
+
+/** 对端仍持有、本端已消耗的团子。两端独立带回的团子不参与消耗冲突。 */
+function spentBy(source: GardenInventorySource, other: GardenInventorySource) {
+  const spent = new Map<DollId, number>();
+  for (const [uid, { doll }] of other.positions) {
+    if (knowsMember(source, uid) && !source.positions.has(uid)) {
+      spent.set(doll.id, (spent.get(doll.id) ?? 0) + 1);
+    }
+  }
+  return spent;
+}
+
 /** 本地读档和跨设备合并共用容量、去重、派职校验。 */
 export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<GardenRec>) {
-  const { positions, issued, open, staff } = gardenPositions(newest);
+  const latest = gardenPositions(newest);
+  const { positions, issued, open, staff } = latest;
   if (older) {
     const old = gardenPositions(older);
-    // 另一端已见过这个编号但已消耗它，旧快照不能让它重新出现。
-    for (const [uid] of positions) {
-      const [source, serial] = gardenSerial(uid);
-      if (!old.positions.has(uid) && old.issued[source] >= serial) positions.delete(uid);
+    // 同款共享库存的升星和扣减必须来自同一端，否则一次合成或交单会扣两份材料。
+    const spentNew = spentBy(latest, old);
+    const spentOld = spentBy(old, latest);
+    const orderLead = (older.ordersDone ?? 0) - (newest.ordersDone ?? 0);
+    const preferOld = new Set<DollId>();
+    for (const [id, count] of spentOld) {
+      const otherCount = spentNew.get(id);
+      // 只有一端消耗就保留该端进度。双方冲突优先订单进度、消耗数量，平局取新档。
+      if (!otherCount || orderLead > 0 || (orderLead === 0 && count > otherCount)) preferOld.add(id);
+    }
+    for (const [uid, { doll }] of positions) {
+      if (preferOld.has(doll.id) && knowsMember(old, uid) && !old.positions.has(uid)) positions.delete(uid);
     }
     for (const [uid, pos] of old.positions) {
       const current = positions.get(uid)?.doll;
-      const [source, serial] = gardenSerial(uid);
-      if (!current && issued[source] >= serial) continue;
+      const useOld = preferOld.has(pos.doll.id);
+      if (!current && knowsMember(latest, uid) && !useOld) continue;
+      if (current && pos.doll.tier !== current.tier && spentNew.has(current.id) && spentOld.has(current.id)) {
+        if (useOld) positions.set(uid, pos);
+        continue;
+      }
       if (!current || furtherAlong(pos.doll, current)) {
         // 先给较新存档中保留原位的团子分房。
         positions.delete(uid);
