@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, MODS, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
-import { createMapLayout } from '../assets/scripts/view/map-layout.ts';
+import { createMapLayout, MAP_STEP, CHAPTER_H } from '../assets/scripts/view/map-layout.ts';
 
 const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
   export class Color {
@@ -206,6 +206,7 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
   storage.setItem('tt_unlock', '3');
   storage.setItem('tt_stars', '{"0":3,"1":2}');
   const { ctx, game, renderer, labels, sprites } = makeRenderer(storage);
+  ctx.hasSprite = name => name.startsWith('map/');
   game.goLevels();
   renderer.update(0.6, 0.6);
   renderer.focusLevel(2);
@@ -213,7 +214,7 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
   ctx.fill = () => { fills.push(ctx.fillStyle); };
   renderer.render();
   const tickets = Array.from({ length: 5 }, (_, i) => renderer.nodeOnScreen(i));
-  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[92, 462], [196, 411], [115, 353], [231, 294], [147, 238]]);
+  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[155, 462], [180, 394], [83, 326], [177, 258], [114, 190]]);
   const [passed, , current, locked] = tickets;
   assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
   assert.ok(current.w > passed.w && passed.w > locked.w);
@@ -221,14 +222,122 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
   assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 2);
   assert.equal(renderer.hitLevelAt(locked.x, locked.y), 3, 'locked tickets still route to the unlock hint');
   assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'route decoration is not tappable');
-  assert.ok(['第 1 关', '第 3 关', '第 5 关', '总星数  5'].every(text => labels.includes(text)));
-  assert.ok(sprites.includes('dolls/cat-normal') && sprites.includes('pond/sticker-beach'));
-  assert.ok(sprites.lastIndexOf('ui/shell-level-ticket-locked') < sprites.indexOf('dolls/cat-normal'), 'ticket shells are drawn before ticket art');
-  assert.ok(fills.includes('#FFD873') && fills.includes('#C9AB94'));
+  assert.ok(['1', '3', '5', '继续闯关 · 第 3 关'].every(text => labels.includes(text)));
+  assert.equal(labels.filter(text => text === '5').length, 2, '总星数和第五关各显示一次');
+  for (const key of ['stars', 'scene-1', 'trail', 'ivory', 'active', 'lock']) assert.ok(sprites.includes(`map/${key}`));
+  assert.ok(sprites.lastIndexOf('map/ivory') < sprites.indexOf('dolls/cat-normal'), 'ticket shells are drawn before ticket art');
+  assert.ok(fills.includes('#FFD873') && fills.includes('#F1E6D6'));
   assert.ok(!renderer.showMapCurBtn);
   renderer.focusLevel(10);
   renderer.render();
   assert.ok(renderer.showMapCurBtn && labels.includes('回到当前关') && labels.includes('流水小湾'));
+});
+
+test('主线双向拖过 500 关：逐关命中、路线连续、每章只预读相邻场景，首尾不越界', () => {
+  const { game, renderer, ctx, sprites } = makeRenderer();
+  const requested = new Set<string>();
+  ctx.hasSprite = name => {
+    if (name.startsWith('map/scene-')) requested.add(name);
+    return true;
+  };
+  game.goLevels();
+  renderer.update(.6, .6);
+  const layout = createMapLayout(667, MAP_H);
+  const controls = structuredClone(renderer.mapControls);
+  renderer.beginMapDrag();
+  for (const dir of [1, -1]) {
+    for (let n = 0; n < 500; n++) {
+      const i = dir > 0 ? n : 499 - n;
+      renderer.dragMap(layout.centerY - renderer.nodeOnScreen(i).y);
+      const node = renderer.nodeOnScreen(i);
+      assert.equal(renderer.hitLevelAt(node.x, node.y), i);
+      assert.equal(node.state, i === 0 ? 'current' : 'locked');
+      if (i) assert.equal(renderer.nodeOnScreen(i - 1).y - node.y, MAP_STEP);
+      const chapter = Math.floor(i / CHAPTER_SIZE);
+      assert.equal(renderer.page, chapter);
+      requested.clear();
+      sprites.length = 0;
+      renderer.render();
+      assert.ok(sprites.includes('map/trail') && sprites.includes(`map/scene-${chapter + 1}`));
+      assert.ok(requested.size <= 3 && [...requested].every(name =>
+        Math.abs(Number(name.split('-')[1]) - chapter - 1) <= 1));
+    }
+    renderer.dragMap(dir * MAP_H);
+    assert.equal(renderer.scroll, dir > 0 ? layout.minScroll : layout.maxScroll);
+    assert.deepEqual(renderer.mapControls, controls);
+  }
+  renderer.endMapDrag();
+  assert.equal(game.unlock, 1);
+});
+
+test('跨章双向渐变，快速拖过未载入场景保留上帧背景；减少动效无渐变或惯性', () => {
+  for (const rendererType of [Renderer, ReducedMotionRenderer]) {
+    const { game, renderer, ctx, sprites } = makeRenderer(undefined, { rendererType });
+    game.goLevels();
+    renderer.update(.6, .6);
+    const scene = () => {
+      sprites.length = 0;
+      renderer.render();
+      return sprites.filter(name => name.startsWith('map/scene-'));
+    };
+    ctx.hasSprite = () => true;
+    renderer.beginMapDrag();
+    renderer.dragMap(createMapLayout(667, MAP_H).centerY - renderer.nodeOnScreen(10).y - MAP_STEP / 2);
+    for (const d of [1, -2]) {
+      renderer.dragMap(d);
+      assert.deepEqual(scene(), rendererType === Renderer ? ['map/scene-1', 'map/scene-2'] :
+        [d > 0 ? 'map/scene-2' : 'map/scene-1']);
+    }
+    ctx.hasSprite = name => name === 'map/scene-1';
+    renderer.dragMap(10 * CHAPTER_H);
+    assert.deepEqual(scene(), ['map/scene-1']);
+    ctx.hasSprite = () => true;
+    assert.ok(scene().includes('map/scene-11'));
+    for (const v of [900, -900]) {
+      renderer.beginMapDrag();
+      renderer.endMapDrag(v);
+      const before = renderer.scroll;
+      renderer.update(.016, .016);
+      if (rendererType === Renderer) assert.ok((before - renderer.scroll) * v > 0);
+      else assert.equal(renderer.scroll, before);
+    }
+    renderer.focusCurrent();
+    for (let n = 0; n < 90; n++) renderer.update(.016, .016);
+    assert.equal(renderer.scroll, createMapLayout(667, MAP_H).maxScroll);
+  }
+});
+
+test('地图触摸：副指不抢拖动，抬手位移、按停和取消都不进关', () => {
+  const { game, renderer } = makeRenderer();
+  game.unlock = 31;
+  game.goLevels();
+  renderer.update(.6, .6);
+  const touch = (x: number, y: number, id = 1) => ({ getID: () => id, getUILocation: () => ({ x, y: 667 - y }) });
+  const view = Object.assign(new GameView(), { game, renderer }) as unknown as
+    Record<'onTouch' | 'onTouchMove' | 'onTouchEnd' | 'onTouchCancel', (e: ReturnType<typeof touch>) => void>;
+  const before = renderer.scroll;
+  view.onTouch(touch(170, 212));
+  view.onTouch(touch(150, 220, 2));
+  view.onTouchMove(touch(150, 355, 2));
+  assert.equal(renderer.scroll, before);
+  view.onTouchMove(touch(170, 292));
+  assert.equal(renderer.scroll, before - 80);
+  view.onTouchCancel(touch(170, 292));
+  renderer.update(.016, .016);
+  assert.equal(renderer.scroll, before - 80);
+  renderer.focusLevel(30);
+  const n = renderer.nodeOnScreen(30);
+  view.onTouch(touch(n.x, n.y + 30));
+  view.onTouchEnd(touch(n.x, n.y));
+  assert.equal(game.scene, 'levels');
+  assert.equal(renderer.scroll, before + 30);
+  const tap = touch(n.x, n.y - 30);
+  view.onTouch(tap);
+  view.onTouchEnd(tap);
+  assert.equal(game.scene, 'levels');
+  view.onTouch(tap);
+  view.onTouchEnd(tap);
+  assert.notEqual(game.scene, 'levels');
 });
 
 test('每日挑战在第 5 关解锁，排行榜入口不能绕过锁定', t => {
@@ -704,7 +813,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
   const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
   const cases = {
     menu: 'bg/home-island', sign: 'bg/home-island',
-    levels: 'map', prep: 'map', piggy: 'map',
+    levels: 'map/scene-1', prep: 'map/scene-1', piggy: 'map/scene-1',
     play: 'gameplay', win: 'gameplay', fail: 'gameplay',
     garden: 'bg/paper', rank: 'ui/shell-rank-backdrop',
     codex: 'ui/shell-collection-codex-board', stickers: 'ui/shell-collection-album-board',
@@ -762,7 +871,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
       assert.deepEqual(surfaces, [[0, 0, W, H]], scene);
       assert.ok(rects.some(r => r.join() === [0, top, W, 4 - top].join()), scene);
       assert.ok(rects.some(r => r.join() === [0, H - 4, W, bottom - H + 4].join()), scene);
-    } else if (backdrop === 'map' || (options.fallback && backdrop === 'ui/shell-rank-backdrop')) {
+    } else if (options.fallback && (backdrop === 'map/scene-1' || backdrop === 'ui/shell-rank-backdrop')) {
       assert.ok(rects.some(r => r.join() === full.join()), scene);
     } else {
       assert.equal(surfaces.length, 1, scene);
@@ -771,7 +880,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
     }
     if (options.scrim === 'full') {
       const count = rects.filter(r => r.join() === full.join()).length;
-      assert.equal(count, backdrop === 'map' ? 2 : 1, `${scene} scrim`);
+      assert.equal(count, 1, `${scene} scrim`);
     } else if (options.scrim === 'settled') {
       assert.ok(rects.some(r => r.join() === [0, top, W, -top].join()));
       assert.ok(rects.some(r => r.join() === [0, H, W, bottom - H].join()));
@@ -790,7 +899,8 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
     },
     scrim: 'full',
   });
-  check('sign', 'map', { setup: game => { game.hubReturnScene = 'levels'; }, scrim: 'full' });
+  check('sign', cases.levels, { setup: game => { game.hubReturnScene = 'levels'; }, scrim: 'full' });
+  check('levels', cases.levels, { fallback: true });
   check('shop', 'ui/shell-collection-shop-offers-board', { setup: game => { game.shopFrom = 'win'; } });
   check('play', 'gameplay', { setup: game => { game.paused = true; }, scrim: 'full' });
   check('play', 'gameplay', { setup: (_game, renderer) => { renderer.openPropPopup('power', 1); }, scrim: 'full' });
@@ -1226,14 +1336,14 @@ test('荷叶下万能团子在槽内已有 2 只万能团子时正确点亮差�
   assert.ok(dashes.some(d => d[0] === 5 && d[1] === 4), '槽内有 2 只 wild 时，荷叶下第 3 只 wild 应点亮差一虚线环');
 });
 
-test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘制 <=3 章视口窗口', t => {
+test('虚拟滚动地图：第 350 关只绘制主线地图的 <=3 章视口窗口', t => {
   assert.equal(CHAPTER_SIZE, 10);
   const report = t.mock.method(console, 'error', () => {});
   const storage = new MemoryStorage();
   storage.setItem('tt_unlock', '350');
   const { game, renderer, labels } = makeRenderer(storage);
 
-  assert.ok(renderer.mapHeight() > MAP_H, 'unlock=350（36 章）动态地图高度必须大于 10 章默认高度');
+  assert.equal(renderer.mapHeight(), MAP_H);
   game.goLevels();
   renderer.update(0.6, 0.6);
   const [startCh, endCh] = renderer.visibleChapterRange();
@@ -1243,7 +1353,7 @@ test('虚拟滚动地图：CHAPTER_SIZE=10，unlock=350 时动态增高且仅绘
   renderer.render();
   assert.equal(report.mock.callCount(), 0);
   assert.ok(labels.includes('继续闯关 · 第 350 关'));
-  assert.ok(!labels.includes('第 1 章 · 新手浅滩'), '滚到第 35 章时第 1 章不得进入渲染窗口');
+  assert.ok(!labels.includes('新手浅滩'), '滚到第 35 章时第 1 章不得进入渲染窗口');
   assert.ok(labels.includes('玩具总站'), '第 35 章使用正式主线名称');
   assert.ok(renderer.mapControls.rank.w > 0, '选关页应保留常驻奖杯排行入口');
   assert.ok(RANK_BTN.w > 0 && RANK_BTN.h > 0);
@@ -1263,7 +1373,7 @@ test('选关页保留章节主题及 hitLevelAt 无限关命中', t => {
     game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
-    assert.ok(labels.includes(`第 ${ch * 10 + 5} 关`), `第 ${ch + 1} 章应渲染当前关票`);
+    assert.ok(labels.includes(String(ch * 10 + 5)), `第 ${ch + 1} 章应渲染当前关票`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中

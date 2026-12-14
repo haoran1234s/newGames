@@ -195,12 +195,26 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
       assert.deepEqual(calls.slice(load), [`art/${manifest.sprites[name!].file.replace(/\.png$/, '')}/spriteFrame`]);
       if (previous) assert.equal(art.frame(previous), null);
     }
+    art.releaseShells();
+    for (const i of [4, 50, 51]) {
+      const load = calls.length;
+      const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
+      assert.equal(art.frame(`map/scene-${i}`), null);
+      art.endFrame();
+      await ready;
+      assert.deepEqual(calls.slice(load), [`art/shells/map-scenes/scene-${i}/spriteFrame`]);
+      const scene = art.frame(`map/scene-${i}`) as unknown as { refs: number };
+      assert.equal(scene.refs, 1);
+      art.endFrame();
+      art.endFrame();
+      assert.equal(scene.refs, 0);
+    }
   } finally {
     hook.deregister();
   }
 });
 
-test('全部 474 张清单精灵满足真实尺寸、真透明通道与图集上限门禁', async () => {
+test('清单精灵满足真实尺寸、透明通道与图集上限门禁', async () => {
   const { auditManifest, analyzeScreenshotPng, diffPngBuffers } = await import('../tools/check-sprites.mjs');
   const report = auditManifest();
   assert.ok(report.total >= 474, `清单精灵数应不少于 474（实际 ${report.total}）`);

@@ -3,7 +3,7 @@
  *
  * 功能：
  *  1. 清单模式（默认）：逐张校验 assets/game-art/art/manifest.json 全部精灵及 .meta：
- *     - 真实 PNG 尺寸与 manifest 一致
+ *     - 真实 PNG / 场景 JPEG 尺寸与 manifest 一致
  *     - 具备真透明通道且含透明像素（防止 AI 输出不透明假棋盘格，screen/ 大图除外）
  *     - 非空白图（存在不透明像素）、图集单图尺寸 <= 2048px
  *     - 统计非 4 倍数尺寸比例（供微信小游戏 ETC2/ASTC 纹理压缩评估，可用 --strict-pot4 设为报错）
@@ -260,6 +260,22 @@ export function diffPngBuffers(actualBuf, baselineBuf, tol = 8) {
   };
 }
 
+function inspectSceneJpeg(buf) {
+  if (buf.readUInt16BE(0) !== 0xffd8 || buf.readUInt16BE(buf.length - 2) !== 0xffd9) {
+    throw new Error('JPEG 文件不完整');
+  }
+  for (let p = 2; p + 9 < buf.length && buf[p] === 0xff;) {
+    const marker = buf[p + 1], length = buf.readUInt16BE(p + 2);
+    if (length < 2 || p + 2 + length > buf.length || marker === 0xda) break;
+    if (marker === 0xc0 || marker === 0xc2) {
+      const height = buf.readUInt16BE(p + 5), width = buf.readUInt16BE(p + 7);
+      return { width, height, bytes: buf.length, visiblePixels: width * height, pot4: !(width % 4 || height % 4) };
+    }
+    p += length + 2;
+  }
+  throw new Error('JPEG 缺少有效尺寸');
+}
+
 /** 校验 assets/game-art/art/manifest.json 全部精灵及 .meta */
 export function auditManifest(opts = {}) {
   const artRoot = opts.artRoot ?? ART_ROOT;
@@ -276,7 +292,7 @@ export function auditManifest(opts = {}) {
     const problems = [];
     const warnings = [];
     if (!existsSync(filePath)) {
-      results.push({ name, file: meta.file, filePath, problems: ['缺少 PNG 文件'], warnings, stats: null });
+      results.push({ name, file: meta.file, filePath, problems: ['缺少精灵文件'], warnings, stats: null });
       continue;
     }
     if (!existsSync(`${filePath}.meta`)) {
@@ -284,7 +300,9 @@ export function auditManifest(opts = {}) {
     }
     let stats = null;
     try {
-      stats = inspectPngBuffer(readFileSync(filePath));
+      const scene = /^shells\/map-scenes\/scene-\d+\.jpg$/.test(meta.file);
+      const buf = readFileSync(filePath);
+      stats = scene ? inspectSceneJpeg(buf) : inspectPngBuffer(buf);
       totalBytes += stats.bytes;
       const match3x = stats.width === meta.w && stats.height === meta.h;
       const match2x = !opts.strictSize
@@ -302,7 +320,7 @@ export function auditManifest(opts = {}) {
       if (isAtlas && (stats.width > ATLAS_MAX_DIM || stats.height > ATLAS_MAX_DIM)) {
         problems.push(`图集精灵超 ${ATLAS_MAX_DIM}px 上限（${stats.width}x${stats.height}）`);
       }
-      const requireAlpha = !OPAQUE_ALLOWED.has(name) && !name.startsWith('ui/shell-play-board-');
+      const requireAlpha = !scene && !OPAQUE_ALLOWED.has(name) && !name.startsWith('ui/shell-play-board-');
       if (requireAlpha) {
         if (!stats.hasAlphaChannel) {
           problems.push('缺少透明通道');
@@ -317,7 +335,7 @@ export function auditManifest(opts = {}) {
         else warnings.push(msg);
       }
     } catch (err) {
-      problems.push(`PNG 解码失败: ${err instanceof Error ? err.message : String(err)}`);
+      problems.push(`图片解码失败: ${err instanceof Error ? err.message : String(err)}`);
     }
     results.push({ name, file: meta.file, filePath, problems, warnings, stats });
   }
