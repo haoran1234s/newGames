@@ -214,17 +214,18 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
   ctx.fill = () => { fills.push(ctx.fillStyle); };
   renderer.render();
   const tickets = Array.from({ length: 5 }, (_, i) => renderer.nodeOnScreen(i));
-  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[155, 462], [180, 394], [83, 326], [177, 258], [114, 190]]);
+  assert.deepEqual(tickets.map(({ x, y }) => [x, y]), [[211, 420], [137, 357], [111, 294], [216, 231], [153, 168]]);
   const [passed, , current, locked] = tickets;
   assert.deepEqual([passed.state, current.state, locked.state], ['passed', 'current', 'locked']);
-  assert.ok(current.w > passed.w && passed.w > locked.w);
+  assert.ok(current.w > locked.w && locked.w > passed.w);
   assert.equal(renderer.hitLevelAt(passed.x + passed.w / 2 - 2, passed.y), 0, 'tap the edge of the passed ticket');
   assert.equal(renderer.hitLevelAt(current.x - current.w / 2 + 2, current.y - current.h / 2 + 2), 2);
   assert.equal(renderer.hitLevelAt(locked.x, locked.y), 3, 'locked tickets still route to the unlock hint');
   assert.equal(renderer.hitLevelAt(current.x + current.w / 2 + 30, current.y), -1, 'route decoration is not tappable');
-  assert.ok(['1', '3', '5', '继续闯关 · 第 3 关'].every(text => labels.includes(text)));
+  assert.ok(['1', '第 3 关', '5', '继续闯关 · 第 3 关'].every(text => labels.includes(text)));
   assert.equal(labels.filter(text => text === '5').length, 2, '总星数和第五关各显示一次');
-  for (const key of ['stars', 'scene-1', 'trail', 'ivory', 'active', 'lock']) assert.ok(sprites.includes(`map/${key}`));
+  for (const key of ['stars', 'scene-1', 'passed', 'ivory', 'active', 'lock', 'continue', 'daily',
+    'shop', 'stickers', 'piggy', 'codex', 'sign']) assert.ok(sprites.includes(`map/${key}`), key);
   assert.ok(sprites.lastIndexOf('map/ivory') < sprites.indexOf('dolls/cat-normal'), 'ticket shells are drawn before ticket art');
   assert.ok(fills.includes('#FFD873') && fills.includes('#F1E6D6'));
   assert.ok(!renderer.showMapCurBtn);
@@ -234,7 +235,14 @@ test('map tickets follow the mockup route and retain their distinct hit targets,
 });
 
 test('主线双向拖过 500 关：逐关命中、路线连续、每章只预读相邻场景，首尾不越界', () => {
-  const { game, renderer, ctx, sprites } = makeRenderer();
+  const { game, renderer, ctx, sprites, dashes } = makeRenderer();
+  const ends: number[][] = [];
+  ctx.drawStaticGraphics = (key, draw, dx = 0, dy = 0) => {
+    if (!key.startsWith('map-trail-')) return;
+    ctx.bezierCurveTo = (_ax, _ay, _bx, _by, x, y) => { ends.push([x + dx, y + dy]); };
+    draw();
+    ctx.bezierCurveTo = () => {};
+  };
   const requested = new Set<string>();
   ctx.hasSprite = name => {
     if (name.startsWith('map/scene-')) requested.add(name);
@@ -256,9 +264,12 @@ test('主线双向拖过 500 关：逐关命中、路线连续、每章只预读
       const chapter = Math.floor(i / CHAPTER_SIZE);
       assert.equal(renderer.page, chapter);
       requested.clear();
-      sprites.length = 0;
+      sprites.length = ends.length = dashes.length = 0;
       renderer.render();
-      assert.ok(sprites.includes('map/trail') && sprites.includes(`map/scene-${chapter + 1}`));
+      assert.ok(sprites.includes(`map/scene-${chapter + 1}`));
+      assert.ok(dashes.some(d => d.length === 2));
+      assert.equal(ends.filter(([x, y]) => x === node.x && y === node.y).length, i === 0 ? 0 : 1);
+      if (i === 499) assert.ok(ends.every(([, y]) => y >= node.y), '最后一关以上不画点线');
       assert.ok(requested.size <= 3 && [...requested].every(name =>
         Math.abs(Number(name.split('-')[1]) - chapter - 1) <= 1));
     }
@@ -268,6 +279,27 @@ test('主线双向拖过 500 关：逐关命中、路线连续、每章只预读
   }
   renderer.endMapDrag();
   assert.equal(game.unlock, 1);
+});
+
+test('微信短屏和长屏聚焦当前关时，团子与票面留在手账内且不挡固定入口', () => {
+  const { game, renderer } = makeRenderer();
+  game.goLevels();
+  renderer.update(.6, .6);
+  for (const layout of [
+    createMapLayout(667, MAP_H, 0, 667, 20, 667, 58),
+    createMapLayout(667, MAP_H, -73, 740, -18, 707, 9),
+  ]) {
+    renderer.setMapLayout(layout);
+    for (let i = 0; i < 500; i++) {
+      game.unlock = i + 1;
+      renderer.focusLevel(i);
+      const { x, y, w, h } = renderer.nodeOnScreen(i);
+      assert.ok(y - 41 >= layout.viewTop && y + h / 2 <= layout.footerTop);
+      assert.ok(x - 63 >= 22 && x + w / 2 < renderer.mapControls.rank.x);
+      assert.equal(renderer.hitLevelAt(x, y), i);
+      assert.equal(renderer.page, Math.floor(i / CHAPTER_SIZE));
+    }
+  }
 });
 
 test('跨章双向渐变，快速拖过未载入场景保留上帧背景；减少动效无渐变或惯性', () => {
@@ -871,7 +903,11 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
       assert.deepEqual(surfaces, [[0, 0, W, H]], scene);
       assert.ok(rects.some(r => r.join() === [0, top, W, 4 - top].join()), scene);
       assert.ok(rects.some(r => r.join() === [0, H - 4, W, bottom - H + 4].join()), scene);
-    } else if (options.fallback && (backdrop === 'map/scene-1' || backdrop === 'ui/shell-rank-backdrop')) {
+    } else if (backdrop === 'map/scene-1') {
+      const { viewTop, footerTop } = createMapLayout(H, MAP_H, top, bottom);
+      assert.ok(rects.some(r => r.join() === full.join()), '手账条纹铺满长屏');
+      assert.deepEqual(surfaces, options.fallback ? [] : [[21.5, viewTop, 332, footerTop - viewTop]], scene);
+    } else if (options.fallback && backdrop === 'ui/shell-rank-backdrop') {
       assert.ok(rects.some(r => r.join() === full.join()), scene);
     } else {
       assert.equal(surfaces.length, 1, scene);
@@ -880,7 +916,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
     }
     if (options.scrim === 'full') {
       const count = rects.filter(r => r.join() === full.join()).length;
-      assert.equal(count, 1, `${scene} scrim`);
+      assert.equal(count, backdrop === 'map/scene-1' ? 2 : 1, `${scene} scrim`);
     } else if (options.scrim === 'settled') {
       assert.ok(rects.some(r => r.join() === [0, top, W, -top].join()));
       assert.ok(rects.some(r => r.join() === [0, H, W, bottom - H].join()));
@@ -1368,12 +1404,12 @@ test('选关页保留章节主题及 hitLevelAt 无限关命中', t => {
   renderer.update(0.6, 0.6);
 
   // 逐章将困难关设为当前关，保持章节主题与当前票面编号
-  for (let ch = 1; ch < 10; ch++) {
+  for (let ch = 0; ch < 50; ch++) {
     labels.length = 0;
     game.unlock = ch * 10 + 5;
     renderer.focusLevel(ch * 10 + 4, false);
     renderer.render();
-    assert.ok(labels.includes(String(ch * 10 + 5)), `第 ${ch + 1} 章应渲染当前关票`);
+    assert.ok(labels.includes(`第 ${ch * 10 + 5} 关`), `第 ${ch + 1} 章应渲染当前关票`);
   }
 
   // 验证第 115 关（idx=114，超出 LEVELS.length=100）仍可命中
@@ -3330,7 +3366,7 @@ test('开贝、齿轮和最终巡游都能从机关预览切换到实物', t => 
 test('第 110、500 关地图同步展示海域地标，进入 501 关后可继续选关', t => {
   const report = t.mock.method(console, 'error', () => {});
   const { game, renderer, sprites, labels, ctx } = makeRenderer();
-  ctx.hasSprite = name => name.startsWith('voyage/');
+  ctx.hasSprite = name => name.startsWith('voyage/') || name.startsWith('map/');
   game.goLevels();
   renderer.update(.6, .6);
   for (const [level, island, heading] of [[110, 2, '风铃邮港'], [500, 9, '团子归家夜'], [501, -1, '远航 · 1']] as const) {
@@ -3341,6 +3377,7 @@ test('第 110、500 关地图同步展示海域地标，进入 501 关后可继�
     const node = renderer.nodeOnScreen(level - 1);
     assert.equal(renderer.hitLevelAt(node.x, node.y), level - 1);
     assert.ok(labels.includes(heading), heading);
+    assert.ok(sprites.includes(`map/scene-${Math.ceil(level / 10)}`));
     if (island >= 0) assert.ok(sprites.includes('voyage/island-' + island));
   }
   assert.equal(report.mock.callCount(), 0);

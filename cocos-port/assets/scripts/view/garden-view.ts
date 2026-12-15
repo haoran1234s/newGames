@@ -7,7 +7,7 @@ import { LANDMARKS, LANDMARK_LEVELS, landmarkCapacity, SEAS, CONFIG, GARDEN, GAR
 import type { ClawGame, GardenDoll, GardenMergeStep, GardenOrder, GardenZoneId, ItemId } from '../core/game-core';
 import type { Sfx } from './audio';
 import { PAL } from './theme';
-import { uiShell } from './ui-shell';
+import { rounded, uiShell } from './ui-shell';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
 
 /** 矩形 */
@@ -1376,7 +1376,8 @@ export class GardenView {
     ctx.save();
     ctx.translate(cx, cy + bounce);
     ctx.scale(press * (1 + kick), press * (1 - kick));
-    ctx.sprite('ui/home-icon-garden', { scale: .61 });
+    rounded(ctx, -18, -18, 36, 36, 18, '#FFFCF4', '#BA9976');
+    ctx.sprite('ui/home-icon-garden', { scale: .48 });
     ctx.restore();
     // 红点：篮子里有新团子，或者有能合成的
     if (game.gardenFresh > 0 || game.gardenCanMerge) kit.redDot(r.x + r.w - 6, r.y + 6);

@@ -2,11 +2,11 @@
 export const CHAPTER_SIZE = 10;
 /** 主线全览；通关后继续展开远航。 */
 export const BASE_CHAPTERS = 50;
-export const MAP_TOP_PAD = 110;
-export const MAP_BOTTOM_PAD = 205;
-/** 与 map/trail 的十个曲线锚点一一对应，右侧给地标和常驻入口留空。 */
-const TICKET_X = [155, 180, 83, 177, 114, 78, 168, 96, 188, 92] as const;
-export const MAP_STEP = 68;
+export const MAP_TOP_PAD = 155;
+export const MAP_BOTTOM_PAD = 247;
+/** 点线、票面与命中共用锚点，右侧给乐园和排行留空。 */
+const TICKET_X = [211, 137, 111, 216, 153, 96, 172, 208, 142, 100] as const;
+export const MAP_STEP = 63;
 export const CHAPTER_H = CHAPTER_SIZE * MAP_STEP;
 export const MAP_H = MAP_TOP_PAD + BASE_CHAPTERS * CHAPTER_H + MAP_BOTTOM_PAD;
 
@@ -98,6 +98,6 @@ export function createMapLayout(
     screenTop, screenBottom, safeTop, safeBottom, topOffset, bottomOffset, viewTop, footerTop,
     minScroll, maxScroll: Math.max(minScroll, mapHeight - designHeight - bottomOffset),
     centerY: (viewTop + footerTop) / 2,
-    focusY: footerTop - 53,
+    focusY: footerTop - MAP_STEP - 32,
   };
 }
