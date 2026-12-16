@@ -2,7 +2,7 @@
   "generatedFrom": "claw-machine-demo/index.html",
   "scale": 3,
   "refR": 20,
-  "count": 474,
+  "count": 1097,
   "sprites": {
     "dolls/cat-normal": {
       "file": "atlas/dolls/cat-normal.png",
@@ -8298,6 +8298,2666 @@
       "anchorY": 0.5,
       "left": -22.5,
       "top": -25.5
+    },
+    "park/map": {
+      "file": "shells/park-map/map.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/strawberry": {
+      "file": "shells/park-strawberry/strawberry.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/dessert": {
+      "file": "shells/park-dessert/dessert.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/mushroom": {
+      "file": "shells/park-mushroom/mushroom.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/spring": {
+      "file": "shells/park-spring/spring.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/apartment": {
+      "file": "shells/park-apartment/apartment.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/strawberry-0": {
+      "file": "shells/park-strawberry/strawberry-0.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/strawberry-1": {
+      "file": "shells/park-strawberry/strawberry-1.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/strawberry-2": {
+      "file": "shells/park-strawberry/strawberry-2.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/dessert-0": {
+      "file": "shells/park-dessert/dessert-0.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/dessert-1": {
+      "file": "shells/park-dessert/dessert-1.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/mushroom-0": {
+      "file": "shells/park-mushroom/mushroom-0.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/spring-0": {
+      "file": "shells/park-spring/spring-0.png",
+      "w": 688,
+      "h": 740,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -172,
+      "top": -185,
+      "rasterScale": 2
+    },
+    "park/room-0": {
+      "file": "shells/park-room/room-0.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-1": {
+      "file": "shells/park-room/room-1.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-2": {
+      "file": "shells/park-room/room-2.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-3": {
+      "file": "shells/park-room/room-3.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-4": {
+      "file": "shells/park-room/room-4.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-5": {
+      "file": "shells/park-room/room-5.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-6": {
+      "file": "shells/park-room/room-6.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "park/room-7": {
+      "file": "shells/park-room/room-7.png",
+      "w": 720,
+      "h": 420,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -180,
+      "top": -105,
+      "rasterScale": 2
+    },
+    "studio/paper": {
+      "file": "shells/workshop/paper.png",
+      "w": 750,
+      "h": 1334,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 2
+    },
+    "studio/grass": {
+      "file": "shells/workshop/grass.png",
+      "w": 138,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -23,
+      "top": -23,
+      "rasterScale": 3
+    },
+    "studio/flower": {
+      "file": "shells/workshop/flower.png",
+      "w": 138,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -23,
+      "top": -23,
+      "rasterScale": 3
+    },
+    "studio/slot": {
+      "file": "shells/workshop/slot.png",
+      "w": 138,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -23,
+      "top": -23,
+      "rasterScale": 3
+    },
+    "studio/empty": {
+      "file": "shells/workshop/empty.png",
+      "w": 138,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -23,
+      "top": -23,
+      "rasterScale": 3
+    },
+    "studio/target": {
+      "file": "shells/workshop/target.png",
+      "w": 138,
+      "h": 138,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -23,
+      "top": -23,
+      "rasterScale": 3
+    },
+    "studio/merge": {
+      "file": "shells/workshop/merge.png",
+      "w": 348,
+      "h": 88,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 187,
+      "top": 503,
+      "rasterScale": 2
+    },
+    "studio/idle": {
+      "file": "shells/workshop/idle.png",
+      "w": 348,
+      "h": 88,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 187,
+      "top": 503,
+      "rasterScale": 2
+    },
+    "studio/sky": {
+      "file": "shells/workshop/sky.png",
+      "w": 376,
+      "h": 668,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0,
+      "rasterScale": 1
+    },
+    "studio/halo": {
+      "file": "shells/workshop/halo.png",
+      "w": 672,
+      "h": 672,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -168,
+      "top": -168,
+      "rasterScale": 2
+    },
+    "studio/light": {
+      "file": "shells/workshop/light.png",
+      "w": 210,
+      "h": 210,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -210,
+      "top": -210,
+      "rasterScale": 0.5
+    },
+    "studio/banner": {
+      "file": "shells/workshop/banner.png",
+      "w": 512,
+      "h": 108,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -128,
+      "top": -27,
+      "rasterScale": 2
+    },
+    "evo/cat-bud": {
+      "file": "shells/evolution/cat-bud.png",
+      "w": 138,
+      "h": 88,
+      "anchorX": 0.06956521739130436,
+      "anchorY": 1.0363636363636364,
+      "left": -6,
+      "top": 2,
+      "rasterScale": 1.6
+    },
+    "evo/cat-cheek": {
+      "file": "shells/evolution/cat-cheek.png",
+      "w": 144,
+      "h": 136,
+      "anchorX": 0.48888888888888893,
+      "anchorY": 0.3176470588235293,
+      "left": -44,
+      "top": -58,
+      "rasterScale": 1.6
+    },
+    "evo/cat-cape": {
+      "file": "shells/evolution/cat-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/cat-crown": {
+      "file": "shells/evolution/cat-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/cat-legend": {
+      "file": "shells/evolution/cat-legend.png",
+      "w": 460,
+      "h": 326,
+      "anchorX": 0.49739130434782614,
+      "anchorY": 0.4404907975460123,
+      "left": -143,
+      "top": -114,
+      "rasterScale": 1.6
+    },
+    "evo/rabbit-cheek": {
+      "file": "shells/evolution/rabbit-cheek.png",
+      "w": 102,
+      "h": 106,
+      "anchorX": 0.48627450980392156,
+      "anchorY": 0.0792452830188678,
+      "left": -31,
+      "top": -61,
+      "rasterScale": 1.6
+    },
+    "evo/rabbit-cape": {
+      "file": "shells/evolution/rabbit-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/rabbit-crown": {
+      "file": "shells/evolution/rabbit-crown.png",
+      "w": 138,
+      "h": 210,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4742857142857143,
+      "left": -42,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/rabbit-legend": {
+      "file": "shells/evolution/rabbit-legend.png",
+      "w": 362,
+      "h": 322,
+      "anchorX": 0.4950276243093923,
+      "anchorY": 0.4434782608695652,
+      "left": -112,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/bear-bud": {
+      "file": "shells/evolution/bear-bud.png",
+      "w": 184,
+      "h": 72,
+      "anchorX": 0.48695652173913045,
+      "anchorY": -0.17777777777777803,
+      "left": -56,
+      "top": -53,
+      "rasterScale": 1.6
+    },
+    "evo/bear-cheek": {
+      "file": "shells/evolution/bear-cheek.png",
+      "w": 168,
+      "h": 120,
+      "anchorX": 0.48571428571428577,
+      "anchorY": 0.3599999999999999,
+      "left": -51,
+      "top": -48,
+      "rasterScale": 1.6
+    },
+    "evo/bear-cape": {
+      "file": "shells/evolution/bear-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/bear-crown": {
+      "file": "shells/evolution/bear-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/bear-legend": {
+      "file": "shells/evolution/bear-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/strawberry-bud": {
+      "file": "shells/evolution/strawberry-bud.png",
+      "w": 164,
+      "h": 88,
+      "anchorX": 0.4878048780487805,
+      "anchorY": -0.290909090909091,
+      "left": -50,
+      "top": -71,
+      "rasterScale": 1.6
+    },
+    "evo/strawberry-cheek": {
+      "file": "shells/evolution/strawberry-cheek.png",
+      "w": 52,
+      "h": 50,
+      "anchorX": 0.46153846153846156,
+      "anchorY": 0.040000000000000036,
+      "left": -15,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/strawberry-cape": {
+      "file": "shells/evolution/strawberry-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/strawberry-crown": {
+      "file": "shells/evolution/strawberry-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/strawberry-legend": {
+      "file": "shells/evolution/strawberry-legend.png",
+      "w": 398,
+      "h": 322,
+      "anchorX": 0.49447236180904525,
+      "anchorY": 0.4434782608695652,
+      "left": -123,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/shiba-bud": {
+      "file": "shells/evolution/shiba-bud.png",
+      "w": 262,
+      "h": 190,
+      "anchorX": 0.42137404580152676,
+      "anchorY": 0.40210526315789474,
+      "left": -69,
+      "top": -71,
+      "rasterScale": 1.6
+    },
+    "evo/shiba-cheek": {
+      "file": "shells/evolution/shiba-cheek.png",
+      "w": 170,
+      "h": 116,
+      "anchorX": 0.4894117647058824,
+      "anchorY": 0.3793103448275862,
+      "left": -52,
+      "top": -45,
+      "rasterScale": 1.6
+    },
+    "evo/shiba-cape": {
+      "file": "shells/evolution/shiba-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/shiba-crown": {
+      "file": "shells/evolution/shiba-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/shiba-legend": {
+      "file": "shells/evolution/shiba-legend.png",
+      "w": 430,
+      "h": 328,
+      "anchorX": 0.4948837209302326,
+      "anchorY": 0.4341463414634146,
+      "left": -133,
+      "top": -116,
+      "rasterScale": 1.6
+    },
+    "evo/unicorn-bud": {
+      "file": "shells/evolution/unicorn-bud.png",
+      "w": 224,
+      "h": 152,
+      "anchorX": 0.4928571428571429,
+      "anchorY": 0.2947368421052632,
+      "left": -69,
+      "top": -67,
+      "rasterScale": 1.6
+    },
+    "evo/unicorn-cheek": {
+      "file": "shells/evolution/unicorn-cheek.png",
+      "w": 48,
+      "h": 48,
+      "anchorX": 0.46666666666666673,
+      "anchorY": -0.13333333333333353,
+      "left": -14,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/unicorn-cape": {
+      "file": "shells/evolution/unicorn-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/unicorn-crown": {
+      "file": "shells/evolution/unicorn-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/unicorn-legend": {
+      "file": "shells/evolution/unicorn-legend.png",
+      "w": 382,
+      "h": 322,
+      "anchorX": 0.4942408376963351,
+      "anchorY": 0.4434782608695652,
+      "left": -118,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/sheep-bud": {
+      "file": "shells/evolution/sheep-bud.png",
+      "w": 248,
+      "h": 122,
+      "anchorX": 0.4967741935483871,
+      "anchorY": 0.2786885245901639,
+      "left": -77,
+      "top": -55,
+      "rasterScale": 1.6
+    },
+    "evo/sheep-cheek": {
+      "file": "shells/evolution/sheep-cheek.png",
+      "w": 136,
+      "h": 80,
+      "anchorX": 0.48235294117647065,
+      "anchorY": 0.5399999999999999,
+      "left": -41,
+      "top": -23,
+      "rasterScale": 1.6
+    },
+    "evo/sheep-cape": {
+      "file": "shells/evolution/sheep-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/sheep-crown": {
+      "file": "shells/evolution/sheep-crown.png",
+      "w": 138,
+      "h": 208,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4769230769230769,
+      "left": -42,
+      "top": -68,
+      "rasterScale": 1.6
+    },
+    "evo/sheep-legend": {
+      "file": "shells/evolution/sheep-legend.png",
+      "w": 372,
+      "h": 320,
+      "anchorX": 0.4946236559139785,
+      "anchorY": 0.44499999999999995,
+      "left": -115,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/mouse-bud": {
+      "file": "shells/evolution/mouse-bud.png",
+      "w": 108,
+      "h": 90,
+      "anchorX": -0.2518518518518519,
+      "anchorY": 0.9644444444444444,
+      "left": 17,
+      "top": -2,
+      "rasterScale": 1.6
+    },
+    "evo/mouse-cheek": {
+      "file": "shells/evolution/mouse-cheek.png",
+      "w": 158,
+      "h": 120,
+      "anchorX": 0.4860759493670887,
+      "anchorY": 0.3599999999999999,
+      "left": -48,
+      "top": -48,
+      "rasterScale": 1.6
+    },
+    "evo/mouse-cape": {
+      "file": "shells/evolution/mouse-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/mouse-crown": {
+      "file": "shells/evolution/mouse-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/mouse-legend": {
+      "file": "shells/evolution/mouse-legend.png",
+      "w": 454,
+      "h": 330,
+      "anchorX": 0.4969162995594714,
+      "anchorY": 0.45212121212121203,
+      "left": -141,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/blueberry-bud": {
+      "file": "shells/evolution/blueberry-bud.png",
+      "w": 206,
+      "h": 100,
+      "anchorX": 0.48932038834951463,
+      "anchorY": -0.10400000000000009,
+      "left": -63,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/blueberry-cheek": {
+      "file": "shells/evolution/blueberry-cheek.png",
+      "w": 54,
+      "h": 52,
+      "anchorX": 0.4740740740740741,
+      "anchorY": -0.07692307692307687,
+      "left": -16,
+      "top": -35,
+      "rasterScale": 1.6
+    },
+    "evo/blueberry-cape": {
+      "file": "shells/evolution/blueberry-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/blueberry-crown": {
+      "file": "shells/evolution/blueberry-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/blueberry-legend": {
+      "file": "shells/evolution/blueberry-legend.png",
+      "w": 416,
+      "h": 324,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4419753086419753,
+      "left": -129,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/cheese-bud": {
+      "file": "shells/evolution/cheese-bud.png",
+      "w": 206,
+      "h": 100,
+      "anchorX": 0.48932038834951463,
+      "anchorY": -0.10400000000000009,
+      "left": -63,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/cheese-cheek": {
+      "file": "shells/evolution/cheese-cheek.png",
+      "w": 48,
+      "h": 48,
+      "anchorX": 0.46666666666666673,
+      "anchorY": 0.033333333333333215,
+      "left": -14,
+      "top": -29,
+      "rasterScale": 1.6
+    },
+    "evo/cheese-cape": {
+      "file": "shells/evolution/cheese-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/cheese-crown": {
+      "file": "shells/evolution/cheese-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/cheese-legend": {
+      "file": "shells/evolution/cheese-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/pig-bud": {
+      "file": "shells/evolution/pig-bud.png",
+      "w": 226,
+      "h": 166,
+      "anchorX": 0.38230088495575226,
+      "anchorY": 0.5373493975903614,
+      "left": -54,
+      "top": -48,
+      "rasterScale": 1.6
+    },
+    "evo/pig-cheek": {
+      "file": "shells/evolution/pig-cheek.png",
+      "w": 142,
+      "h": 118,
+      "anchorX": 0.4845070422535211,
+      "anchorY": 0.3762711864406779,
+      "left": -43,
+      "top": -46,
+      "rasterScale": 1.6
+    },
+    "evo/pig-cape": {
+      "file": "shells/evolution/pig-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/pig-crown": {
+      "file": "shells/evolution/pig-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/pig-legend": {
+      "file": "shells/evolution/pig-legend.png",
+      "w": 372,
+      "h": 320,
+      "anchorX": 0.4946236559139785,
+      "anchorY": 0.44499999999999995,
+      "left": -115,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/potato-bud": {
+      "file": "shells/evolution/potato-bud.png",
+      "w": 248,
+      "h": 172,
+      "anchorX": 0.4903225806451613,
+      "anchorY": 0.3767441860465116,
+      "left": -76,
+      "top": -67,
+      "rasterScale": 1.6
+    },
+    "evo/potato-cheek": {
+      "file": "shells/evolution/potato-cheek.png",
+      "w": 46,
+      "h": 48,
+      "anchorX": 0.45217391304347826,
+      "anchorY": -0.13333333333333353,
+      "left": -13,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/potato-cape": {
+      "file": "shells/evolution/potato-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/potato-crown": {
+      "file": "shells/evolution/potato-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/potato-legend": {
+      "file": "shells/evolution/potato-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/avocado-bud": {
+      "file": "shells/evolution/avocado-bud.png",
+      "w": 222,
+      "h": 176,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.32727272727272727,
+      "left": -68,
+      "top": -74,
+      "rasterScale": 1.6
+    },
+    "evo/avocado-cheek": {
+      "file": "shells/evolution/avocado-cheek.png",
+      "w": 62,
+      "h": 48,
+      "anchorX": 0.4645161290322581,
+      "anchorY": -0.13333333333333353,
+      "left": -18,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/avocado-cape": {
+      "file": "shells/evolution/avocado-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/avocado-crown": {
+      "file": "shells/evolution/avocado-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/avocado-legend": {
+      "file": "shells/evolution/avocado-legend.png",
+      "w": 378,
+      "h": 320,
+      "anchorX": 0.4952380952380953,
+      "anchorY": 0.44499999999999995,
+      "left": -117,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/octopus-bud": {
+      "file": "shells/evolution/octopus-bud.png",
+      "w": 264,
+      "h": 166,
+      "anchorX": 0.49696969696969706,
+      "anchorY": 0.6240963855421686,
+      "left": -82,
+      "top": -39,
+      "rasterScale": 1.6
+    },
+    "evo/octopus-cheek": {
+      "file": "shells/evolution/octopus-cheek.png",
+      "w": 42,
+      "h": 48,
+      "anchorX": 0.4571428571428572,
+      "anchorY": -0.16666666666666674,
+      "left": -12,
+      "top": -35,
+      "rasterScale": 1.6
+    },
+    "evo/octopus-cape": {
+      "file": "shells/evolution/octopus-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/octopus-crown": {
+      "file": "shells/evolution/octopus-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/octopus-legend": {
+      "file": "shells/evolution/octopus-legend.png",
+      "w": 380,
+      "h": 324,
+      "anchorX": 0.4968421052631579,
+      "anchorY": 0.4419753086419753,
+      "left": -118,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/corn-bud": {
+      "file": "shells/evolution/corn-bud.png",
+      "w": 216,
+      "h": 116,
+      "anchorX": 0.48888888888888893,
+      "anchorY": 0.5862068965517242,
+      "left": -66,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/corn-cheek": {
+      "file": "shells/evolution/corn-cheek.png",
+      "w": 62,
+      "h": 48,
+      "anchorX": 0.4645161290322581,
+      "anchorY": 0.033333333333333215,
+      "left": -18,
+      "top": -29,
+      "rasterScale": 1.6
+    },
+    "evo/corn-cape": {
+      "file": "shells/evolution/corn-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/corn-crown": {
+      "file": "shells/evolution/corn-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/corn-legend": {
+      "file": "shells/evolution/corn-legend.png",
+      "w": 374,
+      "h": 320,
+      "anchorX": 0.4962566844919787,
+      "anchorY": 0.44499999999999995,
+      "left": -116,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/chocolate-bud": {
+      "file": "shells/evolution/chocolate-bud.png",
+      "w": 210,
+      "h": 182,
+      "anchorX": 0.3961904761904762,
+      "anchorY": 0.46373626373626364,
+      "left": -52,
+      "top": -61,
+      "rasterScale": 1.6
+    },
+    "evo/chocolate-cheek": {
+      "file": "shells/evolution/chocolate-cheek.png",
+      "w": 98,
+      "h": 62,
+      "anchorX": 0.4734693877551021,
+      "anchorY": 0.04516129032258065,
+      "left": -29,
+      "top": -37,
+      "rasterScale": 1.6
+    },
+    "evo/chocolate-cape": {
+      "file": "shells/evolution/chocolate-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/chocolate-crown": {
+      "file": "shells/evolution/chocolate-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/chocolate-legend": {
+      "file": "shells/evolution/chocolate-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/tomato-bud": {
+      "file": "shells/evolution/tomato-bud.png",
+      "w": 196,
+      "h": 104,
+      "anchorX": 0.4897959183673469,
+      "anchorY": 0,
+      "left": -60,
+      "top": -65,
+      "rasterScale": 1.6
+    },
+    "evo/tomato-cheek": {
+      "file": "shells/evolution/tomato-cheek.png",
+      "w": 50,
+      "h": 48,
+      "anchorX": 0.48,
+      "anchorY": 0,
+      "left": -15,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/tomato-cape": {
+      "file": "shells/evolution/tomato-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/tomato-crown": {
+      "file": "shells/evolution/tomato-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/tomato-legend": {
+      "file": "shells/evolution/tomato-legend.png",
+      "w": 378,
+      "h": 324,
+      "anchorX": 0.4952380952380953,
+      "anchorY": 0.4419753086419753,
+      "left": -117,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/watermelon-bud": {
+      "file": "shells/evolution/watermelon-bud.png",
+      "w": 244,
+      "h": 162,
+      "anchorX": 0.4918032786885246,
+      "anchorY": 0.45679012345679015,
+      "left": -75,
+      "top": -55,
+      "rasterScale": 1.6
+    },
+    "evo/watermelon-cheek": {
+      "file": "shells/evolution/watermelon-cheek.png",
+      "w": 52,
+      "h": 40,
+      "anchorX": 0.46153846153846156,
+      "anchorY": 0.24,
+      "left": -15,
+      "top": -19,
+      "rasterScale": 1.6
+    },
+    "evo/watermelon-cape": {
+      "file": "shells/evolution/watermelon-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/watermelon-crown": {
+      "file": "shells/evolution/watermelon-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/watermelon-legend": {
+      "file": "shells/evolution/watermelon-legend.png",
+      "w": 380,
+      "h": 312,
+      "anchorX": 0.4968421052631579,
+      "anchorY": 0.46153846153846156,
+      "left": -118,
+      "top": -105,
+      "rasterScale": 1.6
+    },
+    "evo/onion-bud": {
+      "file": "shells/evolution/onion-bud.png",
+      "w": 176,
+      "h": 80,
+      "anchorX": 0.49090909090909096,
+      "anchorY": -0.16000000000000014,
+      "left": -54,
+      "top": -58,
+      "rasterScale": 1.6
+    },
+    "evo/onion-cheek": {
+      "file": "shells/evolution/onion-cheek.png",
+      "w": 46,
+      "h": 46,
+      "anchorX": 0.45217391304347826,
+      "anchorY": -0.14782608695652177,
+      "left": -13,
+      "top": -33,
+      "rasterScale": 1.6
+    },
+    "evo/onion-cape": {
+      "file": "shells/evolution/onion-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/onion-crown": {
+      "file": "shells/evolution/onion-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/onion-legend": {
+      "file": "shells/evolution/onion-legend.png",
+      "w": 398,
+      "h": 320,
+      "anchorX": 0.49447236180904525,
+      "anchorY": 0.44999999999999996,
+      "left": -123,
+      "top": -110,
+      "rasterScale": 1.6
+    },
+    "evo/carrot-bud": {
+      "file": "shells/evolution/carrot-bud.png",
+      "w": 208,
+      "h": 104,
+      "anchorX": 0.49230769230769234,
+      "anchorY": -0.09230769230769242,
+      "left": -64,
+      "top": -71,
+      "rasterScale": 1.6
+    },
+    "evo/carrot-cheek": {
+      "file": "shells/evolution/carrot-cheek.png",
+      "w": 46,
+      "h": 46,
+      "anchorX": 0.48695652173913045,
+      "anchorY": -0.14782608695652177,
+      "left": -14,
+      "top": -33,
+      "rasterScale": 1.6
+    },
+    "evo/carrot-cape": {
+      "file": "shells/evolution/carrot-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/carrot-crown": {
+      "file": "shells/evolution/carrot-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/carrot-legend": {
+      "file": "shells/evolution/carrot-legend.png",
+      "w": 460,
+      "h": 318,
+      "anchorX": 0.49739130434782614,
+      "anchorY": 0.45157232704402517,
+      "left": -143,
+      "top": -109,
+      "rasterScale": 1.6
+    },
+    "evo/cucumber-bud": {
+      "file": "shells/evolution/cucumber-bud.png",
+      "w": 224,
+      "h": 146,
+      "anchorX": 0.4928571428571429,
+      "anchorY": 0.41917808219178077,
+      "left": -69,
+      "top": -53,
+      "rasterScale": 1.6
+    },
+    "evo/cucumber-cheek": {
+      "file": "shells/evolution/cucumber-cheek.png",
+      "w": 42,
+      "h": 48,
+      "anchorX": 0.4571428571428572,
+      "anchorY": -0.16666666666666674,
+      "left": -12,
+      "top": -35,
+      "rasterScale": 1.6
+    },
+    "evo/cucumber-cape": {
+      "file": "shells/evolution/cucumber-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/cucumber-crown": {
+      "file": "shells/evolution/cucumber-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/cucumber-legend": {
+      "file": "shells/evolution/cucumber-legend.png",
+      "w": 378,
+      "h": 324,
+      "anchorX": 0.4952380952380953,
+      "anchorY": 0.4419753086419753,
+      "left": -117,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/eggplant-bud": {
+      "file": "shells/evolution/eggplant-bud.png",
+      "w": 196,
+      "h": 104,
+      "anchorX": 0.4897959183673469,
+      "anchorY": 0,
+      "left": -60,
+      "top": -65,
+      "rasterScale": 1.6
+    },
+    "evo/eggplant-cheek": {
+      "file": "shells/evolution/eggplant-cheek.png",
+      "w": 50,
+      "h": 48,
+      "anchorX": 0.48,
+      "anchorY": 0,
+      "left": -15,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/eggplant-cape": {
+      "file": "shells/evolution/eggplant-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/eggplant-crown": {
+      "file": "shells/evolution/eggplant-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/eggplant-legend": {
+      "file": "shells/evolution/eggplant-legend.png",
+      "w": 362,
+      "h": 324,
+      "anchorX": 0.4950276243093923,
+      "anchorY": 0.4419753086419753,
+      "left": -112,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/donut-bud": {
+      "file": "shells/evolution/donut-bud.png",
+      "w": 192,
+      "h": 128,
+      "anchorX": 0.47500000000000003,
+      "anchorY": 0.38749999999999996,
+      "left": -57,
+      "top": -49,
+      "rasterScale": 1.6
+    },
+    "evo/donut-cheek": {
+      "file": "shells/evolution/donut-cheek.png",
+      "w": 46,
+      "h": 46,
+      "anchorX": 0.45217391304347826,
+      "anchorY": -0.14782608695652177,
+      "left": -13,
+      "top": -33,
+      "rasterScale": 1.6
+    },
+    "evo/donut-cape": {
+      "file": "shells/evolution/donut-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/donut-crown": {
+      "file": "shells/evolution/donut-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/donut-legend": {
+      "file": "shells/evolution/donut-legend.png",
+      "w": 378,
+      "h": 320,
+      "anchorX": 0.4952380952380953,
+      "anchorY": 0.44999999999999996,
+      "left": -117,
+      "top": -110,
+      "rasterScale": 1.6
+    },
+    "evo/cookie-bud": {
+      "file": "shells/evolution/cookie-bud.png",
+      "w": 196,
+      "h": 104,
+      "anchorX": 0.4897959183673469,
+      "anchorY": 0,
+      "left": -60,
+      "top": -65,
+      "rasterScale": 1.6
+    },
+    "evo/cookie-cheek": {
+      "file": "shells/evolution/cookie-cheek.png",
+      "w": 50,
+      "h": 48,
+      "anchorX": 0.48,
+      "anchorY": -0.16666666666666674,
+      "left": -15,
+      "top": -35,
+      "rasterScale": 1.6
+    },
+    "evo/cookie-cape": {
+      "file": "shells/evolution/cookie-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/cookie-crown": {
+      "file": "shells/evolution/cookie-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/cookie-legend": {
+      "file": "shells/evolution/cookie-legend.png",
+      "w": 460,
+      "h": 324,
+      "anchorX": 0.49739130434782614,
+      "anchorY": 0.4419753086419753,
+      "left": -143,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/pineapple-bud": {
+      "file": "shells/evolution/pineapple-bud.png",
+      "w": 206,
+      "h": 100,
+      "anchorX": 0.48932038834951463,
+      "anchorY": -0.10400000000000009,
+      "left": -63,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/pineapple-cheek": {
+      "file": "shells/evolution/pineapple-cheek.png",
+      "w": 48,
+      "h": 48,
+      "anchorX": 0.46666666666666673,
+      "anchorY": -0.13333333333333353,
+      "left": -14,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/pineapple-cape": {
+      "file": "shells/evolution/pineapple-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/pineapple-crown": {
+      "file": "shells/evolution/pineapple-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/pineapple-legend": {
+      "file": "shells/evolution/pineapple-legend.png",
+      "w": 374,
+      "h": 322,
+      "anchorX": 0.4962566844919787,
+      "anchorY": 0.4434782608695652,
+      "left": -116,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/pomegranate-bud": {
+      "file": "shells/evolution/pomegranate-bud.png",
+      "w": 206,
+      "h": 100,
+      "anchorX": 0.48932038834951463,
+      "anchorY": -0.10400000000000009,
+      "left": -63,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/pomegranate-cheek": {
+      "file": "shells/evolution/pomegranate-cheek.png",
+      "w": 48,
+      "h": 48,
+      "anchorX": 0.46666666666666673,
+      "anchorY": -0.13333333333333353,
+      "left": -14,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/pomegranate-cape": {
+      "file": "shells/evolution/pomegranate-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/pomegranate-crown": {
+      "file": "shells/evolution/pomegranate-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/pomegranate-legend": {
+      "file": "shells/evolution/pomegranate-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/tangyuan-bud": {
+      "file": "shells/evolution/tangyuan-bud.png",
+      "w": 228,
+      "h": 124,
+      "anchorX": 0.49122807017543857,
+      "anchorY": 0.6129032258064516,
+      "left": -70,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/tangyuan-cheek": {
+      "file": "shells/evolution/tangyuan-cheek.png",
+      "w": 44,
+      "h": 48,
+      "anchorX": 0.43636363636363645,
+      "anchorY": -0.13333333333333353,
+      "left": -12,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/tangyuan-cape": {
+      "file": "shells/evolution/tangyuan-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/tangyuan-crown": {
+      "file": "shells/evolution/tangyuan-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/tangyuan-legend": {
+      "file": "shells/evolution/tangyuan-legend.png",
+      "w": 372,
+      "h": 322,
+      "anchorX": 0.4946236559139785,
+      "anchorY": 0.4434782608695652,
+      "left": -115,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/matcha-bud": {
+      "file": "shells/evolution/matcha-bud.png",
+      "w": 222,
+      "h": 176,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.32727272727272727,
+      "left": -68,
+      "top": -74,
+      "rasterScale": 1.6
+    },
+    "evo/matcha-cheek": {
+      "file": "shells/evolution/matcha-cheek.png",
+      "w": 62,
+      "h": 48,
+      "anchorX": 0.4645161290322581,
+      "anchorY": -0.13333333333333353,
+      "left": -18,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/matcha-cape": {
+      "file": "shells/evolution/matcha-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/matcha-crown": {
+      "file": "shells/evolution/matcha-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/matcha-legend": {
+      "file": "shells/evolution/matcha-legend.png",
+      "w": 398,
+      "h": 320,
+      "anchorX": 0.49447236180904525,
+      "anchorY": 0.44499999999999995,
+      "left": -123,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/persimmon-bud": {
+      "file": "shells/evolution/persimmon-bud.png",
+      "w": 202,
+      "h": 112,
+      "anchorX": 0.4910891089108911,
+      "anchorY": 0.02857142857142847,
+      "left": -62,
+      "top": -68,
+      "rasterScale": 1.6
+    },
+    "evo/persimmon-cheek": {
+      "file": "shells/evolution/persimmon-cheek.png",
+      "w": 44,
+      "h": 48,
+      "anchorX": 0.4727272727272727,
+      "anchorY": -0.13333333333333353,
+      "left": -13,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/persimmon-cape": {
+      "file": "shells/evolution/persimmon-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/persimmon-crown": {
+      "file": "shells/evolution/persimmon-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/persimmon-legend": {
+      "file": "shells/evolution/persimmon-legend.png",
+      "w": 366,
+      "h": 322,
+      "anchorX": 0.4939890710382514,
+      "anchorY": 0.4434782608695652,
+      "left": -113,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/mushroom-bud": {
+      "file": "shells/evolution/mushroom-bud.png",
+      "w": 212,
+      "h": 80,
+      "anchorX": 0.49056603773584906,
+      "anchorY": -0.08000000000000007,
+      "left": -65,
+      "top": -54,
+      "rasterScale": 1.6
+    },
+    "evo/mushroom-cheek": {
+      "file": "shells/evolution/mushroom-cheek.png",
+      "w": 114,
+      "h": 64,
+      "anchorX": 0.44912280701754387,
+      "anchorY": 0,
+      "left": -32,
+      "top": -40,
+      "rasterScale": 1.6
+    },
+    "evo/mushroom-cape": {
+      "file": "shells/evolution/mushroom-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/mushroom-crown": {
+      "file": "shells/evolution/mushroom-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/mushroom-legend": {
+      "file": "shells/evolution/mushroom-legend.png",
+      "w": 400,
+      "h": 320,
+      "anchorX": 0.496,
+      "anchorY": 0.44499999999999995,
+      "left": -124,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/durian-bud": {
+      "file": "shells/evolution/durian-bud.png",
+      "w": 216,
+      "h": 168,
+      "anchorX": 0.4962962962962963,
+      "anchorY": 0.419047619047619,
+      "left": -67,
+      "top": -61,
+      "rasterScale": 1.6
+    },
+    "evo/durian-cheek": {
+      "file": "shells/evolution/durian-cheek.png",
+      "w": 46,
+      "h": 52,
+      "anchorX": 0.45217391304347826,
+      "anchorY": 0.2615384615384614,
+      "left": -13,
+      "top": -24,
+      "rasterScale": 1.6
+    },
+    "evo/durian-cape": {
+      "file": "shells/evolution/durian-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/durian-crown": {
+      "file": "shells/evolution/durian-crown.png",
+      "w": 138,
+      "h": 208,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4769230769230769,
+      "left": -42,
+      "top": -68,
+      "rasterScale": 1.6
+    },
+    "evo/durian-legend": {
+      "file": "shells/evolution/durian-legend.png",
+      "w": 454,
+      "h": 330,
+      "anchorX": 0.4969162995594714,
+      "anchorY": 0.45212121212121203,
+      "left": -141,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/melon-bud": {
+      "file": "shells/evolution/melon-bud.png",
+      "w": 224,
+      "h": 166,
+      "anchorX": 0.4928571428571429,
+      "anchorY": 0.3349397590361446,
+      "left": -69,
+      "top": -69,
+      "rasterScale": 1.6
+    },
+    "evo/melon-cheek": {
+      "file": "shells/evolution/melon-cheek.png",
+      "w": 46,
+      "h": 48,
+      "anchorX": 0.45217391304347826,
+      "anchorY": -0.13333333333333353,
+      "left": -13,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/melon-cape": {
+      "file": "shells/evolution/melon-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/melon-crown": {
+      "file": "shells/evolution/melon-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/melon-legend": {
+      "file": "shells/evolution/melon-legend.png",
+      "w": 378,
+      "h": 322,
+      "anchorX": 0.4952380952380953,
+      "anchorY": 0.4434782608695652,
+      "left": -117,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/lotus-bud": {
+      "file": "shells/evolution/lotus-bud.png",
+      "w": 164,
+      "h": 88,
+      "anchorX": 0.4878048780487805,
+      "anchorY": -0.290909090909091,
+      "left": -50,
+      "top": -71,
+      "rasterScale": 1.6
+    },
+    "evo/lotus-cheek": {
+      "file": "shells/evolution/lotus-cheek.png",
+      "w": 50,
+      "h": 50,
+      "anchorX": 0.48,
+      "anchorY": 0.040000000000000036,
+      "left": -15,
+      "top": -30,
+      "rasterScale": 1.6
+    },
+    "evo/lotus-cape": {
+      "file": "shells/evolution/lotus-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/lotus-crown": {
+      "file": "shells/evolution/lotus-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/lotus-legend": {
+      "file": "shells/evolution/lotus-legend.png",
+      "w": 398,
+      "h": 322,
+      "anchorX": 0.49447236180904525,
+      "anchorY": 0.4434782608695652,
+      "left": -123,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/pumpkin-bud": {
+      "file": "shells/evolution/pumpkin-bud.png",
+      "w": 202,
+      "h": 112,
+      "anchorX": 0.4910891089108911,
+      "anchorY": 0.02857142857142847,
+      "left": -62,
+      "top": -68,
+      "rasterScale": 1.6
+    },
+    "evo/pumpkin-cheek": {
+      "file": "shells/evolution/pumpkin-cheek.png",
+      "w": 44,
+      "h": 48,
+      "anchorX": 0.4727272727272727,
+      "anchorY": -0.13333333333333353,
+      "left": -13,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/pumpkin-cape": {
+      "file": "shells/evolution/pumpkin-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/pumpkin-crown": {
+      "file": "shells/evolution/pumpkin-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/pumpkin-legend": {
+      "file": "shells/evolution/pumpkin-legend.png",
+      "w": 366,
+      "h": 322,
+      "anchorX": 0.4939890710382514,
+      "anchorY": 0.4434782608695652,
+      "left": -113,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/broccoli-bud": {
+      "file": "shells/evolution/broccoli-bud.png",
+      "w": 200,
+      "h": 100,
+      "anchorX": 0.48800000000000004,
+      "anchorY": 0.05599999999999994,
+      "left": -61,
+      "top": -59,
+      "rasterScale": 1.6
+    },
+    "evo/broccoli-cheek": {
+      "file": "shells/evolution/broccoli-cheek.png",
+      "w": 62,
+      "h": 48,
+      "anchorX": 0.4645161290322581,
+      "anchorY": 0.033333333333333215,
+      "left": -18,
+      "top": -29,
+      "rasterScale": 1.6
+    },
+    "evo/broccoli-cape": {
+      "file": "shells/evolution/broccoli-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/broccoli-crown": {
+      "file": "shells/evolution/broccoli-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/broccoli-legend": {
+      "file": "shells/evolution/broccoli-legend.png",
+      "w": 376,
+      "h": 320,
+      "anchorX": 0.4936170212765958,
+      "anchorY": 0.44499999999999995,
+      "left": -116,
+      "top": -111,
+      "rasterScale": 1.6
+    },
+    "evo/kiwi-bud": {
+      "file": "shells/evolution/kiwi-bud.png",
+      "w": 234,
+      "h": 76,
+      "anchorX": 0.49230769230769234,
+      "anchorY": 0.7894736842105263,
+      "left": -72,
+      "top": -10,
+      "rasterScale": 1.6
+    },
+    "evo/kiwi-cheek": {
+      "file": "shells/evolution/kiwi-cheek.png",
+      "w": 42,
+      "h": 48,
+      "anchorX": 0.4571428571428572,
+      "anchorY": -0.16666666666666674,
+      "left": -12,
+      "top": -35,
+      "rasterScale": 1.6
+    },
+    "evo/kiwi-cape": {
+      "file": "shells/evolution/kiwi-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/kiwi-crown": {
+      "file": "shells/evolution/kiwi-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/kiwi-legend": {
+      "file": "shells/evolution/kiwi-legend.png",
+      "w": 460,
+      "h": 324,
+      "anchorX": 0.49739130434782614,
+      "anchorY": 0.4419753086419753,
+      "left": -143,
+      "top": -113,
+      "rasterScale": 1.6
+    },
+    "evo/octopus2-bud": {
+      "file": "shells/evolution/octopus2-bud.png",
+      "w": 264,
+      "h": 166,
+      "anchorX": 0.49696969696969706,
+      "anchorY": 0.6240963855421686,
+      "left": -82,
+      "top": -39,
+      "rasterScale": 1.6
+    },
+    "evo/octopus2-cheek": {
+      "file": "shells/evolution/octopus2-cheek.png",
+      "w": 60,
+      "h": 46,
+      "anchorX": 0.48000000000000004,
+      "anchorY": -0.14782608695652177,
+      "left": -18,
+      "top": -33,
+      "rasterScale": 1.6
+    },
+    "evo/octopus2-cape": {
+      "file": "shells/evolution/octopus2-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/octopus2-crown": {
+      "file": "shells/evolution/octopus2-crown.png",
+      "w": 138,
+      "h": 226,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.44070796460176986,
+      "left": -42,
+      "top": -79,
+      "rasterScale": 1.6
+    },
+    "evo/octopus2-legend": {
+      "file": "shells/evolution/octopus2-legend.png",
+      "w": 338,
+      "h": 320,
+      "anchorX": 0.4970414201183432,
+      "anchorY": 0.44999999999999996,
+      "left": -105,
+      "top": -110,
+      "rasterScale": 1.6
+    },
+    "evo/chestnut-bud": {
+      "file": "shells/evolution/chestnut-bud.png",
+      "w": 248,
+      "h": 172,
+      "anchorX": 0.4903225806451613,
+      "anchorY": 0.3767441860465116,
+      "left": -76,
+      "top": -67,
+      "rasterScale": 1.6
+    },
+    "evo/chestnut-cheek": {
+      "file": "shells/evolution/chestnut-cheek.png",
+      "w": 46,
+      "h": 48,
+      "anchorX": 0.45217391304347826,
+      "anchorY": -0.13333333333333353,
+      "left": -13,
+      "top": -34,
+      "rasterScale": 1.6
+    },
+    "evo/chestnut-cape": {
+      "file": "shells/evolution/chestnut-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/chestnut-crown": {
+      "file": "shells/evolution/chestnut-crown.png",
+      "w": 138,
+      "h": 228,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4385964912280702,
+      "left": -42,
+      "top": -80,
+      "rasterScale": 1.6
+    },
+    "evo/chestnut-legend": {
+      "file": "shells/evolution/chestnut-legend.png",
+      "w": 416,
+      "h": 322,
+      "anchorX": 0.49615384615384617,
+      "anchorY": 0.4434782608695652,
+      "left": -129,
+      "top": -112,
+      "rasterScale": 1.6
+    },
+    "evo/coconut-bud": {
+      "file": "shells/evolution/coconut-bud.png",
+      "w": 208,
+      "h": 104,
+      "anchorX": 0.49230769230769234,
+      "anchorY": -0.09230769230769242,
+      "left": -64,
+      "top": -71,
+      "rasterScale": 1.6
+    },
+    "evo/coconut-cheek": {
+      "file": "shells/evolution/coconut-cheek.png",
+      "w": 46,
+      "h": 46,
+      "anchorX": 0.48695652173913045,
+      "anchorY": -0.14782608695652177,
+      "left": -14,
+      "top": -33,
+      "rasterScale": 1.6
+    },
+    "evo/coconut-cape": {
+      "file": "shells/evolution/coconut-cape.png",
+      "w": 222,
+      "h": 114,
+      "anchorX": 0.49009009009009014,
+      "anchorY": 0.9017543859649123,
+      "left": -68,
+      "top": -7,
+      "rasterScale": 1.6
+    },
+    "evo/coconut-crown": {
+      "file": "shells/evolution/coconut-crown.png",
+      "w": 138,
+      "h": 222,
+      "anchorX": 0.48695652173913045,
+      "anchorY": 0.4522522522522522,
+      "left": -42,
+      "top": -76,
+      "rasterScale": 1.6
+    },
+    "evo/coconut-legend": {
+      "file": "shells/evolution/coconut-legend.png",
+      "w": 388,
+      "h": 318,
+      "anchorX": 0.4948453608247423,
+      "anchorY": 0.45157232704402517,
+      "left": -120,
+      "top": -109,
+      "rasterScale": 1.6
+    },
+    "evo/cat-crest": {
+      "file": "shells/evolution/cat-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/rabbit-crest": {
+      "file": "shells/evolution/rabbit-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/bear-crest": {
+      "file": "shells/evolution/bear-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/strawberry-crest": {
+      "file": "shells/evolution/strawberry-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/shiba-crest": {
+      "file": "shells/evolution/shiba-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/unicorn-crest": {
+      "file": "shells/evolution/unicorn-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/sheep-crest": {
+      "file": "shells/evolution/sheep-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/mouse-crest": {
+      "file": "shells/evolution/mouse-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/blueberry-crest": {
+      "file": "shells/evolution/blueberry-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/cheese-crest": {
+      "file": "shells/evolution/cheese-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/pig-crest": {
+      "file": "shells/evolution/pig-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/potato-crest": {
+      "file": "shells/evolution/potato-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/avocado-crest": {
+      "file": "shells/evolution/avocado-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/octopus-crest": {
+      "file": "shells/evolution/octopus-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/corn-crest": {
+      "file": "shells/evolution/corn-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/chocolate-crest": {
+      "file": "shells/evolution/chocolate-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/tomato-crest": {
+      "file": "shells/evolution/tomato-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/watermelon-crest": {
+      "file": "shells/evolution/watermelon-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/onion-crest": {
+      "file": "shells/evolution/onion-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/carrot-crest": {
+      "file": "shells/evolution/carrot-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/cucumber-crest": {
+      "file": "shells/evolution/cucumber-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/eggplant-crest": {
+      "file": "shells/evolution/eggplant-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/donut-crest": {
+      "file": "shells/evolution/donut-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/cookie-crest": {
+      "file": "shells/evolution/cookie-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/pineapple-crest": {
+      "file": "shells/evolution/pineapple-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/pomegranate-crest": {
+      "file": "shells/evolution/pomegranate-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/tangyuan-crest": {
+      "file": "shells/evolution/tangyuan-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/matcha-crest": {
+      "file": "shells/evolution/matcha-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/persimmon-crest": {
+      "file": "shells/evolution/persimmon-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/mushroom-crest": {
+      "file": "shells/evolution/mushroom-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/durian-crest": {
+      "file": "shells/evolution/durian-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/melon-crest": {
+      "file": "shells/evolution/melon-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/lotus-crest": {
+      "file": "shells/evolution/lotus-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/pumpkin-crest": {
+      "file": "shells/evolution/pumpkin-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/broccoli-crest": {
+      "file": "shells/evolution/broccoli-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/kiwi-crest": {
+      "file": "shells/evolution/kiwi-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/octopus2-crest": {
+      "file": "shells/evolution/octopus2-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/chestnut-crest": {
+      "file": "shells/evolution/chestnut-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
+    },
+    "evo/coconut-crest": {
+      "file": "shells/evolution/coconut-crest.png",
+      "w": 144,
+      "h": 144,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": -18,
+      "top": -18,
+      "rasterScale": 4
     }
   }
 }

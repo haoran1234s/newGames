@@ -771,6 +771,14 @@ export class Ctx2D {
     if (frame) this.spriteFrame(frame, width, height);
   }
 
+  /** 与手账原稿的 SVG image 一致，按长边等比居中。 */
+  spriteFit(name: string, size: number): void {
+    const meta = this.art.meta(name);
+    if (!meta) return;
+    const k = size / Math.max(meta.w, meta.h);
+    this.spriteSized(name, meta.w * k, meta.h * k);
+  }
+
   hasSprite(name: string): boolean { return !!this.art.frame(name); }
   isSpritePending(name: string): boolean { return this.art.isPending?.(name) ?? false; }
 

@@ -64,7 +64,10 @@ export class Art implements ArtSource {
     const names = Object.keys(this.metas).filter(name => {
       const file = this.metas[name].file;
       if (!file.startsWith('shells/')) return true;
-      const group = file.split('/', 3)[1];
+      // 房间是独立整幅插画，按当前可见的房间加载，避免进一间就解码全部八间。
+      // 每只团子的前后图层一起就绪，离屏后整组释放。
+      const group = name.startsWith('evo/') ? name.slice(0, name.lastIndexOf('-'))
+        : name.startsWith('park/room-') ? name : file.split('/', 3)[1];
       this.groupByName.set(name, group);
       const entries = this.shellGroups.get(group);
       if (entries) entries.push(name);

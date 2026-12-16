@@ -818,7 +818,7 @@ test('loading celebrates completion with island cheer sparkles before settling i
   assert.ok(labels.includes('第 1 章 · 治愈浮岛开启啦'));
 });
 
-test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、公寓、工坊与玩法', () => {
+test('乐园地图展示订单，独立工坊支持合成与入住，园区保留购买、盖楼和指南', () => {
   const storage = new WeChatStorage();
   const { game, renderer, labels } = makeRenderer(storage);
   game.goGarden();
@@ -833,8 +833,9 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
     garden.draw();
     for (const name of expected) assert.ok(labels.includes(name), name);
   };
-  draw('团子小岛', '合成工坊', '草丛旁合成可开格', '篮子  3');
-  draw('在岛上游园，在工坊合成开地块', '0 / 4 位');
+  draw('团子小岛', '合成工坊', '篮子 3 · 去工坊', '0 / 4 位');
+  assert.equal(buttons().gardenBasket, undefined);
+  assert.ok(labels.some(text => text.startsWith('订单 · Lv')));
   tap(28, 429);
   assert.equal(game.gardenBasket.length, 3);
   const coins = game.coins;
@@ -843,6 +844,8 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   tapButton('gardenCoin');
   assert.equal(game.coins, coins + 24);
   assert.equal(buttons().gardenCoin, undefined);
+  tapButton('gardenSummary');
+  draw('草丛旁合成可开格', '篮子  3 / 40');
   tapButton('gardenBasket');
   tapButton('gardenDoll_0');
   draw('入住小岛', '草莓花园   ·   0/4 位');
@@ -853,13 +856,14 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   tapButton('gardenDoll_0');
   tapButton('gardenResidence_strawberry');
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
-  tap(245, 315);
+  tapButton('gardenMap');
+  tapButton('gardenZone_strawberry');
   draw('草莓花园', '摆设施', '园区容量 1/4');
   game.coins = 0;
-  tap(180, 397);
+  tapButton('gardenFacility_0');
   assert.equal(game.gardenZone('strawberry').capacity, 4);
   game.coins = 1000;
-  tap(180, 397);
+  tapButton('gardenFacility_0');
   assert.equal(game.gardenZone('strawberry').capacity, 8);
   renderer.render();
   assert.ok(labels.includes('摆好了藤蔓秋千！'));
@@ -870,14 +874,125 @@ test('乐园主屏同屏显示小岛、订单与棋盘，点击进入园区、�
   tapButton('gardenBuild');
   draw('第 2 层 · 甜品店');
   tapButton('gardenMap');
-  tap(251, 205);
+  tapButton('gardenZone_apartment');
   draw('团子公寓', '第 2 层 · 甜品店');
   tap(34, 43);
-  tap(140, 378);
-  draw('合成工坊', '明星团子在台上表演，订单奖励带回小岛');
+  tapButton('gardenWorkshopIsland');
+  draw('合成工坊', '明星团子展示台');
   tap(34, 43);
   tap(292, 37);
   draw('玩法循环', '增加容量、产金币');
+});
+
+test('工坊短屏与高胶囊布局下，金币入口不遮挡静音、指南和微信胶囊', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_garden', JSON.stringify({ visited: true, pending: 24 }));
+  const { renderer, game, labels } = makeRenderer(storage);
+  game.goGarden();
+  renderer.garden.enter();
+  renderer.garden.touchStart(145, 570);
+  for (const bottom of [9, 58, 70]) {
+    renderer.setHomeMuteTop(bottom);
+    labels.length = 0;
+    renderer.garden.draw();
+    assert.ok(labels.some(label => label.startsWith('乐园 Lv.')));
+    const { gardenCoin: coin, gardenGuide } = renderer.garden.controls;
+    for (const rect of [renderer.muteRect!, gardenGuide, { x: 277, y: bottom - 32, w: 91, h: 32 }]) {
+      assert.ok(coin.x + coin.w <= rect.x || rect.x + rect.w <= coin.x ||
+        coin.y + coin.h <= rect.y || rect.y + rect.h <= coin.y);
+    }
+  }
+});
+
+test('工坊四阶按原画分层，39 款均使用自己的印记、披风和传说图层', () => {
+  const { renderer, sprites, ctx } = makeRenderer();
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  ctx.hasSprite = name => !!manifest.sprites[name];
+  ctx.spriteFit = name => { sprites.push(name); };
+  assert.equal(DOLL_IDS.length, 39);
+  for (const id of DOLL_IDS) {
+    assert.ok(manifest.sprites['evo/' + id + '-crest']);
+    for (let tier = 1; tier <= 4; tier++) {
+      sprites.length = 0;
+      renderer.garden.drawTierDoll({ id, tier }, 'normal', 1);
+      const layers = [
+        ...(tier === 4 ? ['legend'] : []),
+        ...(tier >= 3 ? ['cape'] : []),
+        ...(tier >= 2 && id !== 'rabbit' ? ['bud'] : []),
+        'face',
+        ...(tier >= 2 ? ['cheek'] : []),
+        ...(tier >= 3 ? ['crown'] : []),
+      ].map(key => key === 'face' ? 'dolls/' + id + '-normal' : 'evo/' + id + '-' + key);
+      assert.deepEqual(sprites.filter(key => !key.startsWith('fx/')), layers);
+      // PNG 的原生及降采样尺寸由 art.test.ts 统一校验。
+      for (const name of layers) assert.ok(manifest.sprites[name], name);
+    }
+  }
+});
+
+test('工坊拖动从篮子补第三只，动画期间存档可重读，跳过不会点穿或重复结算', () => {
+  const storage = new WeChatStorage();
+  const cat = { id: 'cat', tier: 3 };
+  storage.setItem('tt_garden', JSON.stringify({ visited: true, slots: [cat, cat], basket: [cat], best: { cat: 3 } }));
+  const { renderer, game, ctx, labels, sprites } = makeRenderer(storage);
+  ctx.hasSprite = () => true;
+  game.goGarden();
+  const g = renderer.garden;
+  g.enter();
+  g.touchStart(145, 570);
+  g.update(2);
+  g.touchStart(50, 329, 7);
+  g.touchMove(96, 329, 7);
+  g.draw();
+  assert.ok(labels.includes('合成预览'));
+  assert.ok(sprites.includes('studio/target'));
+  g.touchEnd(7);
+  assert.ok(g.evolving);
+  assert.deepEqual(Object.keys(g.controls), ['gardenSkip']);
+  assert.equal(renderer.muteRect, null);
+  const settled = storage.getItem('tt_garden');
+  const saved = makeRenderer(storage).game;
+  assert.equal(saved.gardenBest('cat'), 4);
+  assert.deepEqual(saved.gardenSlots[1], { id: 'cat', tier: 4 });
+  assert.equal(saved.gardenBasket.length, 0);
+  g.update(1.9);
+  g.draw();
+  assert.ok(labels.includes('日曜巡星猫'));
+  assert.ok(sprites.includes('studio/halo'));
+  g.touchStart(180, 622);
+  assert.equal(game.scene, 'garden');
+  assert.equal(g.evolving, false);
+  g.draw();
+  assert.ok(labels.includes('合成成功！'));
+  assert.equal(storage.getItem('tt_garden'), settled);
+});
+
+test('一键合成按步骤演出，播放完毕与整段跳过的存档一致', () => {
+  for (const skip of [false, true]) {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_garden', JSON.stringify({ visited: true, basket: Array(9).fill({ id: 'rabbit', tier: 1 }) }));
+    const { game, renderer, labels } = makeRenderer(storage);
+    game.goGarden();
+    const g = renderer.garden;
+    g.enter();
+    g.touchStart(145, 570);
+    g.touchStart(273, 523);
+    const saved = storage.getItem('tt_garden');
+    assert.equal(game.gardenBest('rabbit'), 3);
+    assert.ok(g.evolving);
+    if (skip) g.touchStart(273, 523);
+    else {
+      for (let frame = 0; frame < 180 && g.evolving; frame++) {
+        g.update(1 / 30);
+        g.draw();
+      }
+      assert.ok(labels.includes('紫耳月牙'));
+      assert.ok(labels.includes('Lv.3 · 加冕'));
+    }
+    assert.equal(g.evolving, false);
+    assert.equal(storage.getItem('tt_garden'), saved);
+    assert.equal(game.gardenSlots.filter(Boolean).length, 1);
+  }
 });
 
 for (const [name, storage] of [['standard', new MemoryStorage()], ['WeChat', new WeChatStorage()]] as const) {
@@ -1503,6 +1618,112 @@ test('Night and Ice + Night taper the outer mask around the claw and clip it at 
   }
 });
 
+test('所有设施组合下满员住户都有独立位置，未建的房间不安排住户', async () => {
+  const { gardenPlaces, BUILDINGS } = await import('../assets/scripts/view/garden-layout.ts');
+  const { GARDEN } = await import('../assets/scripts/core/game-core.ts');
+  for (const zone of ['strawberry', 'spring', 'dessert', 'mushroom'] as const) {
+    const facilities = GARDEN.zones[zone].facilities;
+    for (let mask = 0; mask < 2 ** facilities.length; mask++) {
+      const owned = facilities.map((_, i) => i).filter(i => mask & (1 << i));
+      const places = gardenPlaces(zone, owned);
+      const capacity = owned.reduce((n, i) => n + facilities[i].capacity, GARDEN.baseCapacity);
+      assert.equal(places.length, capacity);
+      for (const b of BUILDINGS[zone] ?? []) {
+        assert.equal(places.filter(p => p.room === b.room).length, owned.includes(b.facility) ? 4 : 0);
+      }
+      places.forEach(({ room, seat: [x, y] }, i) => {
+        for (const other of places.slice(i + 1)) {
+          if (room !== other.room) continue;
+          const distance = Math.hypot(x - other.seat[0], y - other.seat[1]);
+          assert.ok(distance >= (room === -1 ? 36 : 51), zone + ' 位置过近');
+        }
+      });
+    }
+  }
+});
+
+test('乐园按存档分配室内外住户，点建筑、名字、团子与返回均不改存档', () => {
+  const storage = new WeChatStorage();
+  const { game, renderer, labels, sprites } = makeRenderer(storage);
+  game.goGarden();
+  const save = JSON.parse(storage.getItem('tt_garden')!);
+  const residents = Array.from({ length: 24 }, (_, i) => ({ id: DOLL_IDS[i], tier: i % 4 + 1 }));
+  save.zones.dessert = { open: true, facilities: [1, 0], residents: residents.slice(0, 12) };
+  save.zones.mushroom = { open: true, facilities: [0], residents: residents.slice(0, 3) };
+  save.zones.apartment = { open: true, floors: 6, residents: residents.slice(0, 21) };
+  storage.setItem('tt_garden', JSON.stringify(save));
+  const before = storage.getItem('tt_garden');
+  const garden = renderer.garden;
+  garden.enter();
+  const tap = (key: string) => {
+    const r = garden.controls[key];
+    assert.ok(r, key);
+    garden.touchStart(r.x + r.w / 2, r.y + r.h / 2);
+    garden.touchEnd();
+    labels.length = sprites.length = 0;
+    garden.draw();
+  };
+  tap('gardenZone_dessert');
+  assert.ok(sprites.includes('park/dessert-0') && sprites.includes('park/dessert-1'));
+  const readNames = () => Object.entries(garden.controls).filter(([k]) => k.startsWith('gardenResident_')).map(([, c]) => c.label);
+  const all = readNames();
+  for (const room of [6, 7]) {
+    tap('gardenBuilding_' + room);
+    assert.ok(sprites.includes('park/room-' + room));
+    all.push(...readNames());
+    tap('gardenSeat_0');
+    tap('gardenResident_3');
+    tap('gardenBack');
+    assert.ok(labels.includes('甜点广场'));
+  }
+  assert.equal(all.length, 12);
+  assert.equal(new Set(all).size, 12);
+  tap('gardenMap');
+  tap('gardenZone_mushroom');
+  tap('gardenBuilding_5');
+  assert.ok(labels.includes('已入住 2 / 4'));
+  assert.equal(garden.controls.gardenSeat_2, undefined);
+  tap('gardenApartment');
+  tap('gardenFloor_5');
+  assert.ok(sprites.includes('park/room-0'));
+  assert.ok(labels.includes('已入住 1 / 4'));
+  assert.equal(garden.controls.gardenRoomNext, undefined);
+  for (let i = 4; i >= 0; i--) {
+    tap('gardenRoomPrev');
+    assert.ok(sprites.includes('park/room-' + i));
+    assert.equal(readNames().length, 4);
+  }
+  assert.equal(garden.controls.gardenRoomPrev, undefined);
+  tap('gardenBack');
+  tap('gardenFloorNext');
+  assert.ok(garden.controls.gardenFloor_5);
+  assert.equal(storage.getItem('tt_garden'), before);
+});
+
+test('未开放园区和未购买建筑不提供进入按钮，摆放后空房不显示示例住户', () => {
+  const { game, renderer, sprites, labels } = makeRenderer(new WeChatStorage());
+  game.goGarden();
+  game.coins = 1000;
+  const garden = renderer.garden;
+  garden.enter();
+  const tap = (key: string) => {
+    const r = garden.controls[key];
+    garden.touchStart(r.x + r.w / 2, r.y + r.h / 2);
+    garden.touchEnd();
+  };
+  tap('gardenZone_dessert');
+  assert.equal(garden.controls.gardenBuilding_6, undefined);
+  tap('gardenUnlock');
+  garden.draw();
+  assert.ok(!sprites.includes('park/dessert-1'));
+  assert.equal(garden.controls.gardenBuilding_6, undefined);
+  tap('gardenFacility_1');
+  tap('gardenBuilding_6');
+  garden.draw();
+  assert.equal(labels.filter(x => x === '空位').length, 4);
+  assert.equal(game.coins, 400);
+});
+
 test('garden detail draws residents beyond the first four slots', t => {
   const storage = new WeChatStorage();
   const { game, renderer } = makeRenderer(storage);
@@ -1516,7 +1737,7 @@ test('garden detail draws residents beyond the first four slots', t => {
     assert.equal(game.gardenHouseDoll(0, 'strawberry'), 'strawberry');
   }
   const dolls = t.mock.method(renderer, 'drawDoll', () => {});
-  renderer.garden.touchStart(245, 315, 1);
+  renderer.garden.touchStart(103, 348, 1);
   renderer.garden.touchEnd(1);
   renderer.garden.draw();
   assert.deepEqual(dolls.mock.calls.map(call => call.arguments[0].typeId), ['cat', 'rabbit', 'bear', 'cat', 'rabbit']);

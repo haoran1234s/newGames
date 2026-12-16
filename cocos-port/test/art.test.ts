@@ -144,21 +144,39 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
     art.releaseShells();
     assert.ok(!calls.includes('art/screen/pond/frame/spriteFrame'));
     const [beach, ice] = ['beach', 'ice'].map(theme => 'ui/shell-play-board-' + theme);
-    for (const [previous, name] of [[null, beach], [beach, ice]]) {
+    for (const [previous, name] of [[null, beach], [beach, ice], [ice, 'park/room-0'], ['park/room-0', 'park/room-1']]) {
       const load = calls.length;
       const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
       assert.equal(art.frame(name!), null);
       art.endFrame();
       await ready;
       assert.deepEqual(calls.slice(load), [`art/${manifest.sprites[name!].file.replace(/\.png$/, '')}/spriteFrame`]);
-      if (previous) assert.equal(art.frame(previous), null);
+      // frame() 会登记下一帧的绘制需求，用 isPending 检查上一页已退出，避免触发回载。
+      if (previous) assert.equal(art.isPending(previous), false);
     }
+    assert.equal(art.frame(beach), null);
+    assert.equal(art.frame(ice), null);
+    assert.equal(art.frame('park/room-0'), null);
+    assert.ok(art.frame('park/room-1'));
+    art.releaseShells();
+    const first = calls.length;
+    const ready = new Promise<void>(resolve => { art.onShellReady = resolve; });
+    assert.equal(art.frame('evo/cat-bud'), null);
+    art.endFrame();
+    await ready;
+    assert.equal(calls.length - first, 6);
+    assert.ok(calls.slice(first).every(path => path.startsWith('art/shells/evolution/cat-')));
+    const wings = art.frame('evo/cat-legend') as unknown as { refs: number };
+    assert.equal(wings.refs, 1);
+    art.endFrame();
+    art.endFrame();
+    assert.equal(wings.refs, 0);
   } finally {
     hook.deregister();
   }
 });
 
-test('全部 474 张清单精灵满足真实尺寸、真透明通道与图集上限门禁', async () => {
+test('全部清单精灵满足真实尺寸、真透明通道与图集上限门禁', async () => {
   const { auditManifest, analyzeScreenshotPng, diffPngBuffers } = await import('../tools/check-sprites.mjs');
   const report = auditManifest();
   assert.ok(report.total >= 474, `清单精灵数应不少于 474（实际 ${report.total}）`);

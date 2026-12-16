@@ -903,7 +903,7 @@ export class Renderer implements GardenKit, RankKit {
   }
   get muteRect(): Rect | null {
     if (this.game.scene === 'win' && this.winTime < WIN_CARD_AT) return null;
-    if (this.game.scene === 'garden' && this.garden.residenceOpen) return null;
+    if (this.game.scene === 'garden' && (this.garden.residenceOpen || this.garden.evolving)) return null;
     if (this.game.scene === 'sign') {
       const anchor = this.game.hubReturnScene === 'menu' ? this.homeMute : this.mapControls.mute;
       const y = this.game.hubReturnScene === 'menu' ? this.signMuteTop : Math.max(anchor.y, this.signMuteTop);
@@ -2325,15 +2325,16 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /* ------------------------------ 团子精灵 ------------------------------ */
-  private drawDollSprite(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  private drawDollSprite(d: { typeId: ItemId; r: number; blink: number; fit?: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     const { ctx } = this;
     const blinking = d.blink % 3 < 0.12 && (face === 'normal' || face === 'worried');
     const key = face === 'normal' ? (blinking ? 'blink' : 'normal') : face === 'worried' ? (blinking ? 'worried-blink' : 'worried') : face;
-    ctx.sprite(`${set}/${d.typeId}-${key}`, { scale: d.r / REF_R });
+    if (d.fit) ctx.spriteFit(`${set}/${d.typeId}-${key}`, d.fit);
+    else ctx.sprite(`${set}/${d.typeId}-${key}`, { scale: d.r / REF_R });
   }
-  drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  drawDoll(d: { typeId: ItemId; r: number; blink: number; fit?: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     this.drawDollSprite(d, face, set);
-    this.drawRareSparkles(d.typeId, d.r);
+    this.drawRareSparkles(d.typeId, d.fit ? d.fit * .42 : d.r);
   }
   private drawRareSparkles(id: ItemId, r: number): void {
     const rarity = ITEMS[id].rarity;
@@ -5319,7 +5320,11 @@ export class Renderer implements GardenKit, RankKit {
         if (x.locked) ctx.globalAlpha *= 0.25;
         const blink = t + i * 0.7;
         const icon = `ui/shell-collection-codex-face-${e.id}-${blink % 3 < 0.12 ? 'blink' : 'normal'}`;
-        if (ctx.hasSprite(icon)) ctx.sprite(icon);
+        const tier = !x.locked && !e.trait && ITEMS[e.id].kind === 'doll' ? game.gardenBest(e.id as DollId) : 0;
+        if (tier > 1) {
+          ctx.scale(.88, .88);
+          this.garden.drawTierDoll({ id: e.id as DollId, tier }, 'normal', blink);
+        } else if (ctx.hasSprite(icon)) ctx.sprite(icon);
         else this.drawDollSprite({ typeId: e.id, r: 17, blink }, 'normal', 'dolls');
       }
       ctx.restore();
