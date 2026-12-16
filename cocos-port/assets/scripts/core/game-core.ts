@@ -331,7 +331,7 @@ export const GARDEN = {
   /** 第一次进乐园的见面礼：3 只同款，保证马上能完成第一次合成 */
   gift: { id: 'cat' as DollId, n: 3 },
   /** 各等级名字后缀（下标 = 等级） */
-  tierNames: ['', '', '星章水手', '翡翠金冠', '星翼传说'],
+  tierNames: ['', '初遇', '初醒', '加冕', '传说'],
   baseCapacity: 4,
   floorCapacity: 4,
   floorBaseCost: 200,

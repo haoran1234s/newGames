@@ -894,7 +894,7 @@ export class Renderer implements GardenKit, RankKit {
   }
   get muteRect(): Rect | null {
     if (this.game.scene === 'win' && this.winTime < WIN_CARD_AT) return null;
-    if (this.game.scene === 'garden' && this.garden.residenceOpen) return null;
+    if (this.game.scene === 'garden' && (this.garden.residenceOpen || this.garden.evolving)) return null;
     if (this.game.scene === 'sign') {
       const anchor = this.game.hubReturnScene === 'menu' ? this.homeMute : this.mapControls.mute;
       const y = this.game.hubReturnScene === 'menu' ? this.signMuteTop : Math.max(anchor.y, this.signMuteTop);
@@ -2336,11 +2336,11 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /* ------------------------------ 团子精灵 ------------------------------ */
-  private drawDollSprite(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  private drawDollSprite(d: { typeId: ItemId; r: number; blink: number; fit?: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     const { ctx } = this;
     const blinking = d.blink % 3 < 0.12 && (face === 'normal' || face === 'worried');
     const key = face === 'normal' ? (blinking ? 'blink' : 'normal') : face === 'worried' ? (blinking ? 'worried-blink' : 'worried') : face;
-    if (set === 'dolls' && (this.game.scene === 'garden' || this.game.scene === 'codex' || this.game.level.feature)
+    if (!d.fit && set === 'dolls' && (this.game.scene === 'garden' || this.game.scene === 'codex' || this.game.level.feature)
       && (d.typeId === 'cat' || d.typeId === 'rabbit' || d.typeId === 'bear')) {
       const toyFace = face === 'worried' ? (blinking ? 'blink' : 'shock') : key;
       const toy = `voyage/${d.typeId}-${toyFace}`;
@@ -2349,11 +2349,12 @@ export class Renderer implements GardenKit, RankKit {
         return;
       }
     }
-    ctx.sprite(`${set}/${d.typeId}-${key}`, { scale: d.r / REF_R });
+    if (d.fit) ctx.spriteFit(`${set}/${d.typeId}-${key}`, d.fit);
+    else ctx.sprite(`${set}/${d.typeId}-${key}`, { scale: d.r / REF_R });
   }
-  drawDoll(d: { typeId: ItemId; r: number; blink: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
+  drawDoll(d: { typeId: ItemId; r: number; blink: number; fit?: number }, face: 'normal' | 'happy' | 'worried' | 'shock', set: 'dolls' | 'dolls-tray'): void {
     this.drawDollSprite(d, face, set);
-    this.drawRareSparkles(d.typeId, d.r);
+    this.drawRareSparkles(d.typeId, d.fit ? d.fit * .42 : d.r);
   }
   private drawRareSparkles(id: ItemId, r: number): void {
     const rarity = ITEMS[id].rarity;
@@ -5599,7 +5600,8 @@ export class Renderer implements GardenKit, RankKit {
       else if (e.id === 'star') ctx.sprite('items/clock', { scale: 16 / REF_R });
       else if (e.id === 'bubble') this.drawBubble({ r: 16, phase: 0 });
       else if (x.best >= 2) {
-        this.garden.drawTierDoll({ id: e.id as DollId, tier: x.best }, 'normal', t + i * .7, 45);
+        ctx.scale(.88, .88);
+        this.garden.drawTierDoll({ id: e.id as DollId, tier: x.best }, 'normal', t + i * .7);
       } else {
         if (x.locked) ctx.globalAlpha *= 0.25;
         const blink = t + i * 0.7;

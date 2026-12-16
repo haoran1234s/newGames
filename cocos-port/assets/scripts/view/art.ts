@@ -65,7 +65,9 @@ export class Art implements ArtSource {
       const file = this.metas[name].file;
       if (!file.startsWith('shells/')) return true;
       // 地图每幅场景单独驻留，不能跟随通用按钮一次解码全部章节。
-      const group = file.startsWith('shells/map-scenes/') ? file : file.split('/', 3)[1];
+      const group = file.startsWith('shells/map-scenes/') ? file
+        : name.startsWith('evo/') ? name.slice(0, name.lastIndexOf('-'))
+        : name.startsWith('park/room-') ? name : file.split('/', 3)[1];
       this.groupByName.set(name, group);
       const entries = this.shellGroups.get(group);
       if (entries) entries.push(name);
