@@ -1,9 +1,13 @@
 import { assetManager, AudioClip, AudioSource } from 'cc';
 import type { AssetManager, Node } from 'cc';
 import { soundFile } from './audio-catalog';
-import type { ClipPlayback, SoundName } from './audio';
+import { effectLevel, grabPitch } from './audio';
+import type { ClipPlayback, MusicMix, SoundName } from './audio';
 
 export const SFX_DIR = 'audio/sfx';
+const HITS_DIR = 'audio/hits';
+const MUSIC_DIR = 'audio/bgm';
+const TRACKS = ['pond', 'melody', 'rhythm'] as const;
 /** 鼓励人声目录：文件名即人声 key（见 theme.ts 的 voice），缓存键加 voice/ 前缀，避免和同名音效（如 shiny）撞名 */
 export const VOICE_DIR = 'audio/voice';
 /** 人声播放音量（人声文件比音效响，压一档） */
@@ -46,7 +50,7 @@ const SAME_NAME_EXCLUSIVE_SFX = new Set<SoundName>([
 ]);
 /** 允许播速微扰的高频非定音高音效（排除五声音阶消除、倒计时升调、夸奖与人声） */
 export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
-  'tap', 'splash', 'clamp', 'grab', 'reel',
+  'tap', 'splash', 'clamp', 'reel',
   'iceClink', 'iceBreak', 'iceKick', 'lotusFlip', 'boing', 'gardenNo', 'honey',
 ]);
 /** 播速微扰幅度（±3.5%，去机械重复感且不改变音色辨识度） */
@@ -94,8 +98,16 @@ interface Playing {
   priority: number;
   channel?: string;
   stop(immediate?: boolean): void;
+  setLevel?(level: number): void;
   slot?: AudioSource;
   freeAt?: number;
+}
+
+interface MusicLayer {
+  index: number;
+  level: number;
+  volume(value: number): void;
+  stop(): void;
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -125,6 +137,10 @@ export class WeChatPlayback implements ClipPlayback {
   private onDemandActive = 0;
   private activeVoice?: Playing;
   private readonly fallback: AudioSource[] = [];
+  private readonly music: MusicLayer[] = [];
+  private musicState: 'idle' | 'loading' | 'ready' | 'unavailable' = 'idle';
+  private musicVolume = 1;
+  private effectsVolume = 1;
   private muted = false;
   private destroyed = false;
   private initialized = false;
@@ -145,7 +161,8 @@ export class WeChatPlayback implements ClipPlayback {
 
   private list(dirs: readonly string[]): AudioEntry[] {
     const entries = dirs.flatMap(dir => this.bundle.getDirWithPath(dir, AudioClip)
-      .map(({ uuid, path }) => ({ uuid, path, name: (dir === VOICE_DIR ? 'voice/' : '') + path.slice(dir.length + 1) })));
+      .filter(entry => entry.path.startsWith(dir + '/'))
+      .map(({ uuid, path }) => ({ uuid, path, name: path.slice((dir === SFX_DIR ? SFX_DIR : 'audio').length + 1) })));
     for (const entry of entries) this.catalog.set(entry.name, entry);
     return entries;
   }
@@ -280,13 +297,18 @@ export class WeChatPlayback implements ClipPlayback {
 
   async prepare(dirs: readonly string[] = [SFX_DIR, VOICE_DIR]): Promise<void> {
     this.init();
-    await this.preload(this.list(dirs), false);
+    const entries = this.list(dirs.length ? [HITS_DIR, ...dirs] : dirs);
+    if (dirs.includes(VOICE_DIR) && !dirs.includes(SFX_DIR)) {
+      const score = this.list([SFX_DIR]).find(entry => entry.name === 'awakening');
+      if (score) entries.push(score);
+    }
+    await this.preload(entries, false);
   }
 
   async prepareForBoot(): Promise<void> {
     this.init();
     const entries = this.list([SFX_DIR, VOICE_DIR]);
-    const essential = entries.filter(entry => FIRST_SOUNDS.has(entry.name));
+    const essential = [...this.list([HITS_DIR]), ...entries.filter(entry => FIRST_SOUNDS.has(entry.name))];
     const remaining = entries.filter(entry => !FIRST_SOUNDS.has(entry.name));
     const ready = this.preload(essential, false);
     void ready.then(() => this.preload(remaining, true)).catch(error => console.warn('后台音频准备失败:', error));
@@ -330,7 +352,8 @@ export class WeChatPlayback implements ClipPlayback {
 
   private async loadEntry({ uuid, path, name }: AudioEntry): Promise<void> {
     const { context, fs } = this;
-    if (context && fs) {
+    const music = name.startsWith('bgm/');
+    if (context && fs && (!music || context.createGain)) {
       try {
         const filePath = assetManager.utils.getUrlWithUuid(uuid, { isNative: true, nativeExt: '.mp3' });
         const data = await withTimeout(new Promise<ArrayBuffer>((resolve, reject) => {
@@ -355,7 +378,7 @@ export class WeChatPlayback implements ClipPlayback {
     }), LOAD_TIMEOUT_MS);
     if (this.destroyed || !this.node.isValid) return;
     if (!clip) throw new Error('加载超时');
-    while (this.fallback.length < FALLBACK_VOICES) {
+    while (!music && this.fallback.length < FALLBACK_VOICES) {
       const source = this.node.addComponent(AudioSource);
       source.playOnAwake = false;
       this.fallback.push(source);
@@ -441,33 +464,180 @@ export class WeChatPlayback implements ClipPlayback {
     if (muted) this.stop(true);
   }
 
+  setEffectsVolume(volume: number): void {
+    this.effectsVolume = volume;
+    for (const v of this.playing) {
+      if (v.channel === 'awakening') continue;
+      if (volume === 0) this.finish(v, true, true);
+      else v.setLevel?.(volume);
+    }
+  }
+
+  setMusicVolume(volume: number): void {
+    this.musicVolume = volume;
+    if (volume === 0) {
+      this.stopMusic();
+      this.stopAwakening();
+    } else {
+      for (const v of this.playing) if (v.channel === 'awakening') v.setLevel?.(volume);
+    }
+  }
+
+  get hasMusicBeat(): boolean {
+    return this.isPlayable() && this.music.some(track => track.index === 2);
+  }
+
+  /** 首次交互后后台解码，不阻塞启动。三个等长分轨全部就绪后才共同起拍。 */
+  private async loadMusic(): Promise<void> {
+    this.musicState = 'loading';
+    try {
+      const entries = this.list([MUSIC_DIR]);
+      for (const entry of entries) {
+        if (this.destroyed) return;
+        await this.ensureEntryLoading(entry);
+      }
+      this.musicState = this.buffers.has('bgm/pond') || this.clips.has('bgm/pond') ? 'ready' : 'unavailable';
+    } catch (error) {
+      this.musicState = 'unavailable';
+      console.warn('背景音乐准备失败', error);
+    }
+  }
+
+  private startMusic(): void {
+    const ctx = this.context;
+    if (ctx && String(ctx.state) !== 'running') return;
+    const start = (ctx?.currentTime ?? 0) + .035;
+    try {
+      TRACKS.forEach((name, index) => {
+        const key = 'bgm/' + name;
+        const buffer = this.buffers.get(key);
+        const clip = this.clips.get(key);
+        if (buffer && ctx?.createGain) {
+          const source = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          gain.gain.value = 0;
+          source.buffer = buffer;
+          source.loop = true;
+          source.connect(gain);
+          gain.connect(this.masterGain ?? ctx.destination);
+          this.music.push({ index, level: 0, volume: v => { gain.gain.value = v; },
+            stop: () => {
+              try { source.stop(); } finally { source.disconnect(); gain.disconnect(); }
+            },
+          });
+          source.start(start);
+        } else if (clip) {
+          const source = this.node.addComponent(AudioSource);
+          source.playOnAwake = false;
+          source.loop = true;
+          source.volume = 0;
+          source.clip = clip;
+          this.music.push({ index, level: 0, volume: v => { source.volume = v; },
+            stop: () => { if (source.isValid) { source.stop(); source.destroy(); } },
+          });
+          source.play();
+        }
+      });
+    } catch (error) {
+      this.stopMusic();
+      this.musicState = 'unavailable';
+      console.warn('背景音乐播放失败', error);
+    }
+  }
+
+  private stopMusic(): void {
+    for (const track of this.music) {
+      try { track.stop(); } catch { /* 销毁或中断时节点可能已经失效 */ }
+    }
+    this.music.length = 0;
+  }
+
+  updateMusic(mix: MusicMix, dt: number, duck: number): void {
+    if (!this.unlocked || !this.musicVolume || !this.isPlayable() || !this.node.isValid) return;
+    if (this.musicState === 'idle') void this.loadMusic();
+    if (this.musicState !== 'ready') return;
+    if (!this.music.length && mix[0]) this.startMusic();
+    if (!this.music.length) return;
+    let level = this.musicVolume * (this.activeVoice ? .38 : duck);
+    for (const voice of this.playing) {
+      if (voice.channel !== 'awakening') continue;
+      if (voice.freeAt !== undefined && Date.now() >= voice.freeAt) this.finish(voice, true, true);
+      else level = 0;
+    }
+    // 夹中、报分时快速让位，恢复和切换场景时慢慢推回。
+    for (const track of this.music) {
+      const target = mix[track.index] * level;
+      if (target === track.level) continue;
+      const tau = target < track.level ? .042 : .23;
+      const next = target + (track.level - target) * Math.exp(-dt / tau);
+      track.level = Math.abs(next - target) < .001 ? target : next;
+      track.volume(track.level);
+    }
+    // 结果页可能长时间驻留，淡出后释放三个循环音源，不让静音轨一直空转。
+    if (!mix[0] && this.music.every(track => !track.level)) this.stopMusic();
+  }
+
+  /** 长配乐独占自己的通道，跳过时不截断其他音效。 */
+  playAwakening(): boolean {
+    if (!this.musicVolume || !this.isPlayable() || (!this.clips.has('awakening') && !this.buffers.has('awakening'))) return false;
+    this.playKey('awakening', .8, 3, 1, 0, 'awakening');
+    return [...this.playing].some(v => v.channel === 'awakening');
+  }
+
+  stopAwakening(): void {
+    for (const voice of [...this.playing]) {
+      if (voice.channel === 'awakening') this.finish(voice, true, true);
+    }
+  }
+
   /** 当前是否处于可即时发声状态（避免未解锁或挂起态提前写入 Sfx 冷却） */
   isPlayable(): boolean {
     return !(this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || this.resuming || (this.wx && !this.unlocked));
   }
 
-  /** 为高频非定音高音效生成轻微播速偏移；定音阶音效与人声恒返回 1 */
-  private nextPitchRate(name: SoundName): number {
+  /** 连抓步进和精准闭爪使用固定音程，避免随机播速抵消升调。 */
+  private nextPitchRate(name: SoundName, arg: number): number {
+    if (name === 'grab') return grabPitch(arg);
+    if (name === 'clamp' && arg) return 2 ** (4 / 12);
     if (!PITCH_VARIED_SFX.has(name)) return 1;
     this.lastPitchSign = -this.lastPitchSign;
     const mag = (0.35 + Math.random() * 0.65) * PITCH_JITTER;
     return 1 + this.lastPitchSign * mag;
   }
 
+  /** 成就音在微信和 Web 使用同一套录音。缺片时仍走原先的合成或音阶兜底。 */
+  playAccent(name: SoundName, arg: number, pan = 0): boolean {
+    if (!this.effectsVolume || !this.isPlayable()) return false;
+    const key = name === 'clamp' ? (arg ? 'hits/precise' : 'hits/pinch')
+      : name === 'grab' && arg >= 1 && arg <= 7 ? 'hits/lift-' + arg
+      : name === 'deposit' ? 'hits/land' : name === 'win' ? 'hits/victory' : '';
+    if (!key || (!this.buffers.has(key) && !this.clips.has(key))) return false;
+    this.playKey(key, effectLevel(name, arg), name === 'win' ? 3 : 2, 1, pan, channelForEffect(name));
+    return true;
+  }
+
   playEffect(name: SoundName, arg: number, pan = 0): void {
+    if (!this.effectsVolume || this.playAccent(name, arg, pan)) return;
     const priority = CRITICAL_SFX.has(name) ? 3 : PRIMARY_SFX.has(name) ? 2 : 1;
-    const vol = PRAISE_CHANNEL_SFX.has(name) ? 0.72 : 1;
-    this.playKey(soundFile(name, arg), vol, priority, this.nextPitchRate(name), pan, channelForEffect(name));
+    const vol = effectLevel(name, arg) * (PRAISE_CHANNEL_SFX.has(name) && name !== 'praise' ? 0.72 : 1);
+    let key = soundFile(name, arg);
+    // 降级播放器不能变调，借用已缓存的短铃声，每次仍只占一轨。
+    if (!this.buffers.has(key) && this.clips.has(key) && ((name === 'clamp' && arg) || (name === 'grab' && arg >= 2))) {
+      const bell = soundFile('progressHit', name === 'clamp' ? 1 : Math.min(5, arg) - 2);
+      if (this.clips.has(bell)) key = bell;
+    }
+    this.playKey(key, vol, priority, this.nextPitchRate(name, arg), pan, channelForEffect(name));
   }
 
   /** 播放鼓励人声（audio/voice/<key>.mp3，独占打断上一句人声） */
   playVoice(key: string): void {
-    this.playKey(`voice/${key}`, VOICE_VOL, 4, 1, 0, 'voice');
+    if (this.effectsVolume) this.playKey(`voice/${key}`, VOICE_VOL, 4, 1, 0, 'voice');
   }
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲（带母带压缩、分组独占、12ms 防爆淡出与超期自愈），其次 AudioSource 兜底 */
   private playKey(key: string, volume: number, priority: number, playbackRate = 1, pan = 0, channel?: string): void {
     if (!this.isPlayable()) return;
+    const level = channel === 'awakening' ? this.musicVolume : this.effectsVolume;
     const buffer = this.buffers.get(key);
     const context = this.context;
     const clip = this.clips.get(key);
@@ -513,7 +683,7 @@ export class WeChatPlayback implements ClipPlayback {
         const baseBus = (exclusiveVoice ? this.voiceBus : this.sfxBus) ?? this.masterGain ?? context.destination;
         dest = exclusiveVoice ? baseBus : this.panNodeFor(context, pan, baseBus);
         voiceGain = context.createGain ? context.createGain() : undefined;
-        if (voiceGain) voiceGain.gain.value = volume;
+        if (voiceGain) voiceGain.gain.value = volume * level;
       } catch (error) {
         console.warn('小游戏音频节点创建失败:', error);
         return;
@@ -536,6 +706,7 @@ export class WeChatPlayback implements ClipPlayback {
         priority,
         channel,
         freeAt,
+        setLevel: v => { if (voiceGain) voiceGain.gain.value = volume * v; },
         stop: (immediate = false) => {
           source.onended = null;
           const t = context.currentTime;
@@ -590,14 +761,16 @@ export class WeChatPlayback implements ClipPlayback {
       const duration = [clip.getDuration?.(), legacyDuration].find(
         seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0,
       ) ?? (exclusiveVoice ? 1.2 : 0.25);
+      const duckScale = !exclusiveVoice && this.activeVoice ? VOICE_DUCK_GAIN : 1;
+      const base = exclusiveVoice ? volume : Math.min(1, volume * FALLBACK_SFX_VOL * duckScale);
       const voice: Playing = {
         priority, channel, slot: source, freeAt: now + 1000 * duration,
+        setLevel: v => { source.volume = base * v; },
         stop: () => { if (source.isValid) source.stop(); },
       };
       try {
         source.clip = clip;
-        const duckScale = !exclusiveVoice && this.activeVoice ? VOICE_DUCK_GAIN : 1;
-        source.volume = exclusiveVoice ? volume : Math.min(1, volume * FALLBACK_SFX_VOL * duckScale);
+        source.volume = base * level;
         this.track(voice, exclusiveVoice);
         source.play();
       } catch (error) {
@@ -634,6 +807,7 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   stop(immediate = true): void {
+    this.stopMusic();
     for (const voice of [...this.playing]) this.finish(voice, true, immediate);
     if (immediate && this.fadingCleanups.size) {
       for (const cleanup of [...this.fadingCleanups]) cleanup();

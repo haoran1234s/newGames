@@ -1,0 +1,94 @@
+{
+ "background": "transparent",
+ "counters": {},
+ "elements": [
+  {
+   "height": 34,
+   "id": "bar_fill",
+   "radius": 17,
+   "style": {
+    "fill": [
+     {
+      "angle": 90,
+      "stops": [
+       [
+        0,
+        "#FFADB9"
+       ],
+       [
+        0.35,
+        "#FF7B8E"
+       ],
+       [
+        0.78,
+        "#FF637A"
+       ],
+       [
+        1,
+        "#E34660"
+       ]
+      ],
+      "type": "linear"
+     },
+     {
+      "angle": -45,
+      "color": "#FFFDF7@0.22",
+      "color2": "transparent",
+      "size": 18,
+      "type": "stripes"
+     }
+    ],
+    "inner_shadow": {
+     "blur": 4,
+     "color": "#B82D46@0.35",
+     "dx": 0,
+     "dy": -3
+    }
+   },
+   "type": "rect",
+   "width": 452,
+   "x": 86,
+   "y": 1070
+  },
+  {
+   "height": 13,
+   "id": "bar_shine",
+   "radius": 6.5,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFFFFF@0.58"
+      ],
+      [
+       1,
+       "#FFFFFF@0"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 436,
+   "x": 94,
+   "y": 1072
+  },
+  {
+   "cx": 104,
+   "cy": 1078,
+   "id": "bar_dot_hi",
+   "rx": 7,
+   "ry": 3.2,
+   "style": {
+    "fill": "#FFFFFF@0.85"
+   },
+   "type": "ellipse"
+  }
+ ],
+ "height": 1334,
+ "id": "plan_c1_aaa_fill100",
+ "name": "plan_c1_aaa_fill100",
+ "width": 750
+}

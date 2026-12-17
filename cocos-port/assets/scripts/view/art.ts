@@ -9,6 +9,16 @@ import type { ArtSource, SpriteMeta } from './ctx2d';
 interface Manifest { scale: number; refR: number; sprites: Record<string, SpriteMeta> }
 
 const HOME_PAPER = 'ui/home-paper';
+const HOME_EDGES = ['home-sky', 'home-clouds'];
+// 启动页和首页复用主包内的两片背景，交接时不释放仍在使用的纹理。
+function loadHomeEdges(done: (name: string, frame: SpriteFrame) => void): Promise<void[]> {
+  return Promise.all(HOME_EDGES.map(name => new Promise<void>(resolve => {
+    resources.load('home-loading/' + name + '/spriteFrame', SpriteFrame, (err, frame) => {
+      if (!err && frame) done('bg/' + name, frame);
+      resolve();
+    });
+  })));
+}
 const homePaper: SpriteMeta = {
   file: 'home-paper', w: 1125, h: 2001, anchorX: .5, anchorY: .5, left: 0, top: 0,
 };
@@ -66,6 +76,8 @@ export class Art implements ArtSource {
       if (!file.startsWith('shells/')) return true;
       // 地图每幅场景单独驻留，不能跟随通用按钮一次解码全部章节。
       const group = file.startsWith('shells/map-scenes/') ? file
+        : name.startsWith('awakening/face-') ? name
+        : name.startsWith('awakening/cat-') || name.startsWith('awakening/wing') ? 'awakening-cat'
         : name.startsWith('evo/') ? name.slice(0, name.lastIndexOf('-'))
         : name.startsWith('park/room-') ? name : file.split('/', 3)[1];
       this.groupByName.set(name, group);
@@ -81,7 +93,8 @@ export class Art implements ArtSource {
       const frame = await loadWithRetry(() => loadAsset(bundle, `art/${file}/spriteFrame`, SpriteFrame));
       this.frames.set(name, frame);
       onProgress?.(++done / names.length);
-    }), new Promise<void>(resolve => loadHomePaper(frame => this.frames.set(HOME_PAPER, frame), resolve))]);
+    }), new Promise<void>(resolve => loadHomePaper(frame => this.frames.set(HOME_PAPER, frame), resolve)),
+    loadHomeEdges((name, frame) => this.frames.set(name, frame))]);
   }
 
   private shellGroup(name: string): string | undefined {
@@ -211,6 +224,11 @@ export class StartupArt implements ArtSource {
       this.frames.set(HOME_PAPER, frame);
       onUpdate?.();
     });
+    void loadHomeEdges((name, frame) => {
+      if (!this.active) return;
+      this.frames.set(name, frame);
+      onUpdate?.();
+    });
     for (const name in STARTUP_SPRITES) {
       const path = `home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`;
       resources.load(path, SpriteFrame, (err, frame) => {
@@ -228,7 +246,7 @@ export class StartupArt implements ArtSource {
   release(): void {
     this.active = false;
     for (const name of this.frames.keys()) {
-      if (name === HOME_PAPER) continue;
+      if (name === HOME_PAPER || !STARTUP_SPRITES[name]) continue;
       resources.release(`home-loading/${STARTUP_SPRITES[name].file}/spriteFrame`, SpriteFrame);
     }
     this.frames.clear();

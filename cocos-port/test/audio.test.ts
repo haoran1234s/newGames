@@ -6,7 +6,7 @@ import type { AssetManager, Node } from 'cc';
 import { Sfx } from '../assets/scripts/view/audio.ts';
 import type { SoundName } from '../assets/scripts/view/audio.ts';
 import { soundFile, soundVariants } from '../assets/scripts/view/audio-catalog.ts';
-import { MemoryStorage } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, MemoryStorage } from '../assets/scripts/core/game-core.ts';
 
 const mock = 'data:text/javascript,' + encodeURIComponent(`
   export const assetManager = { utils: { getUrlWithUuid: uuid => 'subpackages/game-art/native/' + uuid + '.mp3' } };
@@ -24,7 +24,7 @@ const mock = 'data:text/javascript,' + encodeURIComponent(`
 const hook = registerHooks({
   resolve(specifier, context, next) {
     if (specifier === 'cc') return { url: mock, shortCircuit: true };
-    return next(specifier === './audio-catalog' ? specifier + '.ts' : specifier, context);
+    return next(specifier === './audio-catalog' || specifier === './audio' ? specifier + '.ts' : specifier, context);
   },
   load(url, context, next) {
     if (!url.endsWith('/audio-playback.ts')) return next(url, context);
@@ -33,8 +33,7 @@ const hook = registerHooks({
 });
 const { WeChatPlayback, PITCH_VARIED_SFX, PITCH_JITTER } = await import('../assets/scripts/view/audio-playback.ts').finally(() => hook.deregister());
 
-function setupPlayback(native: boolean, failingFile?: string) {
-  const files = ['tap', 'grab', 'tick-2'];
+function setupPlayback(native: boolean, failingFile?: string, files = ['tap', 'grab', 'tick-2']) {
   const sources: { events: string[]; active: boolean }[] = [];
   const loads: string[] = [];
   const reads: string[] = [];
@@ -89,6 +88,172 @@ function setupPlayback(native: boolean, failingFile?: string) {
   const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle, wx);
   return { playback, loads, reads, decodes, voices, sources, context };
 }
+
+test('传说进化配乐遵守静音，跳过只停止配乐', async () => {
+  const { playback, voices } = setupPlayback(true, undefined, ['awakening', 'tap']);
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  await playback.prepare();
+  await sfx.resume();
+  assert.equal(sfx.playAwakening(), true);
+  sfx.play('tap');
+  sfx.stopAwakening();
+  assert.deepEqual(voices.map(v => v.stopped), [true, false]);
+  sfx.setMuted(true);
+  assert.equal(sfx.playAwakening(), false);
+  assert.equal(voices.length, 2);
+});
+
+test('音乐与音效独立记忆，调整分档不会解除总静音，异常存档恢复默认', () => {
+  const store = new MemoryStorage();
+  const first = new Sfx(store, undefined, true);
+  first.setMuted(true);
+  first.setMusicVolume(1 / 3);
+  first.setEffectsVolume(0);
+  const second = new Sfx(store, undefined, true);
+  assert.equal(second.muted, true);
+  second.toggleMute();
+  assert.equal(second.musicVolume, 1 / 3);
+  assert.equal(second.effectsVolume, 0);
+  store.setItem('tt_music_volume', '-1');
+  store.setItem('tt_effects_volume', '损坏');
+  const next = new Sfx(store, undefined, true);
+  assert.equal(next.musicVolume, 1);
+  assert.equal(next.effectsVolume, 1);
+});
+
+test('首页、乐园和对局复用主题，连抓与狂热加强节奏，收尾静场', () => {
+  const game = new ClawGame();
+  const mixes: { layers: readonly number[]; duck: number }[] = [];
+  const sfx = new Sfx(new MemoryStorage(), {
+    playEffect() {}, playVoice() {}, setMuted() {}, resume: async () => {}, suspend() {}, show() {},
+    updateMusic(layers, _dt, duck) { mixes.push({ layers, duck }); },
+  }, true);
+  const step = () => { sfx.updateMusic(game, .05); return mixes.at(-1)!; };
+  const home = step();
+  game.scene = 'garden';
+  assert.ok(step().layers[1] < home.layers[1]);
+  game.startLevel(0);
+  const plain = step();
+  game.catchStreak = 3;
+  const chain = step();
+  assert.ok(chain.layers[2] > plain.layers[2]);
+  game.feverT = 4;
+  assert.ok(step().layers[2] > chain.layers[2]);
+  game.feverT = 0;
+  game.timeLeft = 5;
+  assert.ok(step().layers[1] < plain.layers[1]);
+  sfx.play('clamp');
+  assert.ok(step().duck < 1);
+  for (let i = 0; i < 5; i++) step();
+  assert.equal(step().duck, 1);
+  game.clearT = 1;
+  assert.deepEqual(step().layers, [0, 0, 0]);
+});
+
+test('微信配乐首触后同步起拍，强弱变化不重启，不占用音效池，切后台立即释放', async t => {
+  const { playback, context, voices } = setupPlayback(true);
+  t.after(() => playback.destroy());
+  const starts: number[] = [];
+  const makeSource = context.createBufferSource;
+  Object.assign(context, {
+    currentTime: 2,
+    createGain: () => ({ gain: { value: 0 }, connect() {}, disconnect() {} }),
+    createBufferSource: () => Object.assign(makeSource(), { loop: false, start(at: number) { starts.push(at); } }),
+  });
+  await playback.prepare([]);
+  const game = new ClawGame();
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  for (const name of ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/lift-6', 'hits/lift-7']) {
+    playback['buffers'].set(name, { duration: 4 } as AudioBuffer);
+  }
+  playback['musicState'] = 'ready';
+  sfx.updateMusic(game, .04);
+  assert.equal(voices.length, 0);
+  await sfx.resume();
+  sfx.updateMusic(game, .04);
+  assert.deepEqual(starts, [2.035, 2.035, 2.035]);
+  assert.ok(voices.every(v => Reflect.get(v, 'loop')));
+  assert.equal(sfx.hasMusicBeat, true);
+  game.startLevel(0);
+  game.feverT = 1;
+  sfx.updateMusic(game, .04);
+  assert.equal(voices.length, 3);
+  assert.equal(playback['playing'].size, 0);
+  playback.playEffect('grab', 6);
+  playback.playEffect('grab', 7);
+  assert.equal(voices.length, 5);
+  assert.equal(Reflect.get(voices[4], 'buffer'), playback['buffers'].get('hits/lift-7'));
+  sfx.setEffectsVolume(0);
+  assert.ok(voices[4].stopped);
+  assert.ok(voices.slice(0, 3).every(v => !v.stopped));
+  sfx.suspend();
+  assert.ok(voices.every(v => v.stopped));
+  sfx.show();
+  sfx.updateMusic(game, .04);
+  assert.equal(voices.length, 8);
+  sfx.setMusicVolume(0);
+  assert.ok(voices.every(v => v.stopped));
+  assert.equal(sfx.hasMusicBeat, false);
+});
+
+test('降级播放器按目录加载独立循环，延迟加载不能穿透静音，重新开启只复用一组资源', async t => {
+  const { playback, sources, loads } = setupPlayback(false, undefined, []);
+  t.after(() => playback.destroy());
+  const bundle = playback['bundle'];
+  const names = ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/land', 'hits/victory', 'sfx/awakening'];
+  Object.assign(bundle, { getDirWithPath: (dir: string) => names.map(uuid => ({ uuid, path: 'audio/' + uuid }))
+    .filter(e => e.path.startsWith(dir + '/')) });
+  await playback.prepare();
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  const game = new ClawGame();
+  await sfx.resume();
+  sfx.updateMusic(game, .04);
+  sfx.setMuted(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  sfx.updateMusic(game, .04);
+  assert.ok(sources.every(s => !s.active));
+  sfx.setMuted(false);
+  for (let k = 0; k < 30; k++) sfx.updateMusic(game, .04);
+  const loops = sources.filter(s => Reflect.get(s, 'loop'));
+  assert.equal(loops.length, 3);
+  assert.ok(loops.every(s => s.events.length === 1 && s.active));
+  const before = Reflect.get(loops[0], 'volume');
+  playback.playEffect('deposit', 1);
+  assert.ok(sources[0].events.includes('audio/hits/land'));
+  assert.ok(Reflect.get(sources[0], 'volume') < .4);
+  sfx.setEffectsVolume(0);
+  assert.ok(sfx.playAwakening());
+  for (let k = 0; k < 12; k++) sfx.updateMusic(game, .04);
+  assert.ok(Reflect.get(loops[0], 'volume') < before * .05);
+  sfx.stopAwakening();
+  sfx.updateMusic(game, .04);
+  assert.ok(Reflect.get(loops[0], 'volume') > 0);
+  assert.equal(loads.filter(s => s.startsWith('audio/bgm')).length, 3);
+  sfx.setMusicVolume(0);
+  assert.ok(loops.every(s => !s.active && !Reflect.get(s, 'isValid')));
+  assert.equal(sfx.playAwakening(), false);
+  sfx.setMusicVolume(1);
+  sfx.updateMusic(game, .04);
+  assert.ok(sfx.hasMusicBeat);
+  game.scene = 'win';
+  for (let k = 0; k < 18; k++) sfx.updateMusic(game, .04);
+  assert.equal(sources.filter(s => s.active).length, 0);
+  assert.equal(sfx.hasMusicBeat, false);
+});
+
+test('主题分轨和成就音均有有效的音频资源与独立导入标识', () => {
+  const keys = ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/land', 'hits/precise', 'hits/pinch', 'hits/victory',
+    ...Array.from({ length: 7 }, (_, i) => 'hits/lift-' + (i + 1))];
+  const uuids = new Set<string>();
+  for (const key of keys) {
+    const path = new URL('../assets/game-art/audio/' + key + '.mp3', import.meta.url);
+    assert.ok(readFileSync(path).length > 512, key);
+    const meta = JSON.parse(readFileSync(new URL(path.href + '.meta'), 'utf8'));
+    assert.equal(meta.importer, 'audio-clip');
+    uuids.add(meta.uuid);
+  }
+  assert.equal(uuids.size, keys.length);
+});
 
 test('WeChat predecodes each SFX once, reuses the buffers and caps playback at six voices', async () => {
   const { playback, loads, reads, decodes, voices, sources, context } = setupPlayback(true);
@@ -286,6 +451,15 @@ test('高频非定音高音效施加 ±3.5% 交替播速微扰，定音阶音效
   }
   assert.ok((rates[0] - 1) * (rates[1] - 1) < 0, '连续两次白名单音效播速应正负交替，避免重复落到同侧');
   assert.ok((rates[1] - 1) * (rates[2] - 1) < 0);
+
+  buffers.set('clamp', {});
+  rates.length = 0;
+  for (const n of [1, 2, 3, 4, 5, 9]) playback.playEffect('grab', n);
+  assert.equal(rates[0], 1);
+  for (let n = 1; n < 5; n++) assert.ok(rates[n] > rates[n - 1], '连抓逐级升调');
+  assert.equal(rates[4], rates[5], '五连后封顶');
+  playback.playEffect('clamp', 1);
+  assert.ok(rates[6] > 1, '精准命中有更亮的收爪声');
 
   // 定音阶音效与人声：必须保持严格 1.0
   rates.length = 0;

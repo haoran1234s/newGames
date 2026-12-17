@@ -77,17 +77,9 @@ export const homeMuteTop = (capsuleBottom: number | null, safeTop = 0): number =
   return Math.max(HOME_MUTE.y, Math.min(34, Math.round(capsuleBottom - 22)));
 };
 
-/** 浮岛主景顶/底边缘 15 列实测平均色带，用于全面屏上下出血无缝渐变延展（与微信首屏 CLAMP_TO_EDGE 零缝衔接） */
-const HOME_BLEED_TOP: readonly string[] = [
-  '#FDFBD5', '#FDF7CB', '#FDE2A4', '#FEE4AA', '#FBDFAB',
-  '#CDD1B3', '#98CDC5', '#78CAD2', '#6BC7D3', '#59C1D6',
-  '#4BBDD9', '#43B9D8', '#36B7D7', '#2BB4D5', '#29B5D5',
-];
-const HOME_BLEED_BOTTOM: readonly string[] = [
-  '#DCA5BD', '#E6B5C6', '#EBABB3', '#F6C7C4', '#F5D9D4',
-  '#F2D0D0', '#EFC8CC', '#E3BCCC', '#E1BACD', '#E6C1CE',
-  '#F2C7C7', '#FBC6CD', '#EDA2B9', '#DD9EBD', '#D6A7C4',
-];
+/** 上下各留出一幅延伸画，按设计宽度等比放置，多出的部分由视口裁掉。 */
+const SCENERY_HEIGHT = DESIGN_W * 35 / 84;
+const SCENERY_FADE = 12;
 
 /** 通用手账静音小圆章矢量绘制（供选关/签到/小卖部/局内暂停等非首页界面及精灵加载前兜底使用） */
 export function drawHomeMute(ctx: Ctx2D, x: number, y: number, muted: boolean): void {
@@ -354,39 +346,33 @@ export class HomeView {
     this.ambientSparkles(t, 1);
   }
 
-  /** 全屏 2.5D 烘焙浮岛主景（保持 375×667 居中零拉伸；长屏上下按边缘 15 段实测色带无缝延展天空与云霞） */
+  /** 主画面和动画共享同一坐标系，长屏只增加可见的天空和云层。 */
   private islandBackdrop(): void {
     const { ctx } = this;
-    if (this.screenTop < 0 || this.screenBottom > DESIGN_H) {
-      const top = this.screenTop;
-      const bottom = this.screenBottom;
-      ctx.drawStaticGraphics(`home-island-bleed-${top}-${bottom}`, () => {
-        const bandW = DESIGN_W / HOME_BLEED_TOP.length;
-        if (top < 0) {
-          const topH = 4 - top;
-          ctx.fillStyle = '#FBE5C0';
-          ctx.fillRect(0, top, DESIGN_W, topH);
-          for (let i = 0; i < HOME_BLEED_TOP.length; i++) {
-            ctx.fillStyle = HOME_BLEED_TOP[i];
-            ctx.fillRect(i * bandW, top, bandW + 0.6, topH);
-          }
-        }
-        if (bottom > DESIGN_H) {
-          const botH = bottom - DESIGN_H + 4;
-          ctx.fillStyle = '#F5D2C5';
-          ctx.fillRect(0, DESIGN_H - 4, DESIGN_W, botH);
-          for (let i = 0; i < HOME_BLEED_BOTTOM.length; i++) {
-            ctx.fillStyle = HOME_BLEED_BOTTOM[i];
-            ctx.fillRect(i * bandW, DESIGN_H - 4, bandW + 0.6, botH);
-          }
-        }
-      });
-    }
     if (!ctx.hasSprite(HOME_BG_SPRITE)) {
       ctx.fillStyle = PAL.cream;
       ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
     }
     ctx.spriteAt(HOME_BG_SPRITE);
+    if (this.screenTop < 0) this.drawScenery(true, -this.screenTop);
+    if (this.screenBottom > DESIGN_H) this.drawScenery(false, this.screenBottom - DESIGN_H);
+  }
+
+  private drawScenery(top: boolean, extent: number): void {
+    const { ctx } = this;
+    const name = top ? 'bg/home-sky' : 'bg/home-clouds';
+    if (!ctx.hasSprite(name)) {
+      ctx.fillStyle = top ? '#9AD8DF' : '#F5D2D2';
+      ctx.fillRect(0, top ? -extent : DESIGN_H, DESIGN_W, extent);
+      return;
+    }
+    // 延伸图内侧有透明渐变，叠在主图边缘，消除两张纹理的接缝。
+    const height = Math.max(SCENERY_HEIGHT, extent + SCENERY_FADE);
+    const y = top ? SCENERY_FADE - height : DESIGN_H - SCENERY_FADE;
+    ctx.save();
+    ctx.translate(CX, y + height / 2);
+    ctx.spriteSized(name, DESIGN_W * height / SCENERY_HEIGHT, height);
+    ctx.restore();
   }
 
   /** 顶部猫耳立体糖霜 Logo + 3D 折叠燕尾丝带副标 */

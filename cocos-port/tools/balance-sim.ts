@@ -13,7 +13,9 @@
  *   node tools/balance-sim.ts --rule belt --lv 2   每局固定用某条章节规则及强度（belt / lotus / ice / vortex / night / twin / none），加 --boss 开 Boss 变化；不写则按关卡配置
  *   node tools/balance-sim.ts --rule belt:3+night:2  多条规则叠加（冒号后是强度）
  *
- * 机器人都不使用道具、不复活，得到的是「裸难度」。它们不等于真人：数值只当相对标尺用。
+ * 默认不使用道具、不复活。机器人不等于真人，数值只当相对标尺用。
+ *   node tools/balance-sim.ts --bot careful --levels 1-100 --runs 20 --revive   首败复活一次，分开统计
+ *   node tools/balance-sim.ts --bot careful --levels 1-100 --runs 10 --props    逐一道具与无道具对照
  *   node tools/balance-sim.ts --lag 0-0.1          谨慎型的反应延迟区间（秒），默认 0.18-0.32（真人手机端典型值）
  *
  *  - careful 谨慎型：预判此刻放钩会钩到什么（含荷叶拦截与漩涡提前量），只钩槽里已有的款（槽还宽松时也收新款，订单关只收订单上还缺的款）；
@@ -25,7 +27,7 @@
  */
 import {
   ClawGame, MemoryStorage, seededRandom, getLevelDef, rulesForLevel, INITIAL_LEVEL_COUNT,
-  DOLL_IDS, CONFIG, MODS, RULES, RULE_IDS, RULE_CFG, ruleLv,
+  DOLL_IDS, CONFIG, MODS, RULES, RULE_IDS, RULE_CFG, ruleLv, PROPS, PROP_IDS, type PropId,
 } from '../assets/scripts/core/game-core.ts';
 import type { PondItem, LevelDef, ModId, ClawState, LevelRule, RuleId, LotusLeaf } from '../assets/scripts/core/game-core.ts';
 
@@ -33,6 +35,9 @@ type Bot = 'careful' | 'casual';
 
 /** 单局结果 */
 interface RunResult {
+  propUsed: boolean;
+  revived?: { reason: string; near: boolean; lastGroup: boolean };
+  timeout: boolean;
   win: boolean;
   reason: string;
   stars: number;
@@ -66,6 +71,9 @@ const argOf = (name: string, fallback: string) => {
   return i >= 0 ? process.argv[i + 1] ?? fallback : fallback;
 };
 const RUNS = Number(argOf('runs', '200'));
+const REVIVE = process.argv.includes('--revive');
+const COMPARE_PROPS = process.argv.includes('--props');
+if (REVIVE && COMPARE_PROPS) throw new Error('请分别运行复活模拟和道具对照');
 const BOTS: Bot[] = argOf('bot', 'both') === 'both' ? ['careful', 'casual'] : [argOf('bot', 'careful') as Bot];
 const [LV_FROM, LV_TO] = argOf('levels', `1-${INITIAL_LEVEL_COUNT}`).split('-').map(Number);
 if (!(LV_FROM >= 1 && LV_TO >= LV_FROM)) throw new Error(`--levels 参数无效：${argOf('levels', '')}`);
@@ -151,7 +159,7 @@ function predict(g: ClawGame, c: ClawState): { it: PondItem | null; leaf: LotusL
   const bestItem = g.items.reduce<{ it: PondItem | null; y: number }>((best, it) => {
     if (it.state !== 'pond' || g.isCovered(it)) return best;
     const pos = predictItemPos(g, it);
-    const reach = it.r + 7;
+    const reach = it.r + 7 + (g.powerLeft > 0 && !ClawGame.isObstacle(it) ? CONFIG.powerReach : 0);
     const dx = Math.abs(pos.x - x);
     if (dx >= reach) return best;
     const hitY = pos.y - Math.sqrt(reach * reach - dx * dx);
@@ -333,7 +341,8 @@ function worthHooking(g: ClawGame, it: PondItem, waited: number, seen: Map<PondI
 }
 
 /** 跑一局 */
-function runOne(level: number, seed: number, bot: Bot): RunResult {
+function runOne(level: number, seed: number, bot: Bot, prop?: PropId): RunResult {
+  let propUsed = false;
   const rng = seededRandom(seed * 7919 + 13);
   let merges = 0, comboMerges = 0, fever = false;
   const g = new ClawGame({
@@ -354,7 +363,23 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
   const night = g.rules.some(r => r.id === 'night');
   let guard = 0;
   // 逐帧推进（模拟需要性能，这里用 while 循环）
-  while (g.scene === 'play' && guard++ < 60 * 300) {
+  let revived: RunResult['revived'];
+  while (guard++ < 60 * 300) {
+    if (g.scene !== 'play') {
+      if (!REVIVE || g.scene !== 'fail' || revived) break;
+      const { near, gap } = g.failGap();
+      const lastGroup = gap === 1 && ['groups', 'order'].includes(g.level.goal.type) && !g.hasNextStage;
+      revived = { reason: g.failReason, near, lastGroup };
+      if (!g.revive()) throw new Error('首次复活失败');
+      hand.forEach(h => { h.waited = 0; h.pending = -1; });
+    }
+    if (prop && !propUsed && !g.crisis && g.clearT <= 0 && g.claws.every(c => c.state === 'SWING')
+      && !g.items.some(it => it.state === 'deliver')) {
+      const tray = g.tray.filter((it): it is PondItem => !!it).map(it => it.typeId);
+      const useNow = prop === 'hammer' ? guard === 1 : prop === 'undo' ? tray.length === 6
+        : tray.length >= 4 || new Set(tray).size < tray.length;
+      if (useNow && g.propReady(prop)) propUsed = g.useProp(prop);
+    }
     if (night) g.items.forEach(it => { if (it.state === 'pond' && g.isLit(it)) seen.set(it, g.pondT); });
     g.claws.forEach((c, i) => {
       const h = hand[i] ?? (hand[i] = { waited: 0, pending: -1, casualWait: .6 });
@@ -386,6 +411,7 @@ function runOne(level: number, seed: number, bot: Bot): RunResult {
     ? (g.isHookLimited ? g.hooksLeft / Math.max(1, g.hooksMax) : g.timeLeft / Math.max(1, g.level.time))
     : 0;
   return {
+    revived, propUsed, timeout: g.scene === 'play',
     win, reason: g.failReason, stars: win ? g.winStars : 0,
     leftRatio, merges, comboMerges, fever,
     near: !win && g.failGap().near,
@@ -406,7 +432,41 @@ BOTS.forEach(bot => {
   const ruleName = FORCE_RULE === undefined ? '' : FORCE_RULE.length === 0 ? ' · 无章节规则'
     : ` · 规则固定「${FORCE_RULE.map(r => `${RULES[r.id].name}${r.lv} 级`).join(' + ')}」${FORCE_RULE.some(r => r.boss) ? ' + Boss' : ''}`;
   const lagName = bot === 'careful' ? ` · 反应 ${Math.round(LAG_MIN * 1000)}~${Math.round(LAG_MAX * 1000)}ms` : '';
-  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · 无道具无复活 · ${modName}${ruleName}${lagName} ==`);
+  const mode = COMPARE_PROPS ? '单道具对照' : REVIVE ? '首败复活一次' : '无道具无复活';
+  console.log(`\n== ${bot === 'careful' ? '谨慎型' : '随手点'}机器人 · 每关 ${RUNS} 局 · ${mode} · ${modName}${ruleName}${lagName} ==`);
+  const sample = (prop?: PropId) => {
+    const all: RunResult[] = [];
+    for (let i = LV_FROM - 1; i < LV_TO; i++) {
+      for (let k = 1; k <= RUNS; k++) all.push(runOne(i, k + i * 1000, bot, prop));
+    }
+    return all;
+  };
+  if (COMPARE_PROPS) {
+    for (const id of [undefined, ...PROP_IDS]) {
+      const rs = sample(id);
+      const wins = rs.filter(r => r.win).length;
+      console.log(`${id ? PROPS[id].name : '无道具'} · 通关 ${wins}/${rs.length}（${(wins * 100 / rs.length).toFixed(1)}%）`
+        + ` · 实际使用 ${rs.filter(r => r.propUsed).length} · 模拟超时 ${rs.filter(r => r.timeout).length}`);
+    }
+    return;
+  }
+  if (REVIVE) {
+    const all = sample();
+    const aided = all.filter(r => r.revived);
+    console.log(`总局数 ${all.length}，首局直接过关 ${all.filter(r => r.win && !r.revived).length}，模拟超时 ${all.filter(r => r.timeout).length}`);
+    const report = (name: string, rows: RunResult[]) => {
+      const wins = rows.filter(r => r.win).length;
+      if (rows.length) console.log(`${name} ${wins}/${rows.length} · ${(100 * wins / rows.length).toFixed(1)}%`);
+    };
+    report('复活后通关', aided);
+    report('普通残局', aided.filter(r => !r.revived?.near));
+    report('差一点', aided.filter(r => r.revived?.near));
+    report('时间耗尽', aided.filter(r => r.revived?.reason === 'time'));
+    report('超时只差一组', aided.filter(r => r.revived?.reason === 'time' && r.revived.lastGroup));
+    report('槽位已满', aided.filter(r => r.revived?.reason === 'full'));
+    report('钩数耗尽', aided.filter(r => r.revived?.reason === 'hooks'));
+    return;
+  }
   console.log(' 关 | 规则      | 类型 | 目标   | 限额 | 款 | 石/炸/钟/万 | 胜率 | 槽满 | 时/钩 | 均星 | 剩比 | 连击≥2 | 狂热局 | 差一点' + (bot === 'careful' ? ' | 目标区间' : ''));
   const rows = Array.from({ length: LV_TO - LV_FROM + 1 }, (_, k) => {
     const i = LV_FROM - 1 + k;

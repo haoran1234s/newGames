@@ -1,0 +1,1467 @@
+{
+ "background": "#FFF6E9",
+ "counters": {},
+ "elements": [
+  {
+   "fit": "cover",
+   "height": 1334,
+   "id": "bg",
+   "path": "e:\\projects\\newGames\\store-assets\\home-redesign-v2\\backgrounds\\bg-c1-aaa-loading.jpg",
+   "type": "image",
+   "width": 750,
+   "x": 0,
+   "y": 0,
+   "zoom": 1.03
+  },
+  {
+   "cx": 375,
+   "cy": 176,
+   "id": "logo_aura",
+   "rx": 315,
+   "ry": 82,
+   "style": {
+    "fill": {
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.5,
+     "stops": [
+      [
+       0,
+       "#FFFDF8@0.58"
+      ],
+      [
+       0.55,
+       "#FFE8B3@0.24"
+      ],
+      [
+       1,
+       "#FFE8B3@0"
+      ]
+     ],
+     "type": "radial"
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "d": "M 120 153 C 109 116 126 100 155 129 Z",
+   "id": "ear_l_shd",
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 12,
+     "color": "#5A392C@0.28",
+     "dx": 0,
+     "dy": 7
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 18
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 173 126 C 194 96 213 110 201 146 Z",
+   "id": "ear_r_shd",
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 12,
+     "color": "#5A392C@0.28",
+     "dx": 0,
+     "dy": 7
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 18
+    }
+   },
+   "type": "path"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l1_drop",
+   "lang": "zh-Hans",
+   "rotation": -5,
+   "size": 102,
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A392C@0.30",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 28
+    }
+   },
+   "text": "团",
+   "type": "text",
+   "x": 164,
+   "y": 188
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l2_drop",
+   "lang": "zh-Hans",
+   "rotation": -2,
+   "size": 102,
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A392C@0.30",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 28
+    }
+   },
+   "text": "子",
+   "type": "text",
+   "x": 268,
+   "y": 178
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l3_drop",
+   "lang": "zh-Hans",
+   "rotation": 0,
+   "size": 112,
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A392C@0.30",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 28
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 375,
+   "y": 172
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l4_drop",
+   "lang": "zh-Hans",
+   "rotation": 2,
+   "size": 102,
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A392C@0.30",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 28
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 482,
+   "y": 178
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l5_drop",
+   "lang": "zh-Hans",
+   "rotation": 5,
+   "size": 102,
+   "style": {
+    "fill": "#4D2E22",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A392C@0.30",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#4D2E22",
+     "join": "round",
+     "width": 28
+    }
+   },
+   "text": "乐",
+   "type": "text",
+   "x": 586,
+   "y": 188
+  },
+  {
+   "d": "M 120 146 C 109 109 126 93 155 122 Z",
+   "id": "ear_l_rim",
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 14
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 173 119 C 194 89 213 103 201 139 Z",
+   "id": "ear_r_rim",
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 14
+    }
+   },
+   "type": "path"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l1_rim",
+   "lang": "zh-Hans",
+   "rotation": -5,
+   "size": 102,
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 21
+    }
+   },
+   "text": "团",
+   "type": "text",
+   "x": 164,
+   "y": 179
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l2_rim",
+   "lang": "zh-Hans",
+   "rotation": -2,
+   "size": 102,
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 21
+    }
+   },
+   "text": "子",
+   "type": "text",
+   "x": 268,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l3_rim",
+   "lang": "zh-Hans",
+   "rotation": 0,
+   "size": 112,
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 21
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 375,
+   "y": 163
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l4_rim",
+   "lang": "zh-Hans",
+   "rotation": 2,
+   "size": 102,
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 21
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 482,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l5_rim",
+   "lang": "zh-Hans",
+   "rotation": 5,
+   "size": 102,
+   "style": {
+    "fill": "#FFFDF9",
+    "stroke": {
+     "color": "#FFFDF9",
+     "join": "round",
+     "width": 21
+    }
+   },
+   "text": "乐",
+   "type": "text",
+   "x": 586,
+   "y": 179
+  },
+  {
+   "d": "M 120 146 C 109 109 126 93 155 122 Z",
+   "id": "ear_l_body",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFE07A"
+      ],
+      [
+       1,
+       "#FFA94D"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 4.5
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 126 138 C 120 118 130 110 146 126 Z",
+   "id": "ear_l_in",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFB6C1"
+      ],
+      [
+       1,
+       "#FF8396"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 173 119 C 194 89 213 103 201 139 Z",
+   "id": "ear_r_body",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFE07A"
+      ],
+      [
+       1,
+       "#FFA94D"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 4.5
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 179 122 C 192 105 202 113 195 133 Z",
+   "id": "ear_r_in",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFB6C1"
+      ],
+      [
+       1,
+       "#FF8396"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "path"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l1_out",
+   "lang": "zh-Hans",
+   "rotation": -5,
+   "size": 102,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 9
+    }
+   },
+   "text": "团",
+   "type": "text",
+   "x": 164,
+   "y": 179
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l2_out",
+   "lang": "zh-Hans",
+   "rotation": -2,
+   "size": 102,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 9
+    }
+   },
+   "text": "子",
+   "type": "text",
+   "x": 268,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l3_out",
+   "lang": "zh-Hans",
+   "rotation": 0,
+   "size": 112,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 9
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 375,
+   "y": 163
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l4_out",
+   "lang": "zh-Hans",
+   "rotation": 2,
+   "size": 102,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 9
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 482,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l5_out",
+   "lang": "zh-Hans",
+   "rotation": 5,
+   "size": 102,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 9
+    }
+   },
+   "text": "乐",
+   "type": "text",
+   "x": 586,
+   "y": 179
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l1_face",
+   "lang": "zh-Hans",
+   "rotation": -5,
+   "size": 102,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF9C7"
+      ],
+      [
+       0.42,
+       "#FFE066"
+      ],
+      [
+       0.78,
+       "#FFC046"
+      ],
+      [
+       1,
+       "#FA9838"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "text": "团",
+   "type": "text",
+   "x": 164,
+   "y": 179
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l2_face",
+   "lang": "zh-Hans",
+   "rotation": -2,
+   "size": 102,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF9C7"
+      ],
+      [
+       0.42,
+       "#FFE066"
+      ],
+      [
+       0.78,
+       "#FFC046"
+      ],
+      [
+       1,
+       "#FA9838"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "text": "子",
+   "type": "text",
+   "x": 268,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l3_face",
+   "lang": "zh-Hans",
+   "rotation": 0,
+   "size": 112,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF9C7"
+      ],
+      [
+       0.42,
+       "#FFE066"
+      ],
+      [
+       0.78,
+       "#FFC046"
+      ],
+      [
+       1,
+       "#FA9838"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 375,
+   "y": 163
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l4_face",
+   "lang": "zh-Hans",
+   "rotation": 2,
+   "size": 102,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF9C7"
+      ],
+      [
+       0.42,
+       "#FFE066"
+      ],
+      [
+       0.78,
+       "#FFC046"
+      ],
+      [
+       1,
+       "#FA9838"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "text": "抓",
+   "type": "text",
+   "x": 482,
+   "y": 169
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "l5_face",
+   "lang": "zh-Hans",
+   "rotation": 5,
+   "size": 102,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF9C7"
+      ],
+      [
+       0.42,
+       "#FFE066"
+      ],
+      [
+       0.78,
+       "#FFC046"
+      ],
+      [
+       1,
+       "#FA9838"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "text": "乐",
+   "type": "text",
+   "x": 586,
+   "y": 179
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "logo_sp1",
+   "scale": 1.1,
+   "style": {
+    "fill": "#FFF6B0",
+    "glow": {
+     "blur": 8,
+     "color": "#FFE07D@0.75"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.8
+    }
+   },
+   "type": "path",
+   "x": 62,
+   "y": 132
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "logo_sp2",
+   "scale": 0.75,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.8
+    }
+   },
+   "type": "path",
+   "x": 642,
+   "y": 106
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "logo_sp3",
+   "scale": 1.05,
+   "style": {
+    "fill": "#FFE169",
+    "glow": {
+     "blur": 8,
+     "color": "#FFE07D@0.75"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.8
+    }
+   },
+   "type": "path",
+   "x": 660,
+   "y": 148
+  },
+  {
+   "cx": 80,
+   "cy": 198,
+   "id": "logo_dot1",
+   "rx": 4.5,
+   "ry": 4.5,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.4
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 662,
+   "cy": 204,
+   "id": "logo_dot2",
+   "rx": 4,
+   "ry": 4,
+   "style": {
+    "fill": "#FFB3C1",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.4
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "d": "M 224 270 L 146 270 L 164 290 L 146 310 L 224 310 Z",
+   "id": "sub_rib_l",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFA8B6"
+      ],
+      [
+       1,
+       "#FF7C90"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 8,
+     "color": "#6B4A3A@0.22",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 2.6
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 205 304 L 224 310 L 224 294 Z",
+   "id": "sub_fold_l",
+   "style": {
+    "fill": "#C94A61"
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 526 270 L 604 270 L 586 290 L 604 310 L 526 310 Z",
+   "id": "sub_rib_r",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFA8B6"
+      ],
+      [
+       1,
+       "#FF7C90"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 8,
+     "color": "#6B4A3A@0.22",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 2.6
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 545 304 L 526 310 L 526 294 Z",
+   "id": "sub_fold_r",
+   "style": {
+    "fill": "#C94A61"
+   },
+   "type": "path"
+  },
+  {
+   "height": 46,
+   "id": "sub_plaque",
+   "radius": 23,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFFDF9"
+      ],
+      [
+       1,
+       "#FFF3DE"
+      ]
+     ],
+     "type": "linear"
+    },
+    "inner_shadow": {
+     "blur": 4,
+     "color": "#DCAE72@0.28",
+     "dx": 0,
+     "dy": -2
+    },
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A@0.22",
+     "dx": 0,
+     "dy": 5
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.8
+    }
+   },
+   "type": "rect",
+   "width": 356,
+   "x": 197,
+   "y": 260
+  },
+  {
+   "height": 34,
+   "id": "sub_stitch",
+   "radius": 17,
+   "style": {
+    "fill": "none",
+    "stroke": {
+     "color": "#E0B678",
+     "dash": [
+      6,
+      4
+     ],
+     "width": 1.4
+    }
+   },
+   "type": "rect",
+   "width": 342,
+   "x": 204,
+   "y": 266
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "sub_st_l",
+   "scale": 0.65,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.6
+    }
+   },
+   "type": "path",
+   "x": 216,
+   "y": 275
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "sub_st_r",
+   "scale": 0.65,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.6
+    }
+   },
+   "type": "path",
+   "x": 518,
+   "y": 275
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "sub_txt",
+   "lang": "zh-Hans",
+   "letter_spacing": 2,
+   "size": 21,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "治愈浮岛 · 抓团子三消",
+   "type": "text",
+   "weight": 700,
+   "x": 375,
+   "y": 283
+  },
+  {
+   "height": 154,
+   "id": "dock_lip",
+   "radius": 32,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#E6BD88"
+      ],
+      [
+       1,
+       "#C9925A"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 20,
+     "color": "#6B4A3A@0.28",
+     "dx": 0,
+     "dy": 10
+    },
+    "stroke": {
+     "color": "#5A392C",
+     "width": 3.4
+    }
+   },
+   "type": "rect",
+   "width": 658,
+   "x": 46,
+   "y": 1042
+  },
+  {
+   "height": 150,
+   "id": "dock_face",
+   "radius": 32,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFFDF9"
+      ],
+      [
+       0.65,
+       "#FFF8EA"
+      ],
+      [
+       1,
+       "#FBEBD2"
+      ]
+     ],
+     "type": "linear"
+    },
+    "inner_shadow": {
+     "blur": 8,
+     "color": "#DCAD70@0.32",
+     "dx": 0,
+     "dy": -4
+    },
+    "stroke": {
+     "color": "#5A392C",
+     "width": 3.2
+    }
+   },
+   "type": "rect",
+   "width": 658,
+   "x": 46,
+   "y": 1032
+  },
+  {
+   "height": 130,
+   "id": "dock_stitch",
+   "radius": 24,
+   "style": {
+    "fill": "none",
+    "stroke": {
+     "color": "#DEB478",
+     "dash": [
+      8,
+      5
+     ],
+     "width": 1.6
+    }
+   },
+   "type": "rect",
+   "width": 638,
+   "x": 56,
+   "y": 1042
+  },
+  {
+   "cx": 72,
+   "cy": 1058,
+   "id": "pin_tl",
+   "rx": 4.2,
+   "ry": 4.2,
+   "style": {
+    "fill": "#FFE399",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 678,
+   "cy": 1058,
+   "id": "pin_tr",
+   "rx": 4.2,
+   "ry": 4.2,
+   "style": {
+    "fill": "#FFE399",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 72,
+   "cy": 1158,
+   "id": "pin_bl",
+   "rx": 4.2,
+   "ry": 4.2,
+   "style": {
+    "fill": "#FFE399",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 678,
+   "cy": 1158,
+   "id": "pin_br",
+   "rx": 4.2,
+   "ry": 4.2,
+   "style": {
+    "fill": "#FFE399",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 1.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "height": 42,
+   "id": "bar_track",
+   "radius": 21,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#E6CAA6"
+      ],
+      [
+       1,
+       "#F7E9D4"
+      ]
+     ],
+     "type": "linear"
+    },
+    "inner_shadow": {
+     "blur": 6,
+     "color": "#6B4A3A@0.30",
+     "dx": 0,
+     "dy": 3
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.8
+    }
+   },
+   "type": "rect",
+   "width": 460,
+   "x": 82,
+   "y": 1066
+  },
+  {
+   "height": 34,
+   "id": "bar_fill",
+   "radius": 17,
+   "style": {
+    "fill": [
+     {
+      "angle": 90,
+      "stops": [
+       [
+        0,
+        "#FFADB9"
+       ],
+       [
+        0.35,
+        "#FF7B8E"
+       ],
+       [
+        0.78,
+        "#FF637A"
+       ],
+       [
+        1,
+        "#E34660"
+       ]
+      ],
+      "type": "linear"
+     },
+     {
+      "angle": -45,
+      "color": "#FFFDF7@0.22",
+      "color2": "transparent",
+      "size": 18,
+      "type": "stripes"
+     }
+    ],
+    "inner_shadow": {
+     "blur": 4,
+     "color": "#B82D46@0.35",
+     "dx": 0,
+     "dy": -3
+    }
+   },
+   "type": "rect",
+   "width": 396,
+   "x": 86,
+   "y": 1070
+  },
+  {
+   "height": 13,
+   "id": "bar_shine",
+   "radius": 6.5,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFFFFF@0.58"
+      ],
+      [
+       1,
+       "#FFFFFF@0"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 380,
+   "x": 94,
+   "y": 1072
+  },
+  {
+   "cx": 104,
+   "cy": 1078,
+   "id": "bar_dot_hi",
+   "rx": 7,
+   "ry": 3.2,
+   "style": {
+    "fill": "#FFFFFF@0.85"
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 482,
+   "cy": 1087,
+   "id": "paw_glow",
+   "rx": 38,
+   "ry": 38,
+   "style": {
+    "fill": {
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.5,
+     "stops": [
+      [
+       0,
+       "#BFE6DF@0.85"
+      ],
+      [
+       0.6,
+       "#7FD8C7@0.30"
+      ],
+      [
+       1,
+       "#7FD8C7@0"
+      ]
+     ],
+     "type": "radial"
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "height": 68,
+   "id": "paw_slider",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-drop-paw.png",
+   "style": {
+    "shadow": {
+     "blur": 8,
+     "color": "#5A392C@0.28",
+     "dx": 0,
+     "dy": 4
+    }
+   },
+   "type": "image",
+   "width": 58,
+   "x": 453,
+   "y": 1051
+  },
+  {
+   "height": 42,
+   "id": "pct_pill",
+   "radius": 21,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF4CC"
+      ],
+      [
+       1,
+       "#FFE199"
+      ]
+     ],
+     "type": "linear"
+    },
+    "inner_shadow": {
+     "blur": 4,
+     "color": "#FFFFFF@0.65",
+     "dx": 0,
+     "dy": 2
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.4
+    }
+   },
+   "type": "rect",
+   "width": 108,
+   "x": 560,
+   "y": 1066
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "pct_txt",
+   "lang": "zh-Hans",
+   "size": 25,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "86%",
+   "type": "text",
+   "weight": 800,
+   "x": 614,
+   "y": 1085
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "cap_st_l",
+   "scale": 0.6,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.6
+    }
+   },
+   "type": "path",
+   "x": 182,
+   "y": 1136
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "cap_st_r",
+   "scale": 0.6,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.6
+    }
+   },
+   "type": "path",
+   "x": 554,
+   "y": 1136
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "cap_txt",
+   "lang": "zh-Hans",
+   "letter_spacing": 1,
+   "size": 21,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "正在布置团子温泉岛 · 马上开玩",
+   "type": "text",
+   "weight": 700,
+   "x": 375,
+   "y": 1144
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "dock_sp_l",
+   "scale": 0.95,
+   "style": {
+    "fill": "#FFE885",
+    "glow": {
+     "blur": 8,
+     "color": "#FFE07D@0.75"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.8
+    }
+   },
+   "type": "path",
+   "x": 34,
+   "y": 1012
+  },
+  {
+   "d": "M 12 0 Q 12 11 24 12 Q 12 13 12 24 Q 12 13 0 12 Q 12 11 12 0 Z",
+   "id": "dock_sp_r",
+   "scale": 0.9,
+   "style": {
+    "fill": "#FFE885",
+    "glow": {
+     "blur": 8,
+     "color": "#FFE07D@0.75"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 1.8
+    }
+   },
+   "type": "path",
+   "x": 692,
+   "y": 1016
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "legal_txt",
+   "lang": "zh-Hans",
+   "size": 17,
+   "style": {
+    "fill": "#6B4A3A"
+   },
+   "text": "健康游戏忠告：抵制不良游戏，拒绝盗版游戏",
+   "type": "text",
+   "weight": 500,
+   "x": 375,
+   "y": 1248
+  }
+ ],
+ "height": 1334,
+ "id": "plan_c1_aaa_loading",
+ "name": "plan_c1_aaa_loading",
+ "width": 750
+}

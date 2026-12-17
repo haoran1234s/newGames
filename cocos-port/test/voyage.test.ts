@@ -115,7 +115,9 @@ test('辅助瞄准保留正下方的团子，只在开贝或开花后吸附货�
       }
       assert.equal(g.cargoLocked, !unlocked);
       assert.ok(g.tap());
-      assert.equal(claw.aimX, unlocked ? cargo.x : null);
+      assert.equal(claw.aimX, null, '即使货物已解锁，也不能抢走正下方的团子');
+      g.items = [cargo];
+      assert.equal(g['aimAssist'](claw), unlocked ? cargo.x : null);
     }
   }
 });

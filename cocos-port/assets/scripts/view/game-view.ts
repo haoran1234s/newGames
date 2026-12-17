@@ -5,6 +5,7 @@
 import { _decorator, assetManager, Component, input, Input, EventTouch, sys, game as ccGame, Game, ImageAsset, Node, SpriteFrame, Texture2D, view } from 'cc';
 import { ClawGame, CONFIG, DAILY_UNLOCK_LEVEL, PROP_IDS, BOOST_IDS, ECONOMY, STICKERS_PER_PAGE, DOLL_IDS } from '../core/game-core';
 import type { KVStorage, SceneName } from '../core/game-core';
+import { RewardedVideo } from '../core/rewarded-video';
 import { LocalFriendBoardHost, LocalSimRankingProvider, isoWeekId, randomProfileName } from '../core/ranking';
 import type { FriendBoardHost } from '../core/ranking';
 import { CachedKVStorage, CloudSave } from '../core/cloud-save';
@@ -162,6 +163,8 @@ class LoadingScreen {
 
 @ccclass('GameView')
 export class GameView extends Component {
+  private rewardedVideo?: RewardedVideo;
+  private watchingReward = false;
   private game: ClawGame | null = null;
   private renderer: Renderer | null = null;
   private ranking: LocalSimRankingProvider | null = null;
@@ -362,6 +365,8 @@ export class GameView extends Component {
   }
 
   onDestroy(): void {
+    this.rewardedVideo?.dispose();
+    this.rewardedVideo = undefined;
     this.art?.releaseShells();
     this.loading?.destroy();
     this.loading = null;
@@ -439,7 +444,7 @@ export class GameView extends Component {
     this.renderer?.garden.touchCancel();
     this.renderer?.closePropPopup();
     this.renderer?.stopRecurringSfx();
-    this.game?.pause();
+    if (!this.watchingReward) this.game?.pause();
     if (this.renderer) this.renderer.sfx.suspend();
     else this.audio?.suspend();
     void this.cloudSave?.syncOnHide();
@@ -456,7 +461,7 @@ export class GameView extends Component {
 
   private canApplyCloudSave(): boolean {
     const scene = this.game?.scene;
-    return scene !== undefined && scene !== 'play';
+    return !this.watchingReward && scene !== undefined && scene !== 'play';
   }
 
   private storeLocalProfile(profile: PlayerProfile): void {
@@ -677,6 +682,29 @@ export class GameView extends Component {
     this.stepFrame(Math.min(dt, 0.05), true);
   }
 
+  /** 仅在原场景结算一次。广告自身切后台时不弹暂停卡，也不让新的云存档替换本局。 */
+  private async watchReward(apply: (demo: boolean) => boolean): Promise<void> {
+    const { game, renderer } = this;
+    if (!game || !renderer || this.watchingReward) return;
+    const scene = game.scene;
+    const level = game.level;
+    const video = this.rewardedVideo ?? (this.rewardedVideo = new RewardedVideo());
+    this.watchingReward = true;
+    try {
+      renderer.stopRecurringSfx();
+      // 有的平台播放广告不会触发切后台，主动停掉循环，广告结束后由正常帧推进恢复。
+      this.audio?.stop();
+      const result = await video.show().catch(() => 'failed' as const);
+      if (this.rewardedVideo !== video || this.game !== game || game.scene !== scene || level !== game.level) return;
+      if (result === 'cancelled') renderer.showToast('未看完，未消耗本次机会');
+      else if (result !== 'completed' && result !== 'demo') renderer.showToast('视频暂不可用，未消耗本次机会');
+      else if (!apply(result === 'demo')) renderer.showToast('当前无法使用，未消耗本次机会');
+    } finally {
+      this.watchingReward = false;
+      if (this.rewardedVideo === video) renderer.invalidate();
+    }
+  }
+
   /** 单帧推进主循环（供实时 update 与确定性 advanceTime 共用） */
   private stepFrame(raw: number, renderNow: boolean): void {
     if (this.loading) {
@@ -691,9 +719,13 @@ export class GameView extends Component {
     }
     const { game, renderer } = this;
     if (!game || !renderer) return;
-    const logicDt = game.hitStop > 0 ? raw * 0.08 : raw;
-    game.hitStop = Math.max(0, game.hitStop - raw);
-    game.update(logicDt, raw);
+    if (this.watchingReward || this.hidden) return;
+    const frozen = !!renderer.propPopup;
+    const logicDt = frozen ? 0 : game.hitStop > 0 ? raw * 0.08 : raw;
+    if (!frozen) {
+      game.hitStop = Math.max(0, game.hitStop - raw);
+      game.update(logicDt, raw);
+    }
     renderer.advanceHome(raw);
     if (game.scene === 'win' && game.lastWinDelta && game.lastWinDelta !== this.lastSyncedWinDelta) {
       this.lastSyncedWinDelta = game.lastWinDelta;
@@ -709,6 +741,7 @@ export class GameView extends Component {
     }
     this.lastSceneForLayout = game.scene;
     this.audio?.setGameplayBusy(game.scene === 'play' && !game.paused && !game.intro);
+    renderer.sfx.updateMusic(game, raw);
     renderer.update(raw, logicDt);
     if (renderNow) {
       renderer.renderIfNeeded();
@@ -749,9 +782,16 @@ export class GameView extends Component {
     }
     const buttons: Record<string, SemanticButton> = {};
     if (renderer.muteRect) buttons.mute = semBtn(renderer.muteRect, '静音');
+    for (const b of renderer.volumeButtons) {
+      buttons[b.key] = semBtn(b, b.label + b.step + (b.selected ? '（当前）' : ''));
+    }
 
     switch (game.scene) {
       case 'menu':
+        if (renderer.homeAudioButton) {
+          buttons.audio = semBtn(renderer.homeAudioButton, renderer.homeAudioOpen ? '关闭音量设置' : '音量设置');
+          if (renderer.homeAudioOpen) break;
+        }
         if (renderer.profileOpen) {
           delete buttons.mute;
           if (renderer.profileAvatarPicker) {
@@ -825,7 +865,7 @@ export class GameView extends Component {
         break;
       case 'fail':
         if (renderer.failRescueLabel) buttons.rescueWand = semBtn(BTN.rescueWand, renderer.failRescueLabel);
-        if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, BTN.revive.label);
+        if (!game.reviveUsed) buttons.revive = semBtn(BTN.revive, `${BTN.revive.label} · ${game.revivePreview()}`);
         buttons.failRetry = semBtn(BTN.failRetry, BTN.failRetry.label);
         buttons.failMenu = semBtn(BTN.failMenu, BTN.failMenu.label);
         buttons.failShare = semBtn(BTN.failShare, renderer.failShareLabel);
@@ -883,6 +923,10 @@ export class GameView extends Component {
       maxCombo: game.maxCombo,
       feverT: Number(game.feverT.toFixed(2)),
       crisisT: Number(game.crisisT.toFixed(2)),
+      reviveReadyT: Number(game.reviveReadyT.toFixed(2)),
+      reviveUsed: game.reviveUsed,
+      propAdsLeft: game.propAdsLeft,
+      watchingReward: this.watchingReward,
       clearT: Number(game.clearT.toFixed(2)),
       hitStop: Number(game.hitStop.toFixed(3)),
       shake: Number(game.shake.toFixed(2)),
@@ -1024,6 +1068,7 @@ export class GameView extends Component {
 
   /** 点击：UI 坐标（左下原点）→ 原型坐标（左上原点），优先拦截右上角静音章，再分发场景交互 */
   private onTouch(e: EventTouch): void {
+    if (this.watchingReward || this.hidden) return;
     const loc = e.getUILocation();
     const x = loc.x, y = DESIGN_H - loc.y;
     // 启动加载失败态：响应「重新加载」按钮原地重新拉取资源
@@ -1080,6 +1125,25 @@ export class GameView extends Component {
       renderer.pressBtn(key, b.x + b.w / 2, b.y + b.h / 2, silent);
       return true;
     };
+    const audioButton = renderer.homeAudioButton;
+    if (audioButton && hitBtn('audio', audioButton)) {
+      renderer.homeAudioOpen = !renderer.homeAudioOpen;
+      return;
+    }
+    if ((audioButton && renderer.homeAudioOpen) || (game.paused && renderer.panelReady)) {
+      const b = renderer.volumeButtons.find(rect => hitRect(x, y, rect));
+      if (b) {
+        if (b.channel === 'music') renderer.sfx.setMusicVolume(b.value);
+        else renderer.sfx.setEffectsVolume(b.value);
+        renderer.sfx.play('tap');
+        return;
+      }
+      // 浮层外的第一下只收起设置，防止误进关卡。
+      if (audioButton) {
+        if (!hitRect(x, y, renderer.homeAudioPanel)) renderer.homeAudioOpen = false;
+        return;
+      }
+    }
     switch (game.scene) {
       case 'menu': {
         if (renderer.profile && hitBtn('profileHome', renderer.profileHomeButton)) {
@@ -1203,7 +1267,10 @@ export class GameView extends Component {
         else if (hitBtn('signClose', BTN.signClose)) game.leaveHubSubscene();
         break;
       case 'piggy':
-        if (hitBtn('piggyOpen', BTN.piggyOpen, true)) game.openPiggy();
+        if (hitBtn('piggyOpen', BTN.piggyOpen, true)) {
+          if (game.piggy >= CONFIG.piggyOpenMin) void this.watchReward(demo => game.openPiggy(demo));
+          else game.openPiggy();
+        }
         else if (hitBtn('piggyClose', BTN.piggyClose)) game.goLevels();
         break;
       case 'stickers': {
@@ -1241,7 +1308,7 @@ export class GameView extends Component {
         break;
       }
       case 'play': {
-        // 暂停中：只响应暂停卡片上的三个按钮（静音章已在上面处理；弹出瞬间防误触）
+        // 暂停卡的静音与音量已在上面处理，弹出瞬间防误触。
         if (game.paused) {
           if (!renderer.panelReady) break;
           if (hitBtn('pauseResume', BTN.pauseResume)) game.resume();
@@ -1259,8 +1326,10 @@ export class GameView extends Component {
         if (popup) {
           if (hitBtn('propPopupConfirm', PROP_POPUP.confirm, true)) {
             renderer.closePropPopup();
-            if (popup.empty) game.adReward(popup.id);
-            else game.useProp(popup.id);
+            if (!popup.empty) game.useProp(popup.id);
+            else if (game.props[popup.id] <= 0 && game.canOfferProp(popup.id)) {
+              void this.watchReward(() => game.useAdProp(popup.id));
+            }
           } else if (hitBtn('propPopupCancel', PROP_POPUP.cancel) || hitBtn('propPopupClose', PROP_POPUP.close)
             || !hitRect(x, y, PROP_POPUP.panel)) {
             renderer.closePropPopup();
@@ -1290,15 +1359,13 @@ export class GameView extends Component {
         const b = PROP_BTN(propIdx);
         const count = game.props[id] ?? 0;
         const crisis = game.crisisT > 0;
-        const canOpen = !crisis && (count <= 0 || game.propReady(id));
-        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, !canOpen);
-        if (canOpen) {
-          renderer.openPropPopup(id, count);
-        } else if (count <= 0 && crisis && ClawGame.isRescueProp(id)) {
-          game.adReward(id);
-        } else {
-          game.useProp(id);
-        }
+        const available = game.canOfferProp(id);
+        renderer.pressBtn(`prop_${id}`, b.x + b.w / 2, b.y + b.h / 2, available && crisis && count > 0);
+        if (!available) {
+          if (!count && game.propAdsLeft <= 0) renderer.showToast('本局广告道具已用完');
+          else if (!crisis) renderer.showToast('现在用不上这个道具');
+        } else if (crisis && count > 0) game.useProp(id);
+        else renderer.openPropPopup(id, count);
         break;
       }
       case 'win': {
@@ -1319,7 +1386,7 @@ export class GameView extends Component {
           renderer.pressBtn(`shop_${offerIdx}`, c.x + c.w / 2, c.y + c.h / 2, true);
           game.buyOffer(offerIdx);
         } else if (!game.shopAdUsed && hitBtn('shopAd', SHOP_AD(game.shopFrom === 'hub'), true)) {
-          game.adReward();
+          void this.watchReward(demo => game.adReward(undefined, demo) !== null);
         } else if (hitBtn('shopStart', BTN.shopStart)) {
           // 常驻小卖部回选关页；关后小卖部直接开下一关
           if (game.shopFrom === 'hub') game.goLevels();
@@ -1331,7 +1398,7 @@ export class GameView extends Component {
         if (!renderer.panelReady) break;
         const rescue = game.rescueProp();
         if (rescue && hitBtn('rescueWand', BTN.rescueWand, true)) game.useProp(rescue);
-        else if (!game.reviveUsed && hitBtn('revive', BTN.revive, true)) game.revive();
+        else if (!game.reviveUsed && hitBtn('revive', BTN.revive, true)) void this.watchReward(() => game.revive());
         else if (hitBtn('failRetry', BTN.failRetry)) { if (game.daily) this.restart(); else this.enterLevel(game.levelIdx); }
         else if (hitBtn('failMenu', BTN.failMenu)) game.goLevels();
         else if (hitBtn('failShare', BTN.failShare, true)) game.shareHelp();

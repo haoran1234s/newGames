@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { ClawGame, CONFIG, DOLL_IDS, MemoryStorage, MODS, PondItem, RULE_CFG, RULE_IDS, ruleLv, seededRandom, slotX } from '../assets/scripts/core/game-core.ts';
 import { LocalFriendBoardHost, LocalSimRankingProvider, WEEKLY_TIER_NAMES, isoWeekId, type FriendBoardHost, type RankingProvider } from '../assets/scripts/core/ranking.ts';
 import type { Ctx2D } from '../assets/scripts/view/ctx2d.ts';
+import { RewardedVideo } from '../assets/scripts/core/rewarded-video.ts';
 import { createMapLayout, MAP_STEP, CHAPTER_H } from '../assets/scripts/view/map-layout.ts';
 
 const mockCocos = 'data:text/javascript,' + encodeURIComponent(`
@@ -432,6 +433,56 @@ test('结算前的消除、命中与盖章在暂停时不发声，普通单消�
   assert.equal(voice.mock.calls.length, 1);
 });
 
+test('最后一格凑三时只播一次救场印章和专属音效，狂热优先', t => {
+  for (const fever of [false, true]) {
+    const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+    game.startLevel(4);
+    game.beginPlay();
+    renderer.update(0.02, 0.02);
+    const effect = t.mock.method(renderer.sfx, 'play');
+    if (fever) {
+      game.combo = CONFIG.feverCombo - 1;
+      game.comboT = CONFIG.comboWindow;
+    }
+    const ids = ['cat', 'cat', 'bear', 'bear', 'rabbit', 'strawberry', 'cat'] as const;
+    for (const [i, id] of ids.entries()) {
+      const it = new PondItem(id, 0, 0, 18);
+      it.slotIdx = i;
+      game.trayArrive(it);
+    }
+    for (let i = 0; i < 12; i++) renderer.update(0.05, 0.05);
+    renderer.render();
+    assert.equal(labels.filter(s => s === '漂亮救场！').length, fever ? 0 : 1);
+    assert.equal(effect.mock.calls.filter(call => call.arguments[0] === 'praisePhew').length, fever ? 0 : 1);
+    assert.ok(sprites.includes('dolls-tray/rabbit-happy'));
+    if (fever) assert.ok(labels.includes('狂热时刻！'));
+  }
+});
+
+test('失败卡给出一条具体建议，保留连胜告知、进度和复活说明', () => {
+  for (const [reason, misses, tip] of [
+    ['full', 3, '先补槽里成对的团子，凑三就能腾出空位'],
+    ['hooks', 1, `抓到金钩牌能多出 ${CONFIG.starHooks} 钩`],
+    ['time', 3, '试试在团子两侧亮起弧线时出钩'],
+    ['time', 0, `连消 ${CONFIG.feverCombo} 组进入狂热，爪子收放更快`],
+  ] as const) {
+    const storage = new MemoryStorage();
+    storage.setItem('tt_winstreak', '2');
+    const { game, renderer, labels } = makeRenderer(storage);
+    game.startLevel(reason === 'hooks' ? 6 : 4);
+    game.beginPlay();
+    game.hooksUsed = 12;
+    game.missCount = misses;
+    game['endFail'](reason);
+    renderer.update(0.5, 0.5);
+    renderer.render();
+    assert.ok(labels.includes(tip), tip);
+    assert.ok(labels.includes(game.failGap().text));
+    assert.ok(labels.some(s => s.includes('2 连胜，放弃就会中断')));
+    assert.ok(labels.some(s => s.startsWith('看广告')));
+  }
+});
+
 test('最后一钩消除但未达成目标：进入失败结算后仍播放消除反馈', t => {
   const { game, renderer } = makeRenderer(undefined, { wireEvents: true });
   game.startLevel(6);
@@ -805,22 +856,23 @@ test('failed loading does not complete, hides percentage, and renders retry CTA'
 test('loading and gameplay cover tall-screen edges without enlarging gameplay artwork', () => {
   const { ctx, game, renderer, sprites } = makeRenderer();
   const bounds = { screenTop: -73, screenBottom: 740 };
-  const homeBleed: number[][] = [];
-  ctx.hasSprite = name => name === 'bg/home-island' || name === 'ui/shell-play-board-beach';
-  ctx.drawStaticGraphics = (key, draw) => {
-    if (!key.startsWith('home-island-bleed-')) return;
-    const fillRect = ctx.fillRect;
-    ctx.fillRect = (x, y, w, h) => homeBleed.push([x, y, w, h]);
-    draw();
-    ctx.fillRect = fillRect;
-  };
   const home = new HomeView(ctx);
-  home.setScreenBounds(bounds);
-  home.drawLoading(new HomeLoadingState(), 1, 0);
-  assert.ok(homeBleed.some(r => r.join() === [0, -73, 375, 77].join()));
-  assert.ok(homeBleed.some(r => r.join() === [0, 663, 375, 77].join()));
-  assert.ok(homeBleed.length >= 32, 'top and bottom tall-screen bleed render seamless multi-band edge gradients');
-  assert.ok(sprites.includes('bg/home-island'));
+  ctx.hasSprite = name => name.startsWith('bg/home-') || name === 'ui/shell-play-board-beach';
+  const sized = ctx.spriteSized;
+  const edges: [string, number, number][] = [];
+  ctx.spriteSized = (key, w, h) => { edges.push([key, w, h]); };
+  for (const extra of [0, 42, 73, 83, 110, 180]) {
+    edges.length = 0;
+    home.setScreenBounds({ screenTop: -extra, screenBottom: 667 + extra });
+    home.drawLoading(new HomeLoadingState(), 1, 0);
+    assert.deepEqual(edges.map(e => e[0]), extra ? ['bg/home-sky', 'bg/home-clouds'] : []);
+    for (const [, w, h] of edges) {
+      assert.ok(h >= extra + 12 && w >= 375);
+      assert.ok(Math.abs(w / h - 84 / 35) < 1e-6);
+    }
+    assert.ok(sprites.includes('bg/home-island'));
+  }
+  ctx.spriteSized = sized;
 
   const bleed: number[][] = [];
   ctx.drawStaticGraphics = (key, draw) => {
@@ -886,7 +938,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
       surfaces.push([x - width / 2, y - height / 2, width, height]);
     };
     ctx.spriteSized = (name, w, h) => {
-      if (name === backdrop || (options.fallback && name === 'bg/paper'))
+      if (name === backdrop || name === 'bg/home-sky' || name === 'bg/home-clouds' || (options.fallback && name === 'bg/paper'))
         surfaces.push([x - w / 2, y - h / 2, w, h]);
     };
     ctx.spriteAt = name => {
@@ -901,9 +953,8 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
       assert.ok(rects.some(r => r.join() === [0, top, W, 10 - top].join()), scene);
       assert.ok(rects.some(r => r.join() === [0, H - 10, W, bottom - H + 10].join()), scene);
     } else if (backdrop === 'bg/home-island') {
-      assert.deepEqual(surfaces, [[0, 0, W, H]], scene);
-      assert.ok(rects.some(r => r.join() === [0, top, W, 4 - top].join()), scene);
-      assert.ok(rects.some(r => r.join() === [0, H - 4, W, bottom - H + 4].join()), scene);
+      const edge = W * 35 / 84;
+      assert.deepEqual(surfaces, [[0, 0, W, H], [0, 12 - edge, W, edge], [0, H - 12, W, edge]], scene);
     } else if (backdrop === 'map/scene-1') {
       const { viewTop, footerTop } = createMapLayout(H, MAP_H, top, bottom);
       assert.ok(rects.some(r => r.join() === full.join()), '手账条纹铺满长屏');
@@ -1136,6 +1187,51 @@ test('工坊四阶按原画分层，39 款均使用自己的印记、披风和�
   }
 });
 
+test('39 款团子三种升级都能完整收录，传说动作和轨迹各不相同', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../assets/game-art/art/manifest.json', import.meta.url), 'utf8'));
+  const actions = new Set<string>(), paths = new Set<string>();
+  for (const id of DOLL_IDS) {
+    for (const tier of [1, 2, 3]) {
+      const storage = new MemoryStorage();
+      const d = { id, tier };
+      storage.setItem('tt_garden', JSON.stringify({ visited: true, slots: [d, d], basket: [d] }));
+      const { renderer, game, ctx, labels, sprites } = makeRenderer(storage);
+      const g = renderer.garden;
+      ctx.hasSprite = name => !!manifest.sprites[name];
+      game.goGarden();
+      g.enter();
+      g.touchStart(145, 570);
+      g.update(2);
+      g.touchStart(50, 329, 7);
+      g.touchMove(96, 329, 7);
+      g.touchEnd(7);
+      const saved = storage.getItem('tt_garden');
+      assert.equal(game.gardenBest(id), tier + 1);
+      const duration = [0, 1.65, 2.15, 9.6][tier];
+      const xy: number[] = [];
+      ctx.translate = (x, y) => { xy.push(x,y); };
+      let prev = 0;
+      for (const mark of [.8, 2.2, 4.3, 5.58, 6.1, 8, 8.9]) {
+        g.update((mark-prev)*duration/9.6);
+        prev = mark;
+        labels.length = 0;
+        g.draw();
+        if (mark === 5.58 && tier === 3) actions.add(labels.find(l => /^\S \S \S \S$/.test(l))!);
+        if (mark === 6.1 && tier === 3) paths.add(JSON.stringify(xy));
+      }
+      assert.ok(xy.every(Number.isFinite));
+      assert.ok(sprites.includes('awakening/seal'));
+      assert.ok(sprites.includes(id === 'cat' ? 'awakening/cat-1' : 'awakening/face-' + id));
+      for (const key of sprites) assert.ok(manifest.sprites[key], key);
+      g.update(duration*.1);
+      assert.equal(g.evolving, false);
+      assert.equal(storage.getItem('tt_garden'), saved);
+    }
+  }
+  assert.equal(actions.size, 39);
+  assert.equal(paths.size, 39);
+});
+
 test('工坊拖动从篮子补第三只，动画期间存档可重读，跳过不会点穿或重复结算', () => {
   const storage = new WeChatStorage();
   const cat = { id: 'cat', tier: 3 };
@@ -1163,17 +1259,49 @@ test('工坊拖动从篮子补第三只，动画期间存档可重读，跳过�
   assert.equal(merged.id, 'cat');
   assert.equal(merged.tier, 4);
   assert.equal(new Set(merged.inputs?.map(input => input.uid)).size, 3);
-  assert.equal(saved.gardenBasket.length, 0);
   g.update(1.9);
   g.draw();
+  assert.ok(sprites.includes('awakening/dial1'));
+  g.update(6.9);
+  g.draw();
   assert.ok(labels.includes('日曜巡星猫'));
-  assert.ok(sprites.includes('studio/halo'));
+  assert.ok(sprites.includes('awakening/wing1'));
+  assert.ok(sprites.includes('awakening/seal'));
   g.touchStart(180, 622);
   assert.equal(game.scene, 'garden');
   assert.equal(g.evolving, false);
   g.draw();
   assert.ok(labels.includes('合成成功！'));
   assert.equal(storage.getItem('tt_garden'), settled);
+});
+
+test('舞台先到、团子稍后就绪时仍能播放高清演出，超时则使用原演出', () => {
+  for (const delayed of [true, false]) {
+    const storage = new MemoryStorage();
+    const d = { id: 'rabbit', tier: 3 };
+    storage.setItem('tt_garden', JSON.stringify({ visited: true, slots: [d, d], basket: [d] }));
+    const { renderer, game, ctx, sprites } = makeRenderer(storage);
+    const g = renderer.garden;
+    let loaded = false;
+    ctx.hasSprite = name => name !== 'awakening/face-rabbit' || loaded;
+    ctx.isSpritePending = name => name === 'awakening/face-rabbit' && !loaded;
+    game.goGarden();
+    g.enter();
+    g.touchStart(145, 570);
+    g.update(2);
+    g.touchStart(50, 329, 7);
+    g.touchMove(96, 329, 7);
+    g.touchEnd(7);
+    g.update(.15);
+    g.draw();
+    assert.ok(!sprites.includes('studio/halo'));
+    loaded = delayed;
+    g.update(.6);
+    g.draw();
+    assert.ok(sprites.includes(loaded ? 'awakening/face-rabbit' : 'studio/halo'));
+    g.touchStart(180, 622);
+    assert.equal(g.evolving, false);
+  }
 });
 
 test('一键合成按步骤演出，播放完毕与整段跳过的存档一致', () => {
@@ -1256,8 +1384,19 @@ test('reel and bonus ticks run from gameplay-event timers, not frame updates', t
   assert.equal(play.mock.callCount(), 0);
 
   renderer.onEvent({ type: 'sfx', name: 'grab' });
+  t.mock.timers.tick(109);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments[0]), ['grab']);
+  t.mock.timers.tick(1);
   t.mock.timers.tick(50 + 35 * game.claw.grabbed.type.weight + 1);
   assert.deepEqual(play.mock.calls.map(call => call.arguments[0]), ['grab', 'reel', 'reel']);
+  assert.ok(game.pause());
+  renderer.update(0.05, 0.05);
+  t.mock.timers.tick(400);
+  assert.equal(play.mock.callCount(), 3);
+  game.resume();
+  renderer.update(0.05, 0.05);
+  t.mock.timers.tick(110);
+  assert.equal(play.mock.callCount(), 4);
   game.claw.state = 'IDLE';
   game.clearT = 1.3;
   game.timeLeft = 10;
@@ -1268,6 +1407,51 @@ test('reel and bonus ticks run from gameplay-event timers, not frame updates', t
   const count = play.mock.callCount();
   t.mock.timers.tick(1000);
   assert.equal(play.mock.callCount(), count);
+});
+
+test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同步且不会重复打拍', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const clear of [true, false]) {
+    const { game, renderer } = makeRenderer(undefined, { wireEvents: true });
+    game.startLevel(0);
+    game.beginPlay();
+    const play = t.mock.method(renderer.sfx, 'play', () => {});
+    const names = () => play.mock.calls.map(call => call.arguments[0]);
+    let hasMusic = true;
+    Object.defineProperty(renderer.sfx, 'hasMusicBeat', { get: () => hasMusic });
+    game.groupsDone = clear ? game.level.goal.n - 1 : 0;
+    game.combo = CONFIG.feverCombo - 1;
+    game.comboT = CONFIG.comboWindow;
+    const cats = game.items.filter(it => it.typeId === 'cat');
+    cats.slice(0, 3).forEach((it, i) => { it.slotIdx = i; game.trayArrive(it); });
+    assert.equal(names().includes('clear'), clear);
+    assert.ok(!names().includes('feverOn'));
+    for (let i = 0; i < 22; i++) renderer.update(0.05, 0.05);
+    assert.equal(names().filter(name => name === 'feverOn').length, clear ? 0 : 1);
+    assert.equal(names().filter(name => name === 'progressHit').length, clear ? 0 : 1);
+    assert.ok(!names().includes('eliminate'));
+    assert.ok(!names().includes('feverBeat'));
+    hasMusic = false;
+    for (let i = 0; i < 4; i++) renderer.update(0.05, 0.05);
+    assert.equal(names().includes('feverBeat'), !clear);
+    renderer.stopRecurringSfx();
+  }
+});
+
+test('短时间连续消除只播一句普通鼓励，救场仍有独立反馈', t => {
+  const { game, renderer } = makeRenderer();
+  const voice = t.mock.method(renderer.sfx, 'voice', () => {});
+  game.startLevel(4);
+  const burst = (rescue: boolean) => {
+    renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult: 4, rescue, source: 'match' });
+    for (let i = 0; i < 15; i++) renderer.update(0.05, 0.05);
+  };
+  burst(false);
+  burst(false);
+  assert.equal(voice.mock.callCount(), 1);
+  burst(true);
+  assert.equal(voice.mock.callCount(), 2);
+  assert.equal(voice.mock.calls.at(-1)?.arguments[0], 'phew');
 });
 
 test('settled menu and level select retain their frame, but input and animation redraw', () => {
@@ -1385,7 +1569,7 @@ test('限钩、寻宝、荷叶、双胞胎、漩涡、变脸与精准瞄准虚�
     game.intro = true;
     renderer.update(0.05, 0.05);
     renderer.render();
-    assert.ok(labels.includes('限钩 18 钩'), '开局说明卡应显示限钩总数');
+    assert.ok(labels.includes('限钩 20 钩'), '开局说明卡应显示限钩总数');
     assert.ok(labels.includes('金光团子双倍分，消除还加 1 钩'), '开局说明卡应切换限钩金色时刻文案');
     labels.length = 0;
     dashes.length = 0;
@@ -1953,22 +2137,26 @@ test('garden detail draws residents beyond the first four slots', t => {
   assert.deepEqual(dolls.mock.calls.map(call => call.arguments[0].typeId), ['cat', 'rabbit', 'bear', 'cat', 'rabbit']);
 });
 
-test('道具弹框：计时和摆爪继续，取消和点遮罩不消耗，也不放钩', () => {
+test('道具弹框冻结局面与连击，取消和点遮罩不消耗，也不放钩', () => {
   const { game, renderer, view, tap, tapRect, labels } = makePropView();
   const count = game.props.power;
+  game.combo = 1;
+  game.comboT = 1;
   tapRect(PROP_BTN(0));
   assert.equal(renderer.propPopup?.id, 'power');
   assert.equal(game.props.power, count);
   renderer.render();
-  assert.ok(labels.includes('强力抓') && labels.includes(`剩余 ${count} 个`) && labels.includes('使用'));
+  assert.ok(labels.includes('超级强力抓') && labels.includes(`剩余 ${count} 个`) && labels.includes('使用'));
+  assert.ok(labels.includes(game.propPreview('power')));
   const { buttons } = JSON.parse(view.renderGameToText());
   assert.equal(buttons.propPopupConfirm.label, '使用');
   assert.equal(buttons.pondTap, undefined);
 
   const time = game.timeLeft, x = game.claw.x;
   for (let i = 0; i < 55; i++) view.update(0.05);
-  assert.ok(game.timeLeft < time - 2.5);
-  assert.notEqual(game.claw.x, x);
+  assert.equal(game.timeLeft, time);
+  assert.equal(game.comboT, 1);
+  assert.equal(game.claw.x, x);
   assert.equal(renderer.propPopup?.id, 'power');
   tap(187, 300);
   assert.equal(renderer.propPopup, null);
@@ -1983,22 +2171,19 @@ test('道具弹框：计时和摆爪继续，取消和点遮罩不消耗，也�
   }
 });
 
-test('道具弹框：仅确认才使用或补充；满槽救场仍直接触发', () => {
+test('空库存看完直接使用，满槽有库存仍一键救场', async () => {
   const { game, renderer, view, tapRect, labels } = makePropView();
+  Object.assign(view, { rewardedVideo: new RewardedVideo('') });
   game.props = { ...game.props, power: 0 };
   tapRect(PROP_BTN(0));
   assert.equal(renderer.propPopup?.empty, true);
   renderer.render();
-  assert.ok(labels.includes('剩余 0 个') && labels.includes('看广告领 1 个'));
-  assert.equal(JSON.parse(view.renderGameToText()).buttons.propPopupConfirm.label, '看广告领 1 个');
+  assert.ok(labels.includes(`本局还可看广告使用 ${game.propAdsLeft} 次`) && labels.includes('看广告并使用'));
+  assert.equal(JSON.parse(view.renderGameToText()).buttons.propPopupConfirm.label, '看广告并使用');
   tapRect(PROP_POPUP.confirm);
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(renderer.propPopup, null);
-  assert.equal(game.props.power, 1);
-  assert.equal(game.powerLeft, 0);
-
-  tapRect(PROP_BTN(0));
-  tapRect(PROP_POPUP.confirm);
-  assert.equal(renderer.propPopup, null);
+  assert.equal(game.propAdsLeft, CONFIG.propAdsPerRun - 1);
   assert.equal(game.props.power, 0);
   assert.equal(game.powerLeft, CONFIG.powerHooks);
 
@@ -2017,6 +2202,129 @@ test('道具弹框：仅确认才使用或补充；满槽救场仍直接触发',
   assert.equal(game.props.undo, undo - 1);
   assert.equal(game.stash[0], trayDoll);
   assert.equal(game.crisisT, 0);
+});
+
+test('激励视频等待时冻结局面及输入，取消或失败不扣次数，完成只结算一次', async () => {
+  const { game, view, renderer, tapRect, tap } = makePropView();
+  game.props = { ...game.props, power: 0 };
+  let starts = 0;
+  type Result = 'cancelled' | 'failed' | 'completed';
+  let finish!: (result: Result) => void;
+  Object.assign(view, { rewardedVideo: {
+    demo: false,
+    show: () => new Promise<Result>(resolve => { starts++; finish = resolve; }),
+    dispose() {},
+  } });
+  const before = game.timeLeft, initialX = game.claw.x, stock = { ...game.props };
+  for (const result of ['cancelled', 'failed', 'completed'] as const) {
+    const previous = starts;
+    tapRect(PROP_BTN(0));
+    tapRect(PROP_POPUP.confirm);
+    assert.equal(renderer.propPopup, null);
+    tapRect(PROP_BTN(0));
+    tapRect(PROP_POPUP.confirm);
+    tap(186, 330);
+    for (let i = 0; i < 10; i++) view.update(0.05);
+    assert.equal(starts, previous + 1);
+    assert.equal(game.claw.state, 'SWING');
+    assert.equal(game.claw.x, initialX);
+    assert.equal(game.timeLeft, before);
+    assert.equal(game.powerLeft, 0);
+    finish(result);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(game.props, stock);
+    assert.equal(game.powerLeft, result === 'completed' ? CONFIG.powerHooks : 0);
+    assert.equal(game.propAdsLeft, CONFIG.propAdsPerRun - Number(result === 'completed'));
+  }
+  view.update(0.05);
+  assert.ok(game.timeLeft < before);
+});
+
+test('危机中只提示可用的道具，空库存需确认观看并冻结危机倒计时', async () => {
+  const { game, renderer, view, tapRect, labels } = makePropView();
+  Object.assign(view, { rewardedVideo: new RewardedVideo('') });
+  game.props = { ...game.props, wand: 1, undo: 0 };
+  game.tray = (['cat', 'cat', 'rabbit', 'rabbit', 'bear', 'bear', 'strawberry'] as const).map(
+    (id, slotIdx) => Object.assign(new PondItem(id, 0, 0, 20), { state: 'tray' as const, slotIdx }));
+  game.items = [];
+  game.crisisT = CONFIG.crisisTime;
+  renderer.render();
+  assert.ok(labels.some(text => text.startsWith('看广告用智能暂存')));
+  tapRect(PROP_BTN(3));
+  assert.equal(renderer.propPopup, null);
+  tapRect(PROP_BTN(2));
+  view.update(0.05);
+  assert.equal(renderer.propPopup?.id, 'undo');
+  assert.equal(game.crisisT, CONFIG.crisisTime);
+  tapRect(PROP_POPUP.cancel);
+  assert.equal(game.propAdsLeft, CONFIG.propAdsPerRun);
+  game.propAdsLeft = 0;
+  tapRect(PROP_BTN(2));
+  assert.equal(renderer.propPopup, null);
+  labels.length = 0;
+  renderer.render();
+  assert.ok(labels.includes('本局还有一次复活机会'));
+  game.propAdsLeft = 1;
+  tapRect(PROP_BTN(2));
+  tapRect(PROP_POPUP.confirm);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(game.crisisT, 0);
+  assert.equal(game.propAdsLeft, 0);
+  assert.equal(game.stash.filter(Boolean).length, 3);
+});
+
+test('广告复活前可预览收益，取消仍能重试，准备期间高亮目标且出钩后提示消失', async () => {
+  const { game, view, renderer, labels, tapRect, tap, dashes } = makePropView();
+  game.items = [new PondItem('wild', 180, 320, 15)];
+  game.timeLeft = 0;
+  game['endFail']('time');
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  const preview = game.revivePreview();
+  assert.ok(labels.includes(preview) && preview.includes(`${CONFIG.reviveTime} 秒`));
+  let complete = false;
+  Object.assign(view, { rewardedVideo: { show: async () => complete ? 'completed' : 'cancelled' } });
+  tapRect(BTN.revive);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(game.reviveUsed, false);
+  assert.equal(game.scene, 'fail');
+  complete = true;
+  tapRect(BTN.revive);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(game.reviveUsed, true);
+  assert.equal(game.timeLeft, CONFIG.reviveTime);
+  labels.length = dashes.length = 0;
+  renderer.render();
+  assert.ok(labels.includes(`准备 ${CONFIG.reviveReady} 秒 · 出钩即开始`));
+  assert.ok(dashes.some(([a, b]) => a === 4 && b === 3));
+  tap(186, 330);
+  labels.length = 0;
+  renderer.render();
+  assert.ok(!labels.some(text => text.includes('出钩即开始')));
+});
+
+test('最后一组推荐展示实际可兑现的收益，强力抓连到锁定团子的边缘', () => {
+  const { ctx, game, renderer, labels, tapRect } = makePropView();
+  game.groupsDone = game.level.goal.n - 1;
+  game.tray[0] = new PondItem('cat', 0, 0, 20);
+  game.tray[1] = new PondItem('cat', 0, 0, 20);
+  const target = new PondItem('cat', game.claw.x, 350, 20);
+  game.items = [target];
+  renderer.render();
+  const preview = game.propPreview('wand');
+  assert.ok(preview.includes('直接通关'));
+  assert.ok(labels.includes(`魔法棒 · ${preview}`));
+  tapRect(PROP_BTN(3));
+  renderer.render();
+  assert.ok(labels.includes(preview));
+  tapRect(PROP_POPUP.cancel);
+  tapRect(PROP_BTN(0));
+  tapRect(PROP_POPUP.confirm);
+  assert.equal(game.powerTarget(game.claw), target);
+  const lineEnds: number[][] = [];
+  ctx.lineTo = (x, y) => { lineEnds.push([x, y]); };
+  renderer.render();
+  assert.ok(lineEnds.some(([x, y]) => x === target.x && y === target.y - target.r - 4));
 });
 
 test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => {
@@ -2046,6 +2354,91 @@ test('道具弹框：暂停章随弹框矢量绘制，不另开绘制层', t => 
   assert.equal(textBatch.mock.calls[0].arguments[0][4].text, '使用');
   const rows = textBatch.mock.calls[0].arguments[0];
   assert.deepEqual(rows.slice(0, 3).map(r => [r.x, r.y]), [[187.5, 362], [187.5, 449], [187.5, 476]]);
+});
+
+test('乐园合成提醒最多标一只可达的同款，冰封后隐藏', () => {
+  const storage = new MemoryStorage();
+  storage.setItem('tt_garden', JSON.stringify({ visited: true, basket: [{ id: 'cat', tier: 1 }, { id: 'cat', tier: 1 }] }));
+  const { game, renderer, sprites } = makeRenderer(storage);
+  game.startLevel(0);
+  game.beginPlay();
+  game.items = [new PondItem('cat', 160, 320, 18), new PondItem('cat', 240, 320, 18)];
+  for (const i of [0, 1]) {
+    const it = new PondItem('cat', 0, 0, 18);
+    it.state = 'tray';
+    game.tray[i] = it;
+  }
+  renderer.update(0.1, 0.1);
+  renderer.render();
+  assert.equal(sprites.filter(s => s === 'ui/home-icon-garden').length, 1);
+  game.items.forEach(it => { it.frozen = true; });
+  sprites.length = 0;
+  renderer.render();
+  assert.ok(!sprites.includes('ui/home-icon-garden'));
+});
+
+test('小挑战沿用开局、暂停与结算卡，精准奖励有对应反馈', () => {
+  const { game, renderer, labels } = makeRenderer(undefined, { wireEvents: true });
+  game.startLevel(0);
+  game.intro = true;
+  renderer.update(0.6, 0.6);
+  renderer.render();
+  assert.ok(labels.some(label => label.includes('可选 · 精准抓取 0/3')));
+  game.beginPlay();
+  game.preciseCount = game.preciseStreak = 2;
+  const target = new PondItem('cat', game.claw.x, 315, 18);
+  target.driftAmp = 0;
+  game.items = [target];
+  game.tap();
+  for (let i = 0; i < 45 && game.claw.state === 'DROP'; i++) game.step(1 / 60);
+  renderer.render();
+  assert.ok(labels.some(label => label.includes('精准 ×3') && label.includes('+' + CONFIG.preciseScore)));
+  game.paused = true;
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.ok(labels.some(label => label.includes('已达成 · 精准抓取 3/3')));
+  game.resume();
+  game['endWin']();
+  renderer.update(0.5, 0.5);
+  renderer.skipWinAnimation();
+  renderer.render();
+  assert.ok(labels.some(label => label.includes('挑战达成') && label.includes('+' + CONFIG.challengeCoins)));
+});
+
+test('精准命中显示短提示，配对团子露出笑脸，结算同时展示本局表现与乐园进度', () => {
+  const { game, renderer, labels, sprites } = makeRenderer(undefined, { wireEvents: true });
+  game.startLevel(0);
+  game.beginPlay();
+  const target = new PondItem('cat', game.claw.x, 315, 18);
+  target.driftAmp = 0;
+  game.items = [target];
+  renderer.update(0.02, 0.02);
+  game.tap();
+  for (let i = 0; i < 45 && game.claw.state === 'DROP'; i++) game.step(1 / 60);
+  renderer.render();
+  assert.ok(labels.includes('精准！'));
+  for (let i = 0; i < 120; i++) game.step(1 / 60);
+  const mate = new PondItem('cat', 0, 0, 18);
+  mate.state = 'tray';
+  game.tray[1] = mate;
+  sprites.length = 0;
+  renderer.render();
+  assert.equal(sprites.filter(s => s === 'dolls-tray/cat-happy').length, 2);
+  const third = new PondItem('cat', 0, 0, 18);
+  third.state = 'tray';
+  game.tray[2] = third;
+  game.resolveTray();
+  game['endFail']('time');
+  renderer.update(0.5, 0.5);
+  renderer.render();
+  assert.ok(labels.includes(game.resultRecordText) && labels.includes(game.resultGardenText));
+  assert.ok(game.revive());
+  game['endWin']();
+  labels.length = 0;
+  renderer.update(0.5, 0.5);
+  renderer.skipWinAnimation();
+  renderer.render();
+  assert.ok(labels.includes(game.resultRecordText) && labels.includes(game.resultGardenText));
 });
 
 test('gameplay HUD and pause hit target clear the WeChat capsule without a second board sprite', t => {
@@ -2126,6 +2519,72 @@ test('双钩交换时提示占用规则栏，放钩恢复后才显示下次交�
   }
 });
 
+test('首页调音浮层与静音章互不遮挡，音乐和音效独立调节，点浮层外不会误开局', () => {
+  const { view, game, renderer, tapRect, labels } = makePropView();
+  game.goMenu();
+  renderer.setHomeMuteTop(46);
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
+  const home = buttons();
+  assert.equal(home.audio.y, home.mute.y);
+  assert.ok(home.audio.x > home.mute.x + home.mute.w);
+  assert.equal(home.music_0, undefined);
+  tapRect(home.audio);
+  renderer.render();
+  assert.ok(labels.includes('音乐') && labels.includes('音效'));
+  assert.equal(buttons().start, undefined);
+  tapRect(buttons().music_0);
+  assert.equal(renderer.sfx.musicVolume, 0);
+  assert.equal(renderer.sfx.effectsVolume, 1);
+  tapRect(home.mute);
+  tapRect(buttons().effects_1);
+  assert.equal(renderer.sfx.muted, true);
+  assert.equal(renderer.sfx.effectsVolume, 1 / 3);
+  renderer.render();
+  assert.ok(labels.includes('已静音，点扬声器恢复声音'));
+  tapRect(home.mute);
+  assert.equal(renderer.sfx.muted, false);
+  assert.equal(buttons().effects_1.label, '音效低（当前）');
+  assert.equal(buttons().music_0.label, '音乐关（当前）');
+  tapRect(home.start);
+  renderer.advanceHome(1);
+  assert.ok(buttons().start);
+  assert.equal(game.scene, 'menu');
+  assert.equal(buttons().effects_0, undefined);
+});
+
+test('暂停调音沿用静帧，调节后立即刷新，不触发继续、重开或放钩', () => {
+  const { view, game, renderer, tapRect, labels } = makePropView();
+  const buttons = () => JSON.parse(view.renderGameToText()).buttons;
+  game.startLevel(0);
+  game.beginPlay();
+  assert.equal(buttons().music_1, undefined);
+  game.pause();
+  renderer.update(0.1, 0);
+  tapRect(buttons().music_1);
+  assert.equal(renderer.sfx.musicVolume, 1, '防误触时间内不修改音量');
+  renderer.update(0.5, 0);
+  renderer.renderIfNeeded();
+  assert.equal(renderer.isIdle, true);
+  const b = buttons();
+  assert.ok(b.effects_3.y + b.effects_3.h < b.pauseResume.y);
+  tapRect(b.music_2);
+  tapRect(b.effects_0);
+  assert.equal(renderer.sfx.musicVolume, 2 / 3);
+  assert.equal(renderer.sfx.effectsVolume, 0);
+  assert.equal(renderer.sfx.muted, false);
+  assert.equal(game.paused, true);
+  assert.equal(game.hooksUsed, 0);
+  labels.length = 0;
+  renderer.renderIfNeeded();
+  assert.ok(labels.includes('音乐') && labels.includes('音效'));
+  assert.equal(renderer.isIdle, true);
+  renderer.sfx.setEffectsVolume(1);
+  assert.equal(renderer.isIdle, false);
+  tapRect(b.pauseResume);
+  assert.equal(game.paused, false);
+  assert.equal(buttons().effects_0, undefined);
+});
+
 test('暂停复用静帧时，小熊眨眼和睁眼分别刷新画面', () => {
   const { game, renderer, sprites } = makeRenderer();
   game.startLevel(0);
@@ -2194,7 +2653,8 @@ test('暂停与失败卡片：按钮命中与新纸卡一致，失败救场显�
   renderer.render();
   assert.deepEqual(sprites.filter(name => name.startsWith('ui/shell-result-fail')), ['ui/shell-result-fail-rescue']);
   const fail = JSON.parse(view.renderGameToText()).buttons;
-  assert.equal(fail.rescueWand.label, '挪一挪腾 2 格 ×1');
+  assert.equal(fail.rescueWand.label, `智能暂存 ×1 · ${game.propPreview('undo')}`);
+  assert.equal(fail.revive.label, `看广告复活 · ${game.revivePreview()}`);
   tapRect(fail.rescueWand);
   assert.equal(game.scene, 'play');
   assert.equal(game.props.undo, 0);
@@ -2865,7 +3325,7 @@ test('C1/I2/I3/I4/I5/I6/I7 回归：限钩复活文案、每日返回选关视�
     renderer.update(0.5, 0.5);
     renderer.render();
     assert.ok(
-      labels.includes(`看广告清槽续 ${CONFIG.reviveHooks} 钩，继续冲关`),
+      labels.includes(game.revivePreview()) && game.revivePreview().includes(`${CONFIG.reviveHooks} 钩`),
       '限钩满槽且余钩为 0 时失败面板应提示续钩文案',
     );
   }

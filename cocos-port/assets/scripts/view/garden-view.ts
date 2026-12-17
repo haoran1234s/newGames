@@ -9,6 +9,7 @@ import type { Sfx } from './audio';
 import { BUILDINGS, gardenPlaces, ROOMS } from './garden-layout';
 import type { Seat } from './garden-layout';
 import { EVOLUTION } from './garden-evolution';
+import { AWAKENING_SECONDS, awakeningPending, awakeningReady, drawAwakening } from './awakening';
 import { PAL } from './theme';
 import { uiShell } from './ui-shell';
 import { clamp, clamp01, easeOutCubic, easeOutBack, spring, rand, REDUCED } from './ease';
@@ -157,6 +158,9 @@ export class GardenView {
   /** 只回放核心已经结算的步骤，不持有或修改存档对象。 */
   private chain: GardenMergeStep[] = [];
   private chainT = 0;
+  private stageWait = 0;
+  private stageMode: 'loading' | 'ready' | 'fallback' = 'loading';
+  private scorePlaying = false;
   private chainN = 0;
   private result: GardenMergeStep | null = null;
   private resultT = 0;
@@ -219,6 +223,7 @@ export class GardenView {
     this.page = 'map';
     this.focus = -1;
     this.selected = -1;
+    this.resetStage();
     this.chain = [];
     this.result = null;
     this.flowers = [];
@@ -273,16 +278,27 @@ export class GardenView {
 
     this.resultT = Math.max(0, this.resultT - raw);
     if (this.evolving) {
+      if (this.stageMode === 'loading') {
+        const step = this.chain[this.chainN];
+        this.stageWait += raw;
+        if (awakeningReady(this.ctx, step.id)) {
+          this.stageMode = 'ready';
+          if (step.tier === 4) this.scorePlaying = this.kit.sfx.playAwakening();
+        } else if (this.stageWait < .65 && awakeningPending(this.ctx, step.id)) {
+          return;
+        } else this.stageMode = 'fallback';
+      }
       const duration = this.stepDuration();
       const before = this.chainT;
       this.chainT += raw;
-      if (before < duration * .36 && this.chainT >= duration * .36) {
+      if (!this.scorePlaying && before < duration * .36 && this.chainT >= duration * .36) {
         const step = this.chain[this.chainN];
         this.kit.sfx.play(step.tier === 4 ? 'shiny' : 'gardenPlace');
       }
       if (this.chainT >= duration) {
         if (this.chainN + 1 === this.chain.length) this.finishEvolution();
         else {
+          this.resetStage();
           this.chainT = 0;
           this.chainN++;
           this.kit.sfx.play('gardenMerge', this.chain[this.chainN].tier);
@@ -711,7 +727,15 @@ export class GardenView {
     this.startEvolution(steps);
   }
 
+  private resetStage(): void {
+    if (this.scorePlaying) this.kit.sfx.stopAwakening();
+    this.scorePlaying = false;
+    this.stageWait = 0;
+    this.stageMode = 'loading';
+  }
+
   private startEvolution(steps: GardenMergeStep[]): void {
+    this.resetStage();
     this.chain = steps;
     this.chainT = this.chainN = 0;
     if (REDUCED) this.finishEvolution();
@@ -720,12 +744,14 @@ export class GardenView {
   private stepDuration(): number {
     const tier = this.chain[this.chainN].tier;
     if (this.chainN + 1 < this.chain.length && tier < 4) return this.chain.length > 5 ? .48 : .82;
+    if (tier === 4 && this.stageMode !== 'fallback') return AWAKENING_SECONDS;
     return tier === 4 ? 2.8 : tier === 3 ? 2.15 : 1.65;
   }
 
   private finishEvolution(): void {
     const { kit } = this;
     const step = this.chain[this.chain.length - 1];
+    this.resetStage();
     this.chain = [];
     this.result = step;
     this.resultT = 2.1;
@@ -761,7 +787,11 @@ export class GardenView {
   draw(): void {
     const { game, kit } = this;
     this.labels.length = 0;
-    if (this.evolving) { this.drawEvolution(); return; }
+    // 等待高清图层时维持工坊底图，防止先闪出旧版星空。
+    if (this.evolving && (this.stageMode !== 'loading' || awakeningReady(this.ctx, this.chain[this.chainN].id))) {
+      this.drawEvolution();
+      return;
+    }
     const studio = this.page === 'workshop';
     const title = this.page === 'harbor' ? '航海地标' : this.page === 'room' ? ROOMS[this.room].name : this.page === 'zone' ? GARDEN.zones[this.zone].name : this.page === 'workshop' ? '合成工坊' : this.page === 'guide' ? '玩法循环' : '团子小岛';
     const paper = studio && this.ctx.hasSprite('studio/paper');
@@ -1394,10 +1424,18 @@ export class GardenView {
     ctx.restore();
   }
 
-  /** 三只旧形态盘旋收束，印记点亮后展开新形态，最后定格为手账卡。 */
   private drawEvolution(): void {
     const { ctx, kit } = this;
     const step = this.chain[this.chainN];
+    const next = this.chain[this.chainN + 1];
+    if (next) awakeningReady(ctx, next.id);
+    if (this.stageMode !== 'fallback' && awakeningReady(ctx, step.id)) {
+      const progress = this.chain.length > 1 ? '连锁 ' + (this.chainN + 1) + ' / ' + this.chain.length + '   ·   ' : '';
+      drawAwakening(ctx, kit, step, this.chainT / this.stepDuration() * AWAKENING_SECONDS,
+        this.formName(step), progress, this.screenTop, this.screenBottom);
+      return;
+    }
+    // 素材包不可用时保留轻量演出，仍可立即跳过。
     const { id, tier } = step;
     const accent = EVOLUTION[id][2];
     const t = clamp01(this.chainT / this.stepDuration());
@@ -1408,8 +1446,6 @@ export class GardenView {
     // 旧形态汇聚时就申请本次进化所需的整套配饰。
     const crest = 'evo/' + id + '-crest';
     ctx.hasSprite(crest);
-    const next = this.chain[this.chainN + 1];
-    if (next) ctx.hasSprite('evo/' + next.id + '-crest');
     ctx.fillStyle = '#211841';
     ctx.fillRect(0, this.screenTop, W, this.screenBottom - this.screenTop);
     const sprite = (key: string, x: number, y: number, size: number, angle = 0, alpha = 1) => {

@@ -1,0 +1,596 @@
+{
+ "background": "#FFF6E9",
+ "counters": {
+  "ellipse": 2,
+  "polygon": 2
+ },
+ "elements": [
+  {
+   "fit": "cover",
+   "height": 1334,
+   "id": "bg",
+   "path": "e:\\projects\\newGames\\store-assets\\home-redesign-v2\\backgrounds\\bg-a-sunlit-bay.jpg",
+   "type": "image",
+   "width": 750,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "cx": 556,
+   "cy": 492,
+   "id": "cat_halo",
+   "rx": 154,
+   "ry": 154,
+   "style": {
+    "fill": {
+     "stops": [
+      [
+       0,
+       "#FFF6C2@0.88"
+      ],
+      [
+       0.55,
+       "#FFD873@0.35"
+      ],
+      [
+       1,
+       "#FFD873@0"
+      ]
+     ],
+     "type": "radial"
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 556,
+   "cy": 574,
+   "id": "splash_ring",
+   "rx": 98,
+   "ry": 24,
+   "style": {
+    "fill": "#FFFFFF@0.38",
+    "stroke": {
+     "color": "#FFFFFF@0.78",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 108,
+   "id": "doll_matcha",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\matcha-happy.png",
+   "rotation": 7,
+   "style": {
+    "opacity": 0.9,
+    "shadow": {
+     "blur": 12,
+     "color": "#2E7F7350",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 108,
+   "x": 278,
+   "y": 604
+  },
+  {
+   "fit": "contain",
+   "height": 164,
+   "id": "doll_rabbit",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\rabbit-normal.png",
+   "rotation": -8,
+   "style": {
+    "shadow": {
+     "blur": 16,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 164,
+   "x": 62,
+   "y": 642
+  },
+  {
+   "fit": "contain",
+   "height": 158,
+   "id": "doll_bear",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\bear-normal.png",
+   "rotation": 9,
+   "style": {
+    "shadow": {
+     "blur": 16,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 158,
+   "x": 530,
+   "y": 670
+  },
+  {
+   "fit": "contain",
+   "height": 154,
+   "id": "doll_donut",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\donut-happy.png",
+   "rotation": -4,
+   "style": {
+    "shadow": {
+     "blur": 18,
+     "color": "#2E7F7360",
+     "dx": 0,
+     "dy": 12
+    }
+   },
+   "type": "image",
+   "width": 154,
+   "x": 286,
+   "y": 732
+  },
+  {
+   "fit": "contain",
+   "height": 124,
+   "id": "doll_straw",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\strawberry-normal.png",
+   "rotation": 11,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 124,
+   "x": 144,
+   "y": 826
+  },
+  {
+   "fit": "contain",
+   "height": 126,
+   "id": "doll_dragon",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\unicorn-happy.png",
+   "rotation": -9,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 126,
+   "x": 450,
+   "y": 826
+  },
+  {
+   "fit": "contain",
+   "height": 108,
+   "id": "gift_underwater",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\gift-box.png",
+   "rotation": 12,
+   "style": {
+    "glow": {
+     "blur": 18,
+     "color": "#FFD873",
+     "strength": 0.85
+    },
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7360",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 108,
+   "x": 596,
+   "y": 822
+  },
+  {
+   "fit": "contain",
+   "height": 186,
+   "id": "hero_cat",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\cat-normal.png",
+   "rotation": -5,
+   "style": {
+    "glow": {
+     "blur": 22,
+     "color": "#FFF2C6",
+     "strength": 0.95
+    },
+    "shadow": {
+     "blur": 22,
+     "color": "#5A3D3155",
+     "dx": 0,
+     "dy": 14
+    }
+   },
+   "type": "image",
+   "width": 186,
+   "x": 464,
+   "y": 404
+  },
+  {
+   "d": "M 526 422 L 534 392 L 552 406 L 564 384 L 576 408 L 594 394 L 598 424 Z",
+   "id": "cat_crown",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF4B0"
+      ],
+      [
+       0.5,
+       "#FFD873"
+      ],
+      [
+       1,
+       "#E5A82B"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 4
+    }
+   },
+   "type": "path"
+  },
+  {
+   "cx": 460,
+   "cy": 550,
+   "id": "ellipse1",
+   "rx": 12,
+   "ry": 12,
+   "style": {
+    "fill": "#FFFFFF@0.85",
+    "stroke": {
+     "color": "#7FD8C7",
+     "width": 2
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 654,
+   "cy": 534,
+   "id": "ellipse2",
+   "rx": 10,
+   "ry": 10,
+   "style": {
+    "fill": "#FFFFFF@0.85",
+    "stroke": {
+     "color": "#7FD8C7",
+     "width": 2
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 432,
+   "cy": 458,
+   "id": "polygon1",
+   "radius": 14,
+   "sides": 4,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "polygon"
+  },
+  {
+   "cx": 668,
+   "cy": 428,
+   "id": "polygon2",
+   "radius": 12,
+   "sides": 4,
+   "style": {
+    "fill": "#FFD873",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "polygon"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_drop",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 94,
+   "style": {
+    "fill": "#6B4A3A",
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3155",
+     "dx": 0,
+     "dy": 12
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 26
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 274,
+   "y": 212
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_rim",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 94,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#FFFDF7",
+     "join": "round",
+     "width": 17
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 274,
+   "y": 206
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_inner_stroke",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 94,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 8
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 274,
+   "y": 206
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_face",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 94,
+   "style": {
+    "fill": "#FFD873"
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 274,
+   "y": 206
+  },
+  {
+   "height": 44,
+   "id": "sub_pill",
+   "radius": 22,
+   "style": {
+    "fill": "#FFFDF7@0.94",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 316,
+   "x": 116,
+   "y": 280
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "sub_text",
+   "lang": "zh-Hans",
+   "letter_spacing": 2,
+   "size": 22,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "一抓凑三 · 软糯解压",
+   "type": "text",
+   "weight": 800,
+   "x": 274,
+   "y": 302
+  },
+  {
+   "height": 374,
+   "id": "bottom_scrim",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF6E9@0"
+      ],
+      [
+       0.38,
+       "#FFF6E9@0.78"
+      ],
+      [
+       1,
+       "#FFF6E9@0.96"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 750,
+   "x": 0,
+   "y": 960
+  },
+  {
+   "height": 50,
+   "id": "bar_track",
+   "radius": 25,
+   "style": {
+    "fill": "#FFFDF7",
+    "shadow": {
+     "blur": 14,
+     "color": "#6B4A3A38",
+     "dx": 0,
+     "dy": 6
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 516,
+   "x": 62,
+   "y": 1062
+  },
+  {
+   "height": 36,
+   "id": "bar_fill",
+   "radius": 18,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFA4B0"
+      ],
+      [
+       0.5,
+       "#FF7A8A"
+      ],
+      [
+       1,
+       "#E85D72"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 398,
+   "x": 69,
+   "y": 1069
+  },
+  {
+   "height": 10,
+   "id": "bar_shine",
+   "radius": 5,
+   "style": {
+    "fill": "#FFFFFF@0.48"
+   },
+   "type": "rect",
+   "width": 376,
+   "x": 80,
+   "y": 1074
+  },
+  {
+   "fit": "contain",
+   "height": 74,
+   "id": "paw_slider",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-drop-paw.png",
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A40",
+     "dx": 0,
+     "dy": 5
+    }
+   },
+   "type": "image",
+   "width": 62,
+   "x": 436,
+   "y": 1048
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "pct_text",
+   "lang": "zh-Hans",
+   "size": 36,
+   "style": {
+    "fill": "#4A2E24",
+    "stroke": {
+     "color": "#FFFDF7",
+     "join": "round",
+     "width": 6
+    }
+   },
+   "text": "78%",
+   "type": "text",
+   "weight": 900,
+   "x": 642,
+   "y": 1087
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "tip_text",
+   "lang": "zh-Hans",
+   "size": 24,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "正在装满今日幸运团子 · 凑齐三只就爆消！",
+   "type": "text",
+   "weight": 700,
+   "x": 375,
+   "y": 1158
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "legal_text",
+   "lang": "zh-Hans",
+   "size": 17,
+   "style": {
+    "fill": "#8A6A5A"
+   },
+   "text": "健康游戏忠告：抵制不良游戏，拒绝盗版游戏",
+   "type": "text",
+   "weight": 600,
+   "x": 375,
+   "y": 1264
+  }
+ ],
+ "height": 1334,
+ "id": "plan_a_loading",
+ "name": "plan_a_loading",
+ "width": 750
+}

@@ -183,7 +183,7 @@ test('限钩模式结算：剩余钩数奖励分 hooksLeft*40，三星评定按�
   }
 });
 
-test('限钩模式失败与复活：耗尽判 hooks 复活+5钩、槽满判 full 复活只清槽不加钩', () => {
+test('限钩模式复活：耗尽续 5 钩，满槽免费消一组并保留高于保底值的剩余钩数', () => {
   // 1) 钩数耗尽 → 等最后一钩落地后才失败；revive() 续 +5 钩且 usedAnyAid = true
   const { g } = makeGame(110);
   g.startLevel(6);
@@ -218,7 +218,7 @@ test('限钩模式失败与复活：耗尽判 hooks 复活+5钩、槽满判 full
   assert.equal(gCrisis.scene, 'fail');
   assert.equal(gCrisis.failReason, 'full');
 
-  // 3) 限钩关因槽满 (failReason === 'full') 复活 → 只清槽、不加钩
+  // 3) 高于保底值时保留现有钩数。
   const gFull = makeGame(112).g;
   gFull.startLevel(6);
   ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'strawberry'].forEach((id, i) => putTray(gFull, i, id as ItemId));
@@ -227,7 +227,8 @@ test('限钩模式失败与复活：耗尽判 hooks 复活+5钩、槽满判 full
   assert.equal(gFull.failReason, 'full');
   assert.equal(gFull.revive(), true);
   assert.equal(gFull.scene, 'play');
-  assert.ok(gFull.tray.every(s => s === null), '槽位清空');
+  assert.equal(gFull.tray.filter(Boolean).length, 5);
+  assert.equal(gFull.groupsDone, 1);
   assert.equal(gFull.hooksLeft, 6, 'full 失败复活不加钩');
   assert.equal(gFull.usedAnyAid, true);
 });
@@ -429,11 +430,12 @@ test('C1 回归：限钩关最后一钩槽满失败后不提示挪一挪，复�
   assert.equal(g.useProp('undo'), false, '0 钩满槽失败不可使用挪一挪');
   assert.equal(g.props.undo, 2, 'undo 道具数量不应被消耗');
 
-  // 复活清槽并续 +5 钩，推进 60 帧（1 秒）保持 play
+  // 池里已无可匹配团子，移走 3 只并续 5 钩。
   assert.equal(g.revive(), true);
   assert.equal(g.scene, 'play');
   assert.equal(g.hooksLeft, CONFIG.reviveHooks);
-  assert.ok(g.tray.every(s => s === null), '复活后槽位应清空');
+  assert.equal(g.tray.filter(Boolean).length, 4);
+  assert.equal(g.items.filter(it => it.state === 'moving').length, 3);
   Array.from({ length: 60 }).forEach(() => g.step(FRAME));
   assert.equal(g.scene, 'play', '复活后推进 60 帧应保持在 play，不可因 0 钩暴毙');
   assert.equal(g.hooksLeft, 5);

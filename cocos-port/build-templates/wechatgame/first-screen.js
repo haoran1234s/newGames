@@ -68,7 +68,19 @@ function setup(modern) {
           region(p, vec2(375.0, 774.0), vec2(40.0, 32.0), vec2(16.0)));
       }
       vec4 art = ${modern ? 'texture' : 'texture2D'}(cover, artUV - offset / size);
-      if (any(lessThan(artUV, vec2(0.0))) || any(greaterThan(artUV, vec2(1.0)))) {
+      // 超出主画面的部分柔和过渡到天空或云霞，避免把最后一行纹理拉成条纹。
+      if (artUV.y < 0.0 || artUV.y > 1.0) {
+        float height = abs(artUV.y - 0.5) - 0.5;
+        float x = artUV.x;
+        vec3 sky = mix(vec3(1.0, 0.95, 0.73), vec3(0.27, 0.77, 0.89),
+          smoothstep(0.0, 0.66, x + height * 2.05));
+        vec3 clouds = mix(vec3(1.0, 0.86, 0.82), vec3(0.91, 0.69, 0.78),
+          smoothstep(0.0, 1.0, height * 4.3 + x * 0.3));
+        vec3 edge = artUV.y < 0.0 ? sky : clouds;
+        ${modern ? 'pixel' : 'gl_FragColor'} = vec4(mix(art.rgb, edge, smoothstep(0.0, 0.065, height)), 1.0);
+        return;
+      }
+      if (artUV.x < 0.0 || artUV.x > 1.0) {
         ${modern ? 'pixel' : 'gl_FragColor'} = art;
         return;
       }

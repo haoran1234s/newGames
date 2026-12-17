@@ -84,16 +84,19 @@ test('同一随机种子结果完全一致（可复现）', () => {
   assert.deepEqual(run(), run());
 });
 
-test('复活：清空槽位、续 10 秒、回到游戏，且每关只能一次', () => {
+test('满槽复活：免费消一组，保留剩余团子并续 10 秒，每局只能一次', () => {
   const { g } = makeGame();
   g.startLevel(0);
-  ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'cat'].forEach((id, i) => putTray(g, i, id as ItemId));
+  ['cat', 'rabbit', 'bear', 'cat', 'rabbit', 'bear', 'shiba'].forEach((id, i) => putTray(g, i, id as ItemId));
+  const inventory = g.props;
   g['endFail']('full');
   assert.equal(g.scene, 'fail');
   const before = g.timeLeft;
   assert.equal(g.revive(), true);
   assert.equal(g.scene, 'play');
-  assert.ok(g.tray.every(s => s === null));
+  assert.equal(g.tray.filter(Boolean).length, 5);
+  assert.equal(g.groupsDone, 1);
+  assert.deepEqual(g.props, inventory);
   assert.equal(g.timeLeft, before + 10);
   g['endFail']('time');
   assert.equal(g.revive(), false, '第二次复活被拒绝');
@@ -355,7 +358,7 @@ test('读到损坏的星级存档时显示零颗星', () => {
   }
 });
 
-test('微信新存档：槽快满时只提示一次使用魔法棒', () => {
+test('微信新存档：槽快满时按实际可用性推荐暂存，避免固定提示遮住推荐', () => {
   const storage = new WeChatEmptyStorage();
   const events: GameEvent[] = [];
   const g = new ClawGame({ storage, emit: e => events.push(e) });
@@ -366,8 +369,11 @@ test('微信新存档：槽快满时只提示一次使用魔法棒', () => {
     item.slotIdx = slot;
     g.trayArrive(item);
   }
-  assert.equal(storage.getItem('tt_hint_props'), '1');
-  assert.equal(events.filter(e => e.type === 'toast' && e.text === '槽快满了，试试魔法棒').length, 1);
+  assert.equal(g.recommendedProp(), 'undo');
+  assert.equal(events.filter(e => e.type === 'toast' && e.text === '槽快满了，试试魔法棒').length, 0);
+  g.props = { ...g.props, undo: 0 };
+  g.propAdsLeft = 0;
+  assert.equal(g.recommendedProp(), 'wand');
 });
 
 test('强力抓：消耗次数、正常入槽且判定范围扩大', () => {
@@ -699,6 +705,25 @@ test('障碍物保持原地小幅漂浮且 driftAmp=0 兼容定身', () => {
   }
 });
 
+test('投递途中无落位声，落稳、成对与三消分别只响一次', () => {
+  const { g, events } = makeGame(12);
+  g.startLevel(0);
+  g.beginPlay();
+  const cats = g.items.filter(it => it.typeId === 'cat');
+  for (let i = 0; i < 3; i++) {
+    const it = cats[i];
+    it.state = 'hooked';
+    Object.assign(g.claw, { state: 'RISE', grabbed: it, y: CONFIG.clawHomeY });
+    const tones = () => events.filter(e => e.type === 'sfx' && (e.name === 'deposit' || e.name === 'pairHint'));
+    events.length = 0;
+    g.step(FRAME);
+    assert.equal(it.state, 'deliver');
+    assert.equal(tones().length, 0);
+    pump(g, CONFIG.deliverTime);
+    assert.deepEqual(tones(), [{ type: 'sfx', name: i === 1 ? 'pairHint' : 'deposit', arg: i === 1 ? it.slotIdx : i === 2 ? 1 : 0 }]);
+  }
+});
+
 test('凑对提示音效与魔法棒消除来源事件正确触发', () => {
   const { g, events } = makeGame(13);
   g.startLevel(0);
@@ -744,16 +769,25 @@ test('万能补对顺带吸走池中一只同款，不留凑不齐的孤儿', ()
   assert.ok(events.some(e => e.type === 'merge' && e.pts.length === 4), '吸拢动画包含池中那只');
 });
 
-test('复活：槽内团子跳回池塘而不是消失', () => {
+test('超时复活：保留原槽团子和数量，准备期间爪子摆动，出钩立即恢复计时', () => {
   const { g } = makeGame(22);
   g.startLevel(0);
   const total = g.items.length;
   ['cat', 'rabbit', 'bear'].forEach((id, i) => moveToTray(g, i, id as ItemId));
-  g['endFail']('full');
+  const tray = g.tray.slice();
+  g.timeLeft = 0;
+  g['endFail']('time');
   assert.equal(g.revive(), true);
+  const x = g.claw.x;
   pump(g, 0.6);
   assert.equal(g.items.length, total, '物品总数不变');
-  assert.ok(g.items.every(it => it.state === 'pond'), '全部回到池塘');
+  assert.deepEqual(g.tray, tray);
+  assert.notEqual(g.claw.x, x);
+  assert.equal(g.timeLeft, 15);
+  assert.ok(g.tap());
+  assert.equal(g.reviveReadyT, 0);
+  pump(g, 0.1);
+  assert.ok(g.timeLeft < 15);
 });
 
 test('最后一钩保护：时间到时已钩住的团子照常结算', () => {
@@ -1237,7 +1271,7 @@ test('图鉴与签到场景：进入后可以回到选关页', () => {
 
 /* ======================= 竞品对标第一期 ======================= */
 
-test('挪一挪：槽里前 3 只挪到暂存区、剩下的往前靠，点暂存区放回并能凑三消除', () => {
+test('智能暂存：优先移开单只，剩下的往前靠，支持手动放回', () => {
   const { g } = makeGame(11);
   g.startLevel(4);
   g.items = [];
@@ -1287,7 +1321,7 @@ test('挪一挪：危机时刻可用并解除危机；满槽失败面板上也�
   assert.equal(g.scene, 'play');
 });
 
-test('挪一挪：复活时暂存区团子一起回池，开新关清空暂存区', () => {
+test('智能暂存：复活保留暂存区团子，开新关清空暂存区', () => {
   const { g } = makeGame(13);
   g.startLevel(4);
   const before = g.items.length;
@@ -1297,8 +1331,8 @@ test('挪一挪：复活时暂存区团子一起回池，开新关清空暂存�
   g.scene = 'play';
   g['endFail']('time');
   assert.equal(g.revive(), true);
-  assert.equal(g.stash[1], null);
-  assert.equal(it.state, 'moving');
+  assert.equal(g.stash[1], it);
+  assert.equal(it.state, 'stash');
   assert.equal(g.items.length, before, '团子总数不变');
   g.startLevel(4);
   assert.ok(g.stash.every(s => s === null));
@@ -1743,7 +1777,7 @@ function aimSetup(items: PondItem[]) {
 }
 
 test('反应补偿：按下时正下方是石头、团子刚刚摆过，钩子吸回团子并钩上来', () => {
-  // 0.1 秒前钩子在 x≈166，团子 x=160 的判定范围覆盖那里，但覆盖不到此刻的 187
+  // 刚才经过了团子的碰撞范围，此刻 x=187.5 已经越过了它。
   const doll = still('cat', 160, 320, 14);
   const g = aimSetup([doll, still('rock', 187, 320, 16)]);
   g.tap();
@@ -1752,6 +1786,7 @@ test('反应补偿：按下时正下方是石头、团子刚刚摆过，钩子�
   let guard = 0;
   while (g.claw.state === 'DROP' && guard++ < 200) g.step(FRAME);
   assert.equal(g.claw.grabbed, doll, '钩到的是团子而不是石头');
+  assert.equal(g.preciseCount, 0, '自动补偿不记作手动精准');
 });
 
 test('反应补偿：正下方就是团子、刚开始摆动、目标超出回看窗口时都不修正', () => {
@@ -1769,13 +1804,243 @@ test('反应补偿：正下方就是团子、刚开始摆动、目标超出回�
   assert.equal(g3.claw.aimX, null, '很久以前经过的团子不吸');
 });
 
-test('反应补偿：此刻正下方是新款、刚经过的是槽里已有的款时，吸回凑对的那只', () => {
+test('反应补偿：正下方的新款优先于刚经过的凑三款', () => {
   const pair = still('bear', 160, 320, 14);
   const g = aimSetup([pair, still('cat', 187, 320, 14)]);
   g.tray[0] = new PondItem('bear', 0, 0, 14);
   g.tray[1] = new PondItem('bear', 0, 0, 14);
   g.tap();
-  assert.equal(g.claw.aimX, 160, '吸向能凑三的同款');
+  assert.equal(g.claw.aimX, null, '不能为了凑三替玩家改选');
+  for (let f = 0; f < 60 && g.claw.state === 'DROP'; f++) g.step(FRAME);
+  assert.equal(g.claw.grabbed?.typeId, 'cat');
+});
+
+test('可见目标提示尊重深水空隙、荷叶、冰封和迷雾，不为凑三偏航', () => {
+  const target = still('cat', 188, 452, 18);
+  const g = aimSetup([still('bear', 157, 300, 18), target, still('rabbit', 218, 300, 18)]);
+  assert.equal(g.aimHint(g.claw), target);
+  target.frozen = true;
+  assert.equal(g.aimHint(g.claw), null);
+  target.frozen = false;
+  g.mod = 'fog';
+  assert.equal(g.aimHint(g.claw), null);
+  g.mod = null;
+  g.lotusLeaves.push({ x: 187, y: 315, r: 19, vx: 0, lane: -1, ring: -1, angle: 0 });
+  assert.equal(g.aimHint(g.claw), null);
+  g.lotusLeaves.length = 0;
+  g.tap();
+  assert.equal(g.aimHint(g.claw), null);
+  for (let f = 0; f < 60 && g.claw.state === 'DROP'; f++) g.step(FRAME);
+  assert.equal(g.claw.grabbed, target);
+  assert.equal(g.preciseCount, 1);
+});
+
+test('瞄准弧线先淡后亮，提前提示不锁定或改动真实落点', () => {
+  const cat = still('cat', 205, 325, 15);
+  const g = aimSetup([cat]);
+  const cue = g.aimCue(g.claw);
+  assert.equal(cue?.item, cat);
+  assert.equal(cue?.early, true);
+  assert.ok(cue && cue.strength > 0 && cue.strength < 1);
+  pump(g, CONFIG.aimLead);
+  assert.deepEqual(g.aimCue(g.claw), { item: cat, early: false, strength: 1 });
+  const x = g.claw.x;
+  assert.ok(g.tap());
+  assert.equal(g.claw.aimX, null);
+  for (let i = 0; i < 60 && g.claw.state === 'DROP'; i++) g.step(FRAME);
+  assert.equal(g.claw.x, x);
+  assert.equal(g.claw.grabbed, cat);
+});
+
+test('提示按下落时间预判游入和游出的团子，忽略遮挡与变脸预警，查询不移动物品', () => {
+  const it = still('cat', 171, 454, 14);
+  Object.assign(it, { driftAmp: 2, mvx: 35, mvy: 0, pauseT: 0 });
+  const g = aimSetup([it]);
+  assert.equal(g.aimCue(g.claw)?.strength, 1);
+  assert.equal(it.x, 171);
+  it.morphWarn = true;
+  assert.equal(g.aimCue(g.claw), null);
+  it.morphWarn = false;
+  it.mvx = -35;
+  assert.equal(g.aimCue(g.claw), null);
+  it.mvx = 35;
+  g.items.push(still('rock', 187, 290, 18));
+  assert.equal(g.aimCue(g.claw), null);
+  g.items.pop();
+  g.timeLeft = 0;
+  assert.equal(g.aimCue(g.claw), null);
+});
+
+test('精准只计算手动居中的团子，连抓独立于三消且空钩后清零', () => {
+  const { g, events } = makeGame();
+  g.startLevel(0);
+  g.beginPlay();
+  g.items = [];
+  for (const dx of [0, 10, -2, 85]) {
+    const it = still('cat', 187.5 + dx, 320, 16);
+    g.items.push(it);
+    Object.assign(g.claw, { swingT: 0, x: 187.5, swingAge: 0 });
+    assert.ok(g.tap());
+    for (let i = 0; i < 180 && g.claw.state !== 'SWING'; i++) g.step(FRAME);
+    pump(g, 0.5);
+  }
+  assert.equal(g.preciseCount, 2);
+  assert.equal(g.preciseStreak, 0);
+  assert.equal(g.missCount, 1);
+  assert.equal(g.catchStreak, 0);
+  assert.equal(g.groupsDone, 1);
+  assert.equal(g.hooksUsed, 4);
+  assert.deepEqual(events.filter(e => e.type === 'hookHit').map(e => [e.precise, e.streak]),
+    [[true, 1], [false, 2], [true, 3]]);
+  assert.deepEqual(events.filter(e => e.type === 'sfx' && e.name === 'grab').map(e => e.type === 'sfx' && e.arg), [1, 2, 3]);
+  g.startLevel(0);
+  assert.equal(g.preciseCount, 0);
+  assert.equal(g.hooksUsed, 0);
+  assert.equal(g.missCount, 0);
+});
+
+test('双钩闭合时分别保留精准奖励旋律，普通连抓封顶五档', () => {
+  const { g, events } = makeGame(33);
+  g.forceRule = [{ id: 'twin', lv: 1, boss: false }];
+  g.startLevel(20);
+  g.beginPlay();
+  assert.equal(g.claws.length, 2);
+  g.items = [];
+  for (const [prev, tones] of [[2, [6, 4]], [4, [7, 5]]] as const) {
+    events.length = 0;
+    g.preciseStreak = g.catchStreak = prev;
+    for (const c of g.claws) {
+      const doll = still('cat', c.x, 315, 16);
+      Object.assign(c, { aimX: null, y: 276 });
+      g['onHookHit'](c, doll);
+    }
+    pump(g, CONFIG.closeAnimTime + 0.12);
+    assert.deepEqual(events.filter(e => e.type === 'sfx' && e.name === 'grab').map(e => e.type === 'sfx' && e.arg), tones);
+  }
+});
+
+test('手动连续精准第三次加分，第五次仅加速下一钩回收，普通命中中断精准', () => {
+  const g = aimSetup([]);
+  const shoot = (dx: number) => {
+    const it = still('cat', 187.5 + dx, 345, 16);
+    g.items.push(it);
+    Object.assign(g.claw, { swingT: 0, x: 187.5, swingAge: 0 });
+    assert.ok(g.tap());
+    let rising = 0;
+    for (let f = 0; f < 200 && g.claw.state !== 'SWING'; f++) {
+      if (g.claw.state === 'RISE') rising++;
+      g.step(FRAME);
+    }
+    pump(g, 0.5);
+    return rising;
+  };
+  const baseline = shoot(0);
+  shoot(0);
+  assert.equal(g.score, 0);
+  shoot(0);
+  assert.equal(g.score, CONFIG.preciseScore + ITEMS.cat.score!);
+  shoot(0);
+  assert.equal(shoot(0), baseline);
+  assert.equal(g.quickRiseReady, true);
+  assert.ok(shoot(10) < baseline);
+  assert.equal(g.quickRiseReady, false);
+  assert.equal(g.preciseStreak, 0);
+  assert.equal(g.preciseCount, 5);
+  assert.equal(g.usedAnyAid, false);
+  assert.equal(shoot(0), baseline);
+});
+
+test('可选挑战达成后只随过关发币，失败预览不发，复活保留本局进度', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  const before = g.coins;
+  assert.equal(g.sideGoal, 'precise');
+  g.preciseCount = 3;
+  assert.equal(g.challengeDone, true);
+  g['endFail']('time');
+  assert.equal(g.coins, before);
+  assert.equal(g.winChallengeCoins, 0);
+  assert.ok(g.revive());
+  assert.equal(g.challengeDone, true);
+  g['endWin']();
+  assert.equal(g.winChallengeCoins, CONFIG.challengeCoins);
+  assert.equal(g.winCoins, 20 + g.winStars * 15 + Math.floor(g.winScore / 100) + CONFIG.challengeCoins);
+  assert.equal(g.coins, before + g.winCoins);
+  g.startLevel(0);
+  assert.equal(g.sideGoal, 'combo');
+  assert.equal(g.challengeDone, false);
+  g['endWin']();
+  assert.equal(g.scene, 'win');
+  assert.equal(g.winChallengeCoins, 0);
+});
+
+test('挑战轮换避开不可用的稀有款、开局助力和每日关，使用助力不能领无助力奖励', () => {
+  const { g } = makeGame();
+  g.startLevel(0);
+  g.startLevel(0);
+  g.startLevel(0);
+  assert.equal(g.sideGoal, 'clean');
+  assert.ok(g.useProp('power'));
+  g['endWin']();
+  assert.equal(g.winChallengeCoins, 0);
+  g.startLevel(0);
+  g.startLevel(0);
+  g.startLevel(0, { aim: true });
+  assert.equal(g.sideGoal, 'precise');
+  g.startLevel(0, {}, seededRandom(124));
+  assert.equal(g.sideGoal, null);
+  assert.equal(g.challengeText, '');
+  g.preciseCount = 5;
+  g['endWin']();
+  assert.equal(g.winCoins, CONFIG.dailyReward);
+  assert.equal(g.winChallengeCoins, 0);
+});
+
+test('收集挑战按实际入槽数计稀有和传说，其他款不凑数', () => {
+  const { g } = makeGame();
+  g.startLevel(2);
+  assert.equal(g.sideGoal, 'rare');
+  const arrive = (id: ItemId, slotIdx: number) => {
+    const it = still(id, 125, 330, 15);
+    it.slotIdx = slotIdx;
+    it.state = 'deliver';
+    g.trayArrive(it);
+  };
+  arrive('cat', 0);
+  arrive('strawberry', 1);
+  assert.equal(g.challengeDone, false);
+  arrive('unicorn', 2);
+  assert.equal(g.challengeDone, true);
+  g['endWin']();
+  assert.equal(g.winChallengeCoins, CONFIG.challengeCoins);
+});
+
+test('精准加分能触发分数关结算，收完最后一钩才发奖', () => {
+  const { g } = makeGame();
+  g.startLevel(3);
+  g.items = [still('cat', g.claw.x, 330, 16)];
+  g.score = g.level.goal.n - CONFIG.preciseScore;
+  g.preciseStreak = g.preciseCount = 2;
+  assert.ok(g.tap());
+  for (let i = 0; i < 60 && g.claw.state === 'DROP'; i++) g.step(FRAME);
+  assert.equal(g.score, g.level.goal.n);
+  assert.ok(g.clearT > 0);
+  assert.equal(g.scene, 'play');
+  pump(g, 4);
+  assert.equal(g.scene, 'win');
+  assert.equal(g.hooksUsed, 1);
+});
+
+test('最后一格恰好凑三触发救场，留有空格的普通三消不触发', () => {
+  for (const full of [true, false]) {
+    const { g, events } = makeGame();
+    g.startLevel(0);
+    const ids: ItemId[] = ['cat', 'cat', 'cat', 'bear', 'bear', 'rabbit', 'rabbit'];
+    if (!full) ids.pop();
+    ids.forEach((id, i) => putTray(g, i, id));
+    assert.equal(g.resolveTray(), 1);
+    assert.equal(events.find(e => e.type === 'merge')?.rescue, full);
+  }
 });
 
 test('反应补偿：迷雾里的团子不吸（不泄露看不清的信息）；回看窗口设为 0 即关闭', () => {

@@ -55,6 +55,60 @@ test('乐园入口在第 1 关过关后开放', () => {
   assert.equal(g.gardenOpen, true);
 });
 
+test('乐园小屋标记只给槽内已成对、带回可合成且当前能直接抓到的团子', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, [d('cat')], [d('cat')]);
+  g.startLevel(0);
+  g.beginPlay();
+  const target = new PondItem('cat', 160, 452, 18);
+  g.items = [target];
+  putTray(g, 0, 'cat');
+  assert.equal(g.gardenMergeTarget(new Set()), null);
+  const pairs = new Set<ItemId>(['cat']);
+  putTray(g, 1, 'cat');
+  assert.equal(g.gardenMergeTarget(pairs), target);
+  g.mod = 'fog';
+  assert.equal(g.gardenMergeTarget(pairs), null);
+  g.mod = null;
+  target.frozen = true;
+  assert.equal(g.gardenMergeTarget(pairs), null);
+  target.frozen = false;
+  g.items.push(new PondItem('rock', 160, 320, 18));
+  assert.equal(g.gardenMergeTarget(pairs), null);
+  g.items.pop();
+  g.lotusLeaves.push({ x: 160, y: 452, r: 20, vx: 0, lane: -1, ring: -1, angle: 0 });
+  assert.equal(g.gardenMergeTarget(pairs), null);
+  g.lotusLeaves.length = 0;
+  target.shiny = true;
+  assert.equal(g.gardenMergeTarget(pairs), null, '闪光组带回 2 级，不能与 1 级合成');
+  setGarden(storage, [d('cat', 2)], [d('cat', 2)]);
+  assert.equal(g.gardenMergeTarget(pairs), target);
+});
+
+test('乐园小屋标记计算本局已消除的同级团子和实际入篮顺序', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, [d('cat')]);
+  g.startLevel(0);
+  g.beginPlay();
+  const target = new PondItem('cat', 160, 320, 18);
+  g.items = [target];
+  const pairs = new Set<ItemId>(['cat']);
+  putTray(g, 0, 'cat'); putTray(g, 1, 'cat');
+  assert.equal(g.gardenMergeTarget(pairs), null);
+  putTray(g, 2, 'cat');
+  g.resolveTray();
+  putTray(g, 0, 'cat'); putTray(g, 1, 'cat');
+  assert.equal(g.gardenMergeTarget(pairs), target);
+  const basket = Array(GARDEN.basketCap - 1).fill(d('bear'));
+  setGarden(storage, [d('cat')], basket);
+  assert.equal(g.gardenMergeTarget(pairs), null, '最后一个空位已被本局先消除的团子占用');
+  putTray(g, 0, 'cat', true);
+  setGarden(storage, [d('cat', 2), d('cat', 2)], basket);
+  assert.equal(g.gardenMergeTarget(pairs), target, '槽内有闪光，整组以 2 级优先入篮');
+  setGarden(storage, [d('cat', 2), d('cat', 2)], [...basket, d('bear')]);
+  assert.equal(g.gardenMergeTarget(pairs), null, '篮子满了会折金币');
+});
+
 test('过关带回全部凑三的团子；闪光组带回 2 级', () => {
   const { g } = makeGame();
   g.startLevel(0);
@@ -83,6 +137,60 @@ test('失败后放弃只带回一半（至少 1 只），优先留等级高的',
   g['endFail']('time');
   g.goLevels();
   assert.deepEqual(g.gardenBasket.map(appearance), [d('bear', 2)]);
+});
+
+test('结算纪录：失败预览不落盘，复活后通关只入账一次，重玩比较同关纪录', () => {
+  const { g, storage } = makeGame();
+  setGarden(storage, [d('cat')]);
+  g.startLevel(0);
+  g.beginPlay();
+  [0, 1, 2].forEach(i => putTray(g, i, 'cat'));
+  g.resolveTray();
+  g.preciseCount = 2;
+  g.hooksUsed = 4;
+  g['endFail']('time');
+  assert.match(g.resultGardenText, /可带回 1 只/);
+  assert.equal(g.personalBest.precise, 0);
+  assert.equal(g.gardenBasket.length, 0);
+  assert.ok(g.revive());
+  assert.equal(g.resultGardenText, '');
+  assert.equal(g.preciseCount, 2);
+  g['endWin']();
+  assert.match(g.resultGardenText, /再集 1 只/);
+  assert.equal(g.gardenBasket.length, 1);
+  assert.deepEqual(g.personalBest, { score: g.winScore, combo: 1, precise: 2, hooks: 4, caught: 1 });
+  const again = new ClawGame({ storage });
+  again.startLevel(0);
+  again.hooksUsed = 3;
+  again.preciseCount = 3;
+  [0, 1, 2].forEach(i => putTray(again, i, 'cat'));
+  again.resolveTray();
+  again['endWin']();
+  assert.match(again.resultGardenText, /去乐园合成/);
+  assert.match(again.resultRecordText, /本关新纪录/);
+  assert.equal(again.personalBest.hooks, 3);
+  again.startLevel(1);
+  assert.equal(again.personalBest.hooks, 0);
+});
+
+test('失败后重开会记录表现，未过关不计最少钩，日挑战和主线互相隔离', () => {
+  let day = '2026-12-17';
+  const g = new ClawGame({ storage: new MemoryStorage(), today: () => day });
+  g.startLevel(0);
+  g.preciseCount = 4;
+  g.hooksUsed = 6;
+  g['endFail']('time');
+  g.startLevel(0);
+  assert.equal(g.personalBest.precise, 4);
+  assert.equal(g.personalBest.hooks, 0);
+  g.startLevel(0, {}, seededRandom(1));
+  assert.equal(g.personalBest.precise, 0);
+  g.preciseCount = 2;
+  g['endWin']();
+  assert.equal(g.personalBest.precise, 2);
+  day = '2026-12-18';
+  g.startLevel(0, {}, seededRandom(2));
+  assert.equal(g.personalBest.precise, 0);
 });
 
 test('拖拽合成：同款同级凑够 3 只（含篮子里的）合成高一级，落在目标格', () => {
@@ -184,6 +292,9 @@ test('篮子满了，多出来的团子换成金币', () => {
   g['endWin']();
   assert.equal(g.gardenBasket.length, GARDEN.basketCap);
   assert.equal(g.coins - coins, g.winCoins + GARDEN.overflowCoins);
+  assert.equal(g.personalBest.caught, 0);
+  assert.equal(g.takeFlyCatch().length, 0);
+  assert.match(g.resultGardenText, /换成金币/);
 });
 
 test('闪光组：解锁前从不出现；解锁后整组出现，得分翻倍', () => {

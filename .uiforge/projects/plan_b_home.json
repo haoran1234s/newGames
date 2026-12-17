@@ -1,0 +1,1020 @@
+{
+ "background": "#FFF6E9",
+ "counters": {
+  "arc": 2,
+  "ellipse": 4,
+  "image": 1,
+  "path": 1,
+  "rect": 4,
+  "text": 12
+ },
+ "elements": [
+  {
+   "fit": "cover",
+   "height": 1334,
+   "id": "bg",
+   "path": "e:\\projects\\newGames\\store-assets\\home-redesign-v2\\backgrounds\\bg-b-carnival-stage.jpg",
+   "type": "image",
+   "width": 750,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "fit": "contain",
+   "height": 110,
+   "id": "bh_matcha",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\matcha-happy.png",
+   "rotation": -7,
+   "type": "image",
+   "width": 110,
+   "x": 194,
+   "y": 546
+  },
+  {
+   "fit": "contain",
+   "height": 110,
+   "id": "bh_pig",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\pig-happy.png",
+   "rotation": 8,
+   "type": "image",
+   "width": 110,
+   "x": 432,
+   "y": 546
+  },
+  {
+   "fit": "contain",
+   "height": 138,
+   "id": "bh_rabbit",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\rabbit-normal.png",
+   "rotation": -10,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 138,
+   "x": 132,
+   "y": 582
+  },
+  {
+   "fit": "contain",
+   "height": 136,
+   "id": "bh_donut",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\donut-happy.png",
+   "rotation": 3,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 136,
+   "x": 274,
+   "y": 588
+  },
+  {
+   "fit": "contain",
+   "height": 138,
+   "id": "bh_bear",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\bear-normal.png",
+   "rotation": 10,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 138,
+   "x": 412,
+   "y": 584
+  },
+  {
+   "fit": "contain",
+   "height": 114,
+   "id": "bh_straw",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\strawberry-normal.png",
+   "rotation": 13,
+   "style": {
+    "shadow": {
+     "blur": 12,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 114,
+   "x": 520,
+   "y": 578
+  },
+  {
+   "fit": "contain",
+   "height": 166,
+   "id": "bh_hero_cat",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\cat-normal.png",
+   "rotation": -4,
+   "style": {
+    "glow": {
+     "blur": 22,
+     "color": "#FFF2C6",
+     "strength": 0.95
+    },
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3155",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 166,
+   "x": 432,
+   "y": 426
+  },
+  {
+   "height": 48,
+   "id": "hud_coin_bg",
+   "radius": 24,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 166,
+   "x": 48,
+   "y": 52
+  },
+  {
+   "cx": 54,
+   "cy": 76,
+   "id": "ellipse1",
+   "rx": 26,
+   "ry": 26,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF2A6"
+      ],
+      [
+       0.5,
+       "#FFD873"
+      ],
+      [
+       1,
+       "#E5A82B"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text1",
+   "size": 24,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "¥",
+   "type": "text",
+   "weight": 900,
+   "x": 54,
+   "y": 76
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text2",
+   "lang": "zh-Hans",
+   "size": 26,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "1,280",
+   "type": "text",
+   "weight": 900,
+   "x": 144,
+   "y": 76
+  },
+  {
+   "height": 48,
+   "id": "hud_star_bg",
+   "radius": 24,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 120,
+   "x": 246,
+   "y": 52
+  },
+  {
+   "cx": 252,
+   "cy": 76,
+   "id": "ellipse2",
+   "rx": 26,
+   "ry": 26,
+   "style": {
+    "fill": "#FF7A8A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text3",
+   "size": 24,
+   "style": {
+    "fill": "#FFFDF7"
+   },
+   "text": "★",
+   "type": "text",
+   "weight": 900,
+   "x": 252,
+   "y": 76
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text4",
+   "lang": "zh-Hans",
+   "size": 26,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "28",
+   "type": "text",
+   "weight": 900,
+   "x": 320,
+   "y": 76
+  },
+  {
+   "cx": 684,
+   "cy": 148,
+   "id": "mute_btn",
+   "rx": 32,
+   "ry": 32,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "d": "M 667 141 L 675 141 L 686 131 L 686 165 L 675 155 L 667 155 Z",
+   "id": "path1",
+   "style": {
+    "fill": "#5A3D31",
+    "stroke": {
+     "color": "#5A3D31",
+     "join": "round",
+     "width": 2
+    }
+   },
+   "type": "path"
+  },
+  {
+   "cap": "round",
+   "cx": 686,
+   "cy": 148,
+   "end_angle": 45,
+   "id": "arc1",
+   "radius": 11,
+   "start_angle": -45,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "thickness": 3,
+   "type": "arc"
+  },
+  {
+   "cap": "round",
+   "cx": 686,
+   "cy": 148,
+   "end_angle": 50,
+   "id": "arc2",
+   "radius": 18,
+   "start_angle": -50,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "thickness": 3,
+   "type": "arc"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_drop",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 88,
+   "style": {
+    "fill": "#6B4A3A",
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3150",
+     "dx": 0,
+     "dy": 10
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 24
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 344,
+   "y": 198
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_rim",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 88,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#FFFDF7",
+     "join": "round",
+     "width": 16
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 344,
+   "y": 192
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_in",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 88,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 8
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 344,
+   "y": 192
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_face",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 88,
+   "style": {
+    "fill": "#FFD873"
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 344,
+   "y": 192
+  },
+  {
+   "height": 48,
+   "id": "promo_ribbon",
+   "radius": 24,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FF9AA8"
+      ],
+      [
+       1,
+       "#FF7A8A"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 12,
+     "color": "#5A3D3140",
+     "dx": 0,
+     "dy": 5
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3.5
+    }
+   },
+   "type": "rect",
+   "width": 262,
+   "x": 42,
+   "y": 284
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text5",
+   "lang": "zh-Hans",
+   "size": 21,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "限时双倍 · 领礼盒",
+   "type": "text",
+   "weight": 900,
+   "x": 173,
+   "y": 308
+  },
+  {
+   "height": 62,
+   "id": "lvl_medal_bg",
+   "radius": 31,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF4B8"
+      ],
+      [
+       1,
+       "#FFD873"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 14,
+     "color": "#5A3D3148",
+     "dx": 0,
+     "dy": 6
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 264,
+   "x": 243,
+   "y": 736
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "lvl_medal_txt",
+   "lang": "zh-Hans",
+   "letter_spacing": 2,
+   "size": 30,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "★ 第 12 关 ★",
+   "type": "text",
+   "weight": 900,
+   "x": 375,
+   "y": 767
+  },
+  {
+   "height": 480,
+   "id": "bottom_scrim",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF6E9@0"
+      ],
+      [
+       0.25,
+       "#FFF6E9@0.72"
+      ],
+      [
+       1,
+       "#FFF6E9@0.96"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 750,
+   "x": 0,
+   "y": 854
+  },
+  {
+   "height": 118,
+   "id": "cta_lip",
+   "radius": 59,
+   "style": {
+    "fill": "#C94A5D",
+    "shadow": {
+     "blur": 22,
+     "color": "#5A3D3150",
+     "dx": 0,
+     "dy": 12
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 634,
+   "x": 58,
+   "y": 862
+  },
+  {
+   "height": 112,
+   "id": "cta_body",
+   "radius": 56,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFA2AF"
+      ],
+      [
+       0.48,
+       "#FF7A8A"
+      ],
+      [
+       1,
+       "#EA5D72"
+      ]
+     ],
+     "type": "linear"
+    },
+    "glow": {
+     "blur": 20,
+     "color": "#FFD873@0.65",
+     "strength": 0.75
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 634,
+   "x": 58,
+   "y": 852
+  },
+  {
+   "height": 24,
+   "id": "cta_shine",
+   "radius": 12,
+   "style": {
+    "fill": "#FFFFFF@0.42"
+   },
+   "type": "rect",
+   "width": 536,
+   "x": 107,
+   "y": 864
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "cta_txt",
+   "lang": "zh-Hans",
+   "letter_spacing": 4,
+   "size": 48,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "开始闯关",
+   "type": "text",
+   "weight": 900,
+   "x": 294,
+   "y": 908
+  },
+  {
+   "height": 54,
+   "id": "cta_bonus_bg",
+   "radius": 27,
+   "style": {
+    "fill": "#FFE7A8",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 176,
+   "x": 482,
+   "y": 881
+  },
+  {
+   "fit": "contain",
+   "height": 38,
+   "id": "image1",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\gift-box.png",
+   "type": "image",
+   "width": 38,
+   "x": 496,
+   "y": 889
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text6",
+   "lang": "zh-Hans",
+   "size": 24,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "领福利",
+   "type": "text",
+   "weight": 900,
+   "x": 590,
+   "y": 908
+  },
+  {
+   "height": 158,
+   "id": "rect1",
+   "radius": 28,
+   "style": {
+    "fill": "#72C4B5",
+    "shadow": {
+     "blur": 16,
+     "color": "#5A3D3138",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 302,
+   "x": 58,
+   "y": 1022
+  },
+  {
+   "height": 152,
+   "id": "card_garden",
+   "radius": 26,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#DAF3EE"
+      ],
+      [
+       1,
+       "#BFE6DF"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 302,
+   "x": 58,
+   "y": 1012
+  },
+  {
+   "fit": "contain",
+   "height": 102,
+   "id": "card_garden_ic",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-garden.png",
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#5A3D3135",
+     "dx": 0,
+     "dy": 5
+    }
+   },
+   "type": "image",
+   "width": 102,
+   "x": 76,
+   "y": 982
+  },
+  {
+   "cx": 342,
+   "cy": 1030,
+   "id": "ellipse3",
+   "rx": 13,
+   "ry": 13,
+   "style": {
+    "fill": "#C8394F",
+    "stroke": {
+     "color": "#FFFDF7",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text7",
+   "lang": "zh-Hans",
+   "size": 32,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "团子乐园",
+   "type": "text",
+   "weight": 900,
+   "x": 252,
+   "y": 1076
+  },
+  {
+   "height": 34,
+   "id": "rect2",
+   "radius": 17,
+   "style": {
+    "fill": "#FFFDF7@0.92",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "rect",
+   "width": 144,
+   "x": 180,
+   "y": 1110
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text8",
+   "lang": "zh-Hans",
+   "size": 18,
+   "style": {
+    "fill": "#2E7F73"
+   },
+   "text": "收菜领金币",
+   "type": "text",
+   "weight": 800,
+   "x": 252,
+   "y": 1127
+  },
+  {
+   "height": 158,
+   "id": "rect3",
+   "radius": 28,
+   "style": {
+    "fill": "#D99A26",
+    "shadow": {
+     "blur": 16,
+     "color": "#5A3D3138",
+     "dx": 0,
+     "dy": 8
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 302,
+   "x": 390,
+   "y": 1022
+  },
+  {
+   "height": 152,
+   "id": "card_rank",
+   "radius": 26,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF4C4"
+      ],
+      [
+       1,
+       "#FFE7A8"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 302,
+   "x": 390,
+   "y": 1012
+  },
+  {
+   "fit": "contain",
+   "height": 96,
+   "id": "card_rank_ic",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-rank.png",
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#5A3D3135",
+     "dx": 0,
+     "dy": 5
+    }
+   },
+   "type": "image",
+   "width": 96,
+   "x": 408,
+   "y": 986
+  },
+  {
+   "fit": "contain",
+   "height": 54,
+   "id": "card_sign_mini",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-sign.png",
+   "type": "image",
+   "width": 54,
+   "x": 624,
+   "y": 992
+  },
+  {
+   "cx": 672,
+   "cy": 1004,
+   "id": "ellipse4",
+   "rx": 13,
+   "ry": 13,
+   "style": {
+    "fill": "#C8394F",
+    "stroke": {
+     "color": "#FFFDF7",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text9",
+   "size": 17,
+   "style": {
+    "fill": "#FFFDF7"
+   },
+   "text": "!",
+   "type": "text",
+   "weight": 900,
+   "x": 672,
+   "y": 1004
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text10",
+   "lang": "zh-Hans",
+   "size": 32,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "排行 · 签到",
+   "type": "text",
+   "weight": 900,
+   "x": 584,
+   "y": 1076
+  },
+  {
+   "height": 34,
+   "id": "rect4",
+   "radius": 17,
+   "style": {
+    "fill": "#FFFDF7@0.92",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "rect",
+   "width": 144,
+   "x": 512,
+   "y": 1110
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text11",
+   "lang": "zh-Hans",
+   "size": 18,
+   "style": {
+    "fill": "#C8394F"
+   },
+   "text": "今日奖励待领",
+   "type": "text",
+   "weight": 800,
+   "x": 584,
+   "y": 1127
+  },
+  {
+   "height": 50,
+   "id": "collect_pill",
+   "radius": 25,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 460,
+   "x": 145,
+   "y": 1214
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text12",
+   "lang": "zh-Hans",
+   "size": 21,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "已收集 18/39 只团子 · 贴纸册 4/10",
+   "type": "text",
+   "weight": 800,
+   "x": 375,
+   "y": 1239
+  }
+ ],
+ "height": 1334,
+ "id": "plan_b_home",
+ "name": "plan_b_home",
+ "width": 750
+}

@@ -1,0 +1,171 @@
+{
+ "colors": {
+  "accent": "#fb7185",
+  "berry": "#FF8FA3",
+  "bg": "#FFF6E9",
+  "blush": "#FFB3C1",
+  "btnInk": "#4A2E24",
+  "butter": "#FFE7A8",
+  "coral": "#FF7A8A",
+  "coralDeep": "#E25B6D",
+  "cream": "#FFF6E9",
+  "danger": "#C8394F",
+  "gold": "#FFD873",
+  "goldDeep": "#E5A82B",
+  "honey": "#F3D9A8",
+  "ink": "#5A3D31",
+  "ink2": "#8A6A5A",
+  "lavender": "#CDBCF2",
+  "line": "#6B4A3A",
+  "mint": "#BFE6DF",
+  "mintDeep": "#7FD8C7",
+  "muted": "#c7d2fe",
+  "paper": "#FFFDF7",
+  "primary": "#FF7A8A",
+  "success": "#4ade80",
+  "surface": "#FFFDF7",
+  "text": "#5A3D31",
+  "text_muted": "#8A6A5A",
+  "warmGlow": "#FFF2C6"
+ },
+ "environment": {
+  "intensity": 1.05,
+  "studio": "warm"
+ },
+ "modes": {},
+ "numbers": {
+  "gap": 16,
+  "radius-lg": 24,
+  "radius-md": 18,
+  "radius-sm": 12,
+  "radius_board": 30,
+  "radius_btn": 28,
+  "radius_card": 18,
+  "radius_pill": 999,
+  "space-md": 14,
+  "stroke-md": 4.0,
+  "stroke_bold": 4,
+  "stroke_std": 3
+ },
+ "profile": {
+  "quality": "standard",
+  "style_preset": "cartoon"
+ },
+ "styles": {
+  "body": {
+   "fill": "$muted",
+   "font": "Fredoka",
+   "size": 16,
+   "weight": 600
+  },
+  "button": {
+   "material": {
+    "color": "$primary",
+    "name": "candy_gloss"
+   },
+   "stroke": {
+    "align": "outside",
+    "color": "#090a14",
+    "width": 4
+   }
+  },
+  "cta_coral": {
+   "fill": {
+    "angle": 180,
+    "stops": [
+     [
+      0,
+      "#FF98A6"
+     ],
+     [
+      0.5,
+      "#FF7A8A"
+     ],
+     [
+      1,
+      "#EE6075"
+     ]
+    ],
+    "type": "linear"
+   },
+   "light": {
+    "altitude": 55,
+    "angle": 245,
+    "depth": 6,
+    "gloss": 0.45,
+    "highlight": "#FFFFFF@0.65",
+    "profile": "pillow",
+    "shadow": "#C94A5D@0.55",
+    "shine": 0.3,
+    "size": 10
+   },
+   "shadow": [
+    {
+     "blur": 0,
+     "color": "#C94A5D",
+     "dx": 0,
+     "dy": 7
+    },
+    {
+     "blur": 20,
+     "color": "#6B4A3A55",
+     "dx": 0,
+     "dy": 12
+    }
+   ],
+   "stroke": {
+    "align": "outside",
+    "color": "#6B4A3A",
+    "width": 3.5
+   }
+  },
+  "hud_pill": {
+   "fill": "#FFFDF7F0",
+   "shadow": {
+    "blur": 12,
+    "color": "#6B4A3A28",
+    "dx": 0,
+    "dy": 4
+   },
+   "stroke": {
+    "align": "outside",
+    "color": "#6B4A3A",
+    "width": 2.5
+   }
+  },
+  "panel": {
+   "fill": "$surface",
+   "shadow": {
+    "blur": 0,
+    "color": "#090a14@0.65",
+    "dy": 7
+   },
+   "stroke": {
+    "align": "outside",
+    "color": "#090a14",
+    "width": 4
+   }
+  },
+  "panel_cream": {
+   "fill": "#FFFDF7F5",
+   "shadow": {
+    "blur": 18,
+    "color": "#6B4A3A30",
+    "dx": 0,
+    "dy": 6
+   },
+   "stroke": {
+    "align": "outside",
+    "color": "#6B4A3A",
+    "width": 3
+   }
+  },
+  "title": {
+   "fill": "$text",
+   "font": "Bangers",
+   "letter_spacing": 2,
+   "size": 36,
+   "weight": 400
+  }
+ }
+}

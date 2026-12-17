@@ -1,0 +1,155 @@
+{
+ "background": "transparent",
+ "counters": {},
+ "elements": [
+  {
+   "cx": 68,
+   "cy": 79,
+   "id": "mute_shd",
+   "rx": 34,
+   "ry": 34,
+   "style": {
+    "blur": 8,
+    "fill": "#6B4A3A@0.18"
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 68,
+   "cy": 78,
+   "id": "mute_base",
+   "rx": 33,
+   "ry": 33,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#D8C3A8"
+      ],
+      [
+       1,
+       "#B59B7E"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#5A392C",
+     "width": 3.2
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 68,
+   "cy": 73,
+   "id": "mute_face",
+   "rx": 32,
+   "ry": 32,
+   "style": {
+    "fill": {
+     "cx": 0.42,
+     "cy": 0.32,
+     "r": 0.75,
+     "stops": [
+      [
+       0,
+       "#FAF3E8"
+      ],
+      [
+       0.6,
+       "#EFE3D1"
+      ],
+      [
+       1,
+       "#E0CEB6"
+      ]
+     ],
+     "type": "radial"
+    },
+    "inner_shadow": {
+     "blur": 5,
+     "color": "#B59B7E@0.32",
+     "dx": 0,
+     "dy": -3
+    },
+    "stroke": {
+     "color": "#5A392C",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 68,
+   "cy": 73,
+   "id": "mute_ring",
+   "rx": 25.5,
+   "ry": 25.5,
+   "style": {
+    "fill": "none",
+    "stroke": {
+     "color": "#CBB59B",
+     "dash": [
+      4,
+      3
+     ],
+     "width": 1.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "cx": 59,
+   "cy": 56,
+   "id": "mute_hi",
+   "rotation": -24,
+   "rx": 13,
+   "ry": 5.5,
+   "style": {
+    "fill": "#FFFFFF@0.65"
+   },
+   "type": "ellipse"
+  },
+  {
+   "d": "M 50 66 L 57 66 L 66 58 C 67.5 57 69 57.8 69 59.5 L 69 86.5 C 69 88.2 67.5 89 66 88 L 57 80 L 50 80 C 48.4 80 47.5 79 47.5 77.5 L 47.5 68.5 C 47.5 67 48.4 66 50 66 Z",
+   "id": "mute_spkr",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#9A7B6A"
+      ],
+      [
+       1,
+       "#7A5E4F"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "path"
+  },
+  {
+   "d": "M 74 65 L 86 81 M 86 65 L 74 81",
+   "id": "mute_x",
+   "style": {
+    "fill": "none",
+    "stroke": {
+     "color": "#C8394F",
+     "join": "round",
+     "width": 4
+    }
+   },
+   "type": "path"
+  }
+ ],
+ "height": 1334,
+ "id": "plan_c1_aaa_mute_off",
+ "name": "plan_c1_aaa_mute_off",
+ "width": 750
+}

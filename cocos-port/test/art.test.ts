@@ -60,6 +60,7 @@ test('new element and chapter pond sticker sprites exist on disk with valid .met
   const startupDir = new URL('../assets/resources/home-loading/', import.meta.url);
   const images = readdirSync(startupDir).filter(name => !name.startsWith('.') && !name.endsWith('.meta'));
   const expectedStartup = [
+    'home-sky.png', 'home-clouds.png',
     'home-island.jpg', 'home-claw-loading.png', 'home-logo.png', 'home-ribbon.png',
     'home-balloon.png', 'home-kitten.png', 'home-bunny.png', 'home-berry.png', 'home-tiger.png', 'home-donut.png',
     'home-load-dock.png', 'home-load-fill.png', 'home-drop-paw.png',
@@ -156,8 +157,12 @@ test('art loads core sprites at boot and retains shell atlas groups only while d
       .filter(([, meta]) => !meta.file.startsWith('shells/'));
     assert.deepEqual(calls.slice(2), [
       ...sprites.map(([, meta]) => `art/${meta.file.replace(/\.png$/, '')}/spriteFrame`),
-      'home-paper/spriteFrame',
+      'home-paper/spriteFrame', 'home-loading/home-sky/spriteFrame', 'home-loading/home-clouds/spriteFrame',
     ]);
+    for (const edge of ['bg/home-sky', 'bg/home-clouds']) {
+      assert.ok(startup.frame(edge));
+      assert.ok(art.frame(edge));
+    }
     assert.ok(art.frame('ui/home-paper'));
     assert.equal(art.meta('ui/home-paper')?.h, 2001);
     assert.equal(art.scale, manifest.scale);

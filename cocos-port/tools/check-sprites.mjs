@@ -300,7 +300,7 @@ export function auditManifest(opts = {}) {
     }
     let stats = null;
     try {
-      const scene = /^shells\/map-scenes\/scene-\d+\.jpg$/.test(meta.file);
+      const scene = /^shells\/(?:map-scenes\/scene-\d+|awakening\/sky[0-2])\.jpg$/.test(meta.file);
       const buf = readFileSync(filePath);
       stats = scene ? inspectSceneJpeg(buf) : inspectPngBuffer(buf);
       totalBytes += stats.bytes;

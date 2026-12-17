@@ -1,0 +1,1014 @@
+{
+ "background": "#FFF6E9",
+ "counters": {
+  "arc": 2,
+  "ellipse": 11,
+  "image": 6,
+  "path": 1,
+  "rect": 4,
+  "text": 13
+ },
+ "elements": [
+  {
+   "fit": "cover",
+   "height": 1334,
+   "id": "bg",
+   "path": "e:\\projects\\newGames\\store-assets\\home-redesign-v2\\backgrounds\\bg-c-floating-island.jpg",
+   "type": "image",
+   "width": 750,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "cx": 498,
+   "cy": 588,
+   "id": "cat_glow",
+   "rx": 118,
+   "ry": 118,
+   "style": {
+    "fill": {
+     "stops": [
+      [
+       0,
+       "#FFF6C2@0.85"
+      ],
+      [
+       0.55,
+       "#FFD873@0.32"
+      ],
+      [
+       1,
+       "#FFD873@0"
+      ]
+     ],
+     "type": "radial"
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 110,
+   "id": "ch_rabbit",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\rabbit-normal.png",
+   "rotation": -7,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 110,
+   "x": 246,
+   "y": 666
+  },
+  {
+   "fit": "contain",
+   "height": 108,
+   "id": "ch_bear",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\bear-normal.png",
+   "rotation": 8,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 108,
+   "x": 450,
+   "y": 688
+  },
+  {
+   "fit": "contain",
+   "height": 106,
+   "id": "ch_donut",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\donut-happy.png",
+   "rotation": -4,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 106,
+   "x": 348,
+   "y": 730
+  },
+  {
+   "fit": "contain",
+   "height": 86,
+   "id": "ch_straw",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\strawberry-normal.png",
+   "rotation": 10,
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 6
+    }
+   },
+   "type": "image",
+   "width": 86,
+   "x": 556,
+   "y": 634
+  },
+  {
+   "fit": "contain",
+   "height": 142,
+   "id": "ch_hero_cat",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\cat-normal.png",
+   "rotation": -4,
+   "style": {
+    "glow": {
+     "blur": 20,
+     "color": "#FFF2C6",
+     "strength": 0.9
+    },
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3150",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 142,
+   "x": 428,
+   "y": 524
+  },
+  {
+   "d": "M 472 540 L 478 514 L 494 526 L 504 508 L 514 528 L 530 516 L 534 542 Z",
+   "id": "ch_crown",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF2A6"
+      ],
+      [
+       1,
+       "#E5A82B"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 3.5
+    }
+   },
+   "type": "path"
+  },
+  {
+   "height": 48,
+   "id": "hud_coin_bg",
+   "radius": 24,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A25",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 166,
+   "x": 48,
+   "y": 52
+  },
+  {
+   "cx": 54,
+   "cy": 76,
+   "id": "ellipse1",
+   "rx": 26,
+   "ry": 26,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF2A6"
+      ],
+      [
+       0.5,
+       "#FFD873"
+      ],
+      [
+       1,
+       "#E5A82B"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text1",
+   "size": 24,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "¥",
+   "type": "text",
+   "weight": 900,
+   "x": 54,
+   "y": 76
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text2",
+   "lang": "zh-Hans",
+   "size": 26,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "1,280",
+   "type": "text",
+   "weight": 900,
+   "x": 144,
+   "y": 76
+  },
+  {
+   "height": 48,
+   "id": "hud_star_bg",
+   "radius": 24,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A25",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 120,
+   "x": 246,
+   "y": 52
+  },
+  {
+   "cx": 252,
+   "cy": 76,
+   "id": "ellipse2",
+   "rx": 26,
+   "ry": 26,
+   "style": {
+    "fill": "#FF7A8A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text3",
+   "size": 24,
+   "style": {
+    "fill": "#FFFDF7"
+   },
+   "text": "★",
+   "type": "text",
+   "weight": 900,
+   "x": 252,
+   "y": 76
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text4",
+   "lang": "zh-Hans",
+   "size": 26,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "28",
+   "type": "text",
+   "weight": 900,
+   "x": 320,
+   "y": 76
+  },
+  {
+   "cx": 684,
+   "cy": 148,
+   "id": "mute_btn",
+   "rx": 32,
+   "ry": 32,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A25",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "d": "M 667 141 L 675 141 L 686 131 L 686 165 L 675 155 L 667 155 Z",
+   "id": "path1",
+   "style": {
+    "fill": "#5A3D31",
+    "stroke": {
+     "color": "#5A3D31",
+     "join": "round",
+     "width": 2
+    }
+   },
+   "type": "path"
+  },
+  {
+   "cap": "round",
+   "cx": 686,
+   "cy": 148,
+   "end_angle": 45,
+   "id": "arc1",
+   "radius": 11,
+   "start_angle": -45,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "thickness": 3,
+   "type": "arc"
+  },
+  {
+   "cap": "round",
+   "cx": 686,
+   "cy": 148,
+   "end_angle": 50,
+   "id": "arc2",
+   "radius": 18,
+   "start_angle": -50,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "thickness": 3,
+   "type": "arc"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_drop",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 86,
+   "style": {
+    "fill": "#6B4A3A",
+    "shadow": {
+     "blur": 16,
+     "color": "#5A3D3145",
+     "dx": 0,
+     "dy": 10
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 22
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 190
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_rim",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 86,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#FFFDF7",
+     "join": "round",
+     "width": 15
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 184
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_in",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 86,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 7
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 184
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_face",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 86,
+   "style": {
+    "fill": "#FFD873"
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 184
+  },
+  {
+   "cx": 72,
+   "cy": 304,
+   "id": "ellipse3",
+   "rx": 40,
+   "ry": 40,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "glow": {
+     "blur": 14,
+     "color": "#FFD873",
+     "strength": 0.7
+    },
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 5
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 50,
+   "id": "image1",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\gift-box.png",
+   "type": "image",
+   "width": 50,
+   "x": 47,
+   "y": 279
+  },
+  {
+   "cx": 102,
+   "cy": 274,
+   "id": "ellipse4",
+   "rx": 11,
+   "ry": 11,
+   "style": {
+    "fill": "#C8394F",
+    "stroke": {
+     "color": "#FFFDF7",
+     "width": 2.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "height": 28,
+   "id": "rect1",
+   "radius": 14,
+   "style": {
+    "fill": "#FFE7A8",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "rect",
+   "width": 92,
+   "x": 26,
+   "y": 334
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text5",
+   "lang": "zh-Hans",
+   "size": 17,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "领礼盒",
+   "type": "text",
+   "weight": 800,
+   "x": 72,
+   "y": 348
+  },
+  {
+   "cx": 72,
+   "cy": 428,
+   "id": "ellipse5",
+   "rx": 40,
+   "ry": 40,
+   "style": {
+    "fill": "#FFFDF7@0.95",
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 5
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 48,
+   "id": "image2",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\order-star.png",
+   "type": "image",
+   "width": 48,
+   "x": 48,
+   "y": 404
+  },
+  {
+   "height": 28,
+   "id": "rect2",
+   "radius": 14,
+   "style": {
+    "fill": "#CDBCF2",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "rect",
+   "width": 96,
+   "x": 24,
+   "y": 458
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text6",
+   "lang": "zh-Hans",
+   "size": 17,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "每日挑战",
+   "type": "text",
+   "weight": 800,
+   "x": 72,
+   "y": 472
+  },
+  {
+   "height": 58,
+   "id": "island_pin_bg",
+   "radius": 29,
+   "style": {
+    "fill": "#FFFDF7@0.97",
+    "shadow": {
+     "blur": 14,
+     "color": "#5A3D3138",
+     "dx": 0,
+     "dy": 6
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3.5
+    }
+   },
+   "type": "rect",
+   "width": 348,
+   "x": 201,
+   "y": 852
+  },
+  {
+   "height": 42,
+   "id": "rect3",
+   "radius": 21,
+   "style": {
+    "fill": "#FFE7A8",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 2.5
+    }
+   },
+   "type": "rect",
+   "width": 120,
+   "x": 210,
+   "y": 860
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text7",
+   "lang": "zh-Hans",
+   "size": 21,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "第 12 关",
+   "type": "text",
+   "weight": 900,
+   "x": 270,
+   "y": 881
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text8",
+   "lang": "zh-Hans",
+   "size": 22,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "流水小湾 · ★★★",
+   "type": "text",
+   "weight": 800,
+   "x": 436,
+   "y": 881
+  },
+  {
+   "height": 114,
+   "id": "cta_lip",
+   "radius": 57,
+   "style": {
+    "fill": "#C94A5D",
+    "shadow": {
+     "blur": 22,
+     "color": "#5A3D3148",
+     "dx": 0,
+     "dy": 12
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 524,
+   "x": 113,
+   "y": 956
+  },
+  {
+   "height": 108,
+   "id": "cta_body",
+   "radius": 54,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFA2AF"
+      ],
+      [
+       0.48,
+       "#FF7A8A"
+      ],
+      [
+       1,
+       "#EB5E73"
+      ]
+     ],
+     "type": "linear"
+    },
+    "glow": {
+     "blur": 22,
+     "color": "#FFD873@0.65",
+     "strength": 0.75
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 524,
+   "x": 113,
+   "y": 946
+  },
+  {
+   "height": 22,
+   "id": "cta_shine",
+   "radius": 11,
+   "style": {
+    "fill": "#FFFFFF@0.42"
+   },
+   "type": "rect",
+   "width": 430,
+   "x": 160,
+   "y": 958
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "cta_txt",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 48,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "开始游戏",
+   "type": "text",
+   "weight": 900,
+   "x": 375,
+   "y": 1000
+  },
+  {
+   "height": 142,
+   "id": "rect4",
+   "radius": 36,
+   "style": {
+    "fill": "#F3D9A8",
+    "shadow": {
+     "blur": 20,
+     "color": "#5A3D3138",
+     "dx": 0,
+     "dy": 10
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 678,
+   "x": 36,
+   "y": 1136
+  },
+  {
+   "height": 136,
+   "id": "dock_bg",
+   "radius": 34,
+   "style": {
+    "fill": "#FFFDF7@0.98",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 4
+    }
+   },
+   "type": "rect",
+   "width": 678,
+   "x": 36,
+   "y": 1126
+  },
+  {
+   "cx": 122,
+   "cy": 1174,
+   "id": "ellipse6",
+   "rx": 42,
+   "ry": 42,
+   "style": {
+    "fill": "#DAF3EE",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 74,
+   "id": "image3",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-garden.png",
+   "type": "image",
+   "width": 74,
+   "x": 85,
+   "y": 1132
+  },
+  {
+   "cx": 158,
+   "cy": 1138,
+   "id": "ellipse7",
+   "rx": 11,
+   "ry": 11,
+   "style": {
+    "fill": "#C8394F",
+    "stroke": {
+     "color": "#FFFDF7",
+     "width": 2.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text9",
+   "lang": "zh-Hans",
+   "size": 20,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "团子乐园",
+   "type": "text",
+   "weight": 800,
+   "x": 122,
+   "y": 1236
+  },
+  {
+   "cx": 290,
+   "cy": 1174,
+   "id": "ellipse8",
+   "rx": 42,
+   "ry": 42,
+   "style": {
+    "fill": "#FFF4C4",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 66,
+   "id": "image4",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-sign.png",
+   "type": "image",
+   "width": 66,
+   "x": 257,
+   "y": 1138
+  },
+  {
+   "cx": 326,
+   "cy": 1138,
+   "id": "ellipse9",
+   "rx": 12,
+   "ry": 12,
+   "style": {
+    "fill": "#C8394F",
+    "stroke": {
+     "color": "#FFFDF7",
+     "width": 2.5
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text10",
+   "size": 16,
+   "style": {
+    "fill": "#FFFDF7"
+   },
+   "text": "!",
+   "type": "text",
+   "weight": 900,
+   "x": 326,
+   "y": 1138
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text11",
+   "lang": "zh-Hans",
+   "size": 20,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "每日签到",
+   "type": "text",
+   "weight": 800,
+   "x": 290,
+   "y": 1236
+  },
+  {
+   "cx": 460,
+   "cy": 1174,
+   "id": "ellipse10",
+   "rx": 42,
+   "ry": 42,
+   "style": {
+    "fill": "#FFE7A8",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 68,
+   "id": "image5",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\ui\\home-icon-rank.png",
+   "type": "image",
+   "width": 68,
+   "x": 426,
+   "y": 1138
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text12",
+   "lang": "zh-Hans",
+   "size": 20,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "排行榜",
+   "type": "text",
+   "weight": 800,
+   "x": 460,
+   "y": 1236
+  },
+  {
+   "cx": 628,
+   "cy": 1174,
+   "id": "ellipse11",
+   "rx": 42,
+   "ry": 42,
+   "style": {
+    "fill": "#FFE3EC",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 66,
+   "id": "image6",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\strawberry-normal.png",
+   "type": "image",
+   "width": 66,
+   "x": 595,
+   "y": 1140
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text13",
+   "lang": "zh-Hans",
+   "size": 20,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "团子图鉴",
+   "type": "text",
+   "weight": 800,
+   "x": 628,
+   "y": 1236
+  }
+ ],
+ "height": 1334,
+ "id": "plan_c_home",
+ "name": "plan_c_home",
+ "width": 750
+}

@@ -1,0 +1,492 @@
+{
+ "background": "#FFF6E9",
+ "counters": {
+  "text": 4
+ },
+ "elements": [
+  {
+   "fit": "cover",
+   "height": 1334,
+   "id": "bg",
+   "path": "e:\\projects\\newGames\\store-assets\\home-redesign-v2\\backgrounds\\bg-c2-macaron-island.jpg",
+   "type": "image",
+   "width": 750,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "cx": 516,
+   "cy": 632,
+   "id": "cat_glow",
+   "rx": 118,
+   "ry": 118,
+   "style": {
+    "fill": {
+     "stops": [
+      [
+       0,
+       "#FFF6C2@0.88"
+      ],
+      [
+       0.55,
+       "#FFD873@0.35"
+      ],
+      [
+       1,
+       "#FFD873@0"
+      ]
+     ],
+     "type": "radial"
+    }
+   },
+   "type": "ellipse"
+  },
+  {
+   "fit": "contain",
+   "height": 84,
+   "id": "c2_upper_matcha",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\matcha-happy.png",
+   "rotation": -8,
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#2E7F7350",
+     "dx": 0,
+     "dy": 6
+    }
+   },
+   "type": "image",
+   "width": 84,
+   "x": 274,
+   "y": 584
+  },
+  {
+   "fit": "contain",
+   "height": 112,
+   "id": "c2_rabbit",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\rabbit-normal.png",
+   "rotation": -7,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 112,
+   "x": 270,
+   "y": 768
+  },
+  {
+   "fit": "contain",
+   "height": 108,
+   "id": "c2_donut",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\donut-happy.png",
+   "rotation": 5,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 108,
+   "x": 388,
+   "y": 788
+  },
+  {
+   "fit": "contain",
+   "height": 110,
+   "id": "c2_bear",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\bear-normal.png",
+   "rotation": 8,
+   "style": {
+    "shadow": {
+     "blur": 14,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 8
+    }
+   },
+   "type": "image",
+   "width": 110,
+   "x": 494,
+   "y": 740
+  },
+  {
+   "fit": "contain",
+   "height": 88,
+   "id": "c2_straw",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\strawberry-normal.png",
+   "rotation": -10,
+   "style": {
+    "shadow": {
+     "blur": 10,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 6
+    }
+   },
+   "type": "image",
+   "width": 88,
+   "x": 368,
+   "y": 718
+  },
+  {
+   "fit": "contain",
+   "height": 78,
+   "id": "c2_gift",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\gift-box.png",
+   "rotation": -8,
+   "style": {
+    "glow": {
+     "blur": 14,
+     "color": "#FFD873",
+     "strength": 0.85
+    },
+    "shadow": {
+     "blur": 10,
+     "color": "#2E7F7355",
+     "dx": 0,
+     "dy": 6
+    }
+   },
+   "type": "image",
+   "width": 78,
+   "x": 526,
+   "y": 826
+  },
+  {
+   "fit": "contain",
+   "height": 142,
+   "id": "c2_hero_cat",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\dolls\\cat-normal.png",
+   "rotation": -5,
+   "style": {
+    "glow": {
+     "blur": 22,
+     "color": "#FFF2C6",
+     "strength": 0.92
+    },
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3150",
+     "dx": 0,
+     "dy": 10
+    }
+   },
+   "type": "image",
+   "width": 142,
+   "x": 445,
+   "y": 568
+  },
+  {
+   "d": "M 490 584 L 496 558 L 512 570 L 522 552 L 532 572 L 548 560 L 552 586 Z",
+   "id": "c2_crown",
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FFF4B0"
+      ],
+      [
+       1,
+       "#E5A82B"
+      ]
+     ],
+     "type": "linear"
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 3.5
+    }
+   },
+   "type": "path"
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_drop",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 96,
+   "style": {
+    "fill": "#6B4A3A",
+    "shadow": {
+     "blur": 18,
+     "color": "#5A3D3148",
+     "dx": 0,
+     "dy": 12
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 26
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 178
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_rim",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 96,
+   "style": {
+    "fill": "#FFFDF7",
+    "stroke": {
+     "color": "#FFFDF7",
+     "join": "round",
+     "width": 17
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 172
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_in",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 96,
+   "style": {
+    "fill": "#6B4A3A",
+    "stroke": {
+     "color": "#6B4A3A",
+     "join": "round",
+     "width": 8
+    }
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 172
+  },
+  {
+   "anchor": "center",
+   "font": "STHupo",
+   "id": "logo_face",
+   "lang": "zh-Hans",
+   "letter_spacing": 6,
+   "size": 96,
+   "style": {
+    "fill": "#FFD873"
+   },
+   "text": "团子抓抓乐",
+   "type": "text",
+   "x": 375,
+   "y": 172
+  },
+  {
+   "height": 46,
+   "id": "sub_pill",
+   "radius": 23,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#FF9BA8"
+      ],
+      [
+       1,
+       "#FF7A8A"
+      ]
+     ],
+     "type": "linear"
+    },
+    "shadow": {
+     "blur": 10,
+     "color": "#6B4A3A28",
+     "dx": 0,
+     "dy": 4
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 336,
+   "x": 207,
+   "y": 248
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text1",
+   "lang": "zh-Hans",
+   "letter_spacing": 3,
+   "size": 22,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "甜品瀑布岛 · 一抓三消",
+   "type": "text",
+   "weight": 900,
+   "x": 375,
+   "y": 271
+  },
+  {
+   "height": 138,
+   "id": "load_card",
+   "radius": 32,
+   "style": {
+    "fill": "#FFFDF7@0.96",
+    "shadow": {
+     "blur": 22,
+     "color": "#6B4A3A30",
+     "dx": 0,
+     "dy": 10
+    },
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3.5
+    }
+   },
+   "type": "rect",
+   "width": 642,
+   "x": 54,
+   "y": 1066
+  },
+  {
+   "height": 38,
+   "id": "bar_track",
+   "radius": 19,
+   "style": {
+    "fill": "#F1E6D6",
+    "stroke": {
+     "color": "#6B4A3A",
+     "width": 3
+    }
+   },
+   "type": "rect",
+   "width": 468,
+   "x": 84,
+   "y": 1098
+  },
+  {
+   "height": 30,
+   "id": "bar_fill",
+   "radius": 15,
+   "style": {
+    "fill": {
+     "angle": 90,
+     "stops": [
+      [
+       0,
+       "#A2ECE0"
+      ],
+      [
+       0.5,
+       "#7FD8C7"
+      ],
+      [
+       1,
+       "#54BEA9"
+      ]
+     ],
+     "type": "linear"
+    }
+   },
+   "type": "rect",
+   "width": 384,
+   "x": 88,
+   "y": 1102
+  },
+  {
+   "height": 8,
+   "id": "bar_shine",
+   "radius": 4,
+   "style": {
+    "fill": "#FFFFFF@0.48"
+   },
+   "type": "rect",
+   "width": 362,
+   "x": 98,
+   "y": 1106
+  },
+  {
+   "fit": "contain",
+   "height": 54,
+   "id": "star_slider",
+   "path": "e:\\projects\\newGames\\cocos-port\\assets\\game-art\\art\\atlas\\items\\order-star.png",
+   "style": {
+    "shadow": {
+     "blur": 8,
+     "color": "#6B4A3A38",
+     "dx": 0,
+     "dy": 4
+    }
+   },
+   "type": "image",
+   "width": 54,
+   "x": 444,
+   "y": 1090
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text2",
+   "lang": "zh-Hans",
+   "size": 32,
+   "style": {
+    "fill": "#4A2E24"
+   },
+   "text": "82%",
+   "type": "text",
+   "weight": 900,
+   "x": 622,
+   "y": 1117
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text3",
+   "lang": "zh-Hans",
+   "size": 22,
+   "style": {
+    "fill": "#5A3D31"
+   },
+   "text": "正在点亮团子甜品游园 · 凑齐三只就爆消！",
+   "type": "text",
+   "weight": 700,
+   "x": 375,
+   "y": 1172
+  },
+  {
+   "anchor": "center",
+   "font": "Noto Sans SC",
+   "id": "text4",
+   "lang": "zh-Hans",
+   "size": 17,
+   "style": {
+    "fill": "#8A6A5A"
+   },
+   "text": "健康游戏忠告：抵制不良游戏，拒绝盗版游戏",
+   "type": "text",
+   "weight": 600,
+   "x": 375,
+   "y": 1272
+  }
+ ],
+ "height": 1334,
+ "id": "plan_c2_loading",
+ "name": "plan_c2_loading",
+ "width": 750
+}

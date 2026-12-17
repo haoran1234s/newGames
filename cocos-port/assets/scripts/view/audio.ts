@@ -5,7 +5,7 @@
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
  *  - 静音管理：支持持久化至 storage（键 tt_muted）
  */
-import type { KVStorage, SfxName } from '../core/game-core';
+import type { ClawGame, KVStorage, SfxName } from '../core/game-core';
 
 const REDUCED_MOTION = ((): boolean => {
   try {
@@ -25,8 +25,15 @@ export const PRAISE_CLIP_TIERS = 5;
 
 export interface ClipPlayback {
   playEffect(name: SoundName, arg: number, pan?: number): void;
+  playAccent?(name: SoundName, arg: number, pan: number): boolean;
+  setEffectsVolume?(volume: number): void;
+  setMusicVolume?(volume: number): void;
+  updateMusic?(mix: MusicMix, dt: number, duck: number): void;
+  readonly hasMusicBeat?: boolean;
   /** 播放鼓励人声（audio/voice/<key>.mp3） */
   playVoice(key: string): void;
+  playAwakening?(): boolean;
+  stopAwakening?(): void;
   resume(userGesture?: boolean): Promise<void>;
   suspend(): void;
   show(): void;
@@ -40,6 +47,46 @@ export interface ClipPlayback {
 /** C 大调五声音阶 10 阶频率（C5 ~ A6），天然悦耳不刺耳 */
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
 const MUTE_KEY = 'tt_muted';
+const MUSIC_KEY = 'tt_music_volume';
+const EFFECTS_KEY = 'tt_effects_volume';
+
+/** 同一主题的伴奏、主旋律、节奏层。只改变各层音量，换场时保留拍点。 */
+export type MusicMix = readonly [number, number, number];
+const MIX = {
+  home: [.58, .66, .08], garden: [.45, .23, 0], ready: [.33, .24, 0],
+  play: [.48, .35, .06], chain: [.48, .37, .23], fever: [.48, .16, .53],
+  urgent: [.33, .07, .15], quiet: [.22, .09, 0], end: [0, 0, 0],
+} as const;
+
+function musicMix(g: ClawGame): MusicMix {
+  if (g.scene === 'garden') return MIX.garden;
+  if (g.scene === 'win' || g.scene === 'fail' || g.clearT > 0) return MIX.end;
+  if (g.scene !== 'play') return MIX.home;
+  if (g.paused) return MIX.quiet;
+  if (g.intro) return MIX.ready;
+  if (g.crisisT > 0) return MIX.quiet;
+  if (g.feverT > 0) return MIX.fever;
+  if (g.isHookLimited ? g.hooksLeft <= 2 : g.timeLeft <= 7) return MIX.urgent;
+  return g.catchStreak >= 3 || g.combo >= 2 ? MIX.chain : MIX.play;
+}
+
+/** 突出夹取与落位，避免高频棘轮、飞珠和夸奖盖住主音。 */
+export function effectLevel(name: SoundName, arg: number): number {
+  if (name === 'deposit' && arg === 1) return .48;
+  if (name === 'reel' || name === 'splash' || name === 'progressHit') return .52;
+  if (name === 'drop') return .68;
+  if (name === 'praise') return .44;
+  if (name === 'eliminate') return arg > 2 ? .64 : arg === 2 ? .8 : 1;
+  if (name === 'feverOn') return .65;
+  return 1;
+}
+
+/** 合成和录音共用连抓音阶，五次后封顶，给消除音效留出高音区。 */
+const GRAB_SEMITONES = [0, 2, 4, 5, 7];
+export function grabPitch(streak: number): number {
+  const step = Math.max(0, Math.min(GRAB_SEMITONES.length - 1, Math.floor(streak || 0) - 1));
+  return 2 ** (GRAB_SEMITONES[step] / 12);
+}
 
 interface ToneOpts {
   f0: number;
@@ -107,12 +154,20 @@ export class Sfx {
   private clips?: ClipPlayback;
   private hidden = false;
   muted = false;
+  musicVolume = 1;
+  effectsVolume = 1;
+  private duckLeft = 0;
+  private synthLevel = 1;
 
   constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
     this.storage = storage;
     this.clips = clips;
     this.muted = this.readMuted();
+    this.musicVolume = this.readVolume(MUSIC_KEY);
+    this.effectsVolume = this.readVolume(EFFECTS_KEY);
     buzzMuted = this.muted;
+    clips?.setMusicVolume?.(this.musicVolume);
+    clips?.setEffectsVolume?.(this.effectsVolume);
     clips?.setMuted(this.muted);
     if (preferClips) return;
     const g = globalThis as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
@@ -121,7 +176,7 @@ export class Sfx {
       this.ac = Ctor ? new Ctor() : null;
       if (this.ac) {
         const master = this.ac.createGain();
-        master.gain.value = this.muted ? 0 : 0.85;
+        master.gain.value = this.muted ? 0 : 0.85 * this.effectsVolume;
         const comp = this.ac.createDynamicsCompressor();
         comp.threshold.value = -14;
         comp.knee.value = 18;
@@ -140,6 +195,43 @@ export class Sfx {
 
   get hasSynth(): boolean { return this.master !== null; }
 
+  get hasMusicBeat(): boolean {
+    return !this.hidden && !this.muted && this.musicVolume > 0 && !!this.clips?.hasMusicBeat;
+  }
+
+  updateMusic(game: ClawGame, dt: number): void {
+    if (this.hidden || this.muted || !this.musicVolume) return;
+    this.clips?.updateMusic?.(musicMix(game), dt, this.duckLeft > 0 ? .56 : 1);
+    this.duckLeft = Math.max(0, this.duckLeft - dt);
+  }
+
+  private readVolume(key: string): number {
+    try {
+      const raw = (this.storage ?? globalThis.localStorage)?.getItem(key);
+      if (!raw?.trim()) return 1;
+      const n = Number(raw);
+      return n >= 0 && n <= 1 ? n : 1;
+    } catch { return 1; }
+  }
+
+  private saveVolume(key: string, value: number): number {
+    const level = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+    try { (this.storage ?? globalThis.localStorage)?.setItem(key, String(level)); } catch { /* 仅本次生效 */ }
+    return level;
+  }
+
+  setMusicVolume(value: number): void {
+    this.musicVolume = this.saveVolume(MUSIC_KEY, value);
+    this.clips?.setMusicVolume?.(this.musicVolume);
+  }
+
+  setEffectsVolume(value: number): void {
+    this.effectsVolume = this.saveVolume(EFFECTS_KEY, value);
+    if (!this.effectsVolume) this.stopSynthSources();
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.85 * this.effectsVolume;
+    this.clips?.setEffectsVolume?.(this.effectsVolume);
+  }
+
   /** 读取静音状态（优先传入 storage，兜底 globalThis.localStorage） */
   private readMuted(): boolean {
     try {
@@ -155,7 +247,7 @@ export class Sfx {
     this.muted = v;
     buzzMuted = v;
     if (v) this.stopSynthSources();
-    if (this.master) this.master.gain.value = v ? 0 : 0.85;
+    if (this.master) this.master.gain.value = v ? 0 : 0.85 * this.effectsVolume;
     this.clips?.setMuted(v);
     try {
       const store = this.storage ?? (globalThis as unknown as { localStorage?: KVStorage }).localStorage;
@@ -185,6 +277,7 @@ export class Sfx {
   /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
   suspend(): void {
     this.hidden = true;
+    this.duckLeft = 0;
     this.lastPlayed.clear();
     this.stopSynthSources();
     if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
@@ -249,7 +342,7 @@ export class Sfx {
     const now = ac.currentTime + (o.when ?? 0);
     const dur = Math.max(0.02, o.dur);
     const atk = Math.min(o.attack ?? 0.008, dur * 0.4);
-    const vol = Math.max(0.002, o.vol ?? 0.16);
+    const vol = Math.max(0.002, o.vol ?? 0.16) * this.synthLevel;
 
     const osc = ac.createOscillator();
     osc.type = o.type ?? 'sine';
@@ -300,7 +393,7 @@ export class Sfx {
 
     const gain = ac.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(o.vol ?? 0.12, now + 0.008);
+    gain.gain.linearRampToValueAtTime((o.vol ?? 0.12) * this.synthLevel, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     this.scheduleSynthSource(src, now, dur, flt, gain, dest);
@@ -321,31 +414,39 @@ export class Sfx {
 
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
   voice(key: string): void {
-    if (!this.muted && !this.hidden) this.clips?.playVoice(key);
+    if (!this.muted && !this.hidden && this.effectsVolume) this.clips?.playVoice(key);
+  }
+
+  playAwakening(): boolean {
+    return !this.muted && !this.hidden && !!this.musicVolume && !!this.clips?.playAwakening?.();
+  }
+
+  stopAwakening(): void {
+    this.clips?.stopAwakening?.();
   }
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
-    if (this.muted || this.hidden) return;
-    if (!this.ac || !this.master) {
-      if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
-      const cooldown = SFX_COOLDOWN_BY_NAME[name];
-      if (cooldown !== undefined) {
-        const now = Date.now();
-        if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
-        this.lastPlayed.set(name, now);
-      }
-      this.clips?.playEffect(name, arg, pan);
-      return;
-    }
-    this.resumeSynth();
-    if (String(this.ac.state) !== 'running') return;
+    if (this.muted || this.hidden || !this.effectsVolume) return;
+    if (name === 'feverBeat' && this.musicVolume === 0) return;
+    if (this.ac && this.master) {
+      this.resumeSynth();
+      if (String(this.ac.state) !== 'running') return;
+    } else if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
     const cooldown = SFX_COOLDOWN_BY_NAME[name];
     if (cooldown !== undefined) {
       const now = Date.now();
       if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
       this.lastPlayed.set(name, now);
     }
+    if (name === 'eliminate' || name === 'praisePhew' || name === 'clear') this.duckLeft = .46;
+    else if (name === 'clamp' || name === 'grab' || name === 'deposit') this.duckLeft = Math.max(.16, this.duckLeft);
+    if (!this.ac || !this.master) {
+      this.clips?.playEffect(name, arg, pan);
+      return;
+    }
+    if (this.clips?.playAccent?.(name, arg, pan)) return;
+    this.synthLevel = effectLevel(name, arg);
     switch (name) {
       case 'tap':
         this.tone({ f0: 640, f1: 390, dur: 0.055, type: 'triangle', vol: 0.12, attack: 0.003, pan });
@@ -364,12 +465,18 @@ export class Sfx {
         break;
       case 'clamp':
         this.tone({ f0: 340, f1: 640, dur: 0.08, type: 'sine', vol: 0.15, attack: 0.005, pan });
-        this.tone({ f0: 1046.5, dur: 0.09, type: 'triangle', vol: 0.10, when: 0.03, pan });
+        this.tone({ f0: arg ? PENTA[7] : PENTA[5], dur: 0.09, type: 'triangle', vol: 0.10, when: 0.03, pan });
+        if (arg) this.tone({ f0: PENTA[8], dur: 0.13, type: 'sine', vol: 0.08, when: 0.065, pan });
         break;
-      case 'grab':
-        this.marimba(523.25, 0, 0.15, pan);
-        this.marimba(659.25, 0.065, 0.16, pan);
+      case 'grab': {
+        const rate = grabPitch(arg === 6 ? 3 : arg);
+        this.marimba(PENTA[0] * rate, 0, 0.15, pan);
+        this.marimba(PENTA[2] * rate, 0.065, 0.16, pan);
+        if (arg === 6 || arg === 7) {
+          [3, 5, arg === 6 ? 7 : 8].forEach((n, i) => this.marimba(PENTA[n], .135 + i * .071, .09, pan, true));
+        }
         break;
+      }
       case 'miss':
         this.tone({ f0: 290, f1: 170, dur: 0.18, type: 'triangle', vol: 0.09, attack: 0.01, filterType: 'lowpass', filterFreq: 900, pan });
         break;
