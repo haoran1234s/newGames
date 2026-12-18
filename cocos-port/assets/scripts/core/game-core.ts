@@ -1352,7 +1352,7 @@ export const HANDCRAFTED_LEVELS: LevelDef[] = [
     dolls: SET5, rocks: 2, puffers: 1, stars: 1, wilds: 3 },
   { goal: { type: 'score', n: 800 }, time: 58, swing: 1.75, tip: '火龙果超值 500 分，但很重哦',
     dolls: SET5_UNICORN, rocks: 2, puffers: 1, stars: 1, wilds: 3 },
-  { goal: { type: 'groups', n: 4 },  time: 58, hookLimit: 20, swing: 1.8, tip: '限钩关不计时，先瞄准能凑三的团子再抓',
+  { goal: { type: 'groups', n: 4 },  time: 58, hookLimit: 20, swing: 1.8, tip: '不限时，先补成对的团子，彩虹能当第三只',
     dolls: SET5, rocks: 2, puffers: 1, stars: 1, wilds: 2 },
   { goal: { type: 'score', n: 1000 }, time: 62, swing: 1.85, tip: '流水小湾在前方，瞄准高分团子',
     dolls: SET5_UNICORN, rocks: 3, puffers: 2, stars: 1, wilds: 3 },
@@ -4074,6 +4074,7 @@ export class ClawGame {
     this.hooksUsed = 0;
     this.rng = dailyRng ?? this.baseRng;
     const base = this.withOrder(this.buildLevel(idx));
+    const retryWild = !this.daily && idx === 6 && this.streak.lv === idx && this.streak.n > 0 && !this.eased;
     // 开局连胜奖励 + 局前准备卡加成：加时（限钩关折算加钩）、多放万能团子、精准虚线；每日挑战人人一样，不吃连胜
     const bonus = ClawGame.streakReward(this.daily ? 0 : this.winStreak);
     this.streakBonus = bonus.tier;
@@ -4082,7 +4083,7 @@ export class ClawGame {
     const lv: LevelDef = {
       ...base,
       time: base.time + bonus.time + (boosts.time ? CONFIG.boostTime : 0),
-      wilds: base.wilds + bonus.wild + (boosts.wild ? 1 : 0),
+      wilds: base.wilds + bonus.wild + (boosts.wild ? 1 : 0) + (retryWild ? 1 : 0),
       ...(hookLimit !== undefined ? { hookLimit } : {}),
     };
     this.active = lv;
@@ -4135,14 +4136,24 @@ export class ClawGame {
     // 首章先让每款都露面，随机一款留在深水。只约束初始位置，开局后自然游动。
     const roster = (Object.keys(lv.dolls) as DollId[]).filter(id => lv.dolls[id]);
     const opening = !this.daily && idx < CHAPTER_LEVELS && !this.rules.length ? shuffled(roster, this.rng) : [];
-    const deepSlot = opening.length ? Math.floor(this.rng() * opening.length) : -1;
+    // 首关未通关时，浅水摆三只小猫，另外两款也留在摆动路径上。
+    const tutorial = idx === 0 && this.unlock === 1 && opening.length === 3 && (lv.dolls.cat ?? 0) >= 3;
+    if (tutorial) {
+      opening.splice(opening.indexOf('cat'), 1);
+      opening.splice(0, 0, 'cat');
+      opening.splice(2, 0, 'cat');
+      opening.push('cat');
+    }
+    const deepSlot = tutorial ? 1 : opening.length ? Math.floor(this.rng() * opening.length) : -1;
     const laneWidth = (P.x1 - P.x0 - 24) / Math.max(1, opening.length);
     const deepX = P.x0 + 12 + (deepSlot + 0.5) * laneWidth;
     for (const [i, id] of opening.entries()) {
       const [r0, r1] = SIZE_RANGE[ITEMS[id].rarity!];
       const x = P.x0 + 12 + (i + 0.5) * laneWidth + this.rand(-4, 4);
       const y = i === deepSlot ? this.rand(406, 448) : this.rand(274, 297);
-      this.items.push(new PondItem(id, x, y, this.rand(r0, r1), this.rng));
+      const item = new PondItem(id, x, y, this.rand(r0, r1), this.rng);
+      if (tutorial && id === 'cat') item.pauseT = 4.5;
+      this.items.push(item);
     }
     const spawnOne = (typeId: ItemId, bandKey: string): PondItem => {
       const [y0, y1] = SPAWN_BANDS[bandKey];
@@ -4167,7 +4178,7 @@ export class ClawGame {
       return item;
     };
     roster.forEach(typeId => {
-      const placed = opening.length ? 1 : 0;
+      const placed = opening.filter(id => id === typeId).length;
       for (let i = placed; i < (lv.dolls[typeId] ?? 0); i++) spawnOne(typeId, ITEMS[typeId].rarity!);
     });
     const night = lv.rules?.find(r => r.id === 'night');
@@ -4242,6 +4253,7 @@ export class ClawGame {
     this.mod = this.pickMod(idx, lv);
     if (this.mod) this.lastMod = this.mod;
     this.modT = 0; this.tideWas = false; this.schoolT = CONFIG.schoolRetarget;
+    this.blockedPairs.clear();
     const kinds = DOLL_IDS.filter(id => (lv.dolls[id] ?? 0) > 0);
     this.goldenId = this.mod === 'golden' ? kinds[Math.floor(this.rng() * kinds.length)] : null;
     if (this.mod === 'school') this.retargetSchools();
@@ -4271,6 +4283,7 @@ export class ClawGame {
       this.streak = { ...s, gift: true };
     }
     this.introNote = this.daily ? ''
+      : retryWild ? '多了一只彩虹团子，抓它能帮你凑三'
       : giftProp ? `送你 1 个${PROPS[giftProp].name}，加油`
       : bonus.tier > 0 ? `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak, this.isHookLimited)}`
       : this.shinyIds.length > 0 ? `闪光${this.shinyIds.map(id => ITEMS[id].name).join('、')}出现了！`
@@ -4885,6 +4898,41 @@ export class ClawGame {
         it.pickWaypoint(CONFIG.pond, 0);
       }
     });
+  }
+
+  private blockedPairs = new Map<ItemId, number>();
+
+  /** 首章一对同款持续没有直线路径时，只调整一只团子的航点，不改变出钩方向。 */
+  private easeBlockedPairs(): void {
+    const pairs = this.magnetTypes();
+    for (const id of this.blockedPairs.keys()) if (!pairs.has(id)) this.blockedPairs.delete(id);
+    for (const id of pairs) {
+      const targets = this.items.filter(it => it.state === 'pond' && it.typeId === id && this.canAimAt(it));
+      if (!targets.length || targets.some(it => this.firstHitAt(it.x) === it)) {
+        this.blockedPairs.delete(id);
+        continue;
+      }
+      const since = this.blockedPairs.get(id);
+      if (since === undefined) this.blockedPairs.set(id, this.modT);
+      else if (this.modT - since >= 2) {
+        const it = targets.reduce((a, b) => a.y < b.y ? a : b);
+        let best = -Infinity;
+        for (let x = 52; x <= 324; x += 16) {
+          let gap = 70;
+          for (const other of this.items) {
+            if (other !== it && other.state === 'pond' && other.y < it.y + 30) {
+              gap = Math.min(gap, Math.abs(other.x - x) - other.r);
+            }
+          }
+          const score = gap - Math.abs(it.x - x) * .15;
+          if (score > best) { best = score; it.wpX = x; }
+        }
+        it.wpY = CONFIG.pond.y0 + it.r + 8;
+        it.hasWaypoint = true;
+        it.pauseT = 0;
+        this.blockedPairs.set(id, this.modT);
+      }
+    }
   }
 
   /** 暂停本局（过关收尾期间胜负已定，不再暂停）。中途重开 / 退出不算失败，不计入连败保护 */
@@ -5712,6 +5760,9 @@ export class ClawGame {
     this.flushCatch(1);
     this.updateRecords(true, this.lastCatch.length);
     this.resultGardenText = this.gardenResult(total);
+    if (!this.daily && firstClear && this.levelIdx === 0 && this.gardenNew) {
+      this.resultGardenText = '去乐园领 3 只小猫，试试合成  ›';
+    }
     // 存钱罐：过关金币的一部分另外存起来（满了就不再涨）
     const before = this.piggy;
     this.piggy = before + Math.floor(this.winCoins * CONFIG.piggyRate);
@@ -6355,6 +6406,8 @@ export class ClawGame {
       this.sfx('progressHit');
     }
     this.modT += dt;
+    if (!this.daily && this.levelIdx < CHAPTER_LEVELS && !this.rules.length
+      && Math.floor(this.modT * 4) !== Math.floor((this.modT - dt) * 4)) this.easeBlockedPairs();
     if (this.tideUp !== this.tideWas) {
       this.tideWas = this.tideUp;
       this.refreshAssist();

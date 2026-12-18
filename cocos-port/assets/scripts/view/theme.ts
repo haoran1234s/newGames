@@ -40,7 +40,7 @@ export interface PraiseStyle {
   tilt: number;
   /** 盖章音名与档位（null 表示不播，例如狂热 / 过关已有专属音效） */
   sound: { name: 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew'; arg?: number } | null;
-  /** 鼓励人声文件名（与 labels 一一对应；条数少于 labels 时循环取） */
+  /** 鼓励人声文件名，与 en 一一对应。连击数可共用一个中文标签。 */
   voice: string[];
   small?: boolean;
   /** 印章停留秒数 */
@@ -56,9 +56,9 @@ export const PRAISE_TIERS: PraiseTier[] = [
     bg: PAL.berry, tilt: 0.05, sound: { name: 'praise', arg: 4 }, dur: 1.1 },
   { minCombo: 3, labels: ['绝绝子！', '太强了！'], en: ['EXCELLENT!', 'FANTASTIC!'], voice: ['excellent', 'fantastic'],
     bg: PAL.gold, tilt: -0.04, sound: { name: 'praise', arg: 3 }, dur: 1.05 },
-  { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: [],
+  { minCombo: 2, labels: ['好棒！', '真厉害！'], en: ['GREAT!', 'WONDERFUL!'], voice: ['great', 'wonderful'],
     bg: PAL.butter, tilt: 0.04, sound: { name: 'praise', arg: 2 }, dur: 1.0 },
-  { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: [],
+  { minCombo: 1, labels: ['不错哦！', '漂亮！', '捞到啦！'], en: ['GOOD!', 'NICE!', 'COOL!'], voice: ['good', 'nice', 'cool'],
     bg: PAL.butter, tilt: 0.03, sound: { name: 'praise', arg: 1 }, small: true, dur: 0.75 },
 ];
 

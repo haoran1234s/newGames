@@ -1,7 +1,7 @@
 import { assetManager, AudioClip, AudioSource } from 'cc';
 import type { AssetManager, Node } from 'cc';
 import { soundFile } from './audio-catalog';
-import { effectLevel, grabPitch } from './audio';
+import { effectLevel, grabPitch, VOICE_DUCK_GAIN } from './audio';
 import type { ClipPlayback, MusicMix, SoundName } from './audio';
 
 export const SFX_DIR = 'audio/sfx';
@@ -10,18 +10,15 @@ const MUSIC_DIR = 'audio/bgm';
 const TRACKS = ['pond', 'melody', 'rhythm'] as const;
 /** 鼓励人声目录：文件名即人声 key（见 theme.ts 的 voice），缓存键加 voice/ 前缀，避免和同名音效（如 shiny）撞名 */
 export const VOICE_DIR = 'audio/voice';
-/** 人声播放音量（人声文件比音效响，压一档） */
-const VOICE_VOL = 0.6;
-/** 微信端母带增益（有压缩器时留 2.8dB 余量，无压缩器时留 4.2dB 余量防多轨削波破音） */
-const MASTER_GAIN_COMPRESSED = 0.72;
-const MASTER_GAIN_SAFE = 0.62;
-/** 鼓励人声播报期间对音效总线的侧链避让增益（压低约 3.8dB，突出清晰人声不撞车） */
-const VOICE_DUCK_GAIN = 0.64;
+/** 给叠加的双钩、消除与配乐留出余量，人声居中并优先于伴奏。 */
+const VOICE_VOL = .72;
+const MASTER_GAIN_COMPRESSED = .62;
+const MASTER_GAIN_SAFE = .54;
 /** 抢占/打断/切人声时的微淡出时长（秒），消除波形阶跃产生的咔哒爆音 */
 const STOP_FADE_SEC = 0.012;
 const MAX_VOICES = 6;
 const FALLBACK_VOICES = 3;
-const FALLBACK_SFX_VOL = 0.72;
+const FALLBACK_SFX_VOL = .6;
 const PRELOAD_WORKERS = 2;
 const LOAD_TIMEOUT_MS = 2500;
 const BOOT_AUDIO_BUDGET_MS = 500;
@@ -30,7 +27,7 @@ const FIRST_SOUNDS = new Set([
   'pairHint-0', 'eliminate-1', 'eliminate-2', 'praise-1', 'reel-1',
   'progressHit-0', 'progressHit-1', 'progressHit-2', 'explode', 'feverOn',
   'coin', 'heart-0', 'tick-1', 'tick-2', 'tick-3', 'starPop-0', 'starPop-1', 'starPop-2',
-  'crisis', 'clear', 'win', 'fail',
+  'crisis', 'clear', 'win', 'fail', 'voice/nice', 'voice/nicestart', 'voice/welldone',
 ]);
 const PRIMARY_SFX = new Set<SoundName>([
   'drop', 'clamp', 'grab', 'miss', 'deposit', 'slip', 'eliminate', 'pairHint', 'explode',
@@ -46,7 +43,7 @@ const PRAISE_CHANNEL_SFX = new Set<SoundName>(['praise', 'praiseShiny', 'praiseC
 const SAME_NAME_EXCLUSIVE_SFX = new Set<SoundName>([
   'reel', 'heart', 'feverBeat', 'bonusTick', 'eliminate', 'feverOn', 'clear',
   'progressHit', 'splash', 'explode', 'deposit', 'grab', 'clamp',
-  'iceBreak', 'iceClink', 'iceKick', 'lotusFlip', 'coin', 'pairHint',
+  'iceBreak', 'iceClink', 'iceKick', 'lotusFlip', 'coin', 'pairHint', 'twinPair', 'rescue',
 ]);
 /** 允许播速微扰的高频非定音高音效（排除五声音阶消除、倒计时升调、夸奖与人声） */
 export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
@@ -220,6 +217,10 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   private setSfxDucking(ducked: boolean): void {
+    // 降级播放器没有共享增益节点，已在响的音效也要随人声压低、恢复。
+    for (const track of this.playing) {
+      if (track.slot && track.channel !== 'voice' && track.channel !== 'awakening') track.setLevel?.(this.effectsVolume);
+    }
     const bus = this.sfxBus;
     const context = this.context;
     if (!bus) return;
@@ -268,10 +269,12 @@ export class WeChatPlayback implements ClipPlayback {
       const context = this.fs && this.wx?.createWebAudioContext?.();
       if (context) {
         const state = String(context.state);
-        if (state === 'running' || ((state === 'suspended' || state === 'interrupted') && context.resume)) {
-          this.context = context;
+        if (context.createGain && (state === 'running' || ((state === 'suspended' || state === 'interrupted') && context.resume))) {
           this.setupMasterGraph(context);
-        } else {
+          if (this.masterGain) this.context = context;
+        }
+        // 没有可用的增益节点时走 AudioSource，不能让原始录音满音量直通扬声器。
+        if (!this.context) {
           void Promise.resolve(context.close?.()).catch(() => {});
         }
       }
@@ -307,11 +310,16 @@ export class WeChatPlayback implements ClipPlayback {
 
   async prepareForBoot(): Promise<void> {
     this.init();
-    const entries = this.list([SFX_DIR, VOICE_DIR]);
-    const essential = [...this.list([HITS_DIR]), ...entries.filter(entry => FIRST_SOUNDS.has(entry.name))];
-    const remaining = entries.filter(entry => !FIRST_SOUNDS.has(entry.name));
+    const effects = this.list([SFX_DIR]);
+    const voices = this.list([VOICE_DIR]);
+    const essential = [...this.list([HITS_DIR]), ...voices.filter(entry => FIRST_SOUNDS.has(entry.name)),
+      ...effects.filter(entry => FIRST_SOUNDS.has(entry.name))];
     const ready = this.preload(essential, false);
-    void ready.then(() => this.preload(remaining, true)).catch(error => console.warn('后台音频准备失败:', error));
+    // 英文短句紧跟首批，不增加首屏等待，也不因玩家直接进关而暂停到局末。
+    void ready.then(async () => {
+      await this.preload(voices.filter(entry => !FIRST_SOUNDS.has(entry.name)), false);
+      await this.preload(effects.filter(entry => !FIRST_SOUNDS.has(entry.name)), true);
+    }).catch(error => console.warn('后台音频准备失败:', error));
     await withTimeout(ready, BOOT_AUDIO_BUDGET_MS);
   }
 
@@ -532,7 +540,7 @@ export class WeChatPlayback implements ClipPlayback {
           source.loop = true;
           source.volume = 0;
           source.clip = clip;
-          this.music.push({ index, level: 0, volume: v => { source.volume = v; },
+          this.music.push({ index, level: 0, volume: v => { source.volume = v * MASTER_GAIN_COMPRESSED; },
             stop: () => { if (source.isValid) { source.stop(); source.destroy(); } },
           });
           source.play();
@@ -629,9 +637,14 @@ export class WeChatPlayback implements ClipPlayback {
     this.playKey(key, vol, priority, this.nextPitchRate(name, arg), pan, channelForEffect(name));
   }
 
-  /** 播放鼓励人声（audio/voice/<key>.mp3，独占打断上一句人声） */
-  playVoice(key: string): void {
-    if (this.effectsVolume) this.playKey(`voice/${key}`, VOICE_VOL, 4, 1, 0, 'voice');
+  get speaking(): boolean { return !!this.activeVoice; }
+
+  /** 只有新人声真正起播才消耗冷却，缺片或未解锁时由印章短音兜底。 */
+  playVoice(key: string): boolean {
+    if (!this.effectsVolume) return false;
+    const previous = this.activeVoice;
+    this.playKey(`voice/${key}`, VOICE_VOL, 4, 1, 0, 'voice');
+    return !!this.activeVoice && previous !== this.activeVoice;
   }
 
   /** 按缓存键播放：优先小游戏 WebAudio 缓冲（带母带压缩、分组独占、12ms 防爆淡出与超期自愈），其次 AudioSource 兜底 */
@@ -761,16 +774,19 @@ export class WeChatPlayback implements ClipPlayback {
       const duration = [clip.getDuration?.(), legacyDuration].find(
         seconds => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0,
       ) ?? (exclusiveVoice ? 1.2 : 0.25);
-      const duckScale = !exclusiveVoice && this.activeVoice ? VOICE_DUCK_GAIN : 1;
-      const base = exclusiveVoice ? volume : Math.min(1, volume * FALLBACK_SFX_VOL * duckScale);
+      const base = exclusiveVoice ? volume : volume * FALLBACK_SFX_VOL;
+      const setLevel = (v: number) => {
+        const duck = !exclusiveVoice && channel !== 'awakening' && this.activeVoice;
+        source.volume = base * v * (duck ? VOICE_DUCK_GAIN : 1);
+      };
       const voice: Playing = {
         priority, channel, slot: source, freeAt: now + 1000 * duration,
-        setLevel: v => { source.volume = base * v; },
+        setLevel,
         stop: () => { if (source.isValid) source.stop(); },
       };
       try {
         source.clip = clip;
-        source.volume = base * level;
+        setLevel(level);
         this.track(voice, exclusiveVoice);
         source.play();
       } catch (error) {
@@ -786,7 +802,7 @@ export class WeChatPlayback implements ClipPlayback {
       this.activeVoice = voice;
       this.setSfxDucking(true);
       this.clearDuckTimer();
-      // 若微信端漏发 onended，按估算时长兜底恢复 sfxBus，避免背景音效永久被压低 -3.8dB
+      // 若微信端漏发 onended，按估算时长兜底恢复音效。
       const delayMs = voice.freeAt !== undefined ? Math.max(200, voice.freeAt - Date.now() + 80) : 2800;
       this.duckTimer = setTimeout(() => {
         this.duckTimer = undefined;

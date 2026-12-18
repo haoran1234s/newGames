@@ -407,10 +407,10 @@ test('地图只在点到锁关节点时播放拒绝音，空白不响', t => {
   assert.deepEqual(sound.mock.calls.map(call => call.arguments[0]), ['gardenNo']);
 });
 
-test('结算前的消除、命中与盖章在暂停时不发声，普通单消保留盖章音但无人声', t => {
+test('暂停不补播，单消和二连有对应人声，同档轮换并保留连击数', t => {
   const { game, renderer } = makeRenderer();
   const effect = t.mock.method(renderer.sfx, 'play');
-  const voice = t.mock.method(renderer.sfx, 'voice');
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
   game.startLevel(4);
   const merge = (mult: number) => renderer.onEvent({
     type: 'merge', pts: [], cx: 180, cy: 520, mult, first: false,
@@ -424,13 +424,53 @@ test('结算前的消除、命中与盖章在暂停时不发声，普通单消�
   game.resume();
   animate();
   assert.equal(effect.mock.calls.length, 0, '恢复不补播已跳过的反馈');
-  merge(1);
-  animate();
-  assert.ok(effect.mock.calls.some(call => call.arguments[0] === 'praise'));
-  assert.equal(voice.mock.calls.length, 0);
-  merge(3);
-  animate();
-  assert.equal(voice.mock.calls.length, 1);
+  for (const [mult, keys] of [[1, ['good', 'nice', 'cool']], [2, ['great', 'wonderful']],
+    [3, ['excellent', 'fantastic']], [4, ['amazing', 'awesome']], [6, ['unbelievable', 'unstoppable']]] as const) {
+    const before = voice.mock.callCount();
+    for (let n = 0; n < 2; n++) {
+      merge(mult);
+      for (let i = 0; i < 9; i++) renderer.update(.05, .05);
+      const key = voice.mock.calls.at(-1)?.arguments[0];
+      assert.ok(keys.some(k => k === key));
+      assert.equal(renderer['praise']?.en, key?.toUpperCase() + '!');
+      if (mult > 1) assert.equal(renderer['praise']?.text, `连击 ×${mult}`);
+      animate();
+    }
+    assert.equal(voice.mock.callCount(), before + 2);
+    assert.notEqual(voice.mock.calls[before].arguments[0], voice.mock.calls[before + 1].arguments[0]);
+  }
+  assert.ok(!effect.mock.calls.some(call => call.arguments[0] === 'praise'));
+});
+
+test('精准、加时与过关按实际奖励播报，过关不被同帧精准覆盖', t => {
+  const { game, renderer } = makeRenderer();
+  t.after(() => renderer.stopRecurringSfx());
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  game.startLevel(0);
+  const hook = (n: number) => renderer.onEvent({ type: 'hookHit', item: game.items[0], precise: true, streak: n, preciseStreak: n });
+  const advance = () => { for (let i = 0; i < 25; i++) renderer.update(.05, .05); };
+  for (const n of [1, 2, 3, 4, 5]) { hook(n); advance(); }
+  renderer.onEvent({ type: 'sfx', name: 'star' });
+  advance();
+  game.clearT = CONFIG.clearTime;
+  renderer.onEvent({ type: 'clear' });
+  hook(3);
+  advance();
+  assert.deepEqual(voice.mock.calls.map(call => call.arguments[0]), ['nice', 'excellent', 'amazing', 'cool', 'welldone']);
+});
+
+test('首次人声未加载时改播盖章音，不消耗下一次人声冷却', t => {
+  const { game, renderer } = makeRenderer();
+  const effect = t.mock.method(renderer.sfx, 'play');
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  voice.mock.mockImplementationOnce(() => false);
+  game.startLevel(4);
+  for (const mult of [1, 2]) {
+    renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult });
+    for (let i = 0; i < 10; i++) renderer.update(.05, .05);
+  }
+  assert.equal(voice.mock.callCount(), 2);
+  assert.deepEqual(effect.mock.calls.filter(call => call.arguments[0] === 'praise').map(call => call.arguments[1]), [1]);
 });
 
 test('最后一格凑三时只播一次救场印章和专属音效，狂热优先', t => {
@@ -1417,6 +1457,7 @@ test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同�
     game.beginPlay();
     const play = t.mock.method(renderer.sfx, 'play', () => {});
     const names = () => play.mock.calls.map(call => call.arguments[0]);
+    const voice = t.mock.method(renderer.sfx, 'voice', () => true);
     let hasMusic = true;
     Object.defineProperty(renderer.sfx, 'hasMusicBeat', { get: () => hasMusic });
     game.groupsDone = clear ? game.level.goal.n - 1 : 0;
@@ -1428,6 +1469,7 @@ test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同�
     assert.ok(!names().includes('feverOn'));
     for (let i = 0; i < 22; i++) renderer.update(0.05, 0.05);
     assert.equal(names().filter(name => name === 'feverOn').length, clear ? 0 : 1);
+    assert.deepEqual(voice.mock.calls.map(c => c.arguments[0]), [clear ? 'welldone' : 'fever']);
     assert.equal(names().filter(name => name === 'progressHit').length, clear ? 0 : 1);
     assert.ok(!names().includes('eliminate'));
     assert.ok(!names().includes('feverBeat'));
@@ -1440,7 +1482,7 @@ test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同�
 
 test('短时间连续消除只播一句普通鼓励，救场仍有独立反馈', t => {
   const { game, renderer } = makeRenderer();
-  const voice = t.mock.method(renderer.sfx, 'voice', () => {});
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
   game.startLevel(4);
   const burst = (rescue: boolean) => {
     renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult: 4, rescue, source: 'match' });
@@ -1907,6 +1949,22 @@ function makePropView() {
   const tapRect = (r: { x: number; y: number; w: number; h: number }) => tap(r.x + r.w / 2, r.y + r.h / 2);
   return { ...scene, view, tap, tapRect };
 }
+
+test('首关首通可由结算页直达乐园并获得合成材料', () => {
+  const { game, renderer, tapRect } = makePropView();
+  game.startLevel(0);
+  game['endWin']();
+  renderer.update(.5, .5);
+  renderer.skipWinAnimation();
+  const b = renderer.winGardenButton;
+  assert.ok(b);
+  tapRect(b);
+  assert.equal(game.scene, 'garden');
+  assert.ok(game.gardenCanMerge);
+  game.startLevel(0);
+  game['endWin']();
+  assert.equal(renderer.winGardenButton, null);
+});
 
 test('the active stash handles its pockets before the drop zone', () => {
   const { game, tap, tapRect } = makePropView();

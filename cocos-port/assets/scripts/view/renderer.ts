@@ -579,8 +579,8 @@ export class Renderer implements GardenKit, RankKit {
   private explosions: ExplosionFx[] = [];
   private fuseSparkAcc = 0;
   private praise: PraiseBanner | null = null;
-  /** 上一个夸奖印章的文案（同档多条文案时避免连着两次一样） */
-  private lastPraiseText = '';
+  /** 中文连击文案只显示次数，按实际播出的英文短句去重。 */
+  private lastPraiseVoice = '';
   private praiseVoiceCooldown = 0;
   private slotKick: number[] = Array(CONFIG.traySlots).fill(9);
   private slotRipple: number[] = Array(CONFIG.traySlots).fill(9);
@@ -842,6 +842,12 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /** 结算页次级按钮（重玩 / 分享 / 返回选关）是否已渐显；动画前 1.8s 点屏幕只跳动画不误触 */
+  get winGardenButton(): Rect | null {
+    const game = this.game;
+    return game.scene === 'win' && game.levelIdx === 0 && !game.daily && game.lastWinDelta?.firstClear && game.gardenNew
+      ? { x: 67.5, y: 560, w: 240, h: 38 } : null;
+  }
+
   get winButtonsReady(): boolean {
     return this.game.scene !== 'win' || REDUCED || this.winSkipped || (this.prevScene === 'win' && this.sceneT >= 1.8);
   }
@@ -1172,6 +1178,7 @@ export class Renderer implements GardenKit, RankKit {
           this.sfx.play(e.name, e.arg);
         }
         if (e.name === 'grab') this.deferReel();
+        if (e.name === 'star') this.encourage('cool');
         break;
       case 'buzz': buzz(e.ms); break;
       case 'burst': {
@@ -1246,6 +1253,9 @@ export class Renderer implements GardenKit, RankKit {
         this.addRing(e.item.x, y - e.item.r * 0.3, e.item.r + 16, '#FFFFFF', 2.5);
         if (e.precise) {
           const n = e.preciseStreak;
+          if (n === 1) this.encourage('nice');
+          else if (n % 5 === 3) this.encourage('excellent');
+          else if (n % 5 === 0) this.encourage('amazing');
           const text = n % 5 === 0 ? `精准 ×${n} · 下次快收` : n % 5 === 3 ? `精准 ×${n}  +${CONFIG.preciseScore}`
             : n > 1 ? `精准 ×${n}` : '精准！';
           const offset = 17 + textW(text, 14) / 2;
@@ -1387,15 +1397,25 @@ export class Renderer implements GardenKit, RankKit {
       bg: m.mult > 1 ? PAL.blush : PAL.butter };
   }
 
-  /** 盖一个夸奖印章。短音跟随印章，人声稍后接入，给消除的起音留空间。 */
+  /** 精准和加时提示让位给消除印章，过关、狂热和救场可打断普通鼓励。 */
+  private encourage(key: string, stamp = false): boolean {
+    const g = this.game;
+    if (g.scene !== 'play' || g.paused || g.intro) return false;
+    if (!stamp && (g.clearT > 0 || this.merges.length || this.praise)) return false;
+    const major = key === 'fever' || key === 'welldone' || key === 'justintime' || key === 'phew';
+    if ((!major && this.praiseVoiceCooldown > 0) || !this.sfx.voice(key)) return false;
+    this.lastPraiseVoice = key;
+    this.praiseVoiceCooldown = key === 'nice' || key === 'good' || key === 'cool' ? .85 : 1.15;
+    return true;
+  }
+
   private stampPraise(style: PraiseStyle): void {
     const { labels, en, voice } = style;
-    const options = labels.map((_, i) => i).filter(i => labels.length === 1 || labels[i] !== this.lastPraiseText);
+    const options = voice.map((_, i) => i).filter(i => voice.length === 1 || voice[i] !== this.lastPraiseVoice);
     const i = options[Math.floor(Math.random() * options.length)] ?? 0;
-    this.lastPraiseText = labels[i];
     this.praise = {
-      text: labels[i], en: en[i % en.length], bg: style.bg, tilt: style.tilt, t: 0, dur: style.dur, stamped: false,
-      small: style.small, sound: style.sound, voice: voice.length ? voice[i % voice.length] : undefined,
+      text: labels[i % labels.length], en: en[i], bg: style.bg, tilt: style.tilt, t: 0, dur: style.dur, stamped: false,
+      small: style.small, sound: style.sound, voice: voice[i],
     };
   }
 
@@ -1801,8 +1821,10 @@ export class Renderer implements GardenKit, RankKit {
       this.praise.t += raw;
       if (!this.praise.stamped && this.praise.t >= 0.13) {
         this.praise.stamped = true;
-        const { sound, small } = this.praise;
-        if (sound && playFeedback && !(sound.name === 'praise' && (g.feverT > 0 || this.praise.voice))) {
+        // 录音自带约 180ms 的前导，落章时启动，先听到消除起音再听到人声。
+        const { sound, small, voice } = this.praise;
+        const spoken = playFeedback && voice && this.encourage(voice, true);
+        if (sound && playFeedback && !(sound.name === 'praise' && (g.feverT > 0 || spoken))) {
           this.sfx.play(sound.name, sound.arg ?? 0);
         }
         if (!REDUCED && !small) {
@@ -1811,15 +1833,6 @@ export class Renderer implements GardenKit, RankKit {
         }
       }
       if (!playFeedback) this.praise.voice = undefined;
-      if (this.praise.voice && this.praise.t >= 0.3) {
-        const voice = this.praise.voice;
-        const major = voice === 'fever' || voice === 'welldone' || voice === 'justintime' || voice === 'phew';
-        if (major || this.praiseVoiceCooldown <= 0) {
-          this.sfx.voice(voice);
-          this.praiseVoiceCooldown = 2.4;
-        }
-        this.praise.voice = undefined;
-      }
       if (this.praise.t >= this.praise.dur) this.praise = null;
     }
 
@@ -4857,7 +4870,7 @@ export class Renderer implements GardenKit, RankKit {
     const fresh = !game.daily && game.levelIdx > 0 && game.levelIdx % CHAPTER_SIZE === 0
       ? newDollsOf(game.levelIdx).filter(id => (lv.dolls[id] ?? 0) > 0) : [];
     const tip: IntroRow | null = game.daily ? { head: '每日挑战', text: '今天大家打的都是这一局' }
-      : first ? { head: '怎么玩', text: '弧线亮起时点一下抓取，凑齐 3 只同款消除' }
+      : first ? { head: '怎么玩', text: game.unlock === 1 ? '弧线亮起时点一下，先抓 3 只小猫凑一组' : '弧线亮起时点一下抓取，凑齐 3 只同款消除' }
       : lv.tip ? { head: lv.feature ? chapterName(Math.floor(game.levelIdx / CHAPTER_SIZE)) : '小提示', text: lv.tip }
       : null;
     const modDesc = mod === 'golden' && game.isHookLimited
@@ -6034,8 +6047,9 @@ export class Renderer implements GardenKit, RankKit {
     this.drawWinCard(t, p, settled);
     const garden = this.game.resultGardenText;
     if (garden) this.winReveal(t, 1.98, () => {
-      const w = Math.min(307, textW(garden, 12) + 34);
-      this.card((CONFIG.W - w) / 2, 565, w, 28, 14, '#E0F6E9', 2);
+      const button = this.winGardenButton;
+      const w = button?.w ?? Math.min(307, textW(garden, 12) + 34);
+      this.card((CONFIG.W - w) / 2, button?.y ?? 565, w, button?.h ?? 28, 14, button ? PAL.mint : '#E0F6E9', 2);
       this.label(garden, CONFIG.W / 2, 579, { size: Math.min(12, (w - 20) / textW(garden, 1)), weight: 800 });
     });
     this.drawMuteButton();

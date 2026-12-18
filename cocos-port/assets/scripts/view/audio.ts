@@ -22,6 +22,9 @@ export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' |
 
 /** 夸奖印章音档数（T1 单消 ~ T5 五连以上） */
 export const PRAISE_CLIP_TIERS = 5;
+/** Web 合成音和独立录音同时输出，给人声和配乐留出余量。 */
+const SYNTH_GAIN = .72;
+export const VOICE_DUCK_GAIN = .56;
 
 export interface ClipPlayback {
   playEffect(name: SoundName, arg: number, pan?: number): void;
@@ -30,8 +33,9 @@ export interface ClipPlayback {
   setMusicVolume?(volume: number): void;
   updateMusic?(mix: MusicMix, dt: number, duck: number): void;
   readonly hasMusicBeat?: boolean;
-  /** 播放鼓励人声（audio/voice/<key>.mp3） */
-  playVoice(key: string): void;
+  /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。 */
+  playVoice(key: string): boolean;
+  readonly speaking?: boolean;
   playAwakening?(): boolean;
   stopAwakening?(): void;
   resume(userGesture?: boolean): Promise<void>;
@@ -72,6 +76,7 @@ function musicMix(g: ClawGame): MusicMix {
 
 /** 突出夹取与落位，避免高频棘轮、飞珠和夸奖盖住主音。 */
 export function effectLevel(name: SoundName, arg: number): number {
+  if (name === 'twinPair' || name === 'rescue' || name === 'clear' || name === 'win') return .78;
   if (name === 'deposit' && arg === 1) return .48;
   if (name === 'reel' || name === 'splash' || name === 'progressHit') return .52;
   if (name === 'drop') return .68;
@@ -115,8 +120,10 @@ interface NoiseOpts {
 /** 音符事件描述（保留调试/离线渲染兼容） */
 export interface Note { f: number; dur: number; type: OscillatorType; vol: number; when: number }
 
-/** 节流配置：防止同帧/高频碰撞重复叠音，同时保证 55ms 飞珠、71ms 强力收绳与双钩连消不掉拍 */
+/** 双钩可在同一帧发出两个完全同相的声音。普通音效合并一帧内的重复事件。 */
+const DEFAULT_COOLDOWN_MS = 32;
 const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
+  starPop: 0, // 结算跳帧时可能同时跨过几颗不同音高的星。
   tap: 45,
   poke: 50,
   progressHit: 35,
@@ -158,6 +165,7 @@ export class Sfx {
   effectsVolume = 1;
   private duckLeft = 0;
   private synthLevel = 1;
+  private synthDucked = false;
 
   constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
     this.storage = storage;
@@ -176,7 +184,7 @@ export class Sfx {
       this.ac = Ctor ? new Ctor() : null;
       if (this.ac) {
         const master = this.ac.createGain();
-        master.gain.value = this.muted ? 0 : 0.85 * this.effectsVolume;
+        master.gain.value = this.muted ? 0 : SYNTH_GAIN * this.effectsVolume;
         const comp = this.ac.createDynamicsCompressor();
         comp.threshold.value = -14;
         comp.knee.value = 18;
@@ -200,6 +208,8 @@ export class Sfx {
   }
 
   updateMusic(game: ClawGame, dt: number): void {
+    // Web 端合成与人声分属两个播放器，即使关闭背景音乐也要为人声让位。
+    if (this.synthDucked !== !!this.clips?.speaking) this.updateSynthGain();
     if (this.hidden || this.muted || !this.musicVolume) return;
     this.clips?.updateMusic?.(musicMix(game), dt, this.duckLeft > 0 ? .56 : 1);
     this.duckLeft = Math.max(0, this.duckLeft - dt);
@@ -228,8 +238,19 @@ export class Sfx {
   setEffectsVolume(value: number): void {
     this.effectsVolume = this.saveVolume(EFFECTS_KEY, value);
     if (!this.effectsVolume) this.stopSynthSources();
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.85 * this.effectsVolume;
     this.clips?.setEffectsVolume?.(this.effectsVolume);
+    this.updateSynthGain();
+  }
+
+  private updateSynthGain(): void {
+    this.synthDucked = !!this.clips?.speaking;
+    if (!this.master || !this.ac) return;
+    const level = this.muted ? 0 : SYNTH_GAIN * this.effectsVolume * (this.synthDucked ? VOICE_DUCK_GAIN : 1);
+    const gain = this.master.gain;
+    const now = this.ac.currentTime;
+    gain.cancelScheduledValues?.(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(level, now + (this.synthDucked ? .02 : .12));
   }
 
   /** 读取静音状态（优先传入 storage，兜底 globalThis.localStorage） */
@@ -247,8 +268,8 @@ export class Sfx {
     this.muted = v;
     buzzMuted = v;
     if (v) this.stopSynthSources();
-    if (this.master) this.master.gain.value = v ? 0 : 0.85 * this.effectsVolume;
     this.clips?.setMuted(v);
+    this.updateSynthGain();
     try {
       const store = this.storage ?? (globalThis as unknown as { localStorage?: KVStorage }).localStorage;
       store?.setItem(MUTE_KEY, v ? '1' : '0');
@@ -413,8 +434,10 @@ export class Sfx {
   }
 
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
-  voice(key: string): void {
-    if (!this.muted && !this.hidden && this.effectsVolume) this.clips?.playVoice(key);
+  voice(key: string): boolean {
+    if (this.muted || this.hidden || !this.effectsVolume || !this.clips?.playVoice(key)) return false;
+    this.updateSynthGain();
+    return true;
   }
 
   playAwakening(): boolean {
@@ -433,12 +456,10 @@ export class Sfx {
       this.resumeSynth();
       if (String(this.ac.state) !== 'running') return;
     } else if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
-    const cooldown = SFX_COOLDOWN_BY_NAME[name];
-    if (cooldown !== undefined) {
-      const now = Date.now();
-      if (now - (this.lastPlayed.get(name) ?? 0) < cooldown) return;
-      this.lastPlayed.set(name, now);
-    }
+    const now = Date.now();
+    const last = this.lastPlayed.get(name);
+    if (last !== undefined && now - last < (SFX_COOLDOWN_BY_NAME[name] ?? DEFAULT_COOLDOWN_MS)) return;
+    this.lastPlayed.set(name, now);
     if (name === 'eliminate' || name === 'praisePhew' || name === 'clear') this.duckLeft = .46;
     else if (name === 'clamp' || name === 'grab' || name === 'deposit') this.duckLeft = Math.max(.16, this.duckLeft);
     if (!this.ac || !this.master) {

@@ -861,6 +861,7 @@ export class GameView extends Component {
         buttons.next = semBtn(BTN.next, game.daily ? BTN.winMenu.label : BTN.next.label);
         buttons.retry = semBtn(BTN.retry, BTN.retry.label);
         buttons.winShare = semBtn(BTN.winShare, BTN.winShare.label);
+        if (renderer.winGardenButton) buttons.winGarden = semBtn(renderer.winGardenButton, game.resultGardenText);
         if (!game.daily) buttons.winMenu = semBtn(BTN.winMenu, BTN.winMenu.label);
         break;
       case 'fail':
@@ -1371,6 +1372,7 @@ export class GameView extends Component {
       case 'win': {
         // 每日挑战过关后回选关页（不进关后小卖部）；次级按钮在 1.8s 动画揭晓前不响应防误触
         if (hitBtn('next', BTN.next)) { if (game.daily) game.goLevels(); else game.goShop(); }
+        else if (winSecondaryReady && renderer.winGardenButton && hitBtn('winGarden', renderer.winGardenButton)) game.goGarden();
         else if (winSecondaryReady && hitBtn('retry', BTN.retry)) this.restart();
         else if (winSecondaryReady && hitBtn('winShare', BTN.winShare, true)) {
           this.shareCards.share(this.currentShareCard(), text => renderer.showToast(text));

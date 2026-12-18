@@ -37,6 +37,8 @@ const DEFAULT_CREATOR = 'D:\\Cocos\\Creator\\3.8.8\\CocosCreator.exe';
 const ATLAS_REL_PATHS = ['cocos-port/assets/game-art/art/atlas', 'cocos-port/assets/game-art/art/home-atlas'];
 const COCOS_SUCCESS_CODE = 36;
 const MAIN_LIMIT_BYTES = 4 * 1024 * 1024;
+// 微信还会计算上传元数据，给 30 MB 总包上限预留 512 KiB。
+const UPLOAD_BUDGET = 30 * 1024 * 1024 - 512 * 1024;
 
 /**
  * 解析命令行参数
@@ -545,18 +547,57 @@ function formatMb(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-/**
- * 阶段 4：主包 < 4 MB 红线验收
- */
+/** 仅处理分包内超过 1 MB 的大图集，不改原图。检查回读像素再替换。 */
+function shrinkAtlas(file) {
+  const src = fs.readFileSync(file);
+  const w = src.readUInt32BE(16), h = src.readUInt32BE(20);
+  const run = (args, input) => {
+    const result = spawnSync('ffmpeg', ['-v', 'error', ...args], { input, maxBuffer: 128 * 1024 * 1024 });
+    if (result.error || result.status !== 0) throw result.error || new Error(result.stderr.toString());
+    return result.stdout;
+  };
+  const decode = input => run(['-i', 'pipe:0', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], input);
+  const pixels = decode(src);
+  if (pixels.length !== w * h * 4) throw new Error('图集尺寸异常 ' + file);
+  for (let i = 0; i < pixels.length; i++) {
+    if (i % 4 !== 3) pixels[i] = Math.round(Math.round(pixels[i] * 31 / 255) * 255 / 31);
+  }
+  const out = run(['-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', w + 'x' + h,
+    '-i', 'pipe:0', '-frames:v', '1', '-c:v', 'png', '-pred', 'mixed', '-compression_level', '9',
+    '-f', 'image2pipe', 'pipe:1'], pixels);
+  if (out.length >= src.length) return 0;
+  if (out.readUInt32BE(16) !== w || out.readUInt32BE(20) !== h || !decode(out).equals(pixels)) {
+    throw new Error('图集像素校验失败 ' + file);
+  }
+  fs.writeFileSync(file, out);
+  return src.length - out.length;
+}
+
 function checkMainPackageLimit(outDir = OUT_DIR) {
-  const sizes = measurePackageSizes(outDir);
+  let sizes = measurePackageSizes(outDir);
+  let total = sizes.mainBytes + sizes.subBytes;
+  if (total > UPLOAD_BUDGET && sizes.mainBytes < MAIN_LIMIT_BYTES) {
+    const root = path.join(outDir, 'subpackages');
+    const files = fs.readdirSync(root, { recursive: true }).filter(f => f.endsWith('.png'))
+      .map(f => path.join(root, f)).map(file => ({ file, size: fs.statSync(file).size }))
+      .filter(f => f.size > 1024 * 1024).sort((a, b) => b.size - a.size);
+    for (const { file } of files) {
+      const saved = shrinkAtlas(file);
+      console.log('图集压缩', path.basename(file), '节省', formatMb(saved));
+      total -= saved;
+      if (total <= UPLOAD_BUDGET) break;
+    }
+    sizes = measurePackageSizes(outDir);
+  }
   console.log(
     `[4/5] 体积校验：主包 ${formatMb(sizes.mainBytes)}（上限 4.00 MB），分包 ${formatMb(sizes.subBytes)}，云函数(上传忽略) ${formatMb(sizes.cfBytes)}`,
   );
   if (sizes.mainBytes >= MAIN_LIMIT_BYTES) {
     throw new Error(`主包体积 ${formatMb(sizes.mainBytes)} 超出微信小游戏 4.00 MB 红线，已中止上传`);
   }
-  console.log('✓ [4/5] 主包体积符合红线');
+  const uploadBytes = sizes.mainBytes + sizes.subBytes;
+  if (uploadBytes > UPLOAD_BUDGET) throw new Error('微信总包 ' + formatMb(uploadBytes) + ' 超过安全预算，已中止上传');
+  console.log('✓ [4/5] 微信总包', formatMb(uploadBytes), '符合预算');
   return sizes;
 }
 
@@ -733,6 +774,7 @@ module.exports = {
   patchApplicationRelease,
   patchProjectConfigForLowMemUpload,
   measurePackageSizes,
+  checkMainPackageLimit,
   isUploadLogSuccessful,
   collectJsFiles,
 };

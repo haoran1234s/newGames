@@ -6,7 +6,7 @@ import type { AssetManager, Node } from 'cc';
 import { Sfx } from '../assets/scripts/view/audio.ts';
 import type { SoundName } from '../assets/scripts/view/audio.ts';
 import { soundFile, soundVariants } from '../assets/scripts/view/audio-catalog.ts';
-import { ClawGame, MemoryStorage } from '../assets/scripts/core/game-core.ts';
+import { ClawGame, CONFIG, MemoryStorage, seededRandom } from '../assets/scripts/core/game-core.ts';
 
 const mock = 'data:text/javascript,' + encodeURIComponent(`
   export const assetManager = { utils: { getUrlWithUuid: uuid => 'subpackages/game-art/native/' + uuid + '.mp3' } };
@@ -33,8 +33,10 @@ const hook = registerHooks({
 });
 const { WeChatPlayback, PITCH_VARIED_SFX, PITCH_JITTER } = await import('../assets/scripts/view/audio-playback.ts').finally(() => hook.deregister());
 
+const createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} });
+
 function setupPlayback(native: boolean, failingFile?: string, files = ['tap', 'grab', 'tick-2']) {
-  const sources: { events: string[]; active: boolean }[] = [];
+  const sources: { events: string[]; active: boolean; volume: number }[] = [];
   const loads: string[] = [];
   const reads: string[] = [];
   const decodes: number[] = [];
@@ -57,6 +59,7 @@ function setupPlayback(native: boolean, failingFile?: string, files = ['tap', 'g
   const context = {
     state: 'suspended',
     destination: {},
+    createGain,
     resume() { this.state = 'running'; },
     createBufferSource() {
       const voice = {
@@ -125,7 +128,7 @@ test('首页、乐园和对局复用主题，连抓与狂热加强节奏，收�
   const game = new ClawGame();
   const mixes: { layers: readonly number[]; duck: number }[] = [];
   const sfx = new Sfx(new MemoryStorage(), {
-    playEffect() {}, playVoice() {}, setMuted() {}, resume: async () => {}, suspend() {}, show() {},
+    playEffect() {}, playVoice: () => true, setMuted() {}, resume: async () => {}, suspend() {}, show() {},
     updateMusic(layers, _dt, duck) { mixes.push({ layers, duck }); },
   }, true);
   const step = () => { sfx.updateMusic(game, .05); return mixes.at(-1)!; };
@@ -266,7 +269,7 @@ test('WeChat predecodes each SFX once, reuses the buffers and caps playback at s
   await sfx.resume();
   assert.equal(context.state, 'running');
   sfx.toggleMute();
-  for (let i = 0; i < 6; i++) sfx.play('tick', 2);
+  for (let i = 0; i < 6; i++) playback.playEffect('tick', 2);
   assert.equal(voices.length, 7);
   assert.equal(voices.filter(voice => !voice.stopped).length, 6);
   assert.equal(voices[0].stopped, true);
@@ -291,6 +294,61 @@ test('WeChat falls back only for the failed decode and caches the Cocos clip bef
   assert.equal(sources.length, 3);
   assert.deepEqual(sources[0].events, ['audio/sfx/grab']);
   playback.destroy();
+});
+
+test('双钩同帧送达两对双胞胎只响一声，下一次独立送达仍能发声', async t => {
+  const { playback, sources } = setupPlayback(false, undefined, ['twinPair']);
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const play = t.mock.method(playback, 'playEffect');
+  const game = new ClawGame({ storage: new MemoryStorage(), random: seededRandom(1), emit(e) {
+    if (e.type === 'sfx' && e.name === 'twinPair') sfx.play(e.name);
+  } });
+  game.startLevel(60);
+  const pairs = game.items.filter(it => it.twinPair);
+  assert.equal(game.claws.length, 2);
+  game.claws.forEach((claw, i) => {
+    pairs[i].state = 'hooked';
+    Object.assign(claw, { state: 'RISE', y: CONFIG.clawHomeY + .01, grabbed: pairs[i], vy: 200 });
+  });
+  game['updateClaw'](1 / 60);
+  assert.ok(pairs.slice(0, 2).every(it => it.state === 'deliver'));
+  assert.equal(play.mock.callCount(), 1);
+  assert.deepEqual(sources.flatMap(s => s.events), ['audio/sfx/twinPair']);
+  assert.ok(sources[0].volume > .4 && sources[0].volume < .5);
+  now += 55;
+  sfx.play('twinPair');
+  assert.equal(play.mock.callCount(), 2);
+});
+
+test('增益节点不可用时回退录音，播报前后已响和新起的音效同步让位、恢复', async t => {
+  const { playback, sources, context, reads } = setupPlayback(true);
+  t.after(() => playback.destroy());
+  Object.assign(context, { createGain: undefined });
+  await playback.prepare();
+  await playback.resume();
+  assert.deepEqual(reads, []);
+  let now = 5000;
+  t.mock.method(Date, 'now', () => now);
+  playback['clips'].set('voice/nice', { path: 'voice/nice', duration: .8 } as never);
+  playback.playEffect('tap', 0);
+  const base = sources[0].volume;
+  assert.ok(base <= .6);
+  assert.equal(playback.playVoice('missing'), false);
+  assert.equal(playback.playVoice('nice'), true);
+  playback.playEffect('grab', 0);
+  assert.ok(sources[0].volume < base && sources[0].volume === sources[2].volume);
+  playback.setEffectsVolume(.5);
+  assert.ok(sources[0].volume < base * .5);
+  now += 820;
+  playback.playEffect('tick', 2);
+  assert.equal(playback.speaking, false);
+  assert.equal(sources[0].volume, base * .5);
+  assert.equal(sources[2].volume, base * .5);
 });
 
 test('without native Web Audio, WeChat preloads Cocos clips and reuses three AudioSources', async () => {
@@ -347,7 +405,7 @@ test('鼓励人声只加载 audio/voice，缓存键加 voice/ 前缀，不和同
   const sfx = new Sfx(new MemoryStorage(), playback, true);
   sfx.voice('shiny');
   sfx.play('praiseShiny');   // 没加载音效目录：不会误播人声
-  assert.deepEqual(played, [{ path: 'audio/voice/shiny', vol: 0.6 }]);
+  assert.deepEqual(played, [{ path: 'audio/voice/shiny', vol: 0.72 }]);
   sfx.setMuted(true);
   sfx.voice('great');
   assert.equal(played.length, 1, '静音时不播人声');
@@ -378,8 +436,18 @@ test('夸奖印章用到的盖章音与人声都有录音文件', () => {
   // theme.ts 依赖 cc，这里直接从源码里取 voice 与 sound 配置
   const src = readFileSync(new URL('../assets/scripts/view/theme.ts', import.meta.url), 'utf8');
   const voices = [...src.matchAll(/voice: \[([^\]]*)\]/g)].flatMap(m => [...m[1].matchAll(/'([a-z]+)'/g)].map(v => v[1]));
-  assert.equal(voices.length, 14, '只为三连及以上和特殊时刻配人声');
-  voices.forEach(v => assert.ok(existsSync(new URL(`../assets/game-art/audio/voice/${v}.mp3`, import.meta.url)), `voice/${v}`));
+  const phrases = [...src.matchAll(/en: \[([^\]]*)\]/g)].flatMap(m =>
+    [...m[1].matchAll(/'([A-Z ]+)!'/g)].map(v => v[1].replaceAll(' ', '').toLowerCase()));
+  assert.deepEqual(voices, phrases.map(key => key === 'fevertime' ? 'fever' : key));
+  const ids = new Set<string>();
+  for (const key of voices) {
+    const path = new URL(`../assets/game-art/audio/voice/${key}.mp3`, import.meta.url);
+    assert.ok(readFileSync(path).length > 512, key);
+    const meta = JSON.parse(readFileSync(new URL(path.href + '.meta'), 'utf8'));
+    assert.equal(meta.importer, 'audio-clip');
+    ids.add(meta.uuid);
+  }
+  assert.equal(ids.size, 19, '五档连击和八种特殊时刻均有独立人声');
   const sounds = [...src.matchAll(/sound: \{ name: '([a-zA-Z]+)'(?:, arg: (\d))? \}/g)].map(m => soundFile(m[1] as SoundName, Number(m[2] ?? 0)));
   assert.ok(sounds.includes('praise-5') && sounds.includes('praisePhew'));
   sounds.forEach(f => assert.ok(existsSync(new URL(`../assets/game-art/audio/sfx/${f}.mp3`, import.meta.url)), `sfx/${f}`));
@@ -412,6 +480,7 @@ test('高频非定音高音效施加 ±3.5% 交替播速微扰，定音阶音效
   const context = {
     state: 'running',
     destination: {},
+    createGain,
     createBufferSource() {
       const rate = { value: 1 };
       return {
@@ -534,6 +603,7 @@ test('小游戏首次手势前、中断与异步恢复期间不发声，不追�
   let stereoPan = { value: 0 };
   const context = {
     state: 'suspended', destination: {},
+    createGain,
     resume() { return new Promise<void>(resolve => { unlock = () => { this.state = 'running'; resolve(); }; }); },
     suspend() { this.state = 'suspended'; suspended++; },
     decodeAudioData(_data: ArrayBuffer, ok: (b: object) => void) { ok({}); },
@@ -869,7 +939,7 @@ test('WeChatPlayback 母带压限、人声避让、12ms 淡出、同通道互斥
   assert.equal(compressor!.ratio.value, 6);
   // gains[0]=masterGain, gains[1]=sfxBus, gains[2]=voiceBus
   const [masterGain, sfxBus] = gains;
-  assert.equal(masterGain.gain.value, 0.72);
+  assert.equal(masterGain.gain.value, 0.62);
   assert.equal(sfxBus.gain.value, 1);
 
   // 2) 同 rhythm 通道互斥 + 12ms 平滑淡出截断，避免爆音与重叠
@@ -885,7 +955,7 @@ test('WeChatPlayback 母带压限、人声避让、12ms 淡出、同通道互斥
 
   // 3) 人声播放期间自动压低 sfxBus（ducking），人声结束后回升
   playback.playVoice('great');
-  assert.ok(ramps.some(r => Math.abs(r.target - 0.64) < 1e-6), '人声播放时应把音效总线压低至 0.64');
+  assert.ok(ramps.some(r => Math.abs(r.target - 0.56) < 1e-6), '人声播放时应把音效总线压低至 0.56');
   const voiceSource = startedSources[startedSources.length - 1];
   currentTime = 1.4;
   voiceSource.onended?.();
@@ -907,10 +977,10 @@ test('WeChatPlayback 母带压限、人声避让、12ms 淡出、同通道互斥
   assert.equal(startedSources.length, beforeRecover + 1, '超过 freeAt 后应自动回收僵死槽位并正常发声');
 });
 
-test('WeChatPlayback 对局繁忙期间暂停后台预加载，退出繁忙后恢复', async () => {
+test('直接进关仍优先加载人声，其他后台音效等退出繁忙后恢复', async () => {
   const loads: string[] = [];
   let finishInitial!: () => void;
-  const paths = ['audio/sfx/tap', 'audio/voice/great'];
+  const paths = ['audio/sfx/tap', 'audio/voice/great', 'audio/sfx/gardenPlace'];
   const bundle = {
     getDirWithPath: (dir: string) => paths.filter(p => p.startsWith(dir + '/')).map(path => ({ uuid: path, path })),
     load(path: string, _type: unknown, cb: (err: null, clip: { duration: number }) => void) {
@@ -924,11 +994,12 @@ test('WeChatPlayback 对局繁忙期间暂停后台预加载，退出繁忙后�
   await playback.prepareForBoot();
   assert.deepEqual(loads, ['audio/sfx/tap']);
 
-  // 进入对局繁忙态：首批完成后先不后台继续加载 voice
+  // 进入对局繁忙态仍完成短句准备。
   playback.setGameplayBusy(true);
   finishInitial();
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(loads, ['audio/sfx/tap'], '对局进行中应暂停后台音频预加载');
+  assert.deepEqual(loads, paths.slice(0, 2));
+  assert.equal(playback.playVoice('great'), true);
 
   // 离开繁忙态：立即恢复后台预加载
   playback.setGameplayBusy(false);

@@ -51,6 +51,30 @@ function putTray(g: ClawGame, i: number, id: ItemId) {
   return it;
 }
 
+test('首次开局有三只浅水小猫且正中能直接抓，通关后恢复自由漫游', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const { g } = makeGame(seed);
+    g.startLevel(0);
+    assert.equal(g.items.filter(it => it.typeId === 'cat' && it.pauseT > 4 && it.y < 300).length, 3);
+    assert.ok(g.tap());
+    for (let i = 0; i < 45 && g.claw.state === 'DROP'; i++) g.step(FRAME);
+    assert.equal(g.claw.grabbed?.typeId, 'cat');
+    g.unlock = 2;
+    g.startLevel(0);
+    assert.ok(g.items.every(it => it.pauseT < 4));
+  }
+});
+
+test('第七关第一次失败后重试增加一只彩虹，保留 20 钩', () => {
+  const { g } = makeGame();
+  g.startLevel(6);
+  const count = g.level.wilds;
+  g['endFail']('full');
+  g.startLevel(6);
+  assert.equal(g.level.wilds, count + 1);
+  assert.equal(g.hooksMax, 20);
+});
+
 test('第 1 关初始化：19 个物品、45 秒、进入游戏场景', () => {
   const { g } = makeGame();
   g.startLevel(0);

@@ -161,6 +161,7 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 ## 后续：上架小游戏
 
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包
-- 微信小游戏在素材分包加载后优先解码常用音效，最多额外等待 500ms；其余音效和人声在后台准备。单条无法解码时加载 Cocos AudioClip。恢复过程中跳过旧音效，不补播。
+- 微信小游戏在素材分包加载后优先解码常用音效、首次精准、开门红和过关配音，最多额外等待 500ms。其余英文鼓励紧跟首批加载，进入对局后只暂停普通后台音效。单条无法解码或设备不支持增益控制时使用 Cocos AudioClip。恢复过程中跳过旧音效，不补播。
+- 五档消除与八种特殊印章共用 19 条英文配音。配音跟随音效音量，播报时背景音乐和其他音效自动降低。重新导出时保留短句约 180ms 的起音前导，裁去末尾多余静音，避免句子结束后伴奏迟迟不恢复。
 - 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。可加 `--only=twinPair,praiseClutch` 只渲染指定录音。运行 `node tools/normalize-audio.mjs --check` 审计响度；关键音效峰值低于下限会返回非零退出码。
 - 待接入或验证的功能包括正式广告位与真机验收、滑落挽回、`wx.vibrateShort` 震动、分享、抖音侧边栏复访
