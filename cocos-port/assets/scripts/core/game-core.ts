@@ -3580,10 +3580,28 @@ export class ClawGame {
     if (goal.type === 'score') return this.score + this.wandPoints(plan) >= goal.n;
     return false;
   }
-  /** 当前是否可以使用魔法棒凑出一组消除 */
+  private readonly wandCounts = new Map<ItemId, number>();
+
+  /** 道具栏每帧只问能不能凑三，真正使用、预览和救场才需要排序选最优组合。 */
   canWand(): boolean {
-    const plan = this.wandPlan(this.needsTrayRelief);
-    return !!plan && (!this.runBudgetExhausted || this.wandWouldClear(plan));
+    const requireTray = this.needsTrayRelief;
+    if (requireTray || this.runBudgetExhausted) {
+      const plan = this.wandPlan(requireTray);
+      return !!plan && (!this.runBudgetExhausted || this.wandWouldClear(plan));
+    }
+    const counts = this.wandCounts;
+    counts.clear();
+    for (const it of this.tray) {
+      if (it) counts.set(it.typeId, (counts.get(it.typeId) ?? 0) + 1);
+    }
+    // 与 wandPlan 一样，至少有一只同类池中候选才算可用。
+    for (const it of this.items) {
+      if (!this.wandCandidate(it)) continue;
+      const units = (counts.get(it.typeId) ?? 0) + (it.twinPair ? 2 : 1);
+      if (units >= 3) return true;
+      counts.set(it.typeId, units);
+    }
+    return false;
   }
   /** 能腾出格子、在槽满危机时刻和满槽失败面板上救场的道具 */
   static isRescueProp(id: PropId): boolean { return id === 'wand' || id === 'undo'; }
@@ -5403,11 +5421,15 @@ export class ClawGame {
     return single;
   }
 
+  private wandCandidate(it: PondItem): boolean {
+    return it.state === 'pond' && it.type.kind === 'doll' && it.morphId === null && !this.isCovered(it);
+  }
+
   /** 与实际结算共用分数。满槽时排除不能腾格的方案。 */
   private wandPlan(requireTray = false): WandPlan | null {
     const byId = new Map<DollId, PondItem[]>();
     for (const it of this.items) {
-      if (it.state !== 'pond' || it.type.kind !== 'doll' || it.morphId !== null || this.isCovered(it)) continue;
+      if (!this.wandCandidate(it)) continue;
       const id = it.typeId as DollId;
       const group = byId.get(id);
       if (group) group.push(it);
@@ -6747,21 +6769,24 @@ export class ClawGame {
     const P = CONFIG.pond;
     const free = this.items.filter(it =>
       it.state === 'pond' && it.isRoamer() && it.driftAmp > 0 && it.lane < 0 && it.vortexRing < 0 && !it.sliding && !it.frozen);
-    free.forEach((a, i) => {
-      free.slice(i + 1).forEach(b => {
+    // 保留逐对推开顺序，不为每一只团子复制剩余的候选数组。
+    for (let i = 0; i < free.length; i++) {
+      const a = free[i];
+      for (let j = i + 1; j < free.length; j++) {
+        const b = free[j];
         const minD = (a.r + b.r) * CONFIG.separateGap;
         const dx = b.ax - a.ax, dy = b.ay - a.ay;
         const d2 = dx * dx + dy * dy;
-        if (d2 >= minD * minD) return;
+        if (d2 >= minD * minD) continue;
         const d = Math.sqrt(d2);
         // 完全重合时按水平方向推开
-        const [nx, ny] = d > 0.001 ? [dx / d, dy / d] : [1, 0];
+        const nx = d > 0.001 ? dx / d : 1, ny = d > 0.001 ? dy / d : 0;
         const push = Math.min((minD - d) / 2, minD * CONFIG.separateRate * dt);
         a.ax = Math.max(P.x0 + a.r + 4, Math.min(P.x1 - a.r - 4, a.ax - nx * push));
         a.ay = Math.max(P.y0 + a.r + 4, Math.min(P.y1 - a.r - 4, a.ay - ny * push));
         b.ax = Math.max(P.x0 + b.r + 4, Math.min(P.x1 - b.r - 4, b.ax + nx * push));
         b.ay = Math.max(P.y0 + b.r + 4, Math.min(P.y1 - b.r - 4, b.ay + ny * push));
-      });
-    });
+      }
+    }
   }
 }

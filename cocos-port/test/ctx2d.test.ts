@@ -242,6 +242,32 @@ test('Ctx2D.releaseUnusedGraphics 回收闲置 Label/Sprite/Clip/Graphics 并在
   assert.equal(internal.labelPool.items[0].l.writes.updateRenderData, 1);
 });
 
+test('动态 Graphics 复用单块 CPU 网格，切页与不兼容布局仍完整清理', () => {
+  const ctx = new Ctx2D(new cc.Node('root'), { frame: () => null, meta: () => undefined, scale: 1 }, 375, 667);
+  const frame = (draw = true) => { ctx.begin(); if (draw) ctx.fillRect(0, 0, 10, 10); ctx.end(); };
+  frame();
+  const g = ctx['gfxPool'].items[0];
+  const mesh = { vData: new Float32Array(1024), iData: new Uint16Array(512),
+    lastFilledVertex: 4, reset() { this.lastFilledVertex = 0; } };
+  const list = [mesh];
+  const impl = { _renderDataList: list };
+  Object.assign(g, { impl });
+  let clears = 0;
+  g.clear = () => { clears++; list.length = 0; };
+  frame();
+  assert.equal(clears, 1, '依然需要引擎清空路径和 GPU 提交计数');
+  assert.equal(list[0], mesh);
+  assert.equal(mesh.lastFilledVertex, 0, '即使顶点数相同也必须重新上传');
+  frame(false);
+  assert.equal(list.length, 0, '隐藏后不持有旧场景的缓冲区');
+  list.push(mesh, mesh);
+  frame();
+  assert.equal(list.length, 0, '多块网格走原生清理');
+  list.push({ ...mesh, vData: new Float32Array(1024 * 1024) });
+  frame();
+  assert.equal(list.length, 0, '异常峰值不驻留');
+});
+
 test('Ctx2D reuses static geometry until the key changes or its slot is reused', () => {
   const ctx = new Ctx2D(new cc.Node('root'), { frame: () => null, meta: () => undefined, scale: 1 }, 375, 667);
   const { gfxPool } = ctx as unknown as { gfxPool: { items: InstanceType<typeof cc.Graphics>[] } };

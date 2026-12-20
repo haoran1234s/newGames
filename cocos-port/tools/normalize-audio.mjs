@@ -1,16 +1,15 @@
 /**
  * 离线音频响度体检与分级标准化工具（优先 ffmpeg EBU R128；无 ffmpeg 时自动回退 Edge WebAudio + ITU-R BS.1770-4 + lamejs）
  *
- * 分级目标（手游便携扬声器标准，保持 人声 > 音效 > BGM 清晰层级）：
+ * 分级目标（手游便携扬声器标准，保持 人声 > 音效 清晰层级）：
  *   - voice（鼓励人声）：-16 LUFS，真峰值 <= -1.5 dBTP
  *   - sfx  （局内音效）：-18 LUFS，真峰值 <= -2.0 dBTP
- *   - bgm  （背景音乐，预留 C9）：-24 LUFS，真峰值 <= -3.0 dBTP
  *
  * 用法：
  *   node tools/normalize-audio.mjs --check              # 全量响度审计（只读，不修改 MP3）
  *   node tools/normalize-audio.mjs --check --json       # 以 JSON 输出体检报告
  *   node tools/normalize-audio.mjs --apply              # 按分级目标原地重编码标准化
- *   node tools/normalize-audio.mjs --apply --tier=voice # 仅标准化指定分组（sfx / voice / bgm）
+ *   node tools/normalize-audio.mjs --apply --tier=voice # 仅标准化指定分组（sfx / voice）
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -48,19 +47,6 @@ export const AUDIO_TIERS = {
     shortSec: 0.45,
     rate: 32000,
     kbps: '48k',
-    channels: 1,
-  },
-  bgm: {
-    dir: 'bgm',
-    label: '背景音乐',
-    targetLufs: -24,
-    maxTruePeak: -3.0,
-    maxGainDb: 9,
-    loudTolerance: 2.0,
-    quietTolerance: 3.5,
-    shortSec: 0.45,
-    rate: 32000,
-    kbps: '64k',
     channels: 1,
   },
 };
@@ -278,7 +264,7 @@ export function normalizeAudioFile(filePath, tierName, opts = {}) {
     '-af', filter,
     '-ar', String(opts.rate ?? tier.rate),
   ];
-  const channels = opts.channels ?? tier.channels;
+  const channels = opts.channels ?? (basename(filePath) === 'winConfetti.mp3' ? 2 : tier.channels);
   if (channels) args.push('-ac', String(channels));
   args.push('-c:a', 'libmp3lame', '-b:a', String(opts.kbps ?? tier.kbps), '-map_metadata', '-1', tmpPath);
 
@@ -385,7 +371,7 @@ async function withWebAudioSession(fn) {
       };
       const pcmL = toInt16(left);
       const pcmR = toInt16(right);
-      const channels = opts.channels ?? tier.channels ?? 1;
+      const channels = opts.channels ?? (basename(filePath) === 'winConfetti.mp3' ? 2 : tier.channels ?? 1);
       const enc = new lame.Mp3Encoder(channels, rate, kbps);
       const BLOCK = 1152;
       const chunks = [];
@@ -500,7 +486,7 @@ async function runCli() {
   const tierArg = args.find(a => a.startsWith('--tier='));
   const tiers = tierArg
     ? tierArg.slice('--tier='.length).split(',').map(s => s.trim()).filter(Boolean)
-    : ['voice', 'sfx', 'bgm'];
+    : ['voice', 'sfx'];
 
   for (const t of tiers) {
     if (!AUDIO_TIERS[t]) {

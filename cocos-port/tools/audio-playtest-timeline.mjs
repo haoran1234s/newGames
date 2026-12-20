@@ -2,7 +2,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { ClawGame, MemoryStorage, seededRandom } from '../assets/scripts/core/game-core.ts';
-import { MIX, musicMix } from '../assets/scripts/view/music-mix.ts';
 import { readPlay } from './playtest.js';
 
 const stub = 'data:text/javascript,' + encodeURIComponent(`
@@ -30,27 +29,29 @@ const [{ Renderer }, { WeChatPlayback }] = await Promise.all([
 // 第 15 关每 22 帧决策一次，模拟观察与反应耗时；仍逐帧推进玩法和音频。
 export const cases = [[1, 1], [3, 1], [5, 1], [15, 15, 22]];
 export const critical = ['eliminate', 'clear', 'win', 'feverOn', 'starPop'];
-export const tracks = ['pond', 'melody', 'rhythm'];
 export const audioDir = new URL('../assets/game-art/audio/', import.meta.url);
-// 与 music.test.ts 一样从单声道 LAME 的 Info 帧扣除首尾 padding，单测不依赖 FFmpeg。
+// 从 LAME 的 Info 帧扣除首尾 padding，单测不依赖 FFmpeg。
 const clips = new Map();
-for (const dir of ['voice', 'hits']) {
+for (const dir of ['voice', 'hits', 'sfx']) {
   for (const file of readdirSync(new URL(dir + '/', audioDir)).filter(f => f.endsWith('.mp3'))) {
     const data = readFileSync(new URL(`${dir}/${file}`, audioDir));
     const i = data.indexOf('Info');
     // 少数早期人声无 Info：ID3 后是 48 kbps CBR、24 kHz MPEG-2。
     if (i < 0 && data.readUInt32BE(45) === 0xfff364c4) {
-      const key = dir + '/' + file.slice(0, -4);
+      const key = (dir === 'sfx' ? '' : dir + '/') + file.slice(0, -4);
       clips.set(key, { key, duration: (data.length - 45) / 6000 });
       continue;
     }
     if (i < 0 || data.readUInt32BE(i + 4) !== 15) throw Error(`Unsupported MP3: ${file}`);
     const trim = data.readUIntBE(i + 141, 3), frames = data.readUInt32BE(i + 8);
-    const mpeg1 = (data[i - 20] & 0xfe) === 0xfa;
-    const rate = [44100, 48000, 32000][(data[i - (mpeg1 ? 19 : 11)] >> 2) & 3] / (mpeg1 ? 1 : 2);
+    // MPEG-1 立体声的 side info 比单声道多 15 字节（礼炮）。
+    const header = [36, 21, 13].map(offset => i - offset).find(j => data[j] === 255 && (data[j + 1] & 0xe0) === 0xe0);
+    if (header == null) throw Error(`Invalid MP3 header: ${file}`);
+    const mpeg1 = (data[header + 1] & 0xfe) === 0xfa;
+    const rate = [44100, 48000, 32000][(data[header + 2] >> 2) & 3] / (mpeg1 ? 1 : 2);
     const duration = (frames * (mpeg1 ? 1152 : 576) - (trim >> 12) - (trim & 4095)) / rate;
     if (!(duration > 0 && duration < 5)) throw Error(`Invalid duration: ${file}`);
-    const key = dir + '/' + file.slice(0, -4);
+    const key = (dir === 'sfx' ? '' : dir + '/') + file.slice(0, -4);
     clips.set(key, { key, duration });
   }
 }
@@ -86,8 +87,8 @@ function withClock(seed, fn) {
   }
 }
 
-// 在 AudioBufferSource 边界记录启动、自然结束与互斥淡出；冷却、抢占、重音选择、
-// 播报成功与否、推子和平滑都运行生产代码。合成乐谱同时用于分析录音重音的音高。
+// 在 AudioBufferSource 边界记录启动、自然结束与低优先级抢占；冷却、抢占、重音选择、
+// 播报成功与否都运行生产代码。合成乐谱同时用于分析录音重音的音高。
 function recorder(game, storage, time, log) {
   let event;
   const player = new WeChatPlayback({ isValid: true }, {});
@@ -96,14 +97,16 @@ function recorder(game, storage, time, log) {
     createGain: () => ({ gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} }),
     createBufferSource: () => ({
       connect(node) { this.node = node; }, disconnect() {},
-      start(at) {
-        if (this.loop) { log.musicStart = at; return; }
+      playbackRate: { value: 1 },
+      start() {
+        if (this.loop) throw Error('不应启动循环');
         const { key, duration } = this.buffer;
-        const rec = { t: time(), key, volume: this.node.gain.value, end: time() + duration };
+        const rate = this.playbackRate.value;
+        const rec = { t: time(), key: key.includes('/') ? key : 'sfx/' + key, rate, volume: this.node.gain.value, end: time() + duration / rate };
         if (key.startsWith('voice/')) log.voices.push(rec);
         else Object.assign(event, { clip: rec, played: true });
         this.rec = rec;
-        setTimeout(() => this.onended?.(), duration * 1000);
+        setTimeout(() => this.onended?.(), duration * 1000 / rate);
       },
       stop(at) {
         if (!this.rec || this.rec.cut != null) return;
@@ -112,40 +115,51 @@ function recorder(game, storage, time, log) {
       },
     }),
   };
-  // 取真实压缩参数，避免两条母带混用同一套阈值。
+  // 取微信播放路径的真实母带参数。
   const params = ['threshold', 'knee', 'ratio', 'attack', 'release'];
   context.createDynamicsCompressor = () => ({ connect() {}, ...Object.fromEntries(params.map(k => [k, {}])) });
   player.setupMasterGraph(context);
   log.clipMaster = { gain: player.masterGain.gain.value,
     compressor: Object.fromEntries(params.map(k => [k, player.compressor[k].value])) };
-  Object.assign(player, { context, unlocked: true, musicState: 'buffers', buffers: new Map(clips) });
-  for (const track of tracks) player.buffers.set('bgm/' + track, { duration: 32 });
-  const renderer = new Renderer({}, game, storage, player);
+  Object.assign(player, { context, unlocked: true, buffers: new Map(clips) });
+  const renderer = new Renderer({}, game, storage, player, true);
   const sfx = renderer.sfx, play = sfx.play.bind(sfx);
   const synthesize = sfx.synthesize.bind(sfx);
   Object.assign(sfx, {
-    ac: context, master: context.createGain(),
     tone: o => event.notes.push(o), noise: o => event.notes.push({ ...o, noise: true }),
-    synthesize(name, arg, pan) {
-      event.played = true;
-      event.level = sfx.synthLevel;
-      synthesize(name, arg, pan);
-    },
     play(name, arg = 0, pan = 0) {
       event = { t: time(), name, arg, pan, played: false, notes: [] };
       log.events.push(event);
       play(name, arg, pan);
       if (event.clip) synthesize(name, arg, pan);
-      event.duckLeft = player.musicDuckLeft;
-      event.highlightLeft = player.highlightLeft;
+      log.maxVoices = Math.max(log.maxVoices, player.playing.size);
     },
   });
   return { renderer, player };
 }
 
+// 只替换结算状态，事件、逐帧落点与声部管理均走正式代码，方便对比丰收与普通结算。
+export function previewWin(stars, fps = 60) {
+  return withClock(1, (time, advance) => {
+    const storage = new MemoryStorage();
+    const game = new ClawGame({ storage, random: seededRandom(1) });
+    const log = { stars, maxVoices: 0, events: [], voices: [], duration: 3.25 };
+    const { renderer } = recorder(game, storage, time, log);
+    Object.assign(game, { scene: 'win', winStars: stars, winCoins: 60, winPiggy: stars === 3 ? 5 : 0,
+      lastWinDelta: { firstClear: stars === 3 }, resultRecordText: '' });
+    renderer.onEvent({ type: 'scene', scene: 'win' });
+    renderer.onEvent({ type: 'sfx', name: 'win' });
+    for (let frame = 1; frame <= log.duration * fps; frame++) {
+      advance(frame * 1000 / fps);
+      renderer.update(1 / fps, 1 / fps);
+    }
+    return log;
+  });
+}
+
 export function simulate(level, seed, cadence = 1) {
   return withClock(seed, (time, advance) => {
-    const log = { level, seed, cadence, events: [], voices: [], frames: [], taps: [], core: [] };
+    const log = { level, seed, cadence, maxVoices: 0, events: [], voices: [], frames: [], taps: [], core: [] };
     const storage = new MemoryStorage();
     let view;
     const game = new ClawGame({ storage, intro: true, random: seededRandom(seed), emit(e) {
@@ -168,13 +182,10 @@ export function simulate(level, seed, cadence = 1) {
       game.hitStop = Math.max(0, game.hitStop - raw);
       game.update(dt, raw);
       renderer.sfx.updatePlayback();
-      const mix = musicMix(game), duckLeft = player.musicDuckLeft, speaking = player.speaking;
-      const highlightLeft = player.highlightLeft;
-      player.updateMusic(mix, raw);
       renderer.update(raw, dt);
-      // 推子取同一帧最后一次写入值，包括 Renderer.update 的即时让位。
-      log.frames.push({ t: time(), timeLeft: game.timeLeft, state: Object.keys(MIX).find(k => MIX[k] === mix),
-        mix, duckLeft, highlightLeft, speaking, levels: tracks.map((_, n) => player.music[n]?.level ?? 0) });
+      const state = game.scene === 'win' || game.scene === 'fail' || game.clearT > 0 ? 'end'
+        : game.feverT > 0 ? 'fever' : game.timeLeft <= 7 ? 'urgent' : game.scene;
+      log.frames.push({ t: time(), timeLeft: game.timeLeft, state, speaking: player.speaking });
       if (game.scene === 'win' || game.scene === 'fail') settled ??= i;
       if (i - settled >= 210) return Object.assign(log, { scene: game.scene, score: game.score,
         stars: game.winStars, settled: settled / 60, duration: (i + 1) / 60 });

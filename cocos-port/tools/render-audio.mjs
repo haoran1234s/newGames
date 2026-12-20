@@ -21,17 +21,20 @@ if (!process.env.EDGE_PATH) {
 }
 const { openPage } = require('../../claw-machine-demo/test/cdp.js');
 
-function pcm(audio) {
+function pcm(audio, stereo) {
   const left = audio.getChannelData(0);
   const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left;
   let samples = audio.length;
   while (samples > 1 && Math.max(Math.abs(left[samples - 1]), Math.abs(right[samples - 1])) < 0.00018) --samples;
   if (samples <= 1) throw new Error('Silent render; refusing to overwrite existing audio');
   samples = Math.min(audio.length, samples + Math.round(audio.sampleRate * 0.015));
-  const result = new Int16Array(samples);
+  const result = new Int16Array(samples * (stereo ? 2 : 1));
+  const quantize = x => Math.round(Math.max(-1, Math.min(1, x)) * 32767);
   for (let i = 0; i < samples; ++i) {
-    const mono = 0.5 * (left[i] + right[i]);
-    result[i] = Math.round(Math.max(-1, Math.min(1, mono)) * 32767);
+    if (stereo) {
+      result[2 * i] = quantize(left[i]);
+      result[2 * i + 1] = quantize(right[i]);
+    } else result[i] = quantize(.5 * (left[i] + right[i]));
   }
   const bytes = new Uint8Array(result.buffer);
   const chunks = [];
@@ -50,6 +53,14 @@ function renderGain(dest, name, file) {
   if (!Number.isFinite(peak) || peak < -60) throw new Error(`Invalid level: ${file}`);
   const tier = AUDIO_TIERS.sfx;
   const verdict = evaluateAudio(metrics, 'sfx', file + '.mp3');
+  // 结算各声部先统一峰值，强弱层次由 effectLevel 控制，不被短音配平抹掉。
+  if (name === 'starPop') {
+    const target = { 'starPop-0': -8.5, 'starPop-1': -7.5, 'starPop-2': -6 }[file];
+    return Math.min(target - peak, -18 - metrics.integratedLufs);
+  }
+  if (name.startsWith('win') || file === 'piggy-1') {
+    return Math.min(-3.1 - peak, verdict.isShort ? Infinity : -16.4 - metrics.integratedLufs);
+  }
   if (verdict.isShort) {
     const gain = name in shortPeaks ? shortPeaks[name] - peak : Math.min(tier.maxGainDb, -10 - peak);
     return verdict.belowCriticalFloor ? Math.max(gain, verdict.gainDb) : gain;
@@ -58,9 +69,9 @@ function renderGain(dest, name, file) {
   return Math.min(tier.maxTruePeak - 1.5 - peak, tier.targetLufs - 1.5 - metrics.integratedLufs);
 }
 
-function encode(data, rate, kbps, dest, gain = 0) {
-  const result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', '1',
-    '-i', 'pipe:0', '-af', `volume=${gain.toFixed(2)}dB`, '-c:a', 'libmp3lame', '-b:a', kbps, '-map_metadata', '-1', dest], {
+function encode(data, rate, stereo, dest, gain = 0) {
+  const result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', stereo ? '2' : '1',
+    '-i', 'pipe:0', '-af', `volume=${gain.toFixed(2)}dB`, '-c:a', 'libmp3lame', '-b:a', stereo ? '96k' : '48k', '-map_metadata', '-1', dest], {
     input: Buffer.from(data, 'base64'), encoding: 'utf8',
   });
   if (result.error || result.status !== 0) throw result.error ?? new Error(result.stderr);
@@ -96,7 +107,7 @@ async function renderEffects() {
         window.AudioContext = Original;
         Math.random = random;
       }
-      return (${pcm.toString()})(await ctx.startRendering());
+      return (${pcm.toString()})(await ctx.startRendering(), name === 'winConfetti');
     };
   })()`);
   const skipNorm = process.argv.includes('--no-normalize');
@@ -104,12 +115,12 @@ async function renderEffects() {
     dir: 'sfx', file: soundFile(name, arg), name, arg,
   })));
   jobs.push(...hits.map(([file, name, arg]) => ({ dir: 'hits', file, name, arg })));
-  // 进化配乐 awakening 不是合成事件。先核对两套完整文件名，拒绝意外增加/遗漏资源。
+  // 先核对两套完整文件名，拒绝意外增加/遗漏资源。
   for (const dir of ['sfx', 'hits']) {
     const expected = new Set(jobs.filter(job => job.dir === dir).map(job => job.file + '.mp3'));
-    if (dir === 'sfx') expected.add('awakening.mp3');
     const actual = readdirSync(join(out, dir)).filter(f => f.endsWith('.mp3'));
-    if (actual.length !== expected.size || actual.some(f => !expected.has(f))) throw new Error(`Unexpected ${dir} catalog`);
+    const missing = [...expected].filter(f => !actual.includes(f) && !selected?.has(f.slice(0, -4)));
+    if (missing.length || actual.some(f => !expected.has(f))) throw new Error(`Unexpected ${dir} catalog`);
   }
   if (selected) {
     const missing = [...selected].filter(file => !jobs.some(job => job.file === file));
@@ -129,11 +140,12 @@ async function renderEffects() {
       continue;
     }
     const pcmData = await page.evaluate(`renderEffect(${JSON.stringify(name)}, ${arg})`);
-    encode(pcmData, 32000, '48k', dest);
+    const stereo = name === 'winConfetti';
+    encode(pcmData, 32000, stereo, dest);
     if (!skipNorm) {
       const gain = renderGain(dest, name, file);
       if (Math.abs(gain) >= .1) {
-        encode(pcmData, 32000, '48k', dest, gain);
+        encode(pcmData, 32000, stereo, dest, gain);
         ++normalized;
       }
     }

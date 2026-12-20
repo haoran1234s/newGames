@@ -1592,6 +1592,9 @@ export class Renderer implements GardenKit, RankKit {
     const prevT = this.sceneT;
     this.sceneT += raw;
     if (g.scene === 'win' && !this.winSkipped) {
+      const crossed = (at: number) => prevT < at && this.sceneT >= at;
+      if (crossed(WIN_DOLLS_AT) && this.sceneT < WIN_CONFETTI_AT) this.sfx.play('winDoll');
+      if (crossed(WIN_CONFETTI_AT) && this.sceneT < WIN_STAR_TIMES[0]) this.sfx.play('winConfetti');
       if (!REDUCED && prevT < WIN_CARD_AT && this.sceneT >= WIN_CARD_AT) {
         this.addRing(CONFIG.W / 2, 280, 94, PAL.gold, 4);
         this.burst(CONFIG.W / 2, 280, [PAL.gold, PAL.coral, PAL.paper], 14, 'star');
@@ -1617,6 +1620,26 @@ export class Renderer implements GardenKit, RankKit {
           buzz(12);
         }
       });
+      if (g.winCoins > 0) {
+        // 与飞币的四个落点同步。掉帧跨过多枚时只响最新一枚，避免挤成和弦。
+        for (let i = 3; i >= 0; i--) {
+          const landing = WIN_REWARDS_AT + i * .072 + .42;
+          if (crossed(landing) && this.sceneT < WIN_SETTLED_AT) {
+            this.sfx.play('winCoin', i);
+            break;
+          }
+        }
+        if (crossed(WIN_SETTLED_AT)) {
+          if (g.winPiggy > 0) this.sfx.play('piggy', 1);
+          else this.sfx.play('winCash');
+        }
+      }
+      if (crossed(WIN_SETTLED_AT + .05)) {
+        // updateRecords 仅在 improvements 非空时写入这两个标题，不把“还差”当作纪录。
+        if (g.lastWinDelta?.firstClear) this.sfx.play('winBadge', 0);
+        else if (/^(本关|今日)新纪录 · /.test(g.resultRecordText)) this.sfx.play('winBadge', 1);
+        else if (g.winStars === 3) this.sfx.play('winBadge', 2);
+      }
     }
 
     // 金币滚动与商店「已购」盖章触发
@@ -2219,7 +2242,12 @@ export class Renderer implements GardenKit, RankKit {
     // 对局进行中 HUD 里是暂停圆章（开局说明弹框开着、过关收尾时不显示）；其余时候是静音章
     const propPopup = this.propPopup;
     if (game.scene === 'play' && !game.paused) {
-      if (game.clearT <= 0 && !game.intro && !propPopup) this.drawRoundBtn(this.playPauseButton, 'pause', 'pause');
+      if (game.clearT <= 0 && !game.intro && !propPopup) {
+        const button = this.playPauseButton;
+        if (!ctx.hasOpenGraphics && this.btnScale('pause') === 1) {
+          ctx.drawStaticGraphics(`play-pause-${this.playHudTop}`, () => this.drawRoundBtn(button, 'pause'));
+        } else this.drawRoundBtn(button, 'pause', 'pause');
+      }
     } else if (!this.game.paused && this.game.scene !== 'win' && this.game.scene !== 'fail') {
       this.drawMuteButton();
     }
@@ -3187,6 +3215,11 @@ export class Renderer implements GardenKit, RankKit {
       { size: Math.min(11, Math.floor((w - 12) / textW(text, 1))), weight: 800 });
   }
 
+  private drawTagGeometry(key: string, draw: () => void): void {
+    if (this.ctx.hasOpenGraphics) draw();
+    else this.ctx.drawStaticGraphics(key, draw);
+  }
+
   private drawRuleTag(): void {
     const { ctx, game } = this;
     const rules = game.rules;
@@ -3216,20 +3249,23 @@ export class Renderer implements GardenKit, RankKit {
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
-    rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
-    const fill = rules.length > 1 ? '#E0D6F5' : rules[0].id === 'lotus' ? '#FFF0CE' : RULE_COLOR[rules[0].id];
-    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : fill, '#B28869');
+    const fill = live ? PAL.butter : rules.length > 1 ? '#E0D6F5' : rules[0].id === 'lotus' ? '#FFF0CE' : RULE_COLOR[rules[0].id];
+    // 仅缓存背景，提示文案仍实时刷新；Boss 跳动和震屏变换由 ctx 自动回退到动态绘制。
+    this.drawTagGeometry(`play-rule-${w}-${fill}-${compact}-${rules[0].id}-${lv}-${boss}`, () => {
+      rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
+      rounded(ctx, x, y, w, h, 11, fill, '#B28869');
+      if (compact) return;
+      ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5, 0, 7); this.fillStroke(RULE_COLOR[rules[0].id], 1);
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath(); ctx.arc(x + w - 19 + k * 5, y + h / 2, 1.8, 0, 7);
+        ctx.fillStyle = k < lv ? (boss && k === 2 ? PAL.coral : PAL.ink2) : PAL.track; ctx.fill();
+      }
+    });
     if (compact) {
       this.label(text, x + w / 2, y + h / 2, { size: Math.min(11, (w - 14) / textW(text, 1)), weight: 800 });
       ctx.restore();
       return;
     }
-    ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5, 0, 7); this.fillStroke(RULE_COLOR[rules[0].id], 1);
-    // 强度小点：实心 = 当前强度；有 Boss 变化时第 3 个点换成珊瑚色
-    [0, 1, 2].forEach(k => {
-      ctx.beginPath(); ctx.arc(x + w - 19 + k * 5, y + h / 2, 1.8, 0, 7);
-      ctx.fillStyle = k < lv ? (boss && k === 2 ? PAL.coral : PAL.ink2) : PAL.track; ctx.fill();
-    });
     this.label(text, x + 23, y + h / 2, { size: Math.min(11, Math.floor((w - 45) / textW(text, 1))), weight: 800, align: 'left' });
     ctx.restore();
   }
@@ -4170,18 +4206,25 @@ export class Renderer implements GardenKit, RankKit {
       : game.scene === 'play' ? (game.paused ? 548 : 486)
       : game.scene === 'win' ? 580
       : game.scene === 'fail' ? 636
-      : game.scene === 'shop' ? (shopReceipt ? shopAd.y + shopAd.h / 2 : shopAd.y - 12)
+      : game.scene === 'shop' ? 564
       : game.scene === 'garden' ? this.garden.toastY(toast.text)
       : game.scene === 'sign' ? 591
       : game.scene === 'piggy' ? 572
       : game.scene === 'stickers' ? 601
       : game.scene === 'menu' && this.profileOpen ? (this.profileAvatarPicker ? 615 : 548)
       : 218;
-    const h = shopReceipt ? shopAd.h : game.scene === 'shop' ? 16 : 34;
-    const w = shopReceipt ? shopAd.w : 305;
+    const h = game.scene === 'shop' ? 26 : 34;
+    const w = game.scene === 'shop' ? 268 : 305;
     uiShell(ctx, 'result-toast', { x: (CONFIG.W - w) / 2, y: y - h / 2, w, h }, 15, '#FFF3D8');
-    const size = Math.min(13, (w - 30) / Math.max(1, textW(toast.text, 1)));
-    this.label(toast.text, CONFIG.W / 2, y, { size, weight: 800 });
+    if (game.scene === 'shop') {
+      const negative = /不足|还差|不够|失败/.test(toast.text);
+      ctx.beginPath();
+      ctx.arc((CONFIG.W - w) / 2 + 16, y, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = negative ? PAL.coral : PAL.mintSpark;
+      ctx.fill();
+    }
+    const size = Math.min(game.scene === 'shop' ? 12 : 13, (w - (game.scene === 'shop' ? 40 : 30)) / Math.max(1, textW(toast.text, 1)));
+    this.label(toast.text, CONFIG.W / 2 + (game.scene === 'shop' ? 6 : 0), y, { size, weight: 800 });
     ctx.restore();
   }
 
@@ -4790,16 +4833,19 @@ export class Renderer implements GardenKit, RankKit {
     const pop = live && !REDUCED ? 1 + 0.03 * Math.sin(game.pondT * 10) : 1;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
-    rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
-    const fill = mod === 'school' ? '#F8D5DB' : mod === 'golden' ? '#FFEDB8' : MOD_COLOR[mod];
-    rounded(ctx, x, y, w, h, 11, live ? PAL.butter : fill, '#A98366');
+    const fill = live ? PAL.butter : mod === 'school' ? '#F8D5DB' : mod === 'golden' ? '#FFEDB8' : MOD_COLOR[mod];
+    this.drawTagGeometry(`play-mod-${mod}-${x}-${w}-${fill}-${!!goldId}`, () => {
+      rounded(ctx, x, y + 2, w, h, 11, '#C99773', '#B88B69');
+      rounded(ctx, x, y, w, h, 11, fill, '#A98366');
+      if (!goldId) {
+        ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5.5, 0, 7); this.fillStroke(MOD_COLOR[mod], 1.4);
+      }
+    });
     if (goldId) {
       ctx.save();
       ctx.translate(x + 13, y + h / 2);
       ctx.sprite(`dolls-tray/${goldId}-normal`, { scale: 8 / REF_R });
       ctx.restore();
-    } else {
-      ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 5.5, 0, 7); this.fillStroke(MOD_COLOR[mod], 1.4);
     }
     this.label(name, x + 24, y + h / 2 + 0.5, { size: 12, weight: 800, align: 'left' });
     this.label(hint, x + 30 + nameW, y + h / 2 + 0.5,
@@ -6401,7 +6447,8 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   private drawCollectionHeader(kind: 'codex' | 'album' | 'shop' | 'shop-offers', title: string, backKey: string, coins?: number): boolean {
-    const name = `ui/shell-collection-${kind}-board`;
+    const isShop = kind === 'shop' || kind === 'shop-offers';
+    const name = `ui/shell-collection-${isShop ? 'shop' : kind}-board`;
     const baked = this.ctx.hasSprite(name);
     const { screenTop, screenBottom } = this.mapLayout;
     if (!baked || screenTop < -PAGE_BLEED || screenBottom > CONFIG.H + PAGE_BLEED)
@@ -6411,18 +6458,49 @@ export class Renderer implements GardenKit, RankKit {
       this.ctx.translate(CONFIG.W / 2, CONFIG.H / 2);
       this.ctx.sprite(name);
       this.ctx.restore();
-    }
-    else {
+    } else if (isShop) {
+      // 无预渲染底图时画柔和雨棚条纹
+      const stripe = 23.4;
+      for (let i = 0; i < 16; i++) {
+        this.ctx.fillStyle = i % 2 === 0 ? '#FFD4DC' : '#FFF9F0';
+        this.ctx.fillRect(i * stripe, 0, stripe, 70);
+      }
+      rounded(this.ctx, 123.5, 29, 128, 36, 14, PAL.paper, '#B88B69', 1.4);
+    } else {
       rounded(this.ctx, 12, 12, 351, 641, 20, PAL.cream, PAL.line);
     }
     this.drawRoundBtn(COLLECTION_BACK, 'prev', backKey);
-    if (coins !== undefined) {
+    if (isShop && coins !== undefined) {
+      const ctx = this.ctx;
+      const shown = this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins;
+      const sc = REDUCED ? 1 : 1 + spring(this.coinBumpT, 0.16);
+      const x = 244, y = 85, w = 110, h = 26, cy = y + h / 2;
+      ctx.save();
+      ctx.translate(x + w / 2, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-(x + w / 2), -cy);
+      this.card(x, y, w, h, 13, PAL.butter, 2);
+      this.drawShopCoin(x + 15, cy, 7.5, false);
+      this.label(String(shown), x + w - 10, cy + 1, { size: 13, weight: 800, align: 'right', color: PAL.btnInk });
+      ctx.restore();
+    } else if (coins !== undefined) {
       const w = 99;
       rounded(this.ctx, 349 - w, 88, w, 24, 12, '#FFF0C5', '#B88B69', 1.2);
       this.label(`金币 ${this.prevCoins >= 0 ? Math.round(this.displayCoins) : coins}`, 349 - w / 2, 100, { size: 11, weight: 800 });
     }
     this.label(title, CONFIG.W / 2, 47, { size: 21, weight: 700 });
     return baked;
+  }
+
+  private drawShopCoin(cx: number, cy: number, r: number, dim: boolean): void {
+    const { ctx } = this;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = dim ? '#E2D0B8' : PAL.gold; ctx.fill();
+    ctx.lineWidth = 1.4; ctx.strokeStyle = dim ? '#9D8370' : PAL.line; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.64, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.lineWidth = 1.2; ctx.strokeStyle = dim ? '#F2E7DA' : '#FFF7D6'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.4, r * 0.22), 0, Math.PI * 2);
+    ctx.fillStyle = dim ? '#B89E8A' : '#E5A82B'; ctx.fill();
   }
 
   /** 小卖部：关后是 3 条随机折扣报价，选关页进来是 5 种道具原价常驻（都带广告免费领 1 个） */
@@ -6432,49 +6510,222 @@ export class Renderer implements GardenKit, RankKit {
     const hub = game.shopFrom === 'hub';
     const count = game.shopOffers.length;
     const baked = this.drawCollectionHeader(hub ? 'shop' : 'shop-offers', '小卖部', 'shopBack', game.coins);
-    if (!baked) this.levelSurface(18, 124, 339, 441, 24, PAL.cream, 6);
-    const rows = (draw: (offer: typeof game.shopOffers[number], i: number, c: Rect, cy: number) => void) =>
-      game.shopOffers.forEach((offer, i) => {
-        const c = SHOP_CARD(i, count);
-        const sc = this.btnScale(`shop_${i}`);
-        const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
-        ctx.save();
-        ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
-        draw(offer, i, c, cy);
-        ctx.restore();
-      });
-    if (!baked) rows((_offer, i, c) => {
-      const shades = [PAL.mint, PAL.butter, PAL.blush, PAL.lavender];
-      uiShell(ctx, `collection-row-${c.h}-${i % shades.length}`, c, 12, shades[i % shades.length], 0);
-    });
-    rows((offer, _i, c, cy) => {
-      this.iconProp(offer.id, c.x + 25, cy, 12, PAL.ink);
-      if (offer.price < PROPS[offer.id].price) rounded(ctx, c.x + c.w - 60, c.y + 6, 50, 18, 9, PAL.butter, '#B88B69');
-    });
-    rows((offer, i, c, cy) => {
+
+    // 场景副标题（真实规则说明，避开右侧金币胶囊）
+    ctx.beginPath(); ctx.arc(24, 98, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = hub ? PAL.mintDeep : PAL.coral; ctx.fill();
+    this.label(hub ? '常驻补给 · 随时可购' : '过关特惠 · 离店即失效', 33, 98, { size: 11, weight: 700, color: PAL.ink2, align: 'left' });
+
+    // 货架面板底壳 + 和纸胶带 + 底部福利槽分割线
+    if (!baked) this.levelSurface(18, 124, 339, 441, 24, PAL.cream, 5);
+    ctx.save();
+    ctx.translate(CONFIG.W / 2, 123);
+    ctx.rotate(-0.044);
+    rounded(ctx, -34, -7, 68, 14, 3, '#FAD3DC', '#D89AA8', 0.9);
+    ctx.globalAlpha = 0.45;
+    for (let sx = -26; sx <= 26; sx += 10) {
+      ctx.beginPath(); ctx.moveTo(sx, -6); ctx.lineTo(sx - 5, 6);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+    }
+    ctx.restore();
+    const divY = hub ? 496 : 504;
+    ctx.beginPath(); ctx.moveTo(36, divY); ctx.lineTo(339, divY);
+    ctx.lineWidth = 1; ctx.strokeStyle = '#EBD9C4'; ctx.stroke();
+
+    const themes: Record<PropId, { bg: string; edge: string }> = {
+      power: { bg: '#FFF0B8', edge: '#E0AC46' },
+      shuffle: { bg: '#DDF6F0', edge: '#6ABFB0' },
+      undo: { bg: '#FFEBD6', edge: '#DE9B57' },
+      wand: { bg: '#EFE6FF', edge: '#A48AE0' },
+      hammer: { bg: '#FFE4EA', edge: '#E08496' },
+    };
+    const descBig: Record<PropId, [string, string]> = {
+      power: ['3 抓优先吸附目标', '自动避开普通障碍'],
+      shuffle: ['打乱当前排列', '需要的团子浮到前排'],
+      undo: ['优先保留对子', '凑齐后自动消除'],
+      wand: ['自动消除一组', '优先完成关卡目标'],
+      hammer: ['清除障碍、冰块和荷叶', '目标团子直接上浮'],
+    };
+    const descSmall: Record<PropId, string> = {
+      power: '3 抓优先吸目标，避普通障碍',
+      shuffle: '让需要的团子浮到前排',
+      undo: '优先留对子，凑齐自动消',
+      wand: '自动消一组，优先完成目标',
+      hammer: '清障碍冰块荷叶，目标上浮',
+    };
+
+    // 真实“超值”推荐：仅关后特惠且存在未购商品时计算
+    const unsoldRates = !hub
+      ? game.shopOffers.map((o, i) => ({ i, sold: o.sold, rate: o.price / PROPS[o.id].price })).filter(r => !r.sold)
+      : [];
+    const minRate = unsoldRates.length ? Math.min(...unsoldRates.map(r => r.rate)) : 1;
+    const bestSet = new Set<number>();
+    if (!hub && minRate <= 0.5) {
+      unsoldRates.filter(r => r.rate <= 0.5).forEach(r => bestSet.add(r.i));
+    } else if (!hub && minRate <= 0.7) {
+      const first = unsoldRates.find(r => r.rate === minRate);
+      if (first) bestSet.add(first.i);
+    }
+
+    let hasUnaffordable = false;
+    game.shopOffers.forEach((offer, i) => {
+      const c = SHOP_CARD(i, count);
       const def = PROPS[offer.id];
-      this.label(`${def.name}（持有 ${inv[offer.id] ?? 0}）`, c.x + 48, cy - 9, { size: 12, weight: 700, align: 'left' });
-      this.label(def.desc, c.x + 48, cy + 10, { size: 11, weight: 600, color: PAL.line, align: 'left' });
-      if (offer.price < def.price) {
-        const fold = Math.round((offer.price / def.price) * 10);
-        this.label(`${fold}折`, c.x + c.w - 35, c.y + 15, { size: 9, weight: 800 });
+      const theme = themes[offer.id];
+      const isBig = !hub && c.h >= 80;
+      const discounted = offer.price < def.price;
+      const fold = Math.round((offer.price / def.price) * 10);
+      const canAfford = game.coins >= offer.price;
+      const isBest = !offer.sold && bestSet.has(i);
+      if (!offer.sold && !canAfford) hasUnaffordable = true;
+
+      const sc = this.btnScale(`shop_${i}`);
+      const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+
+      // 卡片底壳（矢量高清描边 + 底部厚边）
+      const r = isBig ? 16 : 12;
+      const lip = offer.sold ? 2 : isBig ? 3 : 2;
+      const cardFill = offer.sold ? '#EBF6F3' : isBest ? '#FFF9E6' : PAL.paper;
+      const cardEdge = offer.sold ? '#9BC4BA' : isBest ? PAL.coral : PAL.line;
+      const lipFill = offer.sold ? '#C7DFD9' : isBest ? '#E8B8B0' : '#DFC4AA';
+      rounded(ctx, c.x, c.y + lip, c.w, c.h - lip, r, lipFill);
+      rounded(ctx, c.x, c.y, c.w, c.h - lip, r, cardFill, cardEdge, isBest ? 2 : (isBig ? 1.6 : 1.4));
+
+      // 左侧固定道具色徽章
+      const bx = c.x + (isBig ? 11 : 8), by = c.y + (isBig ? 13 : 7);
+      const bs = isBig ? 64 : 42;
+      ctx.save();
+      if (offer.sold) ctx.globalAlpha = 0.62;
+      rounded(ctx, bx, by, bs, bs, isBig ? 14 : 10, theme.bg, theme.edge, 1.3);
+      rounded(ctx, bx + 5, by + 3, bs - 10, isBig ? 4 : 2.5, 2, 'rgba(255,255,255,0.72)');
+      this.iconProp(offer.id, bx + bs / 2, by + bs / 2, isBig ? 20 : 15, PAL.ink);
+      ctx.restore();
+
+      // 标题 + 持有数胶囊 + 说明
+      const tx = c.x + (isBig ? 85 : 58);
+      const titleY = c.y + (isBig ? 25 : 19);
+      const titleSize = isBig ? 14 : 12.5;
+      this.label(def.name, tx, titleY, { size: titleSize, weight: 800, color: PAL.btnInk, align: 'left' });
+      const titleW = textW(def.name, titleSize);
+      const pillX = tx + titleW + (isBig ? 6 : 5);
+      const pillW = isBig ? 44 : 40, pillH = isBig ? 17 : 15;
+      rounded(ctx, pillX, titleY - pillH / 2, pillW, pillH, pillH / 2, offer.sold ? '#DDF0EB' : '#F3EAE0');
+      this.label(`持有 ${inv[offer.id] ?? 0}`, pillX + pillW / 2, titleY, { size: isBig ? 9.5 : 9, weight: 700, color: PAL.ink2 });
+
+      if (isBig) {
+        const [l1, l2] = descBig[offer.id];
+        this.label(l1, tx, c.y + 50, { size: 10.5, weight: 600, color: PAL.ink, align: 'left' });
+        this.label(l2, tx, c.y + 66, { size: 10.5, weight: 600, color: PAL.ink, align: 'left' });
+      } else {
+        this.label(descSmall[offer.id], tx, c.y + 39, { size: 10, weight: 600, color: PAL.ink, align: 'left' });
       }
+
+      // 右侧购买按钮 / 已收入印章
       if (offer.sold) {
         const st = this.shopStampT[i] ?? 9;
         const stampSc = !REDUCED && st < 0.35
           ? (st < 0.12 ? 1.65 - 0.73 * easeInCubic(st / 0.12) : 1 - spring(st - 0.12, 0.12))
           : 1;
+        const sw = isBig ? 80 : 72, sh = isBig ? 32 : 28;
         ctx.save();
-        ctx.translate(c.x + c.w - 27, cy);
+        ctx.translate(c.x + c.w - (isBig ? 51 : 47), cy - 1);
+        ctx.rotate(-0.105);
         ctx.scale(stampSc, stampSc);
-        this.label('已购', 0, 0, { size: 11, weight: 800 });
+        rounded(ctx, -sw / 2, -sh / 2, sw, sh, 8, 'rgba(235,246,243,0.9)', PAL.timeInk, 1.8);
+        ctx.roundRect(-sw / 2 + 3, -sh / 2 + 3, sw - 6, sh - 6, 6);
+        ctx.strokeStyle = '#7DB8AC'; ctx.lineWidth = 0.9; ctx.stroke();
+        this.label('✓ 已收入', 0, 0.5, { size: 12, weight: 800, color: PAL.timeInk });
         ctx.restore();
       } else {
-        this.label(`${offer.price}币`, c.x + c.w - 11, cy, { size: 11, weight: 800, align: 'right' });
+        const bw = isBig ? 80 : 74, bh = isBig ? 38 : 34;
+        const bxBtn = c.x + (isBig ? 212 : 220);
+        const byBtn = c.y + (isBig ? (discounted ? 34 : 27) : 11);
+        const bcy = byBtn + bh / 2;
+        if (isBig && discounted) {
+          const origTxt = `原价 ${def.price}`;
+          const ocx = bxBtn + bw / 2, ocy = c.y + 23;
+          this.label(origTxt, ocx, ocy, { size: 10, weight: 700, color: PAL.ink2 });
+          const ow = textW(origTxt, 10) + 4;
+          ctx.beginPath(); ctx.moveTo(ocx - ow / 2, ocy); ctx.lineTo(ocx + ow / 2, ocy);
+          ctx.lineWidth = 1.2; ctx.strokeStyle = '#B08D7A'; ctx.stroke();
+        }
+        const bLip = canAfford ? (isBig ? 3 : 2.5) : 1.5;
+        rounded(ctx, bxBtn, byBtn + bLip, bw, bh - bLip, isBig ? 13 : 11, canAfford ? '#D69A2B' : '#D5C4B3');
+        rounded(ctx, bxBtn, byBtn, bw, bh - bLip, isBig ? 13 : 11, canAfford ? '#FFD973' : '#F2E8DC', canAfford ? PAL.line : '#B89E8A', 1.4);
+        if (canAfford) {
+          rounded(ctx, bxBtn + 6, byBtn + 3, bw - 12, 3.5, 2, 'rgba(255,255,255,0.65)');
+        }
+        const coinR = isBig ? 7 : 6;
+        const coinX = bxBtn + (isBig ? 18 : 16);
+        this.drawShopCoin(coinX, bcy - 1, coinR, !canAfford);
+        this.label(String(offer.price), coinX + coinR + 6, bcy, {
+          size: isBig ? 15.5 : 14,
+          weight: 800,
+          color: canAfford ? PAL.btnInk : PAL.danger,
+          align: 'left',
+        });
       }
+
+      // 探出卡片上沿的推荐 / 折扣贴纸（仅未购关后大卡）
+      if (!offer.sold && isBig) {
+        if (isBest) {
+          const badgeTxt = minRate <= 0.5 ? '半价特惠' : '本场最省';
+          rounded(ctx, c.x + 11, c.y - 7, 58, 18, 9, PAL.danger, PAL.line, 1.2);
+          this.label(badgeTxt, c.x + 40, c.y + 2, { size: 9.5, weight: 800, color: PAL.paper });
+        }
+        if (discounted) {
+          const dFill = fold <= 5 ? PAL.danger : fold <= 7 ? '#FF9A52' : PAL.butter;
+          const dInk = fold <= 5 ? PAL.paper : PAL.btnInk;
+          const dEdge = fold <= 5 ? PAL.line : fold <= 7 ? PAL.line : '#D48A3B';
+          ctx.save();
+          ctx.translate(c.x + c.w - 34, c.y - 1);
+          ctx.rotate(-0.052);
+          rounded(ctx, -26, -9.5, 52, 19, 9.5, dFill, dEdge, 1.3);
+          this.label(`${fold}折`, 0, 0.5, { size: 10, weight: 800, color: dInk });
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
     });
-    if (!game.shopAdUsed) this.drawCollectionButton(SHOP_AD(hub), 'shopAd', 'shop-ad', 13);
-    this.drawCollectionButton({ ...BTN.shopStart, label: this.shopStartLabel },
-      'shopStart', 'shop-start', 22, true);
+
+    // 每日免费福利广告按钮（已领态原位保留不跳动）
+    const adBtn = SHOP_AD(hub);
+    if (!game.shopAdUsed) {
+      const adScale = this.btnScale('shopAd');
+      const acx = adBtn.x + adBtn.w / 2, acy = adBtn.y + adBtn.h / 2;
+      ctx.save();
+      ctx.translate(acx, acy); ctx.scale(adScale, adScale); ctx.translate(-acx, -acy);
+      if (hasUnaffordable) {
+        const pulse = REDUCED ? 0.5 : 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(this.sceneT * 4.5));
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.roundRect(adBtn.x - 3, adBtn.y - 3, adBtn.w + 6, adBtn.h + 6, adBtn.h * 0.45);
+        ctx.strokeStyle = PAL.gold; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.restore();
+      }
+      uiShell(ctx, 'collection-shop-ad', adBtn, adBtn.h * 0.4, PAL.mint, 3);
+      this.iconTv(adBtn.x + 28, acy, 6.8, PAL.timeInk);
+      this.label('看广告免费领随机道具', acx - 2, acy + 0.5, { size: 12.2, weight: 800, color: PAL.btnInk });
+      rounded(ctx, adBtn.x + adBtn.w - 38, acy - 8, 30, 16, 8, PAL.danger);
+      this.label('免费', adBtn.x + adBtn.w - 23, acy + 0.5, { size: 9, weight: 800, color: PAL.paper });
+      ctx.restore();
+    } else {
+      rounded(ctx, adBtn.x, adBtn.y, adBtn.w, adBtn.h, adBtn.h * 0.4, '#EFE6DA', '#C8B5A2', 1.1);
+      this.label(hub ? '今日免费道具已领' : '本场免费道具已领', adBtn.x + adBtn.w / 2, adBtn.y + adBtn.h / 2 + 0.5, {
+        size: 11.5, weight: 700, color: PAL.ink,
+      });
+    }
+
+    // 底部主按钮：选关入口降级为次级奶油按钮，过关入口保持草莓粉主按钮
+    this.drawCollectionButton(
+      { ...BTN.shopStart, label: this.shopStartLabel },
+      'shopStart',
+      hub ? 'shop-back' : 'shop-start',
+      hub ? 16 : 19,
+      !hub,
+    );
   }
 }

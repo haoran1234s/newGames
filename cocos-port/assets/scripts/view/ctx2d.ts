@@ -43,6 +43,31 @@ interface DrawState {
   dash: number[];
 }
 
+/** Cocos 3.8.8 JS Graphics 的 CPU 网格；其他实现回退到原生 clear。 */
+interface GraphicsMesh {
+  vData: Float32Array;
+  iData: Uint16Array;
+  reset(): void;
+}
+
+/** 仅在马上重绘的动态槽位保留常规大小的缓冲区，隐藏和销毁仍完整释放。 */
+function clearForRedraw(g: Graphics): void {
+  const impl = (g as unknown as { impl?: { _renderDataList?: GraphicsMesh[] } }).impl;
+  const list = impl?._renderDataList;
+  const mesh = Array.isArray(list) && list.length === 1 ? list[0] : null;
+  if (!list || !mesh || typeof mesh.reset !== 'function' || !(mesh.vData instanceof Float32Array)
+      || !(mesh.iData instanceof Uint16Array) || mesh.vData.byteLength + mesh.iData.byteLength > 1024 * 1024) {
+    g.clear();
+    return;
+  }
+  // Impl.clear 会逐块丢弃网格并新建两块 typed array，下一笔又要从头扩容。
+  // 暂取出单块网格，让引擎照常清路径和 IA 计数。reset 同时归零 lastFilledVertex，
+  // 保证本帧顶点数与上帧相同时引擎仍上传新数据。
+  mesh.reset();
+  list.pop();
+  try { g.clear(); } finally { list.push(mesh); }
+}
+
 /** 子路径：屏幕坐标点序列（原型坐标系） */
 interface SubPath { pts: number[]; closed: boolean }
 
@@ -561,6 +586,9 @@ export class Ctx2D {
     }
   }
 
+  /** 若已有动态矢量批，短小的静态装饰优先追加，避免额外 Graphics 节点和绘制调用。 */
+  get hasOpenGraphics(): boolean { return this.activeGfx !== null; }
+
   /** 缓存一段纯矢量绘制；persistent=true 时按键独立固定槽位并折叠纯平移（如震屏），彻底免疫上游动态特效槽位错位 */
   drawStaticGraphics(key: string, draw: () => void, dx = 0, dy = 0, sx = 1, sy = 1, rotation = 0, persistent = false): void {
     const [a, b, c, d, x, y] = this.st.m;
@@ -653,7 +681,7 @@ export class Ctx2D {
     if (!this.activeGfx) {
       const g = this.takeGraphics();
       this.staticGeometry.delete(g);
-      g.clear();
+      clearForRedraw(g);
       this.activeGfx = g;
     }
     return this.activeGfx;
@@ -829,6 +857,10 @@ export class Ctx2D {
   /** 用当前矩阵设置节点位置/旋转/缩放（带相等短路避免每帧无效标脏） */
   private placeNode(n: Node, tr: CachedTransform): void {
     const [a, b, c, d, e, f] = this.st.m;
+    if (b === 0 && c === 0 && a > 0) {
+      this.applyTransform(n, tr, e - this.W / 2, this.H / 2 - f, a, d, 0);
+      return;
+    }
     const sx = Math.hypot(a, b);
     const det = a * d - b * c;
     const sy = det < 0 ? -Math.hypot(c, d) : Math.hypot(c, d);

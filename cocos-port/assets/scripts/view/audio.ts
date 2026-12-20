@@ -16,34 +16,29 @@ const REDUCED_MOTION = ((): boolean => {
 
 type AudioCtor = new () => AudioContext;
 
-/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、狂热节奏、结算计数） */
-export type SoundName = SfxName | 'reel' | 'heart' | 'feverBeat' | 'bonusTick' | 'poke'
-  | 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew';
+/** 可播放的音效名：核心事件音效 + 表现层自驱动的持续层（收线、心跳、结算计数） */
+export type SoundName = SfxName | 'reel' | 'heart' | 'bonusTick' | 'poke'
+  | 'praise' | 'praiseShiny' | 'praiseClutch' | 'praisePhew'
+  | 'winDoll' | 'winConfetti' | 'winCoin' | 'winCash' | 'winBadge';
 
 /** 夸奖印章音档数（T1 单消 ~ T5 五连以上） */
 export const PRAISE_CLIP_TIERS = 5;
-/** Web 合成音和独立录音同时输出，给人声和配乐留出余量。 */
+/** Web 合成音和独立录音同时输出，给人声和叠音留出余量。 */
 const SYNTH_GAIN = .72;
-export const VOICE_DUCK_GAIN = .56;
 
 export interface ClipPlayback {
   playEffect(name: SoundName, arg: number, pan?: number): void;
   playAccent?(name: SoundName, arg: number, pan: number): boolean;
   setEffectsVolume?(volume: number): void;
-  setMusicVolume?(volume: number): void;
-  updatePlayback?(): void;
   /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。 */
   playVoice(key: string): boolean;
-  readonly speaking?: boolean;
-  playAwakening?(): boolean;
-  stopAwakening?(): void;
   resume(userGesture?: boolean): Promise<void>;
   suspend(): void;
   show(): void;
   setMuted(muted: boolean): void;
   /** 返回当前是否可即时发声（用于避免未解锁/挂起态提前写入冷却时间戳） */
   isPlayable?(): boolean;
-  /** 通知播放器当前是否处于活跃对局中（对局期间暂停后台批量预解码，避免抢占帧率） */
+  /** 通知播放器当前是否处于活跃对局中（对局期间后台解码降速，低频资源推迟到空闲） */
   setGameplayBusy?(busy: boolean): void;
 }
 
@@ -53,20 +48,29 @@ const MUTE_KEY = 'tt_muted';
 const MUSIC_KEY = 'tt_music_volume';
 const EFFECTS_KEY = 'tt_effects_volume';
 
-/** 突出夹取与落位，避免高频棘轮、飞珠和夸奖盖住主音。 */
+/** 已经响起的奖励不抢断。普通抓取与精准连抓奖励共用事件名，按参数区分。 */
+const REWARDS = new Set<SoundName>([
+  'eliminate', 'star', 'starPop', 'clear', 'win', 'coin', 'piggy', 'rankUp', 'feverOn',
+  'winDoll', 'winConfetti', 'winCoin', 'winCash', 'winBadge',
+  'gardenMerge', 'shiny', 'rescue', 'twinPair', 'praise', 'praiseShiny', 'praiseClutch', 'praisePhew',
+]);
+export function isReward(name: SoundName, arg: number): boolean {
+  return REWARDS.has(name) || (name === 'grab' && (arg === 6 || arg === 7));
+}
+
+/** 统一母带前，奖励相对普通抓取 +3.52 dB；棘轮、计分等衬音更轻。 */
 export function effectLevel(name: SoundName, arg: number): number {
-  if (name === 'twinPair' || name === 'rescue' || name === 'clear' || name === 'win') return .78;
-  if (name === 'deposit' && arg === 1) return .48;
-  if (name === 'reel') return .44;
-  if (name === 'splash' || name === 'progressHit' || name === 'bonusTick') return .46;
-  if (name === 'drop') return .74;
-  if (name === 'praise') return .44;
-  if (name === 'eliminate') return arg >= 5 ? .8 : arg >= 3 ? .86 : .92;
-  if (name === 'feverOn') return .76;
-  if (name === 'heart' || name === 'tick' || name === 'feverBeat') return .64;
-  if (name === 'crisis' || name === 'fail' || name === 'feverOff') return .7;
-  if (name === 'starPop') return .72 + .065 * Math.min(2, Math.max(0, arg));
-  return 1;
+  if (name === 'winDoll') return .34;
+  if (name === 'winConfetti') return .48;
+  if (name === 'winCoin') return .22 + .016 * arg;
+  if (name === 'winCash' || (name === 'piggy' && arg === 1)) return .38;
+  if (name === 'winBadge') return .68;
+  if (isReward(name, arg)) return .96;
+  if (name === 'deposit' && arg === 1) return .38;
+  if (name === 'reel') return .32;
+  if (name === 'splash' || name === 'progressHit' || name === 'bonusTick') return .4;
+  if (name === 'heart' || name === 'tick') return .55;
+  return .64;
 }
 
 /** 合成和录音共用连抓音阶，五次后封顶，给消除音效留出高音区。 */
@@ -86,6 +90,7 @@ interface ToneOpts {
   vol?: number;
   when?: number;
   attack?: number;
+  hold?: number;
   pan?: number;
   filterType?: BiquadFilterType;
   filterFreq?: number;
@@ -109,13 +114,13 @@ export interface Note { f: number; dur: number; type: OscillatorType; vol: numbe
 /** 双钩可在同一帧发出两个完全同相的声音。普通音效合并一帧内的重复事件。 */
 const DEFAULT_COOLDOWN_MS = 32;
 const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
-  starPop: 0, // 结算跳帧时可能同时跨过几颗不同音高的星。
+  starPop: 100, // 按星级分别节流，结算跳帧时允许跨级同响。
   tap: 45,
   poke: 50,
-  progressHit: 35,
-  bonusTick: 50,
-  deposit: 55,
-  reel: 55,
+  progressHit: 45,
+  bonusTick: 75,
+  deposit: 90,
+  reel: 95,
   iceBreak: 60,
   iceClink: 60,
   iceKick: 60,
@@ -125,11 +130,10 @@ const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
   eliminate: 60,
   gardenNo: 65,
   lotusFlip: 65,
-  coin: 65,
-  splash: 70,
+  coin: 125,
+  splash: 100,
   explode: 80,
   pairHint: 90,
-  feverBeat: 110,
   praise: 120,
   heart: 220,
 };
@@ -142,7 +146,7 @@ export class Sfx {
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private readonly synthSources = new Map<AudioScheduledSourceNode, () => void>();
-  private readonly lastPlayed = new Map<SoundName, number>();
+  private readonly lastPlayed = new Map<string, number>();
   private storage?: KVStorage;
   private clips?: ClipPlayback;
   private hidden = false;
@@ -150,7 +154,6 @@ export class Sfx {
   musicVolume = 1;
   effectsVolume = 1;
   private synthLevel = 1;
-  private synthDucked = false;
 
   constructor(storage?: KVStorage, clips?: ClipPlayback, preferClips = false) {
     this.storage = storage;
@@ -159,7 +162,6 @@ export class Sfx {
     this.musicVolume = this.readVolume(MUSIC_KEY);
     this.effectsVolume = this.readVolume(EFFECTS_KEY);
     buzzMuted = this.muted;
-    clips?.setMusicVolume?.(this.musicVolume);
     clips?.setEffectsVolume?.(this.effectsVolume);
     clips?.setMuted(this.muted);
     if (preferClips) return;
@@ -188,11 +190,8 @@ export class Sfx {
 
   get hasSynth(): boolean { return this.master !== null; }
 
-  updatePlayback(): void {
-    this.clips?.updatePlayback?.();
-    // Web 合成音和人声分属两个播放器，播报时降低合成音量。
-    if (this.synthDucked !== !!this.clips?.speaking) this.updateSynthGain();
-  }
+  /** 兼容旧视图；播放结束由音源事件回收，不轮询推子。 */
+  updatePlayback(): void {}
 
   private readVolume(key: string): number {
     try {
@@ -211,7 +210,6 @@ export class Sfx {
 
   setMusicVolume(value: number): void {
     this.musicVolume = this.saveVolume(MUSIC_KEY, value);
-    this.clips?.setMusicVolume?.(this.musicVolume);
   }
 
   setEffectsVolume(value: number): void {
@@ -222,14 +220,13 @@ export class Sfx {
   }
 
   private updateSynthGain(): void {
-    this.synthDucked = !!this.clips?.speaking;
     if (!this.master || !this.ac) return;
-    const level = this.muted ? 0 : SYNTH_GAIN * this.effectsVolume * (this.synthDucked ? VOICE_DUCK_GAIN : 1);
+    const level = this.muted ? 0 : SYNTH_GAIN * this.effectsVolume;
     const gain = this.master.gain;
     const now = this.ac.currentTime;
     gain.cancelScheduledValues?.(now);
     gain.setValueAtTime(gain.value, now);
-    gain.linearRampToValueAtTime(level, now + (this.synthDucked ? .02 : .12));
+    gain.linearRampToValueAtTime(level, now + .02);
   }
 
   /** 读取静音状态（优先传入 storage，兜底 globalThis.localStorage） */
@@ -353,6 +350,7 @@ export class Sfx {
     const gain = ac.createGain();
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(vol, now + atk);
+    if (o.hold) gain.gain.setValueAtTime(vol, now + Math.min(dur, atk + o.hold));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     if (o.filterType) {
@@ -421,22 +419,16 @@ export class Sfx {
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
   voice(key: string): boolean {
     if (this.muted || this.hidden || !this.effectsVolume || !this.clips?.playVoice(key)) return false;
-    this.updateSynthGain();
     return true;
   }
 
-  playAwakening(): boolean {
-    return !this.muted && !this.hidden && !!this.musicVolume && !!this.clips?.playAwakening?.();
-  }
-
-  stopAwakening(): void {
-    this.clips?.stopAwakening?.();
-  }
+  /** 长进化配乐已移除。返回 false 让乐园继续播放一次性闪光提示。 */
+  playAwakening(): boolean { return false; }
+  stopAwakening(): void {}
 
   /** 播放指定音效（支持参数与立体声声像 pan ∈ [-1, 1]） */
   play(name: SoundName, arg = 0, pan = 0): void {
     if (this.muted || this.hidden || !this.effectsVolume) return;
-    if (name === 'feverBeat' && this.musicVolume === 0) return;
     if (this.ac && this.master) {
       this.resumeSynth();
       if (String(this.ac.state) !== 'running') return;
@@ -444,9 +436,11 @@ export class Sfx {
     const now = Date.now();
     // 飞珠约每 55 ms 一颗，棘轮让出这一拍，保留每一颗的上行音。
     if (name === 'reel' && now - (this.lastPlayed.get('progressHit') ?? -Infinity) < 60) return;
-    const last = this.lastPlayed.get(name);
+    const key = name === 'starPop' || name === 'winCoin' || name === 'eliminate' || (name === 'grab' && isReward(name, arg))
+      ? name + ':' + Math.max(0, Math.min(10, Math.floor(arg))) : name;
+    const last = this.lastPlayed.get(key);
     if (last !== undefined && now - last < (SFX_COOLDOWN_BY_NAME[name] ?? DEFAULT_COOLDOWN_MS)) return;
-    this.lastPlayed.set(name, now);
+    this.lastPlayed.set(key, now);
     if (!this.ac || !this.master) {
       this.clips?.playEffect(name, arg, pan);
       return;
@@ -529,6 +523,9 @@ export class Sfx {
         this.tone({ f0: root * 2, dur: .1, vol: .071, when: .014, attack: .002, pan });
         this.tone({ f0: above(2), dur: .24, vol: .17, when: .0765, attack: .004, pan: pan - .16 });
         this.tone({ f0: above(3), dur: .28, vol: .154, when: .139, attack: .004, pan: pan + .16 });
+        // 收束在五度与柔和低八度，错开下一颗飞珠；短反射给手机外放保留尾韵。
+        this.tone({ f0: above(3) / 2, dur: .47, vol: .143, when: .175, attack: .009, pan });
+        this.tone({ f0: root, dur: .39, vol: .063, when: .238, attack: .015, pan: pan - .18 });
         if (combo >= 2) {
           this.tone({ f0: root / 2, dur: .37, vol: .14, when: .028, pan });
           this.tone({ f0: above(2) / 2, dur: .29, vol: .106, when: .075, pan });
@@ -599,9 +596,9 @@ export class Sfx {
         this.marimba(1318.51, 0.48, 0.15, 0, true);
         break;
       case 'progressHit': {
-        // 单颗短于相邻飞珠间隔，避开抓取和狂热的 C6 / E6 尾音。
+        // 含离线编码前预留的 15 ms 尾音也短于相邻飞珠间隔，避开抓取和狂热的 C6 / E6 尾音。
         const f = PENTA[Math.min(5 + (arg || 0), PENTA.length - 1)] * 2;
-        this.tone({ f0: f, dur: .048, type: 'sine', vol: .10, attack: .004, pan: -.1 });
+        this.tone({ f0: f, dur: .034, type: 'sine', vol: .10, attack: .004, pan: -.1 });
         this.tone({ f0: f * 2, dur: .032, type: 'triangle', vol: .014, attack: .004, pan: -.1 });
         break;
       }
@@ -628,6 +625,7 @@ export class Sfx {
         this.tone({ f0: 220, f1: 130, dur: 0.14, type: 'triangle', vol: 0.14, filterType: 'lowpass', filterFreq: 750, pan });
         break;
       case 'star':
+        this.tone({ f0: 783.99, dur: .49, vol: .097, when: .16, attack: .009 });
         [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.22, type: 'sine', vol: 0.13, when: i * 0.05, pan: (i - 1.5) * 0.18 }));
         break;
@@ -675,7 +673,15 @@ export class Sfx {
         this.marimba(1046.5, 0.15, 0.12, 0, true);
         break;
       case 'piggy':
+        if (arg === 1) {
+          // 结算只投一枚，不播放开罐时的整串金币。
+          this.tone({ f0: PENTA[5] * 2, dur: .094, vol: .168, attack: .002 });
+          this.tone({ f0: PENTA[3] / 4, when: .018, dur: .145, vol: .22, attack: .004 });
+          this.noise({ when: .018, dur: .055, vol: .123, attack: .002, f0: 1900, f1: 750 });
+          break;
+        }
         // 存钱罐打开：一串金币哗啦
+        this.tone({ f0: PENTA[5], dur: .43, vol: .108, when: .31, attack: .006 });
         [1567.98, 1760, 2093, 1760, 2349.32, 2093].forEach((f, i) =>
           this.tone({ f0: f, dur: 0.12, type: 'sine', vol: 0.1, when: i * 0.06, pan: (i % 2 ? 0.3 : -0.3) }));
         this.noise({ dur: 0.3, vol: 0.05, filterType: 'highpass', f0: 4000 });
@@ -778,6 +784,9 @@ export class Sfx {
         this.tone({ f0: 2093, dur: 0.42, type: 'sine', vol: 0.07, when: 0.43, attack: 0.006 });
         break;
       case 'coin':
+        this.tone({ f0: PENTA[5], dur: .33, vol: .102, when: .024, attack: .005 });
+        this.tone({ f0: PENTA[7] * 2, dur: .24, vol: .082, when: .13, attack: .004 });
+        this.tone({ f0: PENTA[7], dur: .405, vol: .118, when: .145, attack: .009 });
         this.tone({ f0: 1567.98, dur: 0.10, type: 'sine', vol: 0.13, attack: 0.003, pan: 0.25 });
         this.tone({ f0: 2093.0, dur: 0.24, type: 'sine', vol: 0.14, when: 0.065, attack: 0.003, pan: 0.25 });
         break;
@@ -788,23 +797,82 @@ export class Sfx {
         const k = Math.max(0, Math.min(2, Math.floor(arg)));
         const f = PENTA[[3, 5, 7][k]];
         const p = (k - 1) * .25;
-        this.tone({ f0: f, dur: .29, vol: .216, attack: .003, pan: p });
-        this.tone({ f0: f * 2, dur: .165, vol: .075, when: .019, pan: p });
+        // 逐星抬亮泛音；前两颗收薄低八度的尾巴，给下一颗的起音腾位。
+        this.tone({ f0: f, dur: .29, vol: .216, attack: .003, hold: .009 + .005 * k, pan: p });
+        this.tone({ f0: f * 2, dur: .165, vol: .052 + .027 * k, when: .019, pan: p });
+        this.tone({ f0: f / 2, dur: .48, vol: k === 2 ? .106 : .072, when: .055, attack: .01, pan: p });
+        this.tone({ f0: f * 2, dur: .34, vol: .034 + .009 * k, when: .105, attack: .012, pan: -p });
         if (k === 2) {
           this.noise({ dur: .1, vol: .075, when: .035, f0: 2900, f1: 4900 });
-          this.tone({ f0: PENTA[8], dur: .34, vol: .132, when: .0625, pan: -.24 });
-          this.tone({ f0: PENTA[5] * 2, dur: .39, vol: .107, when: .125, pan: .24 });
+          this.tone({ f0: PENTA[8], dur: .34, vol: .097, when: .0625, pan: -.24 });
+          this.tone({ f0: PENTA[5] * 2, dur: .39, vol: .084, when: .125, pan: .24 });
         }
         break;
       }
-      case 'win':
-        // 前半句呼应 clear，后半拍落回 C 大三和弦，给逐星弹出让开亮音区。
-        [0, 2, 3, 5, 7].forEach((n, i) => this.marimba(PENTA[n], i * .0625, .17, (i - 2) * .13));
-        this.noise({ dur: .26, vol: .112, when: .19, attack: .149, f0: 1050, f1: 4500 });
-        this.thump(.375, .185);
-        [0, 2, 3, 5].forEach((n, i) => this.tone({ f0: PENTA[n], dur: .64, vol: .12, when: .375 + i * .012, pan: (i - 1.5) * .22 }));
-        this.tone({ f0: PENTA[8], dur: .46, vol: .106, when: .5, pan: .25 });
+      case 'win': {
+        // 三声上行短号留一拍气口，卡片落下时以 C3–G3–E4–C5 的开放和弦解决。
+        const down = .345;
+        [0, 2, 3].forEach((n, i) => {
+          const f = PENTA[n] / 2, when = i * .095;
+          this.tone({ f0: f, when, dur: .235, type: 'triangle', vol: .185 + i * .025, attack: .012, hold: .024 });
+          this.tone({ f0: f * 2, when, dur: .175, vol: .103, attack: .009, hold: .016 });
+        });
+        this.noise({ dur: .19, vol: .09, when: .15, attack: .14, f0: 900, f1: 3800 });
+        this.thump(down, .27);
+        this.noise({ dur: .16, vol: .15, when: down, attack: .002, f0: 5100, f1: 2300 });
+        [PENTA[0] / 4, PENTA[3] / 4, PENTA[2] / 2, PENTA[0]].forEach((f, i) => {
+          const when = down + i * .006, pan = (i - 1.5) * .18;
+          this.tone({ f0: f, when, dur: .46, vol: i === 3 ? .245 : .153, attack: .022, hold: .07, pan });
+          this.tone({ f0: f, when, dur: .22, type: 'sawtooth', filterType: 'lowpass', filterFreq: 1900,
+            vol: .085, attack: .008, hold: .021, pan });
+        });
+        this.tone({ f0: PENTA[5], when: down + .021, dur: .34, vol: .12, attack: .013 });
+        // 主音的两次短反射在团子出场前退到后面，不拖进星星。
+        this.tone({ f0: PENTA[0], when: .446, dur: .44, vol: .062, attack: .028, pan: -.24 });
+        this.tone({ f0: PENTA[0] / 2, when: .498, dur: .39, vol: .038, attack: .026, pan: .24 });
         break;
+      }
+      case 'winDoll':
+        this.tone({ f0: PENTA[2] / 2, f1: PENTA[2], dur: .128, vol: .26, attack: .013 });
+        this.tone({ f0: PENTA[2], when: .034, dur: .13, vol: .122, attack: .013 });
+        break;
+      case 'winConfetti':
+        // 同一个立体声片段里的两侧纸炮；错开起音，宽带低中频给星铃让位。
+        for (const side of [-1, 1]) {
+          const when = side < 0 ? 0 : .03;
+          this.noise({ when, dur: .108, vol: .54, attack: .002, f0: 575, f1: 130, q: .55, pan: side });
+          this.noise({ when, dur: .04, vol: .155, attack: .001, f0: 4400, f1: 2400, q: .7, pan: side });
+        }
+        break;
+      case 'winCoin': {
+        const f = PENTA[[5, 7, 8, 9][Math.max(0, Math.min(3, Math.floor(arg)))]];
+        this.tone({ f0: f, dur: .103, vol: .21, attack: .003 });
+        this.tone({ f0: f * 2, dur: .052, vol: .077, attack: .002 });
+        break;
+      }
+      case 'winCash':
+        [0, .021, .038, .061].forEach((when, i) => {
+          this.noise({ when, dur: .065, vol: .19, attack: .002, f0: 5200, f1: 2400 });
+          this.tone({ when, f0: PENTA[[8, 7, 5, 3][i]] * 2, dur: .078, vol: .116, attack: .002 });
+        });
+        break;
+      case 'winBadge': {
+        // 首通上行八度、纪录切分、三星高音回落；统一在 C 上收束。
+        const steps = arg === 0 ? [0, 2, 3, 5] : arg === 1 ? [3, 4, 5] : [7, 8, 5];
+        steps.forEach((n, i) => {
+          const when = .045 + i * (arg === 0 ? .073 : .095), last = i === steps.length - 1;
+          const f = PENTA[n];
+          const hold = last && arg !== 1 ? .046 : .009;
+          this.tone({ f0: f, when, dur: last ? .409 : .18, vol: .172, attack: .008, hold });
+          this.tone({ f0: f / 2, when, dur: last ? .36 : .155, vol: .133, type: 'triangle', attack: .01, hold });
+          if (last && arg !== 1) {
+            this.tone({ f0: PENTA[3] / 2, when, dur: .32, vol: .112, attack: .015 });
+            this.tone({ f0: PENTA[2], when, dur: .31, vol: .092, attack: .012 });
+            this.tone({ f0: f * 2, when: when + .052, dur: .3, vol: .08, pan: .24 });
+          }
+        });
+        break;
+      }
       case 'fail':
         [4, 3, 2, 0].forEach((n, i) =>
           this.tone({ f0: PENTA[n] / 2, dur: i === 3 ? .49 : .32, vol: .162, when: i * .14, attack: .018 }));
@@ -830,7 +898,8 @@ export class Sfx {
       case 'clear':
         [2, 3, 5].forEach((n, i) => this.marimba(PENTA[n], i * .0625, .196, (i - 1) * .16, i === 2));
         this.noise({ dur: .15, vol: .114, when: .12, f0: 2300, f1: 4700 });
-        this.tone({ f0: PENTA[0], dur: .31, vol: .134, when: .125 });
+        this.tone({ f0: PENTA[0], dur: .49, vol: .134, when: .125 });
+        this.tone({ f0: PENTA[3], dur: .43, vol: .093, when: .208, attack: .014 });
         break;
       case 'reel': {
         // 齿轮轻触后有一声更低的回扣，重物的咬合时间更长。
@@ -848,15 +917,6 @@ export class Sfx {
           this.tone({ f0: f, f1: 56, dur: .156, vol, when, attack: .007 });
           this.tone({ f0: f * 2, f1: 112, dur: .156, vol: vol * .48, when, attack: .007 });
         });
-        break;
-      }
-      case 'feverBeat': {
-        // 狂热节奏层：arg = 拍序号；每 4 拍一个底鼓，每拍轻琶音，反拍加沙锤
-        const i = Math.max(0, arg);
-        const note = PENTA[[0, 2, 4, 2, 5, 4, 2, 4][i % 8]];
-        this.tone({ f0: note, dur: 0.09, type: 'triangle', vol: 0.045, attack: 0.004, pan: i % 2 ? 0.3 : -0.3 });
-        if (i % 4 === 0) this.tone({ f0: 120, f1: 52, dur: 0.1, type: 'sine', vol: 0.15, attack: 0.003 });
-        if (i % 2 === 1) this.noise({ dur: 0.035, vol: 0.03, filterType: 'highpass', f0: 6000, q: 0.8 });
         break;
       }
       case 'bonusTick': {

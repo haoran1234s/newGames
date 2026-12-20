@@ -11,9 +11,11 @@ export const soundVariants: Partial<Record<SoundName, readonly number[]>> = {
   gardenMerge: range(2, 3),
   poke: range(1, 5),
   starPop: range(0, 3),
+  winCoin: range(0, 4),
+  winBadge: range(0, 3),
+  piggy: range(0, 2),
   reel: reelWeights,
   heart: range(0, 3),
-  feverBeat: range(0, 8),
   bonusTick: range(0, 25),
   praise: range(1, 5),
 };
@@ -22,7 +24,7 @@ export function soundFile(name: SoundName, arg = 0): string {
   if (!Number.isFinite(arg)) arg = 0;
   if (name === 'tick' && arg <= 0) arg = 10;
   if (name === 'reel') arg = arg || 1;
-  if (name === 'feverBeat') arg = Math.max(0, Math.floor(arg)) % 8;
+  if (name === 'piggy' && arg !== 1) return name; // 保留原来的开罐录音名
   const choices = soundVariants[name];
   if (!choices) return name;
   const closest = choices.reduce((a, b) => Math.abs(arg - a) <= Math.abs(arg - b) ? a : b);

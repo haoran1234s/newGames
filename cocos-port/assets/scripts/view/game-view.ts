@@ -14,7 +14,6 @@ import type { PlayerProfile, ProfileUpdate } from '../core/wechat-cloud';
 import { WeChatFriendBoard } from './wechat-friend-board';
 import { Art, StartupArt } from './art';
 import { WeChatPlayback, VOICE_DIR } from './audio-playback';
-import { musicMix } from './music-mix';
 import { Ctx2D } from './ctx2d';
 import {
   Renderer, BTN, PROP_BTN, PROP_POPUP, PROP_POPUP_REWARD, PROP_POPUP_USE, HUB_TABS, SHOP_CARD,
@@ -743,7 +742,6 @@ export class GameView extends Component {
     this.lastSceneForLayout = game.scene;
     this.audio?.setGameplayBusy(game.scene === 'play' && !game.paused && !game.intro);
     renderer.sfx.updatePlayback();
-    this.audio?.updateMusic(musicMix(game), raw);
     renderer.update(raw, logicDt);
     if (renderNow) {
       renderer.renderIfNeeded();

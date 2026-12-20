@@ -5005,76 +5005,6 @@
       "top": 0,
       "rasterScale": 1
     },
-    "ui/shell-collection-row-57-0": {
-      "file": "shells/collection-shop/shell-collection-row-57-0.png",
-      "w": 118,
-      "h": 170,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-57-1": {
-      "file": "shells/collection-shop/shell-collection-row-57-1.png",
-      "w": 118,
-      "h": 170,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-57-2": {
-      "file": "shells/collection-shop/shell-collection-row-57-2.png",
-      "w": 118,
-      "h": 170,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-57-3": {
-      "file": "shells/collection-shop/shell-collection-row-57-3.png",
-      "w": 118,
-      "h": 170,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-93-0": {
-      "file": "shells/collection-shop/shell-collection-row-93-0.png",
-      "w": 118,
-      "h": 242,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-93-1": {
-      "file": "shells/collection-shop/shell-collection-row-93-1.png",
-      "w": 118,
-      "h": 242,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
-    "ui/shell-collection-row-93-2": {
-      "file": "shells/collection-shop/shell-collection-row-93-2.png",
-      "w": 118,
-      "h": 242,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "sliceX": 58
-    },
     "ui/shell-collection-shop-ad": {
       "file": "shells/collection-shop/shell-collection-shop-ad.png",
       "w": 530,
@@ -6920,16 +6850,6 @@
     },
     "ui/shell-collection-shop-board": {
       "file": "shells/collection-shop/shell-collection-shop-board.png",
-      "w": 403,
-      "h": 951,
-      "anchorX": 0.5,
-      "anchorY": 0.5,
-      "left": 0,
-      "top": 0,
-      "rasterScale": 1
-    },
-    "ui/shell-collection-shop-offers-board": {
-      "file": "shells/collection-shop/shell-collection-shop-offers-board.png",
       "w": 403,
       "h": 951,
       "anchorX": 0.5,
@@ -12803,6 +12723,15 @@
       "left": -117,
       "top": -90,
       "rasterScale": 1
+    },
+    "ui/shell-collection-shop-back": {
+      "file": "shells/collection-shop/shell-collection-shop-back.png",
+      "w": 618,
+      "h": 150,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "left": 0,
+      "top": 0
     }
   }
 }

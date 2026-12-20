@@ -63,6 +63,8 @@ test('狂热先上扫再冲击；三星主音阶梯上扬，第三颗有额外�
   assert.ok(riser && fever.tones.some(n => n.f0 < 200 && n.when >= riser.attack!));
   const stars = [0, 1, 2].map(i => score('starPop', i));
   assert.ok(stars[2].tones.length > stars[1].tones.length);
+  const shimmer = stars.map(({ tones }) => tones.find(n => n.f0 === tones[0].f0 * 2)!.vol);
+  assert.ok(shimmer[0] < shimmer[1] && shimmer[1] < shimmer[2]);
   assert.ok(stars[2].tones[0].f0 > stars[1].tones[0].f0 && stars[1].tones[0].f0 > stars[0].tones[0].f0);
 });
 
@@ -86,4 +88,32 @@ test('专用录音和同参数合成录音同源；精准、连抓奖励不是�
   }
   const hits = ['pinch', 'precise', ...Array.from({ length: 7 }, (_, i) => 'lift-' + (i + 1))];
   assert.equal(new Set(hits.map(name => clip('hits/' + name).toString('base64'))).size, hits.length);
+});
+
+test('号角落在开放 C 和弦，点缀比号角轻，四枚金币连升，庆祝不过长', () => {
+  const { tones } = score('win');
+  const end = Math.max(...tones.map(n => n.when + n.dur));
+  assert.ok(end >= .75 && end < .96);
+  assert.ok(tones.some(n => n.f0 < 180 && n.f1! < 90 && n.when > .2));
+  for (const f of [scale[0] / 4, scale[3] / 4, scale[2] / 2, scale[0]]) {
+    assert.ok(tones.some(n => n.f0 === f && n.when > .3 && n.when < .4));
+  }
+  const coins = [0, 1, 2, 3].map(i => score('winCoin', i).tones[0].f0);
+  assert.ok(coins.every((f, i) => scale.indexOf(f) >= 0 && (!i || f > coins[i - 1])));
+  for (const i of [0, 1, 2]) assert.ok(Math.max(...score('winBadge', i).tones.map(n => n.when + n.dur)) <= .8);
+  for (const [name, arg, db] of [['winDoll', 0, -9], ['winConfetti', 0, -6], ['winBadge', 0, -3],
+    ['winCoin', 3, -11], ['winCash', 0, -8], ['piggy', 1, -8]] as const) {
+    assert.ok(Math.abs(20 * Math.log10(effectLevel(name, arg) / effectLevel('win', 0)) - db) < 1, name);
+  }
+});
+
+test('连消、领取、星星和结算都有完整尾音，奖励比普通操作高约 3–4 dB', () => {
+  for (const [name, arg] of [['eliminate', 1], ['eliminate', 10], ['star', 0], ['starPop', 0], ['starPop', 2],
+    ['piggy', 0], ['coin', 0], ['clear', 0], ['win', 0], ['grab', 6], ['grab', 7]] as const) {
+    const end = Math.max(...score(name, arg).tones.map(n => n.when + n.dur));
+    assert.ok(end >= .5 && end <= 1.2, `${name}: ${end}s`);
+    const gain = 20 * Math.log10(effectLevel(name, arg) / effectLevel('grab', 1));
+    assert.ok(gain >= 3 && gain <= 4, `${name}: ${gain}dB`);
+    assert.ok(effectLevel(name, arg) <= 1);
+  }
 });

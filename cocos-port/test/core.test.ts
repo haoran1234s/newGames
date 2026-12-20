@@ -192,6 +192,28 @@ test('河豚爆炸：移除自身、推开邻近物品、触发顿帧', () => {
   assert.equal(g.shake, 14);
 });
 
+test('道具栏魔法棒可用性不必每帧选优排序，结果与完整计划一致', t => {
+  const { g } = makeGame(27);
+  const plan = t.mock.method(g, 'wandPlan');
+  for (const level of [0, 14, 58, 98]) {
+    g.startLevel(level);
+    while (g.items.length) {
+      const expected = !!g['wandPlan'](false);
+      plan.mock.resetCalls();
+      assert.equal(g.canWand(), expected);
+      assert.equal(plan.mock.callCount(), 0);
+      g.items.pop();
+    }
+  }
+  const twin = new PondItem('cat', 180, 320, 20);
+  twin.twinPair = true;
+  g.items = [twin];
+  g.tray[0] = new PondItem('cat', 120, 320, 20);
+  assert.equal(g.canWand(), true);
+  twin.morphId = 'rabbit';
+  assert.equal(g.canWand(), false);
+});
+
 test('团子软分离：重叠的两只慢慢挪开，不会被弹飞', () => {
   const { g } = makeGame();
   g.startLevel(0);

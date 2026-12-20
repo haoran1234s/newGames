@@ -115,6 +115,7 @@ function makeRenderer(
     spriteSized: (name: string) => sprites.push(name),
     spriteFit: (name: string) => sprites.push(name),
     spriteAt: (name: string) => sprites.push(name),
+    hasOpenGraphics: false,
     drawStaticGraphics: (_key: string, draw?: () => void) => { draw?.(); },
     setLineDash: (d: number[]) => dashes.push([...d]),
   }, {
@@ -1029,7 +1030,7 @@ test('each tall scene submits its full backdrop and existing modal scrims', () =
   });
   check('sign', cases.levels, { setup: game => { game.hubReturnScene = 'levels'; }, scrim: 'full' });
   check('levels', cases.levels, { fallback: true });
-  check('shop', 'ui/shell-collection-shop-offers-board', { setup: game => { game.shopFrom = 'win'; } });
+  check('shop', 'ui/shell-collection-shop-board', { setup: game => { game.shopFrom = 'win'; } });
   check('play', 'gameplay', { setup: game => { game.paused = true; }, scrim: 'full' });
   check('play', 'gameplay', { setup: (_game, renderer) => { renderer.openPropPopup('power', 1); }, scrim: 'full' });
   check('codex', cases.codex, { fallback: true });
@@ -2808,7 +2809,7 @@ test('短提示使用共用纸卡并避开结算按钮', () => {
   game.shopAdUsed = true;
   renderer.showToast('演示：看完广告获得 1 个强力抓');
   renderer.render();
-  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [187.5, 495], [187.5, 524.5]]);
+  assert.deepEqual(notices.map(({ x, y }) => [x, y]), [[187.5, 486], [187.5, 580], [193.5, 564], [193.5, 564]]);
   assert.equal(sprites.filter(id => id === 'ui/shell-result-toast').length, 4);
 });
 
@@ -3842,6 +3843,25 @@ test('GameView.advanceTime 与 renderGameToText：支持冻结确定性步进并
   view.setTestFrozen(false);
 });
 
+test('常态暂停章与关卡规则底图可复用，按压时暂停章保留动态缩放', t => {
+  const { ctx, game, renderer } = makeRenderer();
+  game.startLevel(14);
+  game.beginPlay();
+  const keys: string[] = [];
+  t.mock.method(ctx, 'drawStaticGraphics', (key: string, draw: () => void) => { keys.push(key); draw(); });
+  renderer.render();
+  assert.ok(keys.some(k => k.startsWith('play-rule-')));
+  assert.ok(keys.some(k => k.startsWith('play-pause-')));
+  keys.length = 0;
+  t.mock.method(renderer, 'btnScale', k => k === 'pause' ? .94 : 1);
+  renderer.render();
+  assert.ok(!keys.some(k => k.startsWith('play-pause-')));
+  keys.length = 0;
+  Object.assign(ctx, { hasOpenGraphics: true });
+  renderer.render();
+  assert.ok(!keys.some(k => k.startsWith('play-rule-')), '已有动态矢量批时不另开节点');
+});
+
 test('对局高频路径：HUD/槽位/道具栏走静态矢量缓存，无光环跳过裁剪，微信端粒子封顶 72', t => {
   const { ctx, game, renderer } = makeRenderer();
   game.startLevel(0);
@@ -4118,4 +4138,33 @@ test('第 110、500 关地图同步展示海域地标，进入 501 关后可继�
     if (island >= 0) assert.ok(sprites.includes('voyage/island-' + island));
   }
   assert.equal(report.mock.callCount(), 0);
+});
+
+test('结算点缀按落点各响一次；减弱动效保留声音，跳过不追播，入罐与零钱二选一', () => {
+  function settle(rendererType: typeof Renderer, stars: number, firstClear: boolean, record: string,
+    coins: number, piggy: number, skipAt = Infinity) {
+    const { game, renderer } = makeRenderer(new MemoryStorage(), { rendererType });
+    Object.assign(game, { scene: 'win', winStars: stars, winCoins: coins, winPiggy: piggy,
+      resultRecordText: record, lastWinDelta: { firstClear } });
+    const calls: string[] = [];
+    let ms = 0;
+    renderer.sfx.play = (name, arg = 0) => { calls.push(`${ms}:${name}:${arg}`); };
+    for (ms = 10; ms <= 3600; ms += 10) {
+      if (ms === skipAt) renderer.skipWinAnimation();
+      renderer.update((ms === 10 ? .010001 : .01), .01);
+    }
+    return calls;
+  }
+  const opening = ['600:winDoll:0', '900:winConfetti:0', '960:starPop:0'];
+  const stars = ['1160:starPop:1', '1360:starPop:2'];
+  const coins = ['1920:winCoin:0', '2000:winCoin:1', '2070:winCoin:2', '2140:winCoin:3'];
+  for (const type of [Renderer, ReducedMotionRenderer]) {
+    assert.deepEqual(settle(type, 3, true, '本关新纪录 · 600 分', 100, 5),
+      [...opening, ...stars, ...coins, '2200:piggy:1', '2250:winBadge:0']);
+    assert.deepEqual(settle(type, 1, false, '距本关最佳还差 20 分', 100, 0),
+      [...opening, ...coins, '2200:winCash:0']);
+    assert.deepEqual(settle(type, 3, false, '今日新纪录 · 3 连击', 0, 1), [...opening, ...stars, '2250:winBadge:1']);
+    assert.deepEqual(settle(type, 3, false, '', 0, 0), [...opening, ...stars, '2250:winBadge:2']);
+  }
+  assert.deepEqual(settle(Renderer, 3, true, '', 100, 5, 1000), opening);
 });
