@@ -2,11 +2,10 @@ import { assetManager, AudioClip, AudioSource } from 'cc';
 import type { AssetManager, Node } from 'cc';
 import { soundFile } from './audio-catalog';
 import { effectLevel, grabPitch, VOICE_DUCK_GAIN } from './audio';
-import type { ClipPlayback, MusicMix, SoundName } from './audio';
+import type { ClipPlayback, SoundName } from './audio';
 
 export const SFX_DIR = 'audio/sfx';
 const HITS_DIR = 'audio/hits';
-const MUSIC_DIR = 'audio/bgm';
 const TRACKS = ['pond', 'melody', 'rhythm'] as const;
 /** 鼓励人声目录：文件名即人声 key（见 theme.ts 的 voice），缓存键加 voice/ 前缀，避免和同名音效（如 shiny）撞名 */
 export const VOICE_DIR = 'audio/voice';
@@ -100,13 +99,6 @@ interface Playing {
   freeAt?: number;
 }
 
-interface MusicLayer {
-  index: number;
-  level: number;
-  volume(value: number): void;
-  stop(): void;
-}
-
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -134,8 +126,6 @@ export class WeChatPlayback implements ClipPlayback {
   private onDemandActive = 0;
   private activeVoice?: Playing;
   private readonly fallback: AudioSource[] = [];
-  private readonly music: MusicLayer[] = [];
-  private musicState: 'idle' | 'loading' | 'ready' | 'unavailable' = 'idle';
   private musicVolume = 1;
   private effectsVolume = 1;
   private muted = false;
@@ -360,8 +350,7 @@ export class WeChatPlayback implements ClipPlayback {
 
   private async loadEntry({ uuid, path, name }: AudioEntry): Promise<void> {
     const { context, fs } = this;
-    const music = name.startsWith('bgm/');
-    if (context && fs && (!music || context.createGain)) {
+    if (context && fs) {
       try {
         const filePath = assetManager.utils.getUrlWithUuid(uuid, { isNative: true, nativeExt: '.mp3' });
         const data = await withTimeout(new Promise<ArrayBuffer>((resolve, reject) => {
@@ -386,7 +375,7 @@ export class WeChatPlayback implements ClipPlayback {
     }), LOAD_TIMEOUT_MS);
     if (this.destroyed || !this.node.isValid) return;
     if (!clip) throw new Error('加载超时');
-    while (!music && this.fallback.length < FALLBACK_VOICES) {
+    while (this.fallback.length < FALLBACK_VOICES) {
       const source = this.node.addComponent(AudioSource);
       source.playOnAwake = false;
       this.fallback.push(source);
@@ -484,105 +473,17 @@ export class WeChatPlayback implements ClipPlayback {
   setMusicVolume(volume: number): void {
     this.musicVolume = volume;
     if (volume === 0) {
-      this.stopMusic();
       this.stopAwakening();
     } else {
       for (const v of this.playing) if (v.channel === 'awakening') v.setLevel?.(volume);
     }
   }
 
-  get hasMusicBeat(): boolean {
-    return this.isPlayable() && this.music.some(track => track.index === 2);
-  }
-
-  /** 首次交互后后台解码，不阻塞启动。三个等长分轨全部就绪后才共同起拍。 */
-  private async loadMusic(): Promise<void> {
-    this.musicState = 'loading';
-    try {
-      const entries = this.list([MUSIC_DIR]);
-      for (const entry of entries) {
-        if (this.destroyed) return;
-        await this.ensureEntryLoading(entry);
-      }
-      this.musicState = this.buffers.has('bgm/pond') || this.clips.has('bgm/pond') ? 'ready' : 'unavailable';
-    } catch (error) {
-      this.musicState = 'unavailable';
-      console.warn('背景音乐准备失败', error);
-    }
-  }
-
-  private startMusic(): void {
-    const ctx = this.context;
-    if (ctx && String(ctx.state) !== 'running') return;
-    const start = (ctx?.currentTime ?? 0) + .035;
-    try {
-      TRACKS.forEach((name, index) => {
-        const key = 'bgm/' + name;
-        const buffer = this.buffers.get(key);
-        const clip = this.clips.get(key);
-        if (buffer && ctx?.createGain) {
-          const source = ctx.createBufferSource();
-          const gain = ctx.createGain();
-          gain.gain.value = 0;
-          source.buffer = buffer;
-          source.loop = true;
-          source.connect(gain);
-          gain.connect(this.masterGain ?? ctx.destination);
-          this.music.push({ index, level: 0, volume: v => { gain.gain.value = v; },
-            stop: () => {
-              try { source.stop(); } finally { source.disconnect(); gain.disconnect(); }
-            },
-          });
-          source.start(start);
-        } else if (clip) {
-          const source = this.node.addComponent(AudioSource);
-          source.playOnAwake = false;
-          source.loop = true;
-          source.volume = 0;
-          source.clip = clip;
-          this.music.push({ index, level: 0, volume: v => { source.volume = v * MASTER_GAIN_COMPRESSED; },
-            stop: () => { if (source.isValid) { source.stop(); source.destroy(); } },
-          });
-          source.play();
-        }
-      });
-    } catch (error) {
-      this.stopMusic();
-      this.musicState = 'unavailable';
-      console.warn('背景音乐播放失败', error);
-    }
-  }
-
-  private stopMusic(): void {
-    for (const track of this.music) {
-      try { track.stop(); } catch { /* 销毁或中断时节点可能已经失效 */ }
-    }
-    this.music.length = 0;
-  }
-
-  updateMusic(mix: MusicMix, dt: number, duck: number): void {
-    if (!this.unlocked || !this.musicVolume || !this.isPlayable() || !this.node.isValid) return;
-    if (this.musicState === 'idle') void this.loadMusic();
-    if (this.musicState !== 'ready') return;
-    if (!this.music.length && mix[0]) this.startMusic();
-    if (!this.music.length) return;
-    let level = this.musicVolume * (this.activeVoice ? .38 : duck);
+  updatePlayback(): void {
     for (const voice of this.playing) {
       if (voice.channel !== 'awakening') continue;
       if (voice.freeAt !== undefined && Date.now() >= voice.freeAt) this.finish(voice, true, true);
-      else level = 0;
     }
-    // 夹中、报分时快速让位，恢复和切换场景时慢慢推回。
-    for (const track of this.music) {
-      const target = mix[track.index] * level;
-      if (target === track.level) continue;
-      const tau = target < track.level ? .042 : .23;
-      const next = target + (track.level - target) * Math.exp(-dt / tau);
-      track.level = Math.abs(next - target) < .001 ? target : next;
-      track.volume(track.level);
-    }
-    // 结果页可能长时间驻留，淡出后释放三个循环音源，不让静音轨一直空转。
-    if (!mix[0] && this.music.every(track => !track.level)) this.stopMusic();
   }
 
   /** 长配乐独占自己的通道，跳过时不截断其他音效。 */
@@ -823,7 +724,6 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   stop(immediate = true): void {
-    this.stopMusic();
     for (const voice of [...this.playing]) this.finish(voice, true, immediate);
     if (immediate && this.fadingCleanups.size) {
       for (const cleanup of [...this.fadingCleanups]) cleanup();

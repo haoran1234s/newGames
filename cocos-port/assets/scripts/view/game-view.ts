@@ -741,7 +741,7 @@ export class GameView extends Component {
     }
     this.lastSceneForLayout = game.scene;
     this.audio?.setGameplayBusy(game.scene === 'play' && !game.paused && !game.intro);
-    renderer.sfx.updateMusic(game, raw);
+    renderer.sfx.updatePlayback();
     renderer.update(raw, logicDt);
     if (renderNow) {
       renderer.renderIfNeeded();

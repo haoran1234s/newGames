@@ -1458,8 +1458,6 @@ test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同�
     const play = t.mock.method(renderer.sfx, 'play', () => {});
     const names = () => play.mock.calls.map(call => call.arguments[0]);
     const voice = t.mock.method(renderer.sfx, 'voice', () => true);
-    let hasMusic = true;
-    Object.defineProperty(renderer.sfx, 'hasMusicBeat', { get: () => hasMusic });
     game.groupsDone = clear ? game.level.goal.n - 1 : 0;
     game.combo = CONFIG.feverCombo - 1;
     game.comboT = CONFIG.comboWindow;
@@ -1473,9 +1471,6 @@ test('三连达标时过关旋律优先，未过关时狂热起音与爆裂同�
     assert.equal(names().filter(name => name === 'progressHit').length, clear ? 0 : 1);
     assert.ok(!names().includes('eliminate'));
     assert.ok(!names().includes('feverBeat'));
-    hasMusic = false;
-    for (let i = 0; i < 4; i++) renderer.update(0.05, 0.05);
-    assert.equal(names().includes('feverBeat'), !clear);
     renderer.stopRecurringSfx();
   }
 });

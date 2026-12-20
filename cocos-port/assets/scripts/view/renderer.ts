@@ -621,8 +621,6 @@ export class Renderer implements GardenKit, RankKit {
   /** 持续性情绪层的节拍累计：收线棘轮音 / 心跳 / 狂热节奏与金星 / 过关结算计数音与欢呼 */
   private reelTimer?: ReturnType<typeof setTimeout>;
   private heartAcc = 9;
-  private feverBeatAcc = 0;
-  private feverBeatN = 0;
   private feverStarAcc = 0;
   private bonusTickTimer?: ReturnType<typeof setTimeout>;
   private bonusTickN = 0;
@@ -1382,8 +1380,6 @@ export class Renderer implements GardenKit, RankKit {
     this.stampPraise(PRAISE_SPECIAL.fever);
     this.spray(P.x0 + 12, P.y1 - 8 + POND_SHIFT_Y, -1.4, -0.9, 240, 430, colors, 12, 'star', 380);
     this.spray(P.x1 - 12, P.y1 - 8 + POND_SHIFT_Y, -2.24, -1.74, 240, 430, colors, 12, 'star', 380);
-    this.feverBeatAcc = 0;
-    this.feverBeatN = 0;
   }
 
   /** 按这次消除的情况选夸奖印章：特殊时刻优先，其次按连击数取档位 */
@@ -1453,7 +1449,7 @@ export class Renderer implements GardenKit, RankKit {
     this.barSweepT = 9;
     this.toast = null;
     this.heartAcc = 9;
-    this.feverBeatAcc = 0; this.feverBeatN = 0; this.feverStarAcc = 0;
+    this.feverStarAcc = 0;
     this.cheerAcc = 0;
     this.flowX = 0;
     this.shakePhase = 0;
@@ -2047,14 +2043,8 @@ export class Renderer implements GardenKit, RankKit {
       this.heartAcc = 9;
     }
 
-    // 狂热：节奏层 + 池底金星上升
+    // 狂热期间只保留金星动画，避免连续鼓点盖住操作音效。
     if (playing && g.feverT > 0 && g.clearT <= 0 && g.crisisT <= 0) {
-      this.feverBeatAcc += raw;
-      if (this.feverBeatAcc >= 0.16) {
-        this.feverBeatAcc -= 0.16;
-        if (!this.sfx.hasMusicBeat) this.sfx.play('feverBeat', this.feverBeatN);
-        this.feverBeatN++;
-      }
       this.feverStarAcc += raw;
       if (!REDUCED && this.feverStarAcc >= 0.08) {
         this.feverStarAcc = 0;

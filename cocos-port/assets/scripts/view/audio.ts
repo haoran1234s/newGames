@@ -5,7 +5,7 @@
  *  - 情绪阶梯：C 大调五声音阶 10 阶连升，随连击自动叠加和声、风铃星尘、彩带脆响与立体声声像
  *  - 静音管理：支持持久化至 storage（键 tt_muted）
  */
-import type { ClawGame, KVStorage, SfxName } from '../core/game-core';
+import type { KVStorage, SfxName } from '../core/game-core';
 
 const REDUCED_MOTION = ((): boolean => {
   try {
@@ -31,8 +31,7 @@ export interface ClipPlayback {
   playAccent?(name: SoundName, arg: number, pan: number): boolean;
   setEffectsVolume?(volume: number): void;
   setMusicVolume?(volume: number): void;
-  updateMusic?(mix: MusicMix, dt: number, duck: number): void;
-  readonly hasMusicBeat?: boolean;
+  updatePlayback?(): void;
   /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。 */
   playVoice(key: string): boolean;
   readonly speaking?: boolean;
@@ -53,26 +52,6 @@ const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 
 const MUTE_KEY = 'tt_muted';
 const MUSIC_KEY = 'tt_music_volume';
 const EFFECTS_KEY = 'tt_effects_volume';
-
-/** 同一主题的伴奏、主旋律、节奏层。只改变各层音量，换场时保留拍点。 */
-export type MusicMix = readonly [number, number, number];
-const MIX = {
-  home: [.58, .66, .08], garden: [.45, .23, 0], ready: [.33, .24, 0],
-  play: [.48, .35, .06], chain: [.48, .37, .23], fever: [.48, .16, .53],
-  urgent: [.33, .07, .15], quiet: [.22, .09, 0], end: [0, 0, 0],
-} as const;
-
-function musicMix(g: ClawGame): MusicMix {
-  if (g.scene === 'garden') return MIX.garden;
-  if (g.scene === 'win' || g.scene === 'fail' || g.clearT > 0) return MIX.end;
-  if (g.scene !== 'play') return MIX.home;
-  if (g.paused) return MIX.quiet;
-  if (g.intro) return MIX.ready;
-  if (g.crisisT > 0) return MIX.quiet;
-  if (g.feverT > 0) return MIX.fever;
-  if (g.isHookLimited ? g.hooksLeft <= 2 : g.timeLeft <= 7) return MIX.urgent;
-  return g.catchStreak >= 3 || g.combo >= 2 ? MIX.chain : MIX.play;
-}
 
 /** 突出夹取与落位，避免高频棘轮、飞珠和夸奖盖住主音。 */
 export function effectLevel(name: SoundName, arg: number): number {
@@ -163,7 +142,6 @@ export class Sfx {
   muted = false;
   musicVolume = 1;
   effectsVolume = 1;
-  private duckLeft = 0;
   private synthLevel = 1;
   private synthDucked = false;
 
@@ -203,16 +181,10 @@ export class Sfx {
 
   get hasSynth(): boolean { return this.master !== null; }
 
-  get hasMusicBeat(): boolean {
-    return !this.hidden && !this.muted && this.musicVolume > 0 && !!this.clips?.hasMusicBeat;
-  }
-
-  updateMusic(game: ClawGame, dt: number): void {
-    // Web 端合成与人声分属两个播放器，即使关闭背景音乐也要为人声让位。
+  updatePlayback(): void {
+    this.clips?.updatePlayback?.();
+    // Web 合成音和人声分属两个播放器，播报时降低合成音量。
     if (this.synthDucked !== !!this.clips?.speaking) this.updateSynthGain();
-    if (this.hidden || this.muted || !this.musicVolume) return;
-    this.clips?.updateMusic?.(musicMix(game), dt, this.duckLeft > 0 ? .56 : 1);
-    this.duckLeft = Math.max(0, this.duckLeft - dt);
   }
 
   private readVolume(key: string): number {
@@ -298,7 +270,6 @@ export class Sfx {
   /** 切后台时挂起 WebAudio 上下文，防止后台空转或回前台杂音 */
   suspend(): void {
     this.hidden = true;
-    this.duckLeft = 0;
     this.lastPlayed.clear();
     this.stopSynthSources();
     if (this.ac?.state === 'running') void this.ac.suspend().catch(() => {});
@@ -460,8 +431,6 @@ export class Sfx {
     const last = this.lastPlayed.get(name);
     if (last !== undefined && now - last < (SFX_COOLDOWN_BY_NAME[name] ?? DEFAULT_COOLDOWN_MS)) return;
     this.lastPlayed.set(name, now);
-    if (name === 'eliminate' || name === 'praisePhew' || name === 'clear') this.duckLeft = .46;
-    else if (name === 'clamp' || name === 'grab' || name === 'deposit') this.duckLeft = Math.max(.16, this.duckLeft);
     if (!this.ac || !this.master) {
       this.clips?.playEffect(name, arg, pan);
       return;

@@ -124,82 +124,31 @@ test('音乐与音效独立记忆，调整分档不会解除总静音，异常�
   assert.equal(next.effectsVolume, 1);
 });
 
-test('首页、乐园和对局复用主题，连抓与狂热加强节奏，收尾静场', () => {
-  const game = new ClawGame();
-  const mixes: { layers: readonly number[]; duck: number }[] = [];
-  const sfx = new Sfx(new MemoryStorage(), {
-    playEffect() {}, playVoice: () => true, setMuted() {}, resume: async () => {}, suspend() {}, show() {},
-    updateMusic(layers, _dt, duck) { mixes.push({ layers, duck }); },
-  }, true);
-  const step = () => { sfx.updateMusic(game, .05); return mixes.at(-1)!; };
-  const home = step();
-  game.scene = 'garden';
-  assert.ok(step().layers[1] < home.layers[1]);
-  game.startLevel(0);
-  const plain = step();
-  game.catchStreak = 3;
-  const chain = step();
-  assert.ok(chain.layers[2] > plain.layers[2]);
-  game.feverT = 4;
-  assert.ok(step().layers[2] > chain.layers[2]);
-  game.feverT = 0;
-  game.timeLeft = 5;
-  assert.ok(step().layers[1] < plain.layers[1]);
-  sfx.play('clamp');
-  assert.ok(step().duck < 1);
-  for (let i = 0; i < 5; i++) step();
-  assert.equal(step().duck, 1);
-  game.clearT = 1;
-  assert.deepEqual(step().layers, [0, 0, 0]);
-});
-
-test('微信配乐首触后同步起拍，强弱变化不重启，不占用音效池，切后台立即释放', async t => {
-  const { playback, context, voices } = setupPlayback(true);
+test('微信首触和切回前台均不启动背景音乐，抓取音效正常播放', async t => {
+  const { playback, voices } = setupPlayback(true);
   t.after(() => playback.destroy());
-  const starts: number[] = [];
-  const makeSource = context.createBufferSource;
-  Object.assign(context, {
-    currentTime: 2,
-    createGain: () => ({ gain: { value: 0 }, connect() {}, disconnect() {} }),
-    createBufferSource: () => Object.assign(makeSource(), { loop: false, start(at: number) { starts.push(at); } }),
-  });
   await playback.prepare([]);
-  const game = new ClawGame();
   const sfx = new Sfx(new MemoryStorage(), playback, true);
   for (const name of ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/lift-6', 'hits/lift-7']) {
     playback['buffers'].set(name, { duration: 4 } as AudioBuffer);
   }
-  playback['musicState'] = 'ready';
-  sfx.updateMusic(game, .04);
-  assert.equal(voices.length, 0);
   await sfx.resume();
-  sfx.updateMusic(game, .04);
-  assert.deepEqual(starts, [2.035, 2.035, 2.035]);
-  assert.ok(voices.every(v => Reflect.get(v, 'loop')));
-  assert.equal(sfx.hasMusicBeat, true);
-  game.startLevel(0);
-  game.feverT = 1;
-  sfx.updateMusic(game, .04);
-  assert.equal(voices.length, 3);
-  assert.equal(playback['playing'].size, 0);
+  sfx.updatePlayback();
+  assert.equal(voices.length, 0);
   playback.playEffect('grab', 6);
   playback.playEffect('grab', 7);
-  assert.equal(voices.length, 5);
-  assert.equal(Reflect.get(voices[4], 'buffer'), playback['buffers'].get('hits/lift-7'));
+  assert.equal(voices.length, 2);
+  assert.equal(Reflect.get(voices[1], 'buffer'), playback['buffers'].get('hits/lift-7'));
   sfx.setEffectsVolume(0);
-  assert.ok(voices[4].stopped);
-  assert.ok(voices.slice(0, 3).every(v => !v.stopped));
+  assert.ok(voices.every(v => v.stopped));
   sfx.suspend();
-  assert.ok(voices.every(v => v.stopped));
   sfx.show();
-  sfx.updateMusic(game, .04);
-  assert.equal(voices.length, 8);
-  sfx.setMusicVolume(0);
-  assert.ok(voices.every(v => v.stopped));
-  assert.equal(sfx.hasMusicBeat, false);
+  await sfx.resume();
+  sfx.updatePlayback();
+  assert.equal(voices.length, 2);
 });
 
-test('降级播放器按目录加载独立循环，延迟加载不能穿透静音，重新开启只复用一组资源', async t => {
+test('降级播放器不加载背景音乐，操作音效和进化配乐独立控制', async t => {
   const { playback, sources, loads } = setupPlayback(false, undefined, []);
   t.after(() => playback.destroy());
   const bundle = playback['bundle'];
@@ -208,40 +157,25 @@ test('降级播放器按目录加载独立循环，延迟加载不能穿透静�
     .filter(e => e.path.startsWith(dir + '/')) });
   await playback.prepare();
   const sfx = new Sfx(new MemoryStorage(), playback, true);
-  const game = new ClawGame();
   await sfx.resume();
-  sfx.updateMusic(game, .04);
+  sfx.updatePlayback();
   sfx.setMuted(true);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  sfx.updateMusic(game, .04);
-  assert.ok(sources.every(s => !s.active));
   sfx.setMuted(false);
-  for (let k = 0; k < 30; k++) sfx.updateMusic(game, .04);
-  const loops = sources.filter(s => Reflect.get(s, 'loop'));
-  assert.equal(loops.length, 3);
-  assert.ok(loops.every(s => s.events.length === 1 && s.active));
-  const before = Reflect.get(loops[0], 'volume');
+  sfx.updatePlayback();
+  assert.ok(sources.every(s => !s.active));
   playback.playEffect('deposit', 1);
   assert.ok(sources[0].events.includes('audio/hits/land'));
   assert.ok(Reflect.get(sources[0], 'volume') < .4);
   sfx.setEffectsVolume(0);
   assert.ok(sfx.playAwakening());
-  for (let k = 0; k < 12; k++) sfx.updateMusic(game, .04);
-  assert.ok(Reflect.get(loops[0], 'volume') < before * .05);
+  sfx.updatePlayback();
   sfx.stopAwakening();
-  sfx.updateMusic(game, .04);
-  assert.ok(Reflect.get(loops[0], 'volume') > 0);
-  assert.equal(loads.filter(s => s.startsWith('audio/bgm')).length, 3);
   sfx.setMusicVolume(0);
-  assert.ok(loops.every(s => !s.active && !Reflect.get(s, 'isValid')));
   assert.equal(sfx.playAwakening(), false);
   sfx.setMusicVolume(1);
-  sfx.updateMusic(game, .04);
-  assert.ok(sfx.hasMusicBeat);
-  game.scene = 'win';
-  for (let k = 0; k < 18; k++) sfx.updateMusic(game, .04);
-  assert.equal(sources.filter(s => s.active).length, 0);
-  assert.equal(sfx.hasMusicBeat, false);
+  sfx.updatePlayback();
+  assert.ok(!loads.some(s => s.startsWith('audio/bgm')));
+  assert.ok(sources.every(s => !s.active));
 });
 
 test('主题分轨和成就音均有有效的音频资源与独立导入标识', () => {
