@@ -60,8 +60,8 @@ export const AUDIO_TIERS = {
     quietTolerance: 3.5,
     shortSec: 0.45,
     rate: 32000,
-    kbps: '96k',
-    channels: 2,
+    kbps: '64k',
+    channels: 1,
   },
 };
 

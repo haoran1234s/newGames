@@ -163,5 +163,7 @@ node tools/export-sprites.js          # 输出到 ../cocos-port/assets/game-art/
 - 构建平台改为 `wechatgame` / `bytedance-mini-game` 即可产出小游戏包
 - 微信小游戏在素材分包加载后优先解码常用音效、首次精准、开门红和过关配音，最多额外等待 500ms。其余英文鼓励紧跟首批加载，进入对局后只暂停普通后台音效。单条无法解码或设备不支持增益控制时使用 Cocos AudioClip。恢复过程中跳过旧音效，不补播。
 - 五档消除与八种特殊印章共用 19 条英文配音。配音跟随音效音量，播报时背景音乐和其他音效自动降低。重新导出时保留短句约 180ms 的起音前导，裁去末尾多余静音，避免句子结束后伴奏迟迟不恢复。
+- 背景音乐「水面跳跳糖」：`node tools/render-music.mjs` 用无头 Edge（可指定 `EDGE_PATH`）和 FFmpeg 重新生成 `audio/bgm/`。C 大调、120 BPM、16 小节循环，混响尾音折回开头。三轨各 32 秒，单声道 32 kHz / 64 kbps，分轨目标 -24 LUFS、真峰值 ≤ -3 dBTP。单声道避免重复编码相同声道，目录预算 900 KB。
+- 首触后同步循环 `pond`（铺底）、`melody`（旋律）和 `rhythm`（打击乐与反拍拨弦）。`music-mix.ts` 按局势调音量：连击提亮、狂热推满节奏、最后 7 秒或剩 2 钩时收起主旋律、危机和暂停减弱。操作和播报时让位，进化配乐期间保留拍点但不出声。结算淡出后释放音源；总静音、音乐归零、切后台立即停止。WebAudio 共用起拍时刻，不可用时整组回退到同帧播放的 Cocos AudioSource。
 - 重新生成音效：使用 Node 24、Chromium（通过 `EDGE_PATH` 指定可执行文件）和 FFmpeg，运行 `node tools/render-audio.mjs`。可加 `--only=twinPair,praiseClutch` 只渲染指定录音。运行 `node tools/normalize-audio.mjs --check` 审计响度；关键音效峰值低于下限会返回非零退出码。
 - 待接入或验证的功能包括正式广告位与真机验收、滑落挽回、`wx.vibrateShort` 震动、分享、抖音侧边栏复访

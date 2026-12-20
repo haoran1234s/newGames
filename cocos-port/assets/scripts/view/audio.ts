@@ -57,19 +57,25 @@ const EFFECTS_KEY = 'tt_effects_volume';
 export function effectLevel(name: SoundName, arg: number): number {
   if (name === 'twinPair' || name === 'rescue' || name === 'clear' || name === 'win') return .78;
   if (name === 'deposit' && arg === 1) return .48;
-  if (name === 'reel' || name === 'splash' || name === 'progressHit') return .52;
-  if (name === 'drop') return .68;
+  if (name === 'reel') return .44;
+  if (name === 'splash' || name === 'progressHit' || name === 'bonusTick') return .46;
+  if (name === 'drop') return .74;
   if (name === 'praise') return .44;
-  if (name === 'eliminate') return arg > 2 ? .64 : arg === 2 ? .8 : 1;
-  if (name === 'feverOn') return .65;
+  if (name === 'eliminate') return arg >= 5 ? .8 : arg >= 3 ? .86 : .92;
+  if (name === 'feverOn') return .76;
+  if (name === 'heart' || name === 'tick' || name === 'feverBeat') return .64;
+  if (name === 'crisis' || name === 'fail' || name === 'feverOff') return .7;
+  if (name === 'starPop') return .72 + .065 * Math.min(2, Math.max(0, arg));
   return 1;
 }
 
 /** 合成和录音共用连抓音阶，五次后封顶，给消除音效留出高音区。 */
-const GRAB_SEMITONES = [0, 2, 4, 5, 7];
+function grabStep(streak: number): number {
+  // 6、7 是精准三连 / 五连奖励，不是普通连抓的第六、第七级。
+  return streak === 6 ? 2 : Math.max(0, Math.min(4, Math.floor(streak || 0) - 1));
+}
 export function grabPitch(streak: number): number {
-  const step = Math.max(0, Math.min(GRAB_SEMITONES.length - 1, Math.floor(streak || 0) - 1));
-  return 2 ** (GRAB_SEMITONES[step] / 12);
+  return PENTA[grabStep(streak)] / PENTA[0];
 }
 
 interface ToneOpts {
@@ -86,6 +92,7 @@ interface ToneOpts {
 }
 
 interface NoiseOpts {
+  attack?: number;
   dur: number;
   vol?: number;
   when?: number;
@@ -385,7 +392,7 @@ export class Sfx {
 
     const gain = ac.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime((o.vol ?? 0.12) * this.synthLevel, now + 0.008);
+    gain.gain.linearRampToValueAtTime((o.vol ?? 0.12) * this.synthLevel, now + Math.min(o.attack ?? .008, dur * .9));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     this.scheduleSynthSource(src, now, dur, flt, gain, dest);
@@ -401,6 +408,13 @@ export class Sfx {
     this.tone({ f0: freq * 2, dur: 0.14, type: 'sine', vol: vol * 0.22, when, attack: 0.005, pan });
     if (sparkle) {
       this.tone({ f0: freq * 2, dur: 0.42, type: 'sine', vol: vol * 0.34, when: when + 0.015, attack: 0.01, pan });
+    }
+  }
+
+  /** 短鼓皮下弯，二次谐波跟随同一条曲线，给手机外放保留可听的冲击。 */
+  private thump(when: number, vol: number, pan = 0): void {
+    for (const k of [1, 2]) {
+      this.tone({ f0: 172 * k, f1: 65 * k, dur: .19, vol: k === 1 ? vol : vol * .53, when, attack: .003, pan });
     }
   }
 
@@ -428,6 +442,8 @@ export class Sfx {
       if (String(this.ac.state) !== 'running') return;
     } else if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
     const now = Date.now();
+    // 飞珠约每 55 ms 一颗，棘轮让出这一拍，保留每一颗的上行音。
+    if (name === 'reel' && now - (this.lastPlayed.get('progressHit') ?? -Infinity) < 60) return;
     const last = this.lastPlayed.get(name);
     if (last !== undefined && now - last < (SFX_COOLDOWN_BY_NAME[name] ?? DEFAULT_COOLDOWN_MS)) return;
     this.lastPlayed.set(name, now);
@@ -437,33 +453,49 @@ export class Sfx {
     }
     if (this.clips?.playAccent?.(name, arg, pan)) return;
     this.synthLevel = effectLevel(name, arg);
+    this.synthesize(name, arg, pan);
+  }
+
+  /** 离线渲染也从此处排音，不经过实时状态/冷却检查，effectLevel 留给录音回放。 */
+  private synthesize(name: SoundName, arg: number, pan: number): void {
     switch (name) {
       case 'tap':
-        this.tone({ f0: 640, f1: 390, dur: 0.055, type: 'triangle', vol: 0.12, attack: 0.003, pan });
-        this.tone({ f0: 1180, dur: 0.025, type: 'sine', vol: 0.06, attack: 0.002, pan });
+        this.tone({ f0: 610, f1: 390, dur: .064, type: 'triangle', vol: .096, attack: .003, pan });
+        this.tone({ f0: PENTA[5], dur: .032, vol: .046, attack: .002, pan });
         break;
       case 'drop':
-        this.tone({ f0: 660, f1: 340, dur: 0.22, type: 'sine', vol: 0.11, attack: 0.008, pan });
-        this.noise({ dur: 0.14, vol: 0.04, filterType: 'bandpass', f0: 1400, f1: 600, q: 1.8, pan });
+        this.tone({ f0: PENTA[4], f1: PENTA[0] / 2, dur: .165, vol: .15, attack: .005, pan });
+        this.noise({ dur: .155, vol: .102, f0: 2350, f1: 630, q: 1.3, attack: .04, pan });
         break;
       case 'splash':
         this.noise({ dur: 0.18, vol: 0.11, filterType: 'bandpass', f0: 950, f1: 2400, q: 1.6, pan });
         this.tone({ f0: 360, f1: 680, dur: 0.09, type: 'sine', vol: 0.11, when: 0.02, pan });
         this.tone({ f0: 520, f1: 860, dur: 0.08, type: 'sine', vol: 0.08, when: 0.07, pan: pan + 0.12 });
         // 入水后的闷音下潜
-        this.tone({ f0: 250, f1: 105, dur: 0.24, type: 'sine', vol: 0.07, when: 0.06, filterType: 'lowpass', filterFreq: 420, pan });
+        this.tone({ f0: 250, f1: 105, dur: 0.14, type: 'sine', vol: 0.07, when: 0.06, filterType: 'lowpass', filterFreq: 420, pan });
         break;
       case 'clamp':
-        this.tone({ f0: 340, f1: 640, dur: 0.08, type: 'sine', vol: 0.15, attack: 0.005, pan });
-        this.tone({ f0: arg ? PENTA[7] : PENTA[5], dur: 0.09, type: 'triangle', vol: 0.10, when: 0.03, pan });
-        if (arg) this.tone({ f0: PENTA[8], dur: 0.13, type: 'sine', vol: 0.08, when: 0.065, pan });
+        // 两扇爪子相隔 14 ms 扣合：木质短击、金属簧片，精准才有第三声。
+        this.noise({ dur: .032, vol: .185, attack: .001, f0: 3400, f1: 1350, q: 1, pan });
+        this.tone({ f0: 740, f1: 325, dur: .07, vol: .21, type: 'triangle', attack: .002, pan });
+        this.tone({ f0: PENTA[6], dur: .14, vol: .153, when: .014, attack: .002, pan });
+        this.tone({ f0: PENTA[9], dur: .074, vol: .089, when: .014, attack: .002, pan });
+        if (arg) {
+          this.tone({ f0: PENTA[6] * 2, dur: .21, vol: .10, when: .054, attack: .003, pan });
+          this.tone({ f0: PENTA[9] * 2, dur: .19, vol: .045, when: .072, pan });
+        }
         break;
       case 'grab': {
-        const rate = grabPitch(arg === 6 ? 3 : arg);
-        this.marimba(PENTA[0] * rate, 0, 0.15, pan);
-        this.marimba(PENTA[2] * rate, 0.065, 0.16, pan);
+        const step = grabStep(arg);
+        const root = PENTA[step];
+        // 弹起的气泡很短，随后两颗木珠落在准确音高上。
+        this.tone({ f0: root * .62, f1: root * 1.3, dur: .055, vol: .14, attack: .003, pan });
+        this.tone({ f0: root, dur: .24, vol: .21, when: .018, attack: .004, pan });
+        this.tone({ f0: root * 2, dur: .091, vol: .065, when: .018, attack: .002, pan });
+        this.marimba(PENTA[step + 2], .083, .17, pan);
         if (arg === 6 || arg === 7) {
-          [3, 5, arg === 6 ? 7 : 8].forEach((n, i) => this.marimba(PENTA[n], .135 + i * .071, .09, pan, true));
+          [step + 3, step + 4, step + 5].forEach((n, i) =>
+            this.tone({ f0: PENTA[n], dur: .3, vol: .125, when: .15 + i * .0625, pan: pan + (i - 1) * .2 }));
         }
         break;
       }
@@ -471,8 +503,11 @@ export class Sfx {
         this.tone({ f0: 290, f1: 170, dur: 0.18, type: 'triangle', vol: 0.09, attack: 0.01, filterType: 'lowpass', filterFreq: 900, pan });
         break;
       case 'deposit':
-        this.tone({ f0: 540, f1: 820, dur: 0.09, type: 'sine', vol: 0.13, attack: 0.004, pan });
-        this.marimba(880, 0.02, 0.13, pan);
+        this.tone({ f0: 380, f1: 155, dur: .165, vol: .22, attack: .005, pan });
+        this.tone({ f0: 760, f1: 310, dur: .094, vol: .083, attack: .003, pan });
+        this.tone({ f0: PENTA[0], f1: PENTA[2], dur: .115, vol: .12, when: .043, pan });
+        // 底座回响放在 D4，给同时响的抓取、过关和计分铃留出上方音区。
+        this.tone({ f0: PENTA[1] / 2, dur: .145, vol: .075, when: .072, pan });
         break;
       case 'pairHint': {
         const p = ((Math.max(0, Math.min(6, arg)) / 6) * 2 - 1) * 0.45;
@@ -481,42 +516,42 @@ export class Sfx {
         break;
       }
       case 'eliminate': {
-        const combo = Math.max(1, arg || 1);
-        const step = Math.min(combo - 1, PENTA.length - 1);
+        const combo = Math.min(PENTA.length, Math.max(1, Math.floor(arg || 1)));
+        const step = combo - 1;
         const root = PENTA[step];
-        const third = PENTA[Math.min(step + 2, PENTA.length - 1)];
-        const fifth = PENTA[Math.min(step + 4, PENTA.length - 1)];
-        const hi = PENTA[Math.min(step + 5, PENTA.length - 1)];
-        // 清脆水泡啵声瞬态
-        this.tone({ f0: root * 0.85, f1: root * 1.35, dur: 0.06, type: 'sine', vol: 0.12, pan });
-        // 1~3 音上行马林巴琶音（2 连以上点亮水晶风铃泛音）
-        this.marimba(root, 0, 0.18, pan - 0.12, combo >= 2);
-        this.marimba(third, 0.055, 0.17, pan, combo >= 2);
-        this.marimba(fifth, 0.11, 0.19, pan + 0.12, combo >= 2);
-        // 3 连以上：风铃星尘错落散开
+        // 顶端继续跨八度而不是把和声都钳在 A6。高声部只用正弦，不叠尖锐的四倍频。
+        const above = (offset: number) => PENTA[(step + offset) % 5] * 2 ** Math.floor((step + offset) / 5);
+        this.noise({ f0: 3800, f1: 1300, dur: .028, attack: .001, vol: .21, q: .85, pan });
+        this.thump(.002, .19, pan);
+        this.tone({ f0: root * .68, f1: root * 1.28, dur: .055, vol: .114, attack: .002, pan });
+        // 三颗糖珠依次弹开；每颗隔一个 32 分音符（120 BPM）。
+        this.tone({ f0: root, dur: .31, vol: .235, when: .014, attack: .003, pan });
+        this.tone({ f0: root * 2, dur: .1, vol: .071, when: .014, attack: .002, pan });
+        this.tone({ f0: above(2), dur: .24, vol: .17, when: .0765, attack: .004, pan: pan - .16 });
+        this.tone({ f0: above(3), dur: .28, vol: .154, when: .139, attack: .004, pan: pan + .16 });
+        if (combo >= 2) {
+          this.tone({ f0: root / 2, dur: .37, vol: .14, when: .028, pan });
+          this.tone({ f0: above(2) / 2, dur: .29, vol: .106, when: .075, pan });
+        }
         if (combo >= 3) {
-          this.tone({ f0: hi * 2, dur: 0.36, type: 'sine', vol: 0.09, when: 0.14, pan: pan - 0.28 });
-          this.tone({ f0: fifth * 2, dur: 0.38, type: 'sine', vol: 0.09, when: 0.19, pan: pan + 0.28 });
+          this.tone({ f0: root * 2, dur: .37, vol: .088, when: .16, pan: pan - .32 });
+          this.tone({ f0: above(2), dur: .36, vol: .083, when: .205, pan: pan + .32 });
         }
-        // 4 连以上：饱满和弦 + 彩带酥脆声
-        if (combo >= 4) {
-          this.marimba(hi, 0.16, 0.18, pan, true);
-          this.noise({ dur: 0.14, vol: 0.08, when: 0.12, filterType: 'highpass', f0: 2600, q: 1.0, pan });
-        }
-        // 5 连及以上：高音风铃瀑布欢呼
+        if (combo >= 4) this.noise({ dur: .16, vol: .093, when: .13, f0: 2200, f1: 4900, q: .8, pan });
         if (combo >= 5) {
-          [0, 1, 2, 3].forEach(k => {
-            const f = PENTA[Math.min(step + 3 + k, PENTA.length - 1)] * 2;
-            this.tone({ f0: f, dur: 0.32, type: 'sine', vol: 0.075, when: 0.18 + k * 0.045, pan: (k % 2 ? 0.35 : -0.35) });
-          });
+          // 留一小段空隙后，反拍再落一下，铃声向下散开，给人声让位。
+          this.thump(.25, .144);
+          [3, 2, 0].forEach((n, i) => this.tone({ f0: above(n), dur: .28, vol: .102 - i * .016,
+            when: .25 + i * .045, pan: pan + (1 - i) * .38 }));
         }
+        if (combo >= 6) this.tone({ f0: root / 2, dur: .38, vol: .117, when: .34, attack: .018, pan });
         break;
       }
       case 'praise': {
         // 夸奖印章落下：arg = 档位 1~5，档位越高音越多、越亮、声像越开
         const t = Math.max(1, Math.min(PRAISE_CLIP_TIERS, arg || 1));
         // 每档一段上行旋律（PENTA 下标），最后一个音带风铃泛音
-        const lines = [[5, 7], [4, 6, 8], [3, 5, 7, 9], [2, 4, 6, 8, 9], [0, 4, 2, 6, 4, 9]];
+        const lines = [[5, 7], [5, 6, 8], [3, 5, 7, 9], [2, 4, 6, 8, 9], [0, 4, 2, 6, 4, 9]];
         const line = lines[t - 1];
         const gap = t >= 5 ? 0.075 : 0.065;
         line.forEach((k, i) => {
@@ -564,9 +599,10 @@ export class Sfx {
         this.marimba(1318.51, 0.48, 0.15, 0, true);
         break;
       case 'progressHit': {
-        const f = PENTA[Math.min(5 + (arg || 0), PENTA.length - 1)];
-        this.tone({ f0: f, dur: 0.16, type: 'sine', vol: 0.10, attack: 0.004, pan: -0.1 });
-        this.tone({ f0: f * 2, dur: 0.14, type: 'triangle', vol: 0.05, attack: 0.004, pan: -0.1 });
+        // 单颗短于相邻飞珠间隔，避开抓取和狂热的 C6 / E6 尾音。
+        const f = PENTA[Math.min(5 + (arg || 0), PENTA.length - 1)] * 2;
+        this.tone({ f0: f, dur: .048, type: 'sine', vol: .10, attack: .004, pan: -.1 });
+        this.tone({ f0: f * 2, dur: .032, type: 'triangle', vol: .014, attack: .004, pan: -.1 });
         break;
       }
       case 'slip':
@@ -596,11 +632,10 @@ export class Sfx {
           this.tone({ f0: f, dur: 0.22, type: 'sine', vol: 0.13, when: i * 0.05, pan: (i - 1.5) * 0.18 }));
         break;
       case 'tick': {
-        // arg = 剩余秒数（10~1）：每秒升半音、略微加响，最后 3 秒改成双响
-        const left = arg > 0 ? Math.min(10, arg) : 10;
-        const f = 1046.5 * Math.pow(2, (10 - left) / 12);
-        this.tone({ f0: f, dur: 0.05, type: 'triangle', vol: 0.075 + (10 - left) * 0.004, attack: 0.003, pan: 0.35 });
-        if (left <= 3) this.tone({ f0: f * 1.5, dur: 0.05, type: 'triangle', vol: 0.08, when: 0.11, attack: 0.003, pan: 0.35 });
+        const left = arg > 0 ? Math.min(10, Math.ceil(arg)) : 10;
+        const f = PENTA[10 - left];
+        this.tone({ f0: f, dur: .083, vol: .112, attack: .003, pan: .22 });
+        if (left <= 3) this.tone({ f0: f / 2, dur: .07, vol: .089, when: .115, attack: .003, pan: .22 });
         break;
       }
       case 'power':
@@ -750,57 +785,68 @@ export class Sfx {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.marimba(f, i * 0.055, 0.15, (i - 1.5) * 0.15, true));
         break;
       case 'starPop': {
-        const k = Math.max(0, Math.min(2, arg));
-        const base = [783.99, 987.77, 1174.66][k];
-        this.marimba(base, 0, 0.18, (k - 1) * 0.25, true);
-        this.tone({ f0: base * 1.5, dur: 0.25, type: 'sine', vol: 0.11, when: 0.04, pan: (k - 1) * 0.25 });
-        if (k === 2) this.noise({ dur: 0.16, vol: 0.07, when: 0.05, filterType: 'highpass', f0: 2800 });
+        const k = Math.max(0, Math.min(2, Math.floor(arg)));
+        const f = PENTA[[3, 5, 7][k]];
+        const p = (k - 1) * .25;
+        this.tone({ f0: f, dur: .29, vol: .216, attack: .003, pan: p });
+        this.tone({ f0: f * 2, dur: .165, vol: .075, when: .019, pan: p });
+        if (k === 2) {
+          this.noise({ dur: .1, vol: .075, when: .035, f0: 2900, f1: 4900 });
+          this.tone({ f0: PENTA[8], dur: .34, vol: .132, when: .0625, pan: -.24 });
+          this.tone({ f0: PENTA[5] * 2, dur: .39, vol: .107, when: .125, pan: .24 });
+        }
         break;
       }
       case 'win':
-        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) =>
-          this.marimba(f, i * 0.08, 0.17, (i % 2 ? 0.2 : -0.2), i >= 3));
-        this.noise({ dur: 0.24, vol: 0.09, when: 0.24, filterType: 'highpass', f0: 2400 });
+        // 前半句呼应 clear，后半拍落回 C 大三和弦，给逐星弹出让开亮音区。
+        [0, 2, 3, 5, 7].forEach((n, i) => this.marimba(PENTA[n], i * .0625, .17, (i - 2) * .13));
+        this.noise({ dur: .26, vol: .112, when: .19, attack: .149, f0: 1050, f1: 4500 });
+        this.thump(.375, .185);
+        [0, 2, 3, 5].forEach((n, i) => this.tone({ f0: PENTA[n], dur: .64, vol: .12, when: .375 + i * .012, pan: (i - 1.5) * .22 }));
+        this.tone({ f0: PENTA[8], dur: .46, vol: .106, when: .5, pan: .25 });
         break;
       case 'fail':
-        [440, 392, 349.23, 293.66].forEach((f, i) =>
-          this.tone({ f0: f, dur: 0.24, type: 'triangle', vol: 0.11, when: i * 0.12, filterType: 'lowpass', filterFreq: 1100 }));
+        [4, 3, 2, 0].forEach((n, i) =>
+          this.tone({ f0: PENTA[n] / 2, dur: i === 3 ? .49 : .32, vol: .162, when: i * .14, attack: .018 }));
+        this.tone({ f0: PENTA[2] / 2, dur: .42, vol: .075, when: .49, attack: .027 });
         break;
       case 'crisis':
-        // 槽满警报：两组急促下行 + 低频闷响
-        [880, 698.46, 880, 698.46].forEach((f, i) =>
-          this.tone({ f0: f, dur: 0.1, type: 'triangle', vol: 0.13, when: i * 0.11, attack: 0.004, filterType: 'lowpass', filterFreq: 2200 }));
-        this.tone({ f0: 150, f1: 60, dur: 0.3, type: 'sine', vol: 0.2, attack: 0.005 });
+        [3, 2, 3, 2].forEach((n, i) =>
+          this.tone({ f0: PENTA[n], dur: .15, vol: .147, when: i * .105 + (i > 1 ? .04 : 0), attack: .007 }));
+        this.thump(0, .14);
         break;
       case 'feverOn':
-        // 进入狂热：上扫气浪 + 五声音阶快速上行 + 高音闪光 + 一记底鼓
-        this.noise({ dur: 0.34, vol: 0.09, filterType: 'bandpass', f0: 500, f1: 4200, q: 1.2 });
-        PENTA.slice(2, 8).forEach((f, i) => this.marimba(f, i * 0.045, 0.16, (i - 2.5) * 0.16, true));
-        this.tone({ f0: 2093, dur: 0.4, type: 'sine', vol: 0.09, when: 0.28 });
-        this.tone({ f0: 110, f1: 55, dur: 0.22, type: 'sine', vol: 0.2, attack: 0.004 });
+        // 先渐强再撞击，避免一开始就把气浪和低鼓一起打完。
+        this.noise({ dur: .33, vol: .168, attack: .231, f0: 460, f1: 4900, q: .9 });
+        PENTA.slice(0, 6).forEach((f, i) => this.tone({ f0: f, dur: .16, vol: .094 + .012 * i, when: i * .041, pan: (i - 2.5) * .16 }));
+        this.thump(.25, .24);
+        this.noise({ dur: .115, vol: .132, attack: .002, f0: 3800, f1: 1600, when: .25 });
+        [3, 5, 7, 8].forEach((n, i) => this.tone({ f0: PENTA[n], dur: .445, vol: .136, when: .251 + i * .016, pan: (i - 1.5) * .21 }));
+        this.tone({ f0: PENTA[5] * 2, dur: .38, vol: .089, when: .375 });
         break;
       case 'feverOff':
-        [783.99, 587.33].forEach((f, i) =>
-          this.tone({ f0: f, dur: 0.2, type: 'sine', vol: 0.08, when: i * 0.09, filterType: 'lowpass', filterFreq: 1800 }));
+        [5, 3, 0].forEach((n, i) => this.tone({ f0: PENTA[n], dur: .25, vol: .138 - i * .018, when: i * .082, attack: .012 }));
         break;
       case 'clear':
-        // 目标达成：三连上行 + 彩带脆响（比结算面板的 win 短，把高潮留给后面的逐星演出）
-        [659.25, 783.99, 1046.5].forEach((f, i) => this.marimba(f, i * 0.07, 0.18, (i - 1) * 0.2, true));
-        this.noise({ dur: 0.18, vol: 0.08, when: 0.16, filterType: 'highpass', f0: 2600 });
+        [2, 3, 5].forEach((n, i) => this.marimba(PENTA[n], i * .0625, .196, (i - 1) * .16, i === 2));
+        this.noise({ dur: .15, vol: .114, when: .12, f0: 2300, f1: 4700 });
+        this.tone({ f0: PENTA[0], dur: .31, vol: .134, when: .125 });
         break;
       case 'reel': {
-        // 收线棘轮「咔」：arg = 物品重量，越重越低沉
-        const w = Math.max(0.5, arg || 1);
-        this.tone({ f0: 760 / w, f1: 500 / w, dur: 0.028, type: 'square', vol: 0.028, attack: 0.002, filterType: 'lowpass', filterFreq: 2000 / w, pan });
+        // 齿轮轻触后有一声更低的回扣，重物的咬合时间更长。
+        const w = Math.max(.5, Math.min(3, arg || 1));
+        const f = 700 / Math.sqrt(w);
+        this.tone({ f0: f, f1: f * .61, dur: .022 + .009 * w, type: 'triangle', vol: .076, attack: .0015, pan });
+        this.noise({ f0: f * 2.8, f1: f, dur: .023, vol: .063, attack: .001, when: .011, pan });
         break;
       }
       case 'heart': {
-        // 心跳「咚-咚」：arg 0 慢 / 1 快 / 2 危机，越紧张越响；叠一层二倍频让手机喇叭也听得见
-        const vol = 0.16 + Math.min(2, Math.max(0, arg)) * 0.04;
-        [0, 0.13].forEach((when, i) => {
-          const k = i ? 0.75 : 1;
-          this.tone({ f0: 66 - i * 8, f1: 40, dur: 0.12, type: 'sine', vol: vol * k, when, attack: 0.004 });
-          this.tone({ f0: 132 - i * 16, f1: 84, dur: 0.09, type: 'triangle', vol: vol * 0.4 * k, when, attack: 0.004, filterType: 'lowpass', filterFreq: 500 });
+        const urgency = Math.min(2, Math.max(0, arg));
+        [0, .14 - urgency * .018].forEach((when, i) => {
+          const vol = (.146 + urgency * .022) * (i ? .68 : 1);
+          const f = 116 - i * 15;
+          this.tone({ f0: f, f1: 56, dur: .156, vol, when, attack: .007 });
+          this.tone({ f0: f * 2, f1: 112, dur: .156, vol: vol * .48, when, attack: .007 });
         });
         break;
       }
@@ -814,10 +860,11 @@ export class Sfx {
         break;
       }
       case 'bonusTick': {
-        // 剩余时间结算：arg = 第几声，音高逐声上行（一个八度内封顶）
-        const f = 783.99 * Math.pow(2, Math.min(24, Math.max(0, arg)) / 24);
-        this.tone({ f0: f, dur: 0.07, type: 'sine', vol: 0.09, attack: 0.003, pan: 0.2 });
-        this.tone({ f0: f * 2, dur: 0.05, type: 'triangle', vol: 0.04, attack: 0.003, pan: 0.2 });
+        // 每三声上一级，同一级内以泛音渐亮连接，25 个变体保持不同。
+        const i = Math.floor(Math.min(24, Math.max(0, arg)));
+        const f = PENTA[1 + Math.floor(i / 3)];
+        this.tone({ f0: f, dur: .071, vol: .118, attack: .003, pan: .16 });
+        this.tone({ f0: f * 2, dur: .045, vol: .02 + .011 * (i % 3), attack: .002, pan: .16 });
         break;
       }
     }

@@ -4,6 +4,7 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import type { AssetManager, Node } from 'cc';
 import { Sfx } from '../assets/scripts/view/audio.ts';
+import { MIX } from '../assets/scripts/view/music-mix.ts';
 import type { SoundName } from '../assets/scripts/view/audio.ts';
 import { soundFile, soundVariants } from '../assets/scripts/view/audio-catalog.ts';
 import { ClawGame, CONFIG, MemoryStorage, seededRandom } from '../assets/scripts/core/game-core.ts';
@@ -124,7 +125,7 @@ test('音乐与音效独立记忆，调整分档不会解除总静音，异常�
   assert.equal(next.effectsVolume, 1);
 });
 
-test('微信首触和切回前台均不启动背景音乐，抓取音效正常播放', async t => {
+test('微信首触后启动背景音乐，静音音效不停止分轨，回前台重新起拍', async t => {
   const { playback, voices } = setupPlayback(true);
   t.after(() => playback.destroy());
   await playback.prepare([]);
@@ -132,50 +133,60 @@ test('微信首触和切回前台均不启动背景音乐，抓取音效正常�
   for (const name of ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/lift-6', 'hits/lift-7']) {
     playback['buffers'].set(name, { duration: 4 } as AudioBuffer);
   }
-  await sfx.resume();
-  sfx.updatePlayback();
+  const frame = () => { sfx.updatePlayback(); playback.updateMusic(MIX.play, .05); };
+  frame();
   assert.equal(voices.length, 0);
+  await sfx.resume();
+  frame();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  frame();
+  assert.equal(voices.length, 3);
   playback.playEffect('grab', 6);
   playback.playEffect('grab', 7);
-  assert.equal(voices.length, 2);
-  assert.equal(Reflect.get(voices[1], 'buffer'), playback['buffers'].get('hits/lift-7'));
+  assert.equal(Reflect.get(voices[4], 'buffer'), playback['buffers'].get('hits/lift-7'));
   sfx.setEffectsVolume(0);
-  assert.ok(voices.every(v => v.stopped));
+  assert.deepEqual(voices.map(v => v.stopped), [false, false, false, true, true]);
   sfx.suspend();
+  frame();
+  assert.ok(voices.every(v => v.stopped));
   sfx.show();
   await sfx.resume();
-  sfx.updatePlayback();
-  assert.equal(voices.length, 2);
+  frame();
+  assert.equal(voices.length, 8);
 });
 
-test('降级播放器不加载背景音乐，操作音效和进化配乐独立控制', async t => {
+test('降级播放器同帧启动全部分轨，不占用操作音效和进化配乐的槽位', async t => {
   const { playback, sources, loads } = setupPlayback(false, undefined, []);
   t.after(() => playback.destroy());
-  const bundle = playback['bundle'];
   const names = ['bgm/pond', 'bgm/melody', 'bgm/rhythm', 'hits/land', 'hits/victory', 'sfx/awakening'];
-  Object.assign(bundle, { getDirWithPath: (dir: string) => names.map(uuid => ({ uuid, path: 'audio/' + uuid }))
+  Object.assign(playback['bundle'], { getDirWithPath: (dir: string) => names.map(uuid => ({ uuid, path: 'audio/' + uuid }))
     .filter(e => e.path.startsWith(dir + '/')) });
   await playback.prepare();
   const sfx = new Sfx(new MemoryStorage(), playback, true);
+  const frame = () => { sfx.updatePlayback(); playback.updateMusic(MIX.play, .05); };
+  frame();
+  assert.ok(!loads.some(s => s.startsWith('audio/bgm')));
   await sfx.resume();
-  sfx.updatePlayback();
-  sfx.setMuted(true);
-  sfx.setMuted(false);
-  sfx.updatePlayback();
-  assert.ok(sources.every(s => !s.active));
+  frame();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  frame();
+  assert.equal(sources.length, 6);
+  assert.ok(sources.slice(3).every(s => s.active && Reflect.get(s, 'loop') && s.volume > 0));
   playback.playEffect('deposit', 1);
   assert.ok(sources[0].events.includes('audio/hits/land'));
-  assert.ok(Reflect.get(sources[0], 'volume') < .4);
+  assert.ok(sources[0].volume < .4);
   sfx.setEffectsVolume(0);
   assert.ok(sfx.playAwakening());
-  sfx.updatePlayback();
+  frame();
   sfx.stopAwakening();
   sfx.setMusicVolume(0);
   assert.equal(sfx.playAwakening(), false);
-  sfx.setMusicVolume(1);
-  sfx.updatePlayback();
-  assert.ok(!loads.some(s => s.startsWith('audio/bgm')));
   assert.ok(sources.every(s => !s.active));
+  assert.ok(sources.slice(3).every(s => !Reflect.get(s, 'isValid')));
+  sfx.setMusicVolume(1);
+  frame();
+  assert.equal(loads.filter(s => s.startsWith('audio/bgm')).length, 3);
+  assert.equal(sources.filter(s => s.active).length, 3);
 });
 
 test('主题分轨和成就音均有有效的音频资源与独立导入标识', () => {
