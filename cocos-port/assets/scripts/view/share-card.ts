@@ -1,4 +1,8 @@
 import { FONT_FAMILY, PAL } from './theme';
+import { isWheelDay } from '../core/garden-wheel';
+
+/** 邀请只传当日题目与对方自报的通关步数，不带账号数据，也不用于结算。 */
+export interface WheelInvite { day: string; moves: number }
 
 export interface ShareCard {
   title: string;
@@ -7,9 +11,13 @@ export interface ShareCard {
   caption: string;
   detail: string;
   accent: 'coral' | 'mint' | 'lavender' | 'butter';
+  wheel?: WheelInvite;
+  visitToken?: string;
 }
 
-interface ShareMessage { title: string; imageUrl?: string }
+interface ShareMessage { title: string; imageUrl?: string; query?: string }
+interface LaunchOptions { query?: Record<string, unknown> }
+type ShowListener = (options: LaunchOptions) => void;
 interface ShareCanvas {
   width: number;
   height: number;
@@ -25,6 +33,9 @@ interface NativeShare {
   shareAppMessage?: (message: ShareMessage) => void;
 }
 interface WeChatShare extends NativeShare {
+  getLaunchOptionsSync?: () => LaunchOptions;
+  onShow?: (listener: ShowListener) => void;
+  offShow?: (listener: ShowListener) => void;
   createOffscreenCanvas?: (options: { type: '2d'; width: number; height: number }) => ShareCanvas;
   createCanvas?: () => ShareCanvas;
   showShareMenu?: (options: { menus: ['shareAppMessage'] }) => void;
@@ -35,6 +46,65 @@ interface ShareEnvironment {
   wx?: WeChatShare;
   tt?: NativeShare;
   document?: Document;
+}
+
+export function wheelCard({ day, moves }: WheelInvite): ShareCard {
+  const value = moves + ' 步';
+  return {
+    title: `${day.slice(5)} 摩天轮同游 · 我用 ${value}排好了座位，你有更妙的排法吗？`,
+    tag: '摩天轮同游 · 好友挑战',
+    value,
+    caption: '你有更妙的排法吗？',
+    detail: day + ' · 团子乐园 → 摩天轮同游',
+    accent: 'mint',
+    wheel: { day, moves },
+  };
+}
+
+function readInvite(query?: LaunchOptions['query']): WheelInvite | null {
+  const day = query?.wheelDay, raw = query?.wheelMoves;
+  if (!isWheelDay(day) || typeof raw !== 'string' || !/^[1-9]\d{0,5}$/.test(raw)) return null;
+  return { day, moves: Number(raw) };
+}
+
+/** 冷启动取一次，热启动只看本次前台事件，普通切后台不重放旧邀请。 */
+export function listenWheelInvites(receive: (invite: WheelInvite) => void, visit?: (token: string) => void): () => void {
+  const wx = (globalThis as ShareEnvironment).wx;
+  if (!wx) return () => {};
+  let active = true;
+  const show: ShowListener = options => {
+    if (!active) return;
+    const token = options?.query?.islandVisit;
+    if (typeof token === 'string' && /^[0-9a-f]{32}$/.test(token) && visit) {
+      visit(token);
+      return;
+    }
+    const invite = readInvite(options?.query);
+    if (invite) receive(invite);
+  };
+  let launch: LaunchOptions | undefined;
+  try { launch = wx.getLaunchOptionsSync?.(); } catch { /* 仍可接收后续邀请 */ }
+  if (launch) show(launch);
+  try { wx.onShow?.(show); } catch { /* 部分预览环境不支持前台监听 */ }
+  return () => {
+    if (!active) return;
+    active = false;
+    try { wx.offShow?.(show); } catch { /* 已停用回调，不再处理邀请 */ }
+  };
+}
+
+function sharePayload(card: ShareCard, imageUrl?: string, wechat = true): ShareMessage {
+  const message: ShareMessage = { title: card.title };
+  if (imageUrl) message.imageUrl = imageUrl;
+  if (wechat && card.visitToken && /^[0-9a-f]{32}$/.test(card.visitToken)) {
+    message.query = 'islandVisit=' + card.visitToken;
+  } else if (wechat && card.wheel) {
+    const { day, moves } = card.wheel;
+    if (isWheelDay(day) && Number.isInteger(moves) && moves > 0 && moves <= 999999) {
+      message.query = `wheelDay=${day}&wheelMoves=${moves}`;
+    }
+  }
+  return message;
 }
 
 const W = 500, H = 400;
@@ -122,14 +192,48 @@ function drawCard(canvas: ShareCanvas, card: ShareCard, artwork?: ShareArtwork):
   ctx.textAlign = 'center';
   label(card.tag, 54 + chipW / 2, 162, 15, PAL.ink, chipW - 20);
   ctx.textAlign = 'left';
-  label('团子抓抓乐', 54, 199, 24);
+  label(card.wheel ? '排好座位只用了' : '团子抓抓乐', 54, 199, 24);
   label(card.value.replace(/^#/, ''), 53, 251, 53, PAL.btnInk, 240);
   label(card.caption, 55, 292, 19, PAL.ink, 240);
-  sprite('dolls/cat-happy', 322, 199, 119, 114);
-  ctx.textAlign = 'center';
-  label('✦', 432, 199, 23, PAL.goldDeep);
-  label('✦', 311, 221, 19, PAL.goldDeep);
-  label('✧', 438, 294, 18, PAL.goldDeep);
+  if (card.wheel) {
+    // 用卡片自身的绘图上下文画摩天轮，即使猫咪贴图还没加载也能看出挑战主题。
+    const cx = 378, cy = 236, radius = 56;
+    ctx.strokeStyle = PAL.line;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx - 37, 303); ctx.lineTo(cx, cy); ctx.lineTo(cx + 37, 303); ctx.stroke();
+    box(cx - 43, 300, 86, 8, 4, PAL.line);
+    box(cx - radius, cy - radius, radius * 2, radius * 2, radius, '#FFF5D8');
+    ctx.lineWidth = 3; ctx.stroke();
+    const colors = [PAL.blush, PAL.mint, PAL.butter, PAL.lavender];
+    const seats = 6;
+    for (let i = 0; i < seats; i++) {
+      const angle = i * 2 * Math.PI / seats;
+      const x = cx + Math.sin(angle) * radius, y = cy - Math.cos(angle) * radius;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+      box(x - 12, y - 9, 24, 18, 7, colors[i % colors.length]); ctx.stroke();
+      box(x - 7, y - 5, 14, 7, 3, PAL.paper);
+    }
+    if (!sprite('dolls/cat-happy', cx - 31, cy - 30, 62, 60)) {
+      box(cx - 18, cy - 18, 36, 36, 18, PAL.gold); ctx.stroke();
+    }
+    // 细小闪光用路径，避免系统字体缺少星形字形。
+    for (const [sx, sy] of [[444, 181], [303, 217], [446, 287]]) {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4, r = i % 2 ? 2.8 : 8;
+        const x = sx + r * Math.cos(angle), y = sy + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath(); ctx.fillStyle = PAL.goldDeep; ctx.fill();
+    }
+  } else {
+    sprite('dolls/cat-happy', 322, 199, 119, 114);
+    ctx.textAlign = 'center';
+    label('✦', 432, 199, 23, PAL.goldDeep);
+    label('✦', 311, 221, 19, PAL.goldDeep);
+    label('✧', 438, 294, 18, PAL.goldDeep);
+  }
 
   ctx.beginPath(); ctx.moveTo(54, 318); ctx.lineTo(447, 318);
   ctx.strokeStyle = '#E2C4A4'; ctx.lineWidth = 1; ctx.stroke();
@@ -179,7 +283,7 @@ export class ShareCards {
       const key = JSON.stringify(card);
       const path = this.cached?.key === key ? this.cached.path : this.syncImage(this.canvas(card, true));
       if (path) this.cached = { key, path };
-      return path ? { title: card.title, imageUrl: path } : { title: card.title };
+      return sharePayload(card, path);
     };
     try {
       wx.onShareAppMessage(callback);
@@ -209,14 +313,14 @@ export class ShareCards {
       const send = (path?: string) => {
         if (this.disposed) return false;
         try {
-          shareMessage(path ? { title: card.title, imageUrl: path } : { title: card.title });
+          shareMessage(sharePayload(card, path, api === wx));
           if (path) this.cached = { key, path };
           return true;
         } catch {
           try {
             if (path) {
               this.cached = null;
-              shareMessage({ title: card.title });
+              shareMessage(sharePayload(card));
               return true;
             }
           } catch { /* Native share is unavailable. */ }

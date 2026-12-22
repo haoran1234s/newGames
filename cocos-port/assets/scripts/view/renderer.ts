@@ -703,9 +703,9 @@ export class Renderer implements GardenKit, RankKit {
     this.sfx = new Sfx(storage, clips, preferClips);
     this.maxParticles = preferClips ? MAX_PARTICLES_WECHAT : MAX_PARTICLES;
     this.home = new HomeView(ctx);
-    this.garden = new GardenView(ctx, game, this);
-    this.ruleView = new RuleView(ctx, game);
     const store = storage ?? new MemoryStorage();
+    this.garden = new GardenView(ctx, game, this, store);
+    this.ruleView = new RuleView(ctx, game);
     const rankSvc = ranking ?? new LocalSimRankingProvider(store, () => game.dailyRec.day);
     const friendSvc = friendHost ?? new LocalFriendBoardHost(store);
     this.rank = new RankView(ctx, game, this, rankSvc, friendSvc);
@@ -930,6 +930,7 @@ export class Renderer implements GardenKit, RankKit {
         : { x: 324, y: 28, w: 30, h: 30 };
     }
     if (this.game.scene === 'garden') {
+      if (!this.garden.inWorkshop) return this.garden.journalMuteRect;
       if (capBottom !== null && capBottom + 6 > 28) {
         // 16:9 挖孔屏等高胶囊机型（capBottom > 58）切到左侧指南钮旁，彻底避免胶囊底边遮挡
         return capBottom + 6 > 64

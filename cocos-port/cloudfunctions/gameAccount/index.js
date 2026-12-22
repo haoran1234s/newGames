@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash, randomInt } = require('node:crypto');
+const { createHash, randomBytes, randomInt } = require('node:crypto');
 const cloud = require('wx-server-sdk');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
@@ -22,6 +22,80 @@ const DOLL_IDS = [
   'pumpkin', 'broccoli', 'kiwi', 'octopus2', 'chestnut', 'coconut',
 ];
 const users = () => db.collection('users');
+const VISIT_TTL = 72 * 60 * 60 * 1000;
+const VISIT_LIMIT = 20;
+const ISLAND_ZONES = ['strawberry', 'dessert', 'apartment', 'mushroom', 'spring'];
+
+// 只接受可展示的枚举与款式，额外上传的姓名、房客编号、背包和存档都不会公开。
+function publicIsland(scene) {
+  if (!scene || typeof scene !== 'object' || Array.isArray(scene)) return null;
+  const { theme, decor, zones, dolls } = scene;
+  if (![0, 1, 2].includes(theme) || !Array.isArray(decor) || decor.length !== 3
+    || !Array.isArray(zones) || zones.length < 1 || zones.length > ISLAND_ZONES.length
+    || !Array.isArray(dolls) || dolls.length > 5) return null;
+  if (![...decor].every(n => Number.isInteger(n) && n >= 0 && n <= 4)
+    || ![...zones].every(zone => ISLAND_ZONES.includes(zone)) || new Set(zones).size !== zones.length
+    || ![...dolls].every(doll => DOLL_IDS.includes(doll))) return null;
+  return { theme, decor: [...decor], zones: [...zones], dolls: dolls.length ? [...dolls] : ['cat'] };
+}
+
+function publicNote({ sticker, host, guest, at }) {
+  return { sticker, host, guest, at };
+}
+
+const visitDigest = value => createHash('sha256').update(value).digest('hex');
+
+async function createVisit(id, input) {
+  const scene = publicIsland(input);
+  if (!scene) return { error: 'INVALID_ISLAND' };
+  await login(id);
+  const token = randomBytes(16).toString('hex');
+  const expires = Date.now() + VISIT_TTL;
+  // 每人只有一张有效卡。更换邀请只覆盖展示内容，过去的合影仍在留言板。
+  const { stats } = await users().where({ _id: id }).update({ data: {
+    visitHash: visitDigest(token), visitExpires: expires, visitScene: commands.set(scene), visitVersion: 0,
+  } });
+  return stats.updated === 1 ? { token, expires } : { error: 'VISIT_UNAVAILABLE' };
+}
+
+async function visitIsland(id, event, leave) {
+  const { token, guest, sticker } = event;
+  if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) return { error: 'VISIT_EXPIRED' };
+  if (leave && (!DOLL_IDS.includes(guest) || ![0, 1, 2, 3].includes(sticker))) return { error: 'INVALID_NOTE' };
+  const visitHash = visitDigest(token);
+  const visitor = visitDigest(token + id);
+  for (let retry = 0; retry < 4; retry++) {
+    const { data } = await users().where({ visitHash, visitExpires: commands.gt(Date.now()) }).limit(1)
+      .field(leave ? { _id: true, visitScene: true, visitVersion: true, visitNotes: true } : { visitScene: true }).get();
+    const island = data[0], scene = publicIsland(island?.visitScene);
+    if (!scene) return { error: 'VISIT_EXPIRED' };
+    if (!leave) return { scene };
+    if (island._id === id) return { error: 'VISIT_SELF' };
+    const notes = island.visitNotes ?? [];
+    const prior = notes.find(n => n.visitor === visitor);
+    if (prior) return { note: publicNote(prior) };
+    // 卡片上的留言总量不超过保留上限，仍有效的卡不会遗失去重记录。
+    if (island.visitVersion >= VISIT_LIMIT) return { error: 'VISIT_FULL' };
+    const note = { host: scene.dolls[0], guest, sticker, at: Date.now() };
+    const { stats } = await users().where({
+      _id: island._id, visitHash, visitExpires: commands.gt(note.at), visitVersion: island.visitVersion,
+    }).update({ data: {
+      visitNotes: commands.set([{ ...note, visitor }, ...notes].slice(0, VISIT_LIMIT)),
+      visitVersion: island.visitVersion + 1,
+    } });
+    if (stats.updated === 1) return { note };
+  }
+  return { error: 'VISIT_BUSY' };
+}
+
+async function myVisits(id) {
+  const { data } = await users().where({ _id: id }).limit(1).field({ visitNotes: true, visitExpires: true }).get();
+  const owner = data[0];
+  return {
+    expires: owner?.visitExpires > Date.now() ? owner.visitExpires : 0,
+    notes: (owner?.visitNotes ?? []).slice(0, VISIT_LIMIT).map(publicNote),
+  };
+}
 
 function randomName(previous) {
   const [prefixes, subjects] = PROFILE_NAME_PARTS;
@@ -183,6 +257,19 @@ exports.main = async (event) => {
   if (!OPENID) throw new Error('Missing WeChat identity');
   const id = createHash('sha256').update(OPENID).digest('hex').slice(0, 32);
   switch (event.action) {
+    case 'createVisit':
+      return createVisit(id, event.scene);
+    case 'readVisit':
+      return visitIsland(id, event, false);
+    case 'leaveVisit':
+      return visitIsland(id, event, true);
+    case 'myVisits':
+      return myVisits(id);
+    case 'closeVisit':
+      await users().where({ _id: id }).update({ data: {
+        visitHash: '', visitExpires: 0, visitScene: commands.set(null), visitVersion: 0,
+      } });
+      return { closed: true };
     case 'login':
       return { profile: await login(id) };
     case 'updateProfile':

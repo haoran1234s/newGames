@@ -442,7 +442,7 @@ function validGardenDoll(d: GardenDoll | null | undefined): d is GardenDoll {
   return !!d && DOLL_IDS.includes(d.id) && Number.isInteger(d.tier) && d.tier >= 1 && d.tier <= GARDEN_MAX_TIER;
 }
 
-interface GardenPosition { doll: GardenMember; zone?: GardenZoneId; slot?: number; refund?: boolean }
+interface GardenPosition { doll: GardenMember; zone?: GardenZoneId; seat?: number; slot?: number; refund?: boolean }
 
 function gardenSerial(uid: string): [string, number] {
   const match = /^(gift|catch-[a-z0-9]+):([1-9]\d*)$/.exec(uid);
@@ -504,7 +504,7 @@ function gardenPositions(raw: Partial<GardenRec>) {
   }
   for (const zone of GARDEN_ZONE_IDS) {
     const residents = raw.zones?.[zone]?.residents;
-    if (Array.isArray(residents)) residents.forEach((d, i) => add(d, zone, i, { zone }));
+    if (Array.isArray(residents)) residents.forEach((d, i) => add(d, zone, i, { zone, seat: i }));
   }
   const slots = Array.isArray(raw.slots) ? raw.slots : [];
   const legacy = !Array.isArray(raw.open) && slots.length <= GARDEN_START_COLS * GARDEN_ROWS;
@@ -722,6 +722,11 @@ export function gardenInventory(newest: Partial<GardenRec>, older?: Partial<Gard
       if (!slots[slot]) slots[slot] = doll;
       else displaced.push(doll);
     } else basket.push(doll);
+  }
+  // 容量冲突仍由较新的设备优先选人。再按胜出的原床位排序，防止换房者被追加到末层。
+  if (older) {
+    for (const z of GARDEN_ZONE_IDS) zones[z].residents.sort((a, b) =>
+      (positions.get(a.uid)?.seat ?? 0) - (positions.get(b.uid)?.seat ?? 0));
   }
   // 先保留原工坊位置。同步退回时即使篮子已满也保留团子。
   for (const doll of displaced) {
@@ -3063,6 +3068,32 @@ export class ClawGame {
     this.garden = { ...this.settled(rec), slots: rec.slots.map((d, i) => i === slot ? null : d),
       zones: { ...rec.zones, [id]: { ...z, residents: [...z.residents, moved(d)] } } };
     return id;
+  }
+
+  /** 居民以编号迁居或交换床位。搬家不改变产速、材料树、派职和离线结算时间。 */
+  gardenRelocate(uid: string, dest: GardenZoneId, otherUid?: string): boolean {
+    if (this.scene !== 'garden' || !GARDEN_ZONE_IDS.includes(dest) || uid === otherUid) return false;
+    const rec = this.garden, target = rec.zones[dest];
+    if (!target.open) return false;
+    const from = this.gardenResidents.find(r => r.key === uid);
+    if (!from) return false;
+    const origin = rec.zones[from.zone];
+    const source = [...origin.residents];
+    const residents = from.zone === dest ? source : [...target.residents];
+    if (otherUid !== undefined) {
+      const index = residents.findIndex(d => d.uid === otherUid);
+      if (index < 0) return false;
+      source[from.slot] = moved(residents[index]);
+      residents[index] = moved(from.doll);
+    } else {
+      if (from.zone === dest || residents.length >= gardenCapacity(dest, target)) return false;
+      source.splice(from.slot, 1);
+      residents.push(moved(from.doll));
+    }
+    const zones = { ...rec.zones, [from.zone]: { ...origin, residents: source } };
+    zones[dest] = { ...target, residents };
+    this.garden = { ...rec, zones };
+    return true;
   }
 
   private campaignDolls(): Set<DollId> {

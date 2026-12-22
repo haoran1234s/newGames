@@ -1,9 +1,12 @@
 import { gardenInventory, GARDEN_ZONE_IDS, type KVStorage } from './game-core.ts';
+import { WHEEL_BOOK_KEY, mergeWheelBooks, readWheelBook } from './garden-wheel.ts';
+import { LIFE_KEY, mergeLifeSaves } from './garden-life.ts';
+import { PLAY_KEY, mergeIslandPlay } from './island-play.ts';
 
 const SAVE_KEYS = [
   'tt_init2', 'tt_schema_v', 'tt_unlock', 'tt_stars', 'tt_coins', 'tt_props2',
   'tt_propSeen', 'tt_rules_seen', 'tt_streak', 'tt_winstreak', 'tt_sign', 'tt_piggy',
-  'tt_cosmetics', 'tt_boss_claimed', 'tt_stickers', 'tt_daily', 'tt_garden',
+  'tt_cosmetics', 'tt_boss_claimed', 'tt_stickers', 'tt_daily', 'tt_garden', WHEEL_BOOK_KEY, LIFE_KEY, PLAY_KEY,
   'tt_shop_ad_day', 'tt_share', 'tt_hint_props', 'tt_rank_v1', 'tt_cloud_best_score',
 ] as const;
 type SaveKey = typeof SAVE_KEYS[number];
@@ -78,6 +81,15 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
       badges: union(aa.badges, bb.badges), titles: union(aa.titles, bb.titles),
       stampCount: Math.max(nonnegative(aa.stampCount), nonnegative(bb.stampCount)),
     });
+  }
+  if (a[WHEEL_BOOK_KEY] && b[WHEEL_BOOK_KEY] && a[WHEEL_BOOK_KEY] !== b[WHEEL_BOOK_KEY]) {
+    values[WHEEL_BOOK_KEY] = JSON.stringify(mergeWheelBooks(readWheelBook(a[WHEEL_BOOK_KEY]), readWheelBook(b[WHEEL_BOOK_KEY])));
+  }
+  if (a[LIFE_KEY] && b[LIFE_KEY] && a[LIFE_KEY] !== b[LIFE_KEY]) {
+    values[LIFE_KEY] = mergeLifeSaves(a[LIFE_KEY], b[LIFE_KEY]);
+  }
+  if (a[PLAY_KEY] && b[PLAY_KEY] && a[PLAY_KEY] !== b[PLAY_KEY]) {
+    values[PLAY_KEY] = mergeIslandPlay(a[PLAY_KEY], b[PLAY_KEY]);
   }
   if (a.tt_garden && b.tt_garden && a.tt_garden !== b.tt_garden) {
     const aa = object(parse(a.tt_garden));

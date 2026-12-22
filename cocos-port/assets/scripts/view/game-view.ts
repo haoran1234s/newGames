@@ -26,7 +26,7 @@ import type { WeChatWindowInfo } from './map-layout';
 import { PLAY_TAP, TOOL_FRAME } from './play-layout';
 import { DESIGN_W, DESIGN_H, FONT_FAMILY } from './theme';
 import { HomeLoadingState, HomeView, HOME_RETRY, HOME_SHORTCUTS, homeMuteTop } from './home-view';
-import { ShareCards } from './share-card';
+import { listenWheelInvites, ShareCards, wheelCard } from './share-card';
 import type { ShareCard } from './share-card';
 
 const { ccclass } = _decorator;
@@ -178,6 +178,8 @@ export class GameView extends Component {
   private avatarTexture?: Texture2D;
   private audio?: WeChatPlayback;
   private readonly shareCards = new ShareCards();
+  private stopWheelInvites?: () => void;
+  private inviteNotice = false;
   private art?: Art;
   /** 选关地图正在进行的拖动（没按在地图上时为 null） */
   private mapDrag: MapDrag | null = null;
@@ -303,7 +305,27 @@ export class GameView extends Component {
         }
       }
       renderer.rank.onShare = card => this.shareCards.share(card, text => renderer?.showToast(text));
-      if (isWeChat) this.shareCards.attachMenu(() => this.currentShareCard());
+      renderer.garden.party.onShare = result => this.shareCards.share(wheelCard(result), text => renderer?.showToast(text));
+      const social = renderer.garden.journal.social;
+      social.service = cloud;
+      social.onShare = token => this.shareCards.share({
+        title: '我的团子小岛开放啦！带只团子来合影吧', tag: '小岛日记 · 串门邀请',
+        value: '来串门呀', caption: '带上团子，留一张合影',
+        detail: '乐园 → 小岛日记 → 好友串门  ·  邀请有效期 72 小时', accent: 'mint', visitToken: token,
+      }, text => renderer?.showToast(text));
+      if (isWeChat) {
+        this.shareCards.attachMenu(() => this.currentShareCard());
+        this.stopWheelInvites?.();
+        this.stopWheelInvites = listenWheelInvites(invite => {
+          renderer?.garden.party.invite(invite);
+          this.inviteNotice = true;
+          renderer?.invalidate();
+        }, token => {
+          social.receive(token);
+          this.inviteNotice = true;
+          renderer?.invalidate();
+        });
+      }
       this.ranking = ranking;
       this.friendHost = friendHost;
       this.simFriends = simFriends;
@@ -375,6 +397,7 @@ export class GameView extends Component {
     this.releaseProfileAvatar();
     this.renderer?.rank.clearFriendHost();
     this.renderer?.releaseTextBatch();
+    this.stopWheelInvites?.();
     this.shareCards.dispose();
     this.renderer?.stopRecurringSfx();
     this.renderer?.sfx.destroy();
@@ -391,6 +414,10 @@ export class GameView extends Component {
 
   private currentShareCard(title?: string): ShareCard {
     const { game, renderer } = this;
+    if (game?.scene === 'garden') {
+      const solved = renderer?.garden.party.result;
+      if (solved) return wheelCard(solved);
+    }
     if (game?.scene === 'rank' && renderer) return renderer.rank.shareCard();
     if (game?.scene === 'win') {
       return {
@@ -720,6 +747,15 @@ export class GameView extends Component {
     const { game, renderer } = this;
     if (!game || !renderer) return;
     if (this.watchingReward || this.hidden) return;
+    // 好友来信只在大厅提醒，绝不跳出正在玩的关卡或覆盖结算。
+    if (this.inviteNotice && (game.scene === 'menu' || game.scene === 'levels') &&
+        !renderer.profileOpen && !renderer.homeAudioOpen) {
+      this.inviteNotice = false;
+      const island = renderer.garden.journal.social.pending;
+      renderer.showToast(!game.gardenOpen ? '通过第 1 关后，去乐园查看好友邀约' :
+        island ? '小岛日记里有一张串门邀请' : '乐园有好友邀约，去小岛一起排座吧');
+    }
+    if (game.scene === 'garden' && !renderer.garden.party.active && !renderer.garden.inWorkshop) this.inviteNotice = false;
     const frozen = !!renderer.propPopup;
     const logicDt = frozen ? 0 : game.hitStop > 0 ? raw * 0.08 : raw;
     if (!frozen) {
@@ -910,6 +946,8 @@ export class GameView extends Component {
     return JSON.stringify({
       coordSystem: '375x667 top-left origin',
       scene: game.scene,
+      wheelParty: game.scene === 'garden' ? renderer.garden.party.state ?? undefined : undefined,
+      islandJournal: game.scene === 'garden' && renderer.garden.journal.active ? renderer.garden.journal.state : undefined,
       level: game.levelIdx + 1,
       levelLabel: game.levelLabel,
       daily: game.daily,
