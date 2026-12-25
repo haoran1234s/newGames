@@ -9,7 +9,7 @@ import { rounded } from './ui-shell';
 
 const BASE = ['蛋糕', '布丁杯', '脆皮挞'];
 const CREAM = ['香草', '抹茶', '可可'];
-const TOP = ['草莓', '蓝莓', '曲奇'];
+export const TOP = ['草莓', '蓝莓', '曲奇'];
 const FROSTING = ['#FFFDF2', '#BDDF92', '#BD805B'];
 const SPECIAL: Record<number, string> = { 0: '草莓云朵糕', 13: '森林蓝莓雪', 26: '可可星屑挞' };
 const COCOA = '#884B32';
@@ -103,7 +103,8 @@ export class DessertStudio {
   private selected: string[] = [];
   private receipt = '';
 
-  constructor(private readonly play: IslandPlay, private readonly game: ClawGame) {}
+  constructor(private readonly play: IslandPlay, private readonly game: ClawGame,
+    private readonly onBake: (topping: number) => boolean) {}
 
   open(guests?: string[]): void {
     this.recipe = this.cursor = this.picking = 0;
@@ -111,6 +112,13 @@ export class DessertStudio {
     this.selected = guests ?? this.game.gardenResidents.slice(0, 2).map(person => person.key);
     this.receipt = '';
   }
+
+  /** 返回伙伴页时沿用操作台上当前的两位试吃伙伴，换人后不再退回进入前的搭档。 */
+  get tastingTeam(): string[] | undefined {
+    const people = this.guests();
+    return people.length === 2 ? people.map(p => p.key) : undefined;
+  }
+  newDay(): void { this.receipt = ''; }
 
   back(): boolean {
     if (this.page === 'kitchen') return false;
@@ -133,6 +141,7 @@ export class DessertStudio {
       const closer = this.play.meet(a.key, b.key, 'dessert');
       this.receipt = prefix + (closer ? '  ·  伙伴好感 +1' : '  ·  伙伴好感 ' + this.play.bond(a.key, b.key));
     } else this.receipt = prefix + '  ·  吉祥物也喜欢！';
+    if (this.onBake(this.recipe % 3)) this.receipt = '心愿达成，收到了今日邮票！  ·  ' + (added ? '食谱 +1' : '试吃成功');
     ui.cheer(MID, 178);
   }
 

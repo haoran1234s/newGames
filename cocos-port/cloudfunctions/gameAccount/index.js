@@ -64,36 +64,58 @@ async function visitIsland(id, event, leave) {
   if (leave && (!DOLL_IDS.includes(guest) || ![0, 1, 2, 3].includes(sticker))) return { error: 'INVALID_NOTE' };
   const visitHash = visitDigest(token);
   const visitor = visitDigest(token + id);
-  for (let retry = 0; retry < 4; retry++) {
-    const { data } = await users().where({ visitHash, visitExpires: commands.gt(Date.now()) }).limit(1)
-      .field(leave ? { _id: true, visitScene: true, visitVersion: true, visitNotes: true } : { visitScene: true }).get();
-    const island = data[0], scene = publicIsland(island?.visitScene);
+  const { data } = await users().where({ visitHash, visitExpires: commands.gt(Date.now()) }).limit(1)
+    .field(leave ? { _id: true } : { _id: true, visitScene: true, visitNotes: true }).get();
+  const owner = data[0];
+  if (!owner) return { error: 'VISIT_EXPIRED' };
+  if (!leave) {
+    const scene = publicIsland(owner.visitScene);
     if (!scene) return { error: 'VISIT_EXPIRED' };
-    if (!leave) return { scene };
-    if (island._id === id) return { error: 'VISIT_SELF' };
+    const prior = owner.visitNotes?.find(n => n.visitor === visitor);
+    if (event.details && prior) return { scene, photo: publicNote(prior) };
+    return { scene };
+  }
+  if (owner._id === id) return { error: 'VISIT_SELF' };
+  await login(id);
+  // 事务中重新检查原卡，防止查到岛主后发生换卡、撤回或并发留言。两份合影一起提交。
+  const response = await db.runTransaction(async transaction => {
+    const profiles = transaction.collection('users');
+    const hostRef = profiles.doc(owner._id), guestRef = profiles.doc(id);
+    const { data: island } = await hostRef.get();
+    if (island?.visitHash !== visitHash || !(island.visitExpires > Date.now())) return { error: 'VISIT_EXPIRED' };
+    const scene = publicIsland(island.visitScene);
+    if (!scene) return { error: 'VISIT_EXPIRED' };
     const notes = island.visitNotes ?? [];
     const prior = notes.find(n => n.visitor === visitor);
-    if (prior) return { note: publicNote(prior) };
-    // 卡片上的留言总量不超过保留上限，仍有效的卡不会遗失去重记录。
-    if (island.visitVersion >= VISIT_LIMIT) return { error: 'VISIT_FULL' };
-    const note = { host: scene.dolls[0], guest, sticker, at: Date.now() };
-    const { stats } = await users().where({
-      _id: island._id, visitHash, visitExpires: commands.gt(note.at), visitVersion: island.visitVersion,
-    }).update({ data: {
-      visitNotes: commands.set([{ ...note, visitor }, ...notes].slice(0, VISIT_LIMIT)),
+    if (!prior && island.visitVersion >= VISIT_LIMIT) return { error: 'VISIT_FULL' };
+    const { data: profile } = await guestRef.get();
+    const sent = profile.visitSent ?? [];
+    const note = prior ? publicNote(prior) : { host: scene.dolls[0], guest, sticker, at: Date.now() };
+    // 分开限制收发箱容量，避免送出合影挤掉当前卡的留言去重记录。
+    if (!prior) await hostRef.update({ data: {
+      visitNotes: [{ ...note, visitor }, ...notes].slice(0, VISIT_LIMIT),
       visitVersion: island.visitVersion + 1,
     } });
-    if (stats.updated === 1) return { note };
-  }
-  return { error: 'VISIT_BUSY' };
+    if (!sent.some(n => n.visitor === visitor)) await guestRef.update({ data: {
+      visitSent: [{ ...note, visitor }, ...sent].slice(0, VISIT_LIMIT),
+    } });
+    return event.details ? { note, repeated: !!prior } : { note };
+  });
+  return response.result ?? response;
 }
 
-async function myVisits(id) {
-  const { data } = await users().where({ _id: id }).limit(1).field({ visitNotes: true, visitExpires: true }).get();
+async function myVisits(id, details) {
+  const { data } = await users().where({ _id: id }).limit(1)
+    .field({ visitNotes: true, visitExpires: true, visitSent: true }).get();
   const owner = data[0];
+  const notes = (owner?.visitNotes ?? []).map(publicNote);
+  if (details) {
+    for (const entry of owner?.visitSent ?? []) notes.push({ ...publicNote(entry), sent: true });
+    notes.sort((a, b) => b.at - a.at);
+  }
   return {
     expires: owner?.visitExpires > Date.now() ? owner.visitExpires : 0,
-    notes: (owner?.visitNotes ?? []).slice(0, VISIT_LIMIT).map(publicNote),
+    notes: notes.slice(0, VISIT_LIMIT),
   };
 }
 
@@ -264,7 +286,7 @@ exports.main = async (event) => {
     case 'leaveVisit':
       return visitIsland(id, event, true);
     case 'myVisits':
-      return myVisits(id);
+      return myVisits(id, event.details);
     case 'closeVisit':
       await users().where({ _id: id }).update({ data: {
         visitHash: '', visitExpires: 0, visitScene: commands.set(null), visitVersion: 0,

@@ -74,11 +74,12 @@ export class ResidentBook {
 
   private list(ui: JournalUI, items: Resident[], page: number, tip: string, turn: (p: number) => void, select: (r: Resident) => void): void {
     const last = Math.max(0, Math.ceil(items.length / PAGE) - 1), current = Math.min(last, page);
-    ui.text(tip, MID, 94, 15, PAL.timeInk);
+    if (items.length) ui.text(tip, MID, 94, 15, PAL.timeInk);
     if (!items.length) {
-      ui.scene('apartment', card(53, 147, 269, 295));
-      ui.text('还没有居民入住', MID, 283, 18);
-      ui.text('在工坊里点一只团子，选择园区入住', MID, 498, 14);
+      ui.note(card(39, 99, 297, 358));
+      ui.scene('apartment', card(51, 111, 273, 290));
+      ui.text('还没有居民入住', MID, 428, 18);
+      return;
     }
     items.slice(current * PAGE, (current + 1) * PAGE).forEach((r, i) => {
       const b = card(16, 122 + 76 * i, 343, 64), y = b.y + 32;

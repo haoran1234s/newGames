@@ -487,6 +487,189 @@ test('合并不同设备保留最高关卡、星星和收藏；金币及道具�
   } });
 });
 
+test('旧设备离线进园、记日记并重启，不回退另一台设备获得或消费后的金币和背包', async t => {
+  let now = 100;
+  t.mock.method(Date, 'now', () => now);
+  for (const [coins, power] of [[700, 5], [300, 1]]) {
+    const transport = server({ modified: 50, values: {
+      tt_coins: '500', tt_props2: '{"power":3}', tt_unlock: '2', tt_winstreak: '2',
+    } });
+    const local = new MemoryStorage();
+    const connect = (storage: MemoryStorage) => {
+      const cloud = new CloudSave(storage, transport, () => true, () => {});
+      t.after(() => cloud.dispose());
+      const game = new ClawGame({ storage: cloud });
+      cloud.start();
+      return { game, cloud };
+    };
+    const a = connect(local);
+    await a.cloud.sync();
+    const b = connect(new MemoryStorage());
+    await b.cloud.sync();
+    b.game.coins = coins;
+    b.game.props = { ...b.game.props, power };
+    b.cloud.setItem('tt_winstreak', '3');
+    await b.cloud.sync();
+    now += 100;
+    a.game.goGarden();
+    assert.equal(a.game.gardenBasket.length, 3);
+    a.cloud.setItem('tt_garden_life', '{"photos":[]}');
+    a.cloud.setItem('tt_garden_wheel', '{"best":{"2026-12-25":2},"stamps":["2026-12-25"]}');
+    a.cloud.setItem('tt_island_play', '{"recipes":[0]}');
+    a.cloud.dispose();
+    const reboot = connect(local);
+    await reboot.cloud.sync();
+    assert.equal(reboot.game.coins, coins);
+    assert.equal(reboot.game.props.power, power);
+    assert.equal(transport.remote.snapshot!.values.tt_coins, String(coins));
+    assert.equal(JSON.parse(transport.remote.snapshot!.values.tt_props2!).power, power);
+    assert.equal(transport.remote.snapshot!.values.tt_winstreak, '3');
+    assert.equal(JSON.parse(transport.remote.snapshot!.values.tt_garden!).basket.length, 3);
+    assert.deepEqual(JSON.parse(transport.remote.snapshot!.values.tt_island_play!).recipes, [0]);
+    const writes = transport.writes;
+    await reboot.cloud.sync();
+    assert.equal(transport.writes, writes);
+  }
+});
+
+// 复测报告 P0-1：A 断网期间 B 改余额，A 只进乐园或写日记、同游后联网，不能把云端 700/5 或 300/1 覆盖回 500/3。
+test('旧设备断网只进乐园后联网，云端较新的金币和道具不被旧值覆盖', async t => {
+  for (const action of ['enter', 'journal', 'wheel'] as const) {
+    for (const [coins, power] of [[700, 5], [300, 1]]) {
+      let now = 1798200000000;
+      t.mock.method(Date, 'now', () => now);
+      const transport = server();
+      const read = transport.read;
+      let offline = false;
+      const connect = (isolated: boolean) => {
+        const cloud = new CloudSave(new MemoryStorage(), {
+          read: async () => { if (offline && isolated) throw new Error('offline'); return read(); },
+          write: (revision, snapshot) => transport.write(revision, snapshot),
+        }, () => true, () => {});
+        t.after(() => cloud.dispose());
+        return { cloud, game: new ClawGame({ storage: cloud }) };
+      };
+      const b = connect(false);
+      b.game.coins = 500;
+      b.game.props = { ...b.game.props, power: 3 };
+      b.cloud.setItem('tt_unlock', '2');
+      b.game.goGarden();
+      b.cloud.start();
+      await b.cloud.sync();
+      const a = connect(true);
+      a.cloud.start();
+      await a.cloud.sync();
+      assert.equal(a.game.coins, 500);
+      offline = true;
+      now += 20000;
+      b.game.coins = coins;
+      b.game.props = { ...b.game.props, power };
+      await b.cloud.sync();
+      now += 60000;
+      a.game.goGarden();
+      if (action === 'journal') a.cloud.setItem('tt_garden_life', '{"photos":[]}');
+      if (action === 'wheel') a.cloud.setItem('tt_garden_wheel', '{"best":{"2026-12-25":2},"stamps":["2026-12-25"]}');
+      await a.cloud.sync();
+      offline = false;
+      await a.cloud.sync();
+      const values = transport.remote.snapshot!.values;
+      assert.equal(values.tt_coins, String(coins), `${action} 云端金币`);
+      assert.equal(JSON.parse(values.tt_props2!).power, power, `${action} 云端道具`);
+      assert.equal(a.game.coins, coins, `${action} 本地金币`);
+      assert.equal(a.game.props.power, power, `${action} 本地道具`);
+      if (action === 'wheel') assert.deepEqual(JSON.parse(values.tt_garden_wheel!).stamps, ['2026-12-25']);
+      a.cloud.dispose();
+      b.cloud.dispose();
+      t.mock.restoreAll();
+    }
+  }
+});
+
+test('首次云读取失败，新设备先玩乐园，后台保底和冲突重试都不上传默认余额', async t => {
+  const transport = server({ modified: 5, values: { tt_coins: '900', tt_props2: '{"wand":4}' } });
+  const read = transport.read, write = transport.write;
+  transport.read = async () => { throw new Error('offline'); };
+  let safe = true;
+  const cloud = new CloudSave(new MemoryStorage(), transport, () => safe, () => {});
+  t.after(() => cloud.dispose());
+  const game = new ClawGame({ storage: cloud });
+  cloud.start();
+  await cloud.sync();
+  const initialCoins = game.coins;
+  game.goGarden();
+  cloud.setItem('tt_garden_wheel', '{"best":{"2026-12-25":2}}');
+  transport.read = read;
+  transport.write = async (revision, snapshot) => {
+    if (revision === 1) {
+      assert.equal(snapshot.values.tt_coins, '900');
+      transport.remote = { revision: 2, snapshot: { modified: 6, values: { tt_coins: '650', tt_props2: '{"wand":1}' } } };
+    }
+    return write(revision, snapshot);
+  };
+  safe = false;
+  await cloud.syncOnHide();
+  assert.equal(transport.writes, 2);
+  assert.equal(transport.remote.snapshot!.values.tt_coins, '650');
+  assert.equal(game.coins, initialCoins);
+  safe = true;
+  await cloud.sync();
+  assert.equal(game.coins, 650);
+  assert.equal(game.props.wand, 1);
+  assert.equal(transport.writes, 2);
+});
+
+test('离线购买园区后，另一端更晚只改背包，合档仍保留扣款、已建园区和新道具', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const transport = server({ modified: 20, values: { tt_coins: '1000', tt_props2: '{"power":2}' } });
+  const devices = [0, 1].map(() => {
+    const cloud = new CloudSave(new MemoryStorage(), transport, () => true, () => {});
+    t.after(() => cloud.dispose());
+    return { cloud, game: new ClawGame({ storage: cloud }) };
+  });
+  for (const { cloud } of devices) { cloud.start(); await cloud.sync(); }
+  const [a, b] = devices;
+  a.game.goGarden();
+  assert.ok(a.game.gardenUnlockZone('mushroom'));
+  now += 500;
+  b.game.props = { ...b.game.props, power: 1 };
+  await b.cloud.sync();
+  await a.cloud.sync();
+  await b.cloud.sync();
+  for (const { game } of devices) {
+    assert.equal(game.coins, 500);
+    assert.equal(game.props.power, 1);
+    assert.equal(game.gardenZone('mushroom').open, true);
+  }
+});
+
+test('重访时不因刷新结算时间覆盖另一设备已领取的离线收益', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const transport = server();
+  const devices = [0, 1].map(() => {
+    const cloud = new CloudSave(new MemoryStorage(), transport, () => true, () => {});
+    t.after(() => cloud.dispose());
+    return { cloud, game: new ClawGame({ storage: cloud }) };
+  });
+  const [a, b] = devices;
+  a.game.goGarden();
+  assert.equal(a.game.gardenMergeAll().length, 1);
+  for (const { cloud } of devices) { cloud.start(); await cloud.sync(); }
+  const original = a.cloud.getItem('tt_garden');
+  now += 3600000;
+  b.game.goGarden();
+  assert.equal(b.game.gardenCollect(), 4);
+  await b.cloud.sync();
+  now += 500;
+  a.game.goGarden();
+  assert.equal(a.cloud.getItem('tt_garden'), original);
+  a.cloud.setItem('tt_island_play', '{"recipes":[1]}');
+  await a.cloud.sync();
+  assert.equal(a.game.coins, b.game.coins);
+  assert.equal(a.game.gardenCollect(), 0);
+});
+
 test('离线仍写入本地；恢复后先读取远端；并发写入冲突时重新合并', async () => {
   const storage = new MemoryStorage();
   const transport = server();

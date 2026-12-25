@@ -17,6 +17,8 @@ import { IslandJournal } from './island-journal';
 import { decorateIsland, tintPark } from './island-style';
 import type { Seat } from './garden-layout';
 import { EVOLUTION } from './garden-evolution';
+import { GardenKeepsake } from '../core/garden-keepsake';
+import { MASCOT, mapPeriod, welcomeAction } from './garden-map-life';
 import { AWAKENING_SECONDS, awakeningPending, awakeningReady, drawAwakening } from './awakening';
 import { PAL } from './theme';
 import { rounded, uiShell } from './ui-shell';
@@ -123,10 +125,25 @@ const MAP_RESIDENTS: Record<GardenZoneId, [number, number]> = {
   mushroom: [27, 172], spring: [289, 137], strawberry: [45, 344], apartment: [336, 278], dessert: [216, 340],
 };
 const WORKSHOP: Rect = { x: 31, y: 348, w: 97, h: 96 };
+const MAILBOX: Rect = { x: 154, y: 99, w: 71, h: 44 };
+const TRAIL: Rect = { x: 176, y: 254, w: 49, h: 71 };
+const STROLL: Rect = { x: 130, y: 339, w: 73, h: 87 };
 const FLOOR_PAGE: Rect = { x: 36, y: 424, w: 303, h: 30 };
 const UNLOCK_BUTTON: Rect = { x: 55, y: 479, w: 265, h: 46 };
 const RESIDENCE_ROW: Rect = { x: 49, y: 260, w: 277, h: 24 };
 const RESIDENCE_CLOSE: Rect = { x: 305, y: 187, w: 29, h: 29 };
+/** 首位居民入住庆祝卡：卡片、去新家按钮与继续合成按钮（与入住弹窗同为模态） */
+const CELEBRATE_CARD: Rect = { x: 36, y: 168, w: 303, h: 300 };
+const CELEBRATE_GO: Rect = { x: 62, y: 362, w: 251, h: 44 };
+const CELEBRATE_CLOSE: Rect = { x: 98, y: 416, w: 179, h: 36 };
+/** 新手地图上的引导胶囊（位于工坊岛内，优先于工坊命中） */
+const WELCOME_PILL: Rect = { x: 33, y: 351, w: 93, h: 24 };
+/** 纪念品邮票的中心，在居民统计胶囊左侧 */
+const KEEPSAKE_AT = { x: 124, y: 455 };
+/** 串门居民在目的园区的落脚点 */
+const VISIT_SPOTS: Partial<Record<GardenZoneId, [number, number]>> = {
+  strawberry: [140, 250], dessert: [300, 372], spring: [330, 152], mushroom: [112, 146],
+};
 
 const FLOOR_COLORS = [PAL.blush, '#F5D4B4', PAL.mint, PAL.lavender, '#D0E8CC'];
 /** 选关页右上角的乐园小屋圆章（金币胶囊正下方） */
@@ -172,10 +189,19 @@ export class GardenView {
   private room = 0;
   private floor = 0;
   private focus = -1;
+  private purchaseReadyAt = 0;
   private ride: { zone: GardenZoneId; index: number; age: number } | null = null;
   private selected = -1;
   private flowers: Flower[] = [];
   private flowerAcc = 0;
+  private hour = 0;
+  private checkClockAt = 0;
+  /** 首位居民入住后的庆祝卡；t 为已展示秒数，spark 为下一次撒爱心的时刻 */
+  private celebrate: { doll: GardenDoll; zone: GardenZoneId; t: number; spark: number } | null = null;
+  /** 庆祝卡是否打开（打开时只响应卡上的两个按钮） */
+  get celebrating(): boolean { return !!this.celebrate; }
+  /** 本机时钟，决定地图上的时段活动。测试可替换。 */
+  clock: () => Date = () => new Date();
   private readonly labels: Parameters<GardenKit['label']>[] = [];
   /** 只回放核心已经结算的步骤，不持有或修改存档对象。 */
   private chain: GardenMergeStep[] = [];
@@ -215,9 +241,16 @@ export class GardenView {
 
   readonly party: WheelParty;
   readonly journal: IslandJournal;
+  /** 首次与居民互动赠送的乐园纪念品 */
+  readonly keepsake: GardenKeepsake;
   constructor(private readonly ctx: Ctx2D, private readonly game: ClawGame, private readonly kit: GardenKit, storage: KVStorage) {
+    this.keepsake = new GardenKeepsake(storage);
     this.party = new WheelParty(ctx, kit, storage, () => game.dailyRec.day);
-    this.journal = new IslandJournal(ctx, kit, game, storage);
+    this.journal = new IslandJournal(ctx, kit, game, storage, () => {
+      this.journal.close();
+      this.page = 'workshop';
+      kit.showToast(game.gardenBoard.slots.some(Boolean) ? '点棋盘上的团子安排入住' : '先点篮子，放一只团子到棋盘');
+    });
   }
 
   toastY(text: string): number {
@@ -261,6 +294,10 @@ export class GardenView {
     this.result = null;
     this.flowers = [];
     this.flowerAcc = 18;   // 进来十几秒就冒第一朵花
+    this.purchaseReadyAt = 0;
+    this.checkClockAt = 0;
+    this.hour = this.clock().getHours();
+    this.celebrate = null;
     this.enterT = 0;
   }
 
@@ -297,6 +334,19 @@ export class GardenView {
     }
     this.flights.length = write;
     if (this.game.scene !== 'garden') return;
+    if (this.t >= this.checkClockAt) {
+      this.hour = this.clock().getHours();
+      this.checkClockAt = this.t + 30;
+    }
+    const party = this.celebrate;
+    if (party) {
+      party.t += raw;
+      // 庆祝卡展示期间每隔一小会儿撒一次爱心，减少动态效果时只在入住瞬间撒一次。
+      if (!REDUCED && party.t >= party.spark && party.t < 3) {
+        party.spark = party.t + .8;
+        this.kit.burst(W / 2, 250, [PAL.blush, PAL.gold, PAL.mint], 8, 'heart', 120);
+      }
+    }
     if (this.party.active) this.party.update(raw);
     if (this.journal.active) this.journal.update(raw);
     if (this.ride && (this.ride.age += raw) >= 3.6) this.ride = null;
@@ -346,7 +396,7 @@ export class GardenView {
     this.flowerAcc += raw;
     if (this.flowerAcc >= 30 && this.flowers.length < 3) {
       this.flowerAcc = rand(0, 6);
-      const flower = [[180, 120], [198, 244], [174, 347], [161, 422]].find(([x, y]) => !this.flowers.some(f => f.x === x && f.y === y));
+      const flower = [[191, 228], [16, 401], [254, 457], [117, 453]].find(([x, y]) => !this.flowers.some(f => f.x === x && f.y === y));
       if (flower) this.flowers.push({ x: flower[0], y: flower[1], t: 0, kind: Math.random() < 0.6 ? 'flower' : 'dew' });
     }
     this.flowers.forEach(f => { f.t += raw; });
@@ -396,6 +446,11 @@ export class GardenView {
     const add = (key: string, rect: Rect, label: string) => { controls[key] = { ...rect, label }; };
     if (this.evolving) {
       add('gardenSkip', { x: 0, y: 0, w: W, h: CONFIG.H }, '跳过进化动画');
+      return controls;
+    }
+    if (this.celebrate) {
+      add('gardenCelebrateGo', CELEBRATE_GO, '去' + GARDEN.zones[this.celebrate.zone].name + '看看');
+      add('gardenCelebrateClose', CELEBRATE_CLOSE, '继续合成');
       return controls;
     }
     if (this.residenceOpen) {
@@ -462,13 +517,17 @@ export class GardenView {
         }
         const places = gardenPlaces(this.zone, z.facilities);
         z.residents.forEach((d, i) => {
-          if (places[i]?.room === -1) add('gardenResident_' + i, this.seatRect(places[i].seat, false), ITEMS[d.id].name);
+          if (places[d.bed]?.room === -1) add('gardenResident_' + i, this.seatRect(places[d.bed].seat, false), ITEMS[d.id].name);
         });
       }
       return controls;
     }
     if (this.page === 'map') {
       add('gardenWheel', this.party.entry, this.party.entry.label);
+      add('gardenMail', MAILBOX, this.journal.social.pending ? '收到好友邀请' : '好友信箱');
+      add('gardenTrail', TRAIL, this.journal.life.pending ? '跟着脚印找访客' : '回看今日访客');
+      add('gardenWish', STROLL, this.journal.life.wish.done ? '心愿邮票' : '今日心愿');
+      if (!game.gardenResidents.length) add('gardenWelcome', WELCOME_PILL, this.welcomeLabel());
       GARDEN_ZONE_IDS.forEach(id => add('gardenZone_' + id, ZONES[id], GARDEN.zones[id].name));
       add('gardenWorkshopIsland', WORKSHOP, '合成工坊');
       add('gardenSummary', SUMMARY, '去工坊');
@@ -499,14 +558,29 @@ export class GardenView {
       kit.pressBtn(key, r.x + r.w / 2, r.y + r.h / 2, silent);
       return true;
     };
+    if (this.celebrate) {
+      // 庆祝卡为模态：只认两个按钮，点空白不关闭，避免误触背后的棋盘。
+      const { zone } = this.celebrate;
+      if (press('gardenCelebrateGo', CELEBRATE_GO)) { this.celebrate = null; this.openZone(zone); }
+      else if (press('gardenCelebrateClose', CELEBRATE_CLOSE)) this.celebrate = null;
+      return;
+    }
     if (this.selected >= 0) {
       if (hit(x, y, RESIDENCE_CLOSE)) { this.selected = -1; return; }
       const slot = this.selected;
       this.selected = -1;
       for (const [i, id] of GARDEN_ZONE_IDS.entries()) {
         if (!hit(x, y, this.residenceRow(i))) continue;
+        const first = !game.gardenResidents.length;
+        const doll = game.gardenBoard.slots[slot];
         const moved = game.gardenHouseDoll(slot, id);
-        this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', !!moved);
+        if (first && moved && doll) {
+          // 首位居民：弹出庆祝卡并撒爱心，引导去新家看看。
+          kit.sfx.play('shiny');
+          this.celebrate = { doll: { id: doll.id, tier: doll.tier }, zone: moved, t: 0, spark: .8 };
+          kit.burst(W / 2, 250, [PAL.blush, PAL.gold, PAL.mint], REDUCED ? 8 : 18, 'heart', 145);
+          if (!REDUCED) kit.addRing(W / 2, 262, 74, PAL.gold, 4);
+        } else this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', !!moved);
         return;
       }
       return;
@@ -575,6 +649,10 @@ export class GardenView {
     if (this.page === 'zone' || this.page === 'room') { this.touchZone(x, y); return; }
     if (this.page === 'map') {
       if (press('gardenWheel', this.party.entry)) { this.party.open(); return; }
+      if (press('gardenMail', MAILBOX)) { this.journal.open('social'); return; }
+      if (press('gardenTrail', TRAIL)) { this.journal.open('visit'); return; }
+      if (press('gardenWish', STROLL)) { this.journal.open('wish'); return; }
+      if (!game.gardenResidents.length && press('gardenWelcome', WELCOME_PILL)) { this.welcome(); return; }
       const zone = GARDEN_ZONE_IDS.find(id => hit(x, y, ZONES[id]));
       if (zone) { this.openZone(zone); return; }
       if (hit(x, y, WORKSHOP) || hit(x, y, SUMMARY)) { this.page = 'workshop'; return; }
@@ -609,18 +687,28 @@ export class GardenView {
     const key = Object.keys(controls).find(k => hit(x, y, controls[k]));
     if (!key) return;
     const index = Number(key.split('_')[1]);
+    // 解锁、加盖后原触点会立即变成另一笔消费。只保护消费，返回和免费互动照常响应。
+    const purchase = key === 'gardenUnlock' || key === 'gardenBuild' ||
+      (key.startsWith('gardenFacility_') && !z.facilities.includes(index));
+    if (purchase && this.t < this.purchaseReadyAt) return;
     if (key.startsWith('gardenResident_') || key.startsWith('gardenSeat_')) {
       this.focus = index;
+      const doll = this.page === 'zone' ? z.residents[index] : this.roomResidents(z)[index];
+      if (doll && this.greetFirst(doll)) return;
       if (this.page === 'zone') {
-        const place = gardenPlaces(this.zone, z.facilities)[index];
+        const place = gardenPlaces(this.zone, z.facilities)[z.residents[index].bed];
         this.kit.showToast(ITEMS[z.residents[index].id].name + ' · ' + place.seat[2]);
       }
     } else if (key === 'gardenUnlock') {
       const ok = game.gardenUnlockZone(this.zone);
+      if (ok) this.purchaseReadyAt = this.t + .45;
       this.feedback(ok ? '新园区开放啦！' : '金币不足', ok);
     } else if (key === 'gardenBuild') {
       const ok = game.gardenBuildFloor();
-      if (ok) this.floorPage = Math.floor(z.floors / 5);
+      if (ok) {
+        this.floorPage = Math.floor(z.floors / 5);
+        this.purchaseReadyAt = this.t + .45;
+      }
       this.feedback(ok ? '新楼层落成！' : '金币不足', ok);
     } else if (key === 'gardenFloorPrev' || key === 'gardenFloorNext') {
       this.floorPage += key === 'gardenFloorPrev' ? -1 : 1;
@@ -663,10 +751,20 @@ export class GardenView {
     this.page = 'room';
   }
 
-  private roomResidents(z: ReturnType<ClawGame['gardenZone']>) {
-    if (this.zone === 'apartment') return z.residents.slice(this.floor * 4, this.floor * 4 + 4);
-    const places = gardenPlaces(this.zone, z.facilities);
-    return z.residents.filter((_, i) => places[i]?.room === this.room);
+  private roomResidents(z: ReturnType<ClawGame['gardenZone']>, floor = this.floor) {
+    // 稀疏数组下标对应房间里的固定座位，绘制、点选和住户卡共用。
+    const seats: (typeof z.residents[number])[] = [];
+    const apartment = this.zone === 'apartment';
+    const places = apartment ? [] : gardenPlaces(this.zone, z.facilities);
+    for (const d of z.residents) {
+      if (apartment) {
+        if (Math.floor(d.bed / 4) === floor) seats[d.bed % 4] = d;
+      } else {
+        const place = places[d.bed];
+        if (place?.room === this.room) seats[ROOMS[this.room].seats.indexOf(place.seat)] = d;
+      }
+    }
+    return seats;
   }
 
   private seatCard(i: number): Rect {
@@ -710,6 +808,33 @@ export class GardenView {
   }
   private facilityReceipt(name: string): string { return `摆好了${name}！`; }
   private residenceRow(i: number): Rect { return { ...RESIDENCE_ROW, y: RESIDENCE_ROW.y + i * 37 }; }
+
+  /** 新手地图胶囊文案，与 welcome() 的去向一致 */
+  private welcomeLabel(): string {
+    return welcomeAction(this.game.gardenBoard) === 'mascot' ? '陪吉祥物玩' : '安排入住';
+  }
+
+  /** 新手快捷入口：有团子就去工坊安排入住，工坊空了就和吉祥物做甜品。不发虚拟居民。 */
+  private welcome(): void {
+    const action = welcomeAction(this.game.gardenBoard);
+    if (action === 'mascot') { this.journal.open('dessert'); return; }
+    this.page = 'workshop';
+    this.kit.showToast(action === 'house' ? '点棋盘上的团子安排入住' : '先点篮子，放一只团子到棋盘');
+  }
+
+  /**
+   * 首次点到任意居民时赠送乐园纪念品（初见明信片），只写纪念品存档，不改金币和库存。
+   * 返回 true 表示本次点击已用于赠礼。
+   */
+  private greetFirst(doll: { id: GardenDoll['id']; uid: string }): boolean {
+    if (this.keepsake.value) return false;
+    const gift = this.keepsake.grant(doll.uid, doll.id, this.game.dailyRec.day);
+    if (!gift) return false;
+    this.kit.sfx.play('sticker');
+    this.kit.showToast('初次见面！收到' + ITEMS[doll.id].name + '的初见明信片');
+    this.kit.burst(W / 2, 300, [PAL.gold, PAL.blush, '#FFFFFF'], REDUCED ? 6 : 14, 'star', 160);
+    return true;
+  }
 
   private feedback(text: string, ok: boolean): void {
     this.kit.sfx.play(ok ? 'gardenPlace' : 'gardenNo');
@@ -932,6 +1057,10 @@ export class GardenView {
       this.drawResidence();
       this.flushLabels();
     }
+    if (this.celebrate) {
+      this.drawCelebrate();
+      this.flushLabels();
+    }
   }
 
   private drawStudioHeader(): void {
@@ -1149,6 +1278,15 @@ export class GardenView {
       });
     }
     let occupied = 0, capacity = 0;
+    const walkers = GARDEN_ZONE_IDS.map(id => game.gardenZone(id).residents.find(d => !aboard.includes(d.uid)))
+      .filter((d): d is NonNullable<typeof d> => !!d);
+    const turn = Math.floor(this.enterT / 18);
+    const walker = walkers[turn % Math.max(walkers.length, 1)];
+    // 串门者取散步者以外的另一位居民（至少两位时才有），去时段活动的园区，家门口相应空出。
+    const others = game.gardenResidents.map(r => r.doll).filter(d => d !== walker && !aboard.includes(d.uid));
+    const period = mapPeriod(this.hour);
+    const visitor = others.length && VISIT_SPOTS[period.zone] && game.gardenZone(period.zone).open
+      ? others[turn % others.length] : undefined;
     for (const id of GARDEN_ZONE_IDS) {
       const z = game.gardenZone(id), r = ZONES[id];
       occupied += z.residents.length;
@@ -1159,9 +1297,12 @@ export class GardenView {
         !z.open ? '#F8EBDD' : id === 'strawberry' ? r.color : '#FFE4AE');
       this.label(z.open ? name : name + ' · 未开放', r.labelX, r.labelY,
         { color: z.open ? '#653320' : PAL.ink2, size: z.open ? 14 : 11, weight: 900 });
-      const home = z.residents.find(d => !passengers.some(p => p.doll === d));
+      const home = z.residents.find(d => d !== walker && d !== visitor && !aboard.includes(d.uid));
       if (home) {
-        const [x, y] = MAP_RESIDENTS[id];
+        const [sx, sy] = MAP_RESIDENTS[id];
+        const beat = this.t * 1.3 + sx;
+        const x = sx + (REDUCED || id === 'spring' ? 0 : Math.sin(beat) * 7);
+        const y = sy - (REDUCED ? 0 : Math.abs(Math.sin(beat * 2)) * 3);
         this.oval(x, y + 13, 15, 3.4, '#6F634227', 0);
         this.resident(home, x, y, 34, false);
         if (id === 'spring') {
@@ -1175,6 +1316,7 @@ export class GardenView {
     this.label('合成工坊', 79, 420, { size: 14, weight: 900, color: '#653320' });
     if (workshopReady) kit.redDot(116, 410);
     this.party.drawEntry();
+    this.drawMapLife(walker, visitor);
     this.flowers.forEach(f => this.drawFlower(f));
     const order = game.gardenOrder;
     this.ctx.drawStaticGraphics('garden-map-order', () => {
@@ -1188,6 +1330,114 @@ export class GardenView {
     this.label('篮子 ' + game.gardenBoard.basket.length + ' · 去工坊', 302, 505, { size: 12, weight: 900 });
   }
 
+
+  /** 桥上散步仅借用居民形象。固定点击区不跟随脚步移动，也不挪动存档里的床位。 */
+  private drawMapLife(walker?: GardenDoll, visitor?: GardenDoll): void {
+    const { ctx, journal, kit } = this;
+    const t = REDUCED ? 0 : this.enterT;
+    const icon = (name: string, x: number, y: number, size: number) => {
+      ctx.save(); ctx.translate(x, y); ctx.spriteFit(name, size); ctx.restore();
+    };
+    journal.social.warm();
+    const incoming = journal.social.pending;
+    this.pill({ x: 156, y: 106, w: 67, h: 29 }, '', incoming ? PAL.butter : PAL.paper);
+    icon('voyage/mail', 172, 120 - (incoming ? Math.abs(Math.sin(t * 3)) * 3 : 0), 23);
+    this.label(incoming ? '来信' : '信箱', 201, 121, { size: 12, weight: 900 });
+    if (incoming) kit.redDot(219, 107);
+    const pending = journal.life.pending;
+    if (pending) {
+      for (let i = 0; i < 3; i++) {
+        const x = 194 + i % 2 * 12, y = 290 - i * 15;
+        const pulse = REDUCED ? 1 : .9 + .14 * Math.sin(t * 4 - i * 1.7);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(i % 2 ? .29 : -.27); ctx.scale(pulse, pulse);
+        this.oval(0, 2, 6, 4.8, '#FF8299', 1);
+        for (const j of [-1, 0, 1]) this.oval(j * 5, j ? -3 : -5, 2.5, 2.8, '#FF8299', .9);
+        ctx.restore();
+      }
+    } else icon('voyage/flag', 200, 281, 33);
+    this.pill({ x: 177, y: 301, w: 47, h: 21 }, pending ? '找访客' : '回忆', pending ? PAL.blush : PAL.paper, 11);
+
+    // 信箱贴纸：进园预读或打开留言板后，按好友合影数在信箱旁贴最多三张小贴纸。
+    const notes = Math.min(3, journal.social.state.notes);
+    for (let i = 0; i < notes; i++) icon('voyage/' + ['bloom', 'star', 'cake'][i], 160 + i * 9, 140, 13);
+
+    const wish = journal.life.wish;
+    const period = mapPeriod(this.hour);
+    const step = Math.sin(t * .69), x = 166 + 19 * step, y = 399 - 4 * step - Math.abs(Math.sin(t * 3.5)) * 4;
+    const label = wish.done ? '看邮票' : walker && !REDUCED && t % 9 > 6 ? period.greeting : '心愿';
+    gardenPanel(ctx, { x: 133, y: 344, w: 67, h: 27 }, wish.done ? PAL.mint : PAL.paper, 13);
+    icon(wish.done ? 'voyage/star' : wish.activity === 'forest' ? 'voyage/key' : 'voyage/cake', 146, 357, 19);
+    this.label(label, 177, 358, { size: 11, weight: 900 });
+    this.oval(x, y + 14, 14, 3, '#66472E3D', 0);
+    // 没有居民时由吉祥物在桥上散步陪玩，只借形象，不计入居民。
+    if (walker) this.resident(walker, x, y, 34, false);
+    else this.resident({ id: MASCOT, tier: 1 }, x, y, 34, false);
+    if (!walker) this.label('吉祥物', x, y + 25, { size: 10, weight: 800, color: PAL.ink2 });
+    this.drawVisitor(visitor, period);
+    this.drawWelcome();
+    this.drawKeepsake();
+  }
+
+  /** 串门：另一位居民按时段去对应园区活动（早晨花园、午后广场、傍晚温泉、夜里蘑菇林）。 */
+  private drawVisitor(visitor: GardenDoll | undefined, period: ReturnType<typeof mapPeriod>): void {
+    const spot = VISIT_SPOTS[period.zone];
+    if (!visitor || !spot) return;
+    const t = REDUCED ? 0 : this.t;
+    const [sx, sy] = spot;
+    const x = sx + (REDUCED ? 0 : Math.sin(t * .8) * 5), y = sy - (REDUCED ? 0 : Math.abs(Math.sin(t * 2.4)) * 2);
+    if (period.id === 'evening') this.oval(x, y + 12, 18, 5, '#AEE2DE', 0);
+    else this.oval(x, y + 13, 13, 3, '#6F634227', 0);
+    this.resident(visitor, x, y, 30, false);
+    if (period.id === 'evening') {
+      // 头顶小毛巾 + 水波，表示在泡温泉。
+      rounded(this.ctx, x - 7, y - 16, 14, 5, 2.2, PAL.paper, '#996C4A', 1);
+      this.line([x - 11, y + 13, x - 4, y + 11, x + 4, y + 14, x + 11, y + 12], PAL.paper, 1.6);
+    } else {
+      this.ctx.save(); this.ctx.translate(x + 15, y - 14); this.ctx.spriteFit('voyage/' + period.icon, 16); this.ctx.restore();
+    }
+  }
+
+  /** 新手地图：还没有居民时，工坊岛上挂一枚引导胶囊，去向由真实库存决定。 */
+  private drawWelcome(): void {
+    if (this.game.gardenResidents.length) return;
+    const k = this.kit.btnScale('gardenWelcome');
+    const r = WELCOME_PILL, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const lift = REDUCED ? 0 : Math.abs(Math.sin(this.t * 2.2)) * 2;
+    this.ctx.save();
+    this.ctx.translate(cx, cy - lift); this.ctx.scale(k, k); this.ctx.translate(-cx, -cy);
+    this.pill(r, this.welcomeLabel() + ' ›', PAL.blush, 11);
+    this.ctx.restore();
+  }
+
+  /** 乐园纪念品：领到后在居民统计旁贴一枚初见邮票。 */
+  private drawKeepsake(): void {
+    const gift = this.keepsake.value;
+    if (!gift) return;
+    const { x, y } = KEEPSAKE_AT;
+    gardenPanel(this.ctx, { x: x - 12, y: y - 12, w: 24, h: 24 }, '#FFEDC5', 5, 1);
+    this.miniDoll({ id: gift.doll, tier: 1 }, x, y, .3);
+  }
+
+  /** 首位居民入住庆祝卡：大号团子、撒爱心，提示去新家看看并预告赠礼。 */
+  private drawCelebrate(): void {
+    const party = this.celebrate;
+    if (!party) return;
+    const { ctx, kit } = this;
+    ctx.fillStyle = '#38231F8C'; ctx.fillRect(0, this.screenTop, W, this.screenBottom - this.screenTop);
+    // 文字统一在最后刷出，弹出动画只作用于团子本身。
+    const pop = REDUCED ? 1 : easeOutBack(clamp01(party.t / .45));
+    const c = CELEBRATE_CARD;
+    uiShell(ctx, 'garden-celebrate', c, 24);
+    kit.washiTape(W / 2, c.y + 2, 70, 14, -.05, PAL.mintSpark);
+    this.label('第一位居民入住啦！', W / 2, 205, { size: 22, weight: 900 });
+    const bounce = REDUCED ? 0 : Math.abs(Math.sin(party.t * 3)) * 6;
+    this.oval(W / 2, 318, 34, 6, '#6F634227', 0);
+    this.miniDoll(party.doll, W / 2, 274 - bounce, 1.15 * pop);
+    this.label(ITEMS[party.doll.id].name + ' 住进了' + GARDEN.zones[party.zone].name, W / 2, 334, { size: 14, weight: 800 });
+    this.label('去新家点点它，会收到一份初见纪念品', W / 2, 352, { size: 11, color: PAL.ink2 });
+    this.button({ ...CELEBRATE_GO, label: '去' + GARDEN.zones[party.zone].name + '看看' }, 'gardenCelebrateGo', 'garden-unlock', 16, true);
+    this.pill(CELEBRATE_CLOSE, '继续合成', PAL.cream, 13);
+  }
 
   private sprite(name: string, x: number, y: number, scale: number, alpha = 1): void {
     const { ctx } = this;
@@ -1433,12 +1683,12 @@ export class GardenView {
     const residents = z.residents;
     for (const building of BUILDINGS[id] ?? []) {
       if (!z.facilities.includes(building.facility)) continue;
-      const n = residents.filter((_, i) => places[i]?.room === building.room).length;
+      const n = residents.filter(d => places[d.bed]?.room === building.room).length;
       this.pill({ x: outdoorX(building.x + building.w / 2) - 42, y: outdoorY(building.y) + 6, w: 84, h: 23 },
         '进入 ' + n + '/4  ›', PAL.paper, 11);
     }
     residents.forEach((d, i) => {
-      const p = places[i];
+      const p = places[d.bed];
       if (!p || p.room !== -1) return;
       const seat = p.seat[2], rect = this.seatRect(p.seat, false);
       let x = rect.x + 18, y = rect.y + 18;
@@ -1446,7 +1696,7 @@ export class GardenView {
         if (ride.index === 0 && seat === '秋千座') { x -= bob * 11; y -= Math.abs(bob) * 4; }
         if (ride.index === 2 && seat.startsWith('野餐')) y -= Math.abs(bob) * 8;
       }
-      const bathing = id === 'spring' && z.facilities.includes(0) && i < 4;
+      const bathing = id === 'spring' && z.facilities.includes(0) && d.bed < 4;
       const size = id === 'strawberry' && residents.length > 6 ? 34 : 42;
       if (bathing && ride) y += bob * 5;
       if (bathing) this.oval(x, y + 15, 29, 6, '#AEE2DE', 0);
@@ -1484,13 +1734,14 @@ export class GardenView {
     for (const { level, rect } of rows) {
       const { x, y, w, h } = rect;
       gardenPanel(this.ctx, rect, FLOOR_COLORS[level % 5], 6, 1);
-      const dolls = z.residents.slice(level * 4, level * 4 + 4);
+      const dolls = this.roomResidents(z, level);
+      const occupied = dolls.filter(Boolean).length;
       if (rows.length <= 2) {
         const single = rows.length === 1;
         const width = single ? 276 : 192;
         const left = single ? W / 2 : x + 47, top = single ? y + 23 : y + 44;
         this.label(this.floorName(level), left, top, { size: single ? 15 : 10, weight: 900 });
-        this.label(dolls.length + ' / 4 位', left, top + 21, { size: 11 });
+        this.label(occupied + ' / 4 位', left, top + 21, { size: 11 });
         this.label('查看房间 ›', left, single ? y + h - 21 : top + 43, { size: 12, weight: 800 });
         this.drawInterior(level % 5, dolls, {
           x: single ? (W - width) / 2 : x + w - width - 6, y: single ? y + 58 : y + 10, w: width, h: width * 280 / 480,
@@ -1500,7 +1751,7 @@ export class GardenView {
       const cy = y + h / 2;
       rounded(this.ctx, x + 5, cy - 19, 96, 38, 7, '#FFFAEB', '#CC9563', 1);
       this.label(this.floorName(level), x + 53, cy - 8, { size: 10, weight: 900 });
-      this.label(dolls.length + ' / 4 位  ›', x + 53, cy + 8, { size: 10, color: '#8C5034' });
+      this.label(occupied + ' / 4 位  ›', x + 53, cy + 8, { size: 10, color: '#8C5034' });
       for (let i = 0; i < 4; i++) {
         const cx = x + 129 + i * 49;
         windowFrame(this.ctx, cx, cy);
@@ -1544,7 +1795,7 @@ export class GardenView {
       if (this.floor > 0) this.pill(ROOM_PREV, '‹ 第 ' + this.floor + ' 层', PAL.honey, 12);
       if (this.floor + 1 < this.game.gardenZone(this.zone).floors) this.pill(ROOM_NEXT, '第 ' + (this.floor + 2) + ' 层 ›', PAL.honey, 12);
     }
-    this.label('已入住 ' + residents.length + ' / 4', W / 2, 519, { size: 12, weight: 800 });
+    this.label('已入住 ' + residents.filter(Boolean).length + ' / 4', W / 2, 519, { size: 12, weight: 800 });
   }
 
   private drawGuide(): void {
@@ -1790,7 +2041,7 @@ export class GardenView {
     ctx.sprite('ui/home-icon-garden', { scale: .61 });
     ctx.restore();
     // 红点：篮子里有新团子，或者有能合成的
-    if (game.gardenFresh > 0 || game.gardenCanMerge) kit.redDot(r.x + r.w - 6, r.y + 6);
+    if (game.gardenFresh > 0 || game.gardenCanMerge || this.journal.pending) kit.redDot(r.x + r.w - 6, r.y + 6);
     // 金币泡泡：贴着小屋左下方浮动，避开顶部章节胶囊（y=68..90）
     const coins = game.gardenCoins;
     if (coins > 0) {
