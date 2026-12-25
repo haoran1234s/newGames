@@ -4,7 +4,7 @@ import { gardenPanel } from './garden-skin';
 import { card, MID, type JournalUI } from './journal-ui';
 import { PAL } from './theme';
 
-const FINDS = [
+export const FINDS = [
   ['key', '金钥匙', '我有齿却不咬人，可以打开一扇门。'],
   ['shell', '珍珠贝', '我张开紫色的壳，捧着一颗白珍珠。'],
   ['lantern', '小灯笼', '夜路黑漆漆，提着我就看得清。'],
@@ -29,7 +29,14 @@ export class ForestSearch {
   private message = '';
   private trail: string[] = [];
 
-  constructor(private readonly play: IslandPlay, private readonly game: ClawGame) {}
+  constructor(private readonly play: IslandPlay, private readonly game: ClawGame,
+    private readonly onFind: (index: number) => boolean) {}
+
+  /** 跨天时清掉旧提示；已找完的一轮换新位置，寻宝中途不打断进度。 */
+  newDay(): void {
+    if (this.step >= FINDS.length) this.open(this.trail);
+    else this.message = '';
+  }
 
   open(trail: string[]): void {
     this.trail = trail.slice(0, 2);
@@ -61,6 +68,7 @@ export class ForestSearch {
       const [a, b] = this.companions();
       this.message = a && b && this.play.meet(a.key, b.key, 'forest') ? '两位伙伴一起探险，好感 +1' : '六件宝物都找到了！';
     }
+    if (this.onFind(wanted)) ui.kit.showToast('心愿达成，收到了今日邮票！');
   }
 
   private companions() {

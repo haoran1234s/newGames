@@ -19,8 +19,12 @@ export class IslandFriends {
 
   constructor(private readonly game: ClawGame, private readonly play: IslandPlay) {}
 
-  open(): void {
-    this.selecting = -1; this.message = ''; this.records = false; this.page = 0;
+  newDay(): void { this.message = ''; this.picnicAt = -10; }
+
+  open(keys?: string[]): void {
+    this.newDay();
+    this.selecting = -1; this.records = false; this.page = 0;
+    if (keys) this.picked = keys;
     this.picked = this.team().map(p => p.key);
   }
 
@@ -72,7 +76,7 @@ export class IslandFriends {
     ui.scene('strawberry', card(25, 93, 325, 208), [2]);
     if (points >= 3) ui.sprite('voyage/' + (points >= 6 ? 'wreath' : 'bloom'), MID, 136, 63);
     const wave = REDUCED ? 0 : Math.sin(ui.time * 3.2) * 4;
-    const closer = ui.time - this.picnicAt < 2 ? 19 : 0;
+    const closer = !REDUCED && ui.time - this.picnicAt < 2 ? 19 : 0;
     team.forEach((r, i) => {
       const x = i ? 257 - closer : 117 + closer;
       ui.face(r.doll.id, x, 221 + (i ? wave : -wave), 91, !!closer || points === 6);
@@ -83,9 +87,11 @@ export class IslandFriends {
       ui.text(address(r, this.game), box.x + 81, 401, 11, PAL.ink2);
     });
     if (!b) {
+      if (!a) ui.face('cat', 118, 221 + wave, 75, true);
+      ui.face(a?.doll.id === 'rabbit' ? 'cat' : 'rabbit', 257, 221 - wave, 75, true);
+      ui.text('吉祥物陪你玩', 274, 389, 13, PAL.ink2);
       ui.text('还差 ' + (2 - team.length) + ' 位居民', MID, 324, 15);
-      ui.text('在合成工坊点团子，先安排两位入住', MID, 475, 14);
-      ui.text('入住不同园区也能成为伙伴', MID, 508, 13, PAL.ink2);
+      ui.text('两位居民就能结伴，住在不同园区也可以', MID, 453, 13, PAL.ink2);
       return;
     }
     if (points) ui.sprite('fx/heart', MID, 181 - Math.abs(wave), 23 + points * 2);
@@ -99,7 +105,12 @@ export class IslandFriends {
     }, PAL.blush);
     ui.button('friendDessert', card(132, 475, 111, 47), '一起试吃', () => go('dessert'), PAL.butter);
     ui.button('friendForest', card(251, 475, 111, 47), '一起寻宝', () => go('forest'), PAL.mint);
-    ui.text('好感 1 成为玩伴，3 成为好朋友，6 解锁花环', MID, 553, 12, PAL.ink2);
+    const done = this.play.todayActivities(a.key, b.key);
+    (['picnic','dessert','forest'] as const).forEach((activity, i) => {
+      const earned = done.includes(activity);
+      ui.text(earned ? '今日已完成' : points === 6 ? '好感已满' : '好感 +1', 68 + 119 * i, 539, 11, earned ? PAL.timeInk : PAL.ink2);
+    });
+    ui.text('好感 1 成为玩伴，3 成为好朋友，6 解锁花环', MID, 568, 12, PAL.ink2);
     ui.button('friendRecords', card(54, 586, 267, 46), '共同回忆  ·  ' + this.play.pairs.length + ' 对', () => {
       this.records = true; this.page = 0;
     }, '#E1D7FC');

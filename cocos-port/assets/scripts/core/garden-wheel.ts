@@ -7,6 +7,13 @@ export type WheelDoll = typeof DOLLS[number];
 export interface WheelWish { a: WheelDoll; b: WheelDoll; opposite: boolean }
 type Swap = readonly [number, number];
 
+/** 按本地日期的星期一分组，使用日历日期运算，避免时区和跨年造成错题。 */
+export function wheelWeek(day: string): string {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
+}
+
 function fulfilled(seats: readonly WheelDoll[], wish: WheelWish): boolean {
   const gap = Math.abs(seats.indexOf(wish.a) - seats.indexOf(wish.b));
   return wish.opposite ? gap === 3 : gap === 1 || gap === 5;
@@ -47,15 +54,21 @@ function nearest(seats: readonly WheelDoll[], solutions: WheelDoll[][]) {
 /** 同日同题，沿摩天轮依次排列六位伙伴，交换任意两座满足全部心愿。 */
 export class GardenWheel {
   readonly day: string;
+  readonly week?: string;
+  readonly target?: { doll: WheelDoll; seat: number };
   readonly wishes: readonly WheelWish[];
   private readonly order: WheelDoll[];
   private readonly solutions: WheelDoll[][] = [];
   private readonly history: Swap[] = [];
   private count = 0;
+  private asked = false;
 
-  constructor(day: string, practice = 0) {
+  constructor(day: string, practice: number | 'weekly' = 0) {
     this.day = day;
-    const random = seededRandom(hashStr('garden-seats-v1-' + day + (practice ? '-practice-' + practice : '')));
+    if (practice === 'weekly') this.week = wheelWeek(day);
+    const seed = this.week ? 'garden-week-v1-' + this.week
+      : 'garden-seats-v1-' + day + (practice ? '-practice-' + practice : '');
+    const random = seededRandom(hashStr(seed));
     const solved: WheelDoll[] = [...DOLLS];
     for (let i = solved.length - 1; i > 0; i--) exchange(solved, i, Math.floor(random() * (i + 1)));
     // 从已知解取两条邻座和一条对座关系，避免两个邻座对因第三条约束而互相推导。
@@ -66,23 +79,33 @@ export class GardenWheel {
       { a, b: d, opposite: true },
       { a: other[0], b: other[1], opposite: false },
     ];
+    // 周挑战额外指定一位团子的座号，打破旋转对称。和三个普通心愿共用一个可行解。
+    if (this.week) {
+      const seat = Math.floor(random() * solved.length);
+      this.target = { seat, doll: solved[seat] };
+    }
     const starts: WheelDoll[][] = [];
     layouts(solved, seats => {
-      if (this.wishes.every(w => fulfilled(seats, w))) this.solutions.push([...seats]);
-      else if (this.wishes.every(w => !fulfilled(seats, w))) starts.push([...seats]);
+      if ((!this.target || seats[this.target.seat] === this.target.doll) && this.wishes.every(w => fulfilled(seats, w))) {
+        this.solutions.push([...seats]);
+      } else if ((!this.target || seats[this.target.seat] !== this.target.doll) && this.wishes.every(w => !fulfilled(seats, w))) {
+        starts.push([...seats]);
+      }
     });
     // 从三个心愿均未完成的局面抽取，跳过一换即解的简单排法。
     const offset = Math.floor(random() * starts.length);
     for (let i = 0; i < starts.length; i++) {
       const seats = starts[(offset + i) % starts.length];
       const { distance } = nearest(seats, this.solutions);
-      if (distance >= 2 && distance <= 3) { this.order = seats; return; }
+      if (this.week ? distance >= 3 : distance >= 2 && distance <= 3) { this.order = seats; return; }
     }
     throw new Error('摩天轮心愿缺少可用的开局座次');
   }
 
   get seats(): readonly WheelDoll[] { return this.order; }
-  get done(): boolean { return this.wishes.every(w => fulfilled(this.order, w)); }
+  get targetMet(): boolean { return !this.target || this.order[this.target.seat] === this.target.doll; }
+  get done(): boolean { return this.targetMet && this.wishes.every(w => fulfilled(this.order, w)); }
+  get assisted(): boolean { return this.asked; }
   get moves(): number { return this.count; }
   get canUndo(): boolean { return !this.done && this.history.length > 0; }
 
@@ -108,13 +131,36 @@ export class GardenWheel {
   }
 
   /** 返回离任一合法解更近的一步。完成后返回 [-1, -1]。 */
-  hint(): Swap { return nearest(this.order, this.solutions).hint; }
+  hint(): Swap {
+    if (!this.done) this.asked = true;
+    return nearest(this.order, this.solutions).hint;
+  }
 }
 
+/** 某天与好友的对比：me 为自己当日最佳，friend 为收到的好友最少步数。 */
+export interface WheelDuel { me: number; friend: number }
+
+/** 同游手账。best/stamps 为每日题，solo 为无提示成绩，weekly 按周一记录，duels 为好友挑战记录。 */
 export interface WheelBook {
   best: Record<string, number>;
   stamps: string[];
+  solo?: Record<string, number>;
+  weekly?: Record<string, number>;
+  weeklySolo?: Record<string, number>;
+  duels?: Record<string, WheelDuel>;
 }
+
+/** 好友挑战胜负统计。同步数算平局，只统计双方成绩都有效的日期。 */
+export function wheelDuelTally(book: WheelBook): { win: number; tie: number; lose: number } {
+  return Object.values(book.duels ?? {}).reduce((t, { me, friend }) => {
+    if (me < friend) t.win++;
+    else if (me === friend) t.tie++;
+    else t.lose++;
+    return t;
+  }, { win: 0, tie: 0, lose: 0 });
+}
+
+const validMoves = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= 999999;
 
 export function isWheelDay(day: unknown): day is string {
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
@@ -125,22 +171,49 @@ export function isWheelDay(day: unknown): day is string {
 /** 每个通关日盖一枚章，重复挑战只更新最少步数。 */
 export function mergeWheelBooks(...books: WheelBook[]): WheelBook {
   const best: Record<string, number> = {};
+  const solo: Record<string, number> = {}, weekly: Record<string, number> = {}, weeklySolo: Record<string, number> = {};
+  const duels: Record<string, WheelDuel> = {};
   const stamps = new Set<string>();
+  const add = (to: Record<string, number>, day: string, moves: number) => {
+    to[day] = Math.min(to[day] ?? moves, moves);
+  };
   for (const book of books) {
+    // 双端各取较少步数，合并结果与顺序无关。
+    for (const [day, duel] of Object.entries(book?.duels ?? {})) {
+      if (!isWheelDay(day) || !validMoves(duel?.me) || !validMoves(duel?.friend)) continue;
+      const old = duels[day];
+      duels[day] = old ? { me: Math.min(old.me, duel.me), friend: Math.min(old.friend, duel.friend) }
+        : { me: duel.me, friend: duel.friend };
+    }
     if (Array.isArray(book?.stamps)) {
       for (const day of book.stamps) if (isWheelDay(day)) stamps.add(day);
     }
-    for (const [day, n] of Object.entries(book?.best ?? {})) {
-      if (!isWheelDay(day) || !Number.isSafeInteger(n) || n < 1) continue;
-      best[day] = Math.min(best[day] ?? n, n);
-      stamps.add(day);
+    for (const key of ['best', 'solo', 'weekly', 'weeklySolo'] as const) {
+      for (const [day, n] of Object.entries(book?.[key] ?? {})) {
+        if (!isWheelDay(day) || !Number.isSafeInteger(n) || n < 1) continue;
+        if (key === 'weekly' || key === 'weeklySolo') {
+          if (wheelWeek(day) !== day) continue;
+          add(weekly, day, n);
+          if (key === 'weeklySolo') add(weeklySolo, day, n);
+        } else {
+          add(best, day, n);
+          if (key === 'solo') add(solo, day, n);
+          stamps.add(day);
+        }
+      }
     }
   }
-  const recent = Object.keys(best).sort().slice(-8);
-  return {
-    best: Object.fromEntries(recent.map(day => [day, best[day]])),
-    stamps: [...stamps].sort().slice(-7),
-  };
+  const recent = (scores: Record<string, number>, count: number) =>
+    Object.fromEntries(Object.keys(scores).sort().slice(-count).map(day => [day, scores[day]]));
+  const result: WheelBook = { best: recent(best, 8), stamps: [...stamps].sort().slice(-7) };
+  // 旧版没有提示标记，不追授独立完成的金星。周票和金星各自按日期去重。
+  if (Object.keys(solo).length) result.solo = recent(solo, 7);
+  if (Object.keys(weekly).length) result.weekly = recent(weekly, 7);
+  if (Object.keys(weeklySolo).length) result.weeklySolo = recent(weeklySolo, 7);
+  // 好友挑战只留最近 7 天，避免手账无限增长。
+  const duelDays = Object.keys(duels).sort().slice(-7);
+  if (duelDays.length) result.duels = Object.fromEntries(duelDays.map(day => [day, duels[day]]));
+  return result;
 }
 
 export function readWheelBook(raw: string | null): WheelBook {
@@ -150,6 +223,17 @@ export function readWheelBook(raw: string | null): WheelBook {
   return { best: {}, stamps: [] };
 }
 
-export function recordWheel(book: WheelBook, day: string, moves: number): WheelBook {
-  return mergeWheelBooks(book, { best: { [day]: moves }, stamps: [] });
+export function recordWheel(book: WheelBook, day: string, moves: number, solo = false): WheelBook {
+  const score = { [day]: moves };
+  return mergeWheelBooks(book, { best: score, stamps: [], solo: solo ? score : undefined });
+}
+
+/** 记录当日好友挑战。好友步数仅为自报对比，不影响盖章和最佳成绩。 */
+export function recordWheelDuel(book: WheelBook, day: string, me: number, friend: number): WheelBook {
+  return mergeWheelBooks(book, { best: {}, stamps: [], duels: { [day]: { me, friend } } });
+}
+
+export function recordWeeklyWheel(book: WheelBook, monday: string, moves: number, solo: boolean): WheelBook {
+  const score = { [monday]: moves };
+  return mergeWheelBooks(book, { best: {}, stamps: [], weekly: score, weeklySolo: solo ? score : undefined });
 }

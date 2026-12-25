@@ -2,12 +2,21 @@ import { gardenInventory, GARDEN_ZONE_IDS, type KVStorage } from './game-core.ts
 import { WHEEL_BOOK_KEY, mergeWheelBooks, readWheelBook } from './garden-wheel.ts';
 import { LIFE_KEY, mergeLifeSaves } from './garden-life.ts';
 import { PLAY_KEY, mergeIslandPlay } from './island-play.ts';
+import { KEEPSAKE_KEY, mergeKeepsakes } from './garden-keepsake.ts';
+
+// 只记录可增减字段的写入时间。岛上盖章、记日记等操作不能使旧余额和背包变成最新版本。
+const FIELD_TIMES = 'tt_cloud_field_times_v1';
+const MUTABLE_KEYS = [
+  'tt_coins', 'tt_props2', 'tt_streak', 'tt_winstreak', 'tt_sign', 'tt_piggy',
+  'tt_daily', 'tt_garden', 'tt_hint_props', 'tt_rank_v1',
+] as const;
+type MutableKey = typeof MUTABLE_KEYS[number];
 
 const SAVE_KEYS = [
   'tt_init2', 'tt_schema_v', 'tt_unlock', 'tt_stars', 'tt_coins', 'tt_props2',
   'tt_propSeen', 'tt_rules_seen', 'tt_streak', 'tt_winstreak', 'tt_sign', 'tt_piggy',
-  'tt_cosmetics', 'tt_boss_claimed', 'tt_stickers', 'tt_daily', 'tt_garden', WHEEL_BOOK_KEY, LIFE_KEY, PLAY_KEY,
-  'tt_shop_ad_day', 'tt_share', 'tt_hint_props', 'tt_rank_v1', 'tt_cloud_best_score',
+  'tt_cosmetics', 'tt_boss_claimed', 'tt_stickers', 'tt_daily', 'tt_garden', WHEEL_BOOK_KEY, LIFE_KEY, PLAY_KEY, KEEPSAKE_KEY,
+  'tt_shop_ad_day', 'tt_share', 'tt_hint_props', 'tt_rank_v1', 'tt_cloud_best_score', FIELD_TIMES,
 ] as const;
 type SaveKey = typeof SAVE_KEYS[number];
 const KEYS = new Set<string>(SAVE_KEYS);
@@ -42,6 +51,17 @@ function nonnegative(value: unknown): number {
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
+function fieldTimes(raw: string | null | undefined, modified: number): Record<MutableKey, number> {
+  const source = object(parse(raw));
+  const times = {} as Record<MutableKey, number>;
+  for (const key of MUTABLE_KEYS) {
+    const t = source[key];
+    // 旧版快照只保存整档时间。首次写入要保留其原始时间，不能用本次操作时间补齐。
+    times[key] = typeof t === 'number' && Number.isSafeInteger(t) && t >= 0 && t <= modified ? t : modified;
+  }
+  return times;
+}
+
 function union(a: unknown, b: unknown): Array<string | number> {
   const items = (v: unknown) => Array.isArray(v) ? v.filter(x => typeof x === 'string' || Number.isSafeInteger(x)) : [];
   return [...new Set<string | number>([...items(a), ...items(b)])];
@@ -54,6 +74,20 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
   const values = { ...oldest.values, ...newest.values };
   const a = oldest.values;
   const b = newest.values;
+  if (a[FIELD_TIMES] || b[FIELD_TIMES]) {
+    const times = fieldTimes(local.values[FIELD_TIMES], local.modified);
+    const remoteTimes = fieldTimes(remote.values[FIELD_TIMES], remote.modified);
+    for (const key of MUTABLE_KEYS) {
+      // 同一字段时间相同优先已提交的远端值，尤其是新设备首次同步时的默认金币和道具。
+      if (remote.values[key] !== undefined && (local.values[key] === undefined || remoteTimes[key] >= times[key])) {
+        values[key] = remote.values[key];
+        times[key] = remoteTimes[key];
+      } else if (local.values[key] !== undefined) {
+        values[key] = local.values[key];
+      } else times[key] = 0;
+    }
+    values[FIELD_TIMES] = JSON.stringify(times);
+  }
   for (const key of ['tt_unlock', BEST_SCORE] as const) {
     if (a[key] || b[key]) values[key] = String(Math.max(nonnegative(a[key]), nonnegative(b[key])));
   }
@@ -91,9 +125,14 @@ export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): Sa
   if (a[PLAY_KEY] && b[PLAY_KEY] && a[PLAY_KEY] !== b[PLAY_KEY]) {
     values[PLAY_KEY] = mergeIslandPlay(a[PLAY_KEY], b[PLAY_KEY]);
   }
+  if (a[KEEPSAKE_KEY] && b[KEEPSAKE_KEY] && a[KEEPSAKE_KEY] !== b[KEEPSAKE_KEY]) {
+    const kept = mergeKeepsakes(a[KEEPSAKE_KEY], b[KEEPSAKE_KEY]);
+    if (kept) values[KEEPSAKE_KEY] = kept;
+  }
   if (a.tt_garden && b.tt_garden && a.tt_garden !== b.tt_garden) {
-    const aa = object(parse(a.tt_garden));
-    const bb = object(parse(b.tt_garden));
+    // 库存和材料树仍做双向合并，仅由乐园自身时间决定位置冲突时的先后顺序。
+    const aa = object(parse(values.tt_garden === b.tt_garden ? a.tt_garden : b.tt_garden));
+    const bb = object(parse(values.tt_garden));
     const mergedBest: Record<string, number> = {};
     for (const src of [object(aa.best), object(bb.best)]) {
       for (const [k, v] of Object.entries(src)) {
@@ -207,7 +246,17 @@ export class CloudSave implements KVStorage {
     this.cache.set(key, value || null);
     this.local.setItem(key, value);
     if (this.active && KEYS.has(key)) {
-      this.modified = Math.max(Date.now(), this.modified + 1);
+      const next = Math.max(Date.now(), this.modified + 1);
+      const field = MUTABLE_KEYS.find(k => k === key);
+      const raw = this.getItem(FIELD_TIMES);
+      const times = fieldTimes(raw, this.modified);
+      if (field) times[field] = next;
+      const encoded = JSON.stringify(times);
+      if (encoded !== raw) {
+        this.cache.set(FIELD_TIMES, encoded);
+        this.local.setItem(FIELD_TIMES, encoded);
+      }
+      this.modified = next;
       const modStr = String(this.modified);
       this.cache.set(MODIFIED, modStr);
       this.local.setItem(MODIFIED, modStr);
@@ -336,7 +385,7 @@ export class CloudSave implements KVStorage {
             const nextVal = merged.values[key] ?? '';
             this.cache.set(key, nextVal || null);
             this.local.setItem(key, nextVal);
-            changed = true;
+            if (key !== FIELD_TIMES) changed = true;
           }
         }
         this.modified = merged.modified;

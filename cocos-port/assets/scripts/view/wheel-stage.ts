@@ -216,6 +216,11 @@ export function drawWheelStage(ctx: Ctx2D, kit: GardenKit, wheel: GardenWheel, t
     for (let i = 0; i < seats.length; i++) basket(ctx, i);
   });
   for (const [i, s] of seats.entries()) kit.label(String(i + 1), s.x, s.y + 28, { size: 14, weight: 900 });
+  if (wheel.target) {
+    const { x, y } = seats[wheel.target.seat];
+    kit.starPath(x + 25, y + 24, 12, .6);
+    paint(ctx, wheel.targetMet ? '#80E2BE' : '#FFDA68', EDGE);
+  }
   if (moving) {
     passenger(ctx, kit, wheel, moving.a, t, false, moving);
     passenger(ctx, kit, wheel, moving.b, t, false, moving);

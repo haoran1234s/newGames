@@ -3,9 +3,11 @@ import type { GlobalBoard } from './ranking';
 import { DOLL_IDS, GARDEN_ZONE_IDS, type DollId, type GardenZoneId } from './game-core.ts';
 
 export type IslandSnapshot = { theme: number; decor: number[]; zones: GardenZoneId[]; dolls: DollId[] };
-export type IslandNote = { sticker: number; host: DollId; guest: DollId; at: number };
+export type IslandNote = { sticker: number; host: DollId; guest: DollId; at: number; sent?: boolean };
 
-const VISIT_EXPIRED = '邀请已过期或已收回';
+export class VisitExpiredError extends Error {
+  constructor() { super('邀请已过期或已收回'); }
+}
 const VISIT_UNAVAILABLE = '串门服务暂不可用，请稍后再试';
 const VISIT_TOKEN = /^[0-9a-f]{32}$/;
 const validDoll = (v: unknown): v is DollId => typeof v === 'string' && DOLL_IDS.includes(v as DollId);
@@ -102,7 +104,7 @@ export class WeChatCloudService implements SaveTransport {
     switch (result.error) {
       case undefined: return result;
       case 'VISIT_SELF': throw new Error('不能给自己的邀请卡留言哦');
-      case 'VISIT_EXPIRED': throw new Error(VISIT_EXPIRED);
+      case 'VISIT_EXPIRED': throw new VisitExpiredError();
       case 'VISIT_FULL': throw new Error('这张邀请卡已收满留言');
       case 'VISIT_BUSY': throw new Error('留言板有更新，请再试一次');
       case 'INVALID_NOTE': throw new Error('请重新选择贴纸和团子');
@@ -118,23 +120,23 @@ export class WeChatCloudService implements SaveTransport {
     return { token, expires };
   }
 
-  async readVisit(token: string): Promise<IslandSnapshot> {
-    if (typeof token !== 'string' || !VISIT_TOKEN.test(token)) throw new Error(VISIT_EXPIRED);
-    const { scene } = await this.visit({ action: 'readVisit', token });
-    return islandScene(scene);
+  async readVisit(token: string): Promise<IslandSnapshot & { photo?: IslandNote }> {
+    if (typeof token !== 'string' || !VISIT_TOKEN.test(token)) throw new VisitExpiredError();
+    const { scene, photo } = await this.visit({ action: 'readVisit', token, details: true });
+    return photo ? { ...islandScene(scene), photo: islandNote(photo) } : islandScene(scene);
   }
 
-  async leaveVisit(token: string, sticker: number, guest: DollId): Promise<IslandNote> {
-    if (typeof token !== 'string' || !VISIT_TOKEN.test(token)) throw new Error(VISIT_EXPIRED);
+  async leaveVisit(token: string, sticker: number, guest: DollId, details = false): Promise<IslandNote & { repeated?: boolean }> {
+    if (typeof token !== 'string' || !VISIT_TOKEN.test(token)) throw new VisitExpiredError();
     if (![0, 1, 2, 3].includes(sticker) || !validDoll(guest)) throw new Error('请重新选择贴纸和团子');
-    const { note } = await this.visit({ action: 'leaveVisit', token, sticker, guest });
-    return islandNote(note);
+    const { note, repeated } = await this.visit({ action: 'leaveVisit', token, sticker, guest, details });
+    return details && typeof repeated === 'boolean' ? { ...islandNote(note), repeated } : islandNote(note);
   }
 
   async myVisits(): Promise<{ notes: IslandNote[]; expires: number }> {
-    const { notes, expires } = await this.visit({ action: 'myVisits' });
+    const { notes, expires } = await this.visit({ action: 'myVisits', details: true });
     if (!validTime(expires) || !Array.isArray(notes) || notes.length > 20) throw new Error(VISIT_UNAVAILABLE);
-    return { notes: notes.map(islandNote), expires };
+    return { notes: notes.map(n => n?.sent === true ? { ...islandNote(n), sent: true } : islandNote(n)), expires };
   }
 
   async closeVisit(): Promise<void> {

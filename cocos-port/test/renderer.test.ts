@@ -1177,6 +1177,9 @@ test('乐园地图展示订单，独立工坊支持合成与入住，园区保�
   tapButton('gardenDoll_0');
   tapButton('gardenResidence_strawberry');
   assert.equal(game.gardenZone('strawberry').residents.length, 1);
+  // 首位居民入住会弹出庆祝卡，收起后继续原流程。
+  draw('第一位居民入住啦！');
+  tapButton('gardenCelebrateClose');
   tapButton('gardenMap');
   tapButton('gardenZone_strawberry');
   draw('草莓花园', '摆设施', '园区容量 1/4');
@@ -1192,6 +1195,7 @@ test('乐园地图展示订单，独立工坊支持合成与入住，园区保�
   draw('团子公寓', '未开放');
   tapButton('gardenUnlock');
   assert.equal(game.gardenZone('apartment').floors, 1);
+  garden.update(.5);
   tapButton('gardenBuild');
   draw('第 2 层 · 甜品店');
   tapButton('gardenMap');
@@ -1484,13 +1488,92 @@ test('同游只交换独立座次，重复通关、练习与好友来信不影�
   assert.ok(garden.controls.gardenWorkshop);
 });
 
+test('同游误退保留邀约和座次，无提示金星与每周挑战独立记入纪念册', async () => {
+  const { GardenWheel, readWheelBook } = await import('../assets/scripts/core/garden-wheel.ts');
+  let day = '2026-12-25';
+  const storage = new MemoryStorage();
+  const boot = () => {
+    const { game, renderer, labels } = makeRenderer(storage, { today: () => day });
+    game.goGarden();
+    renderer.update(.01, .01);
+    const { garden } = renderer;
+    const tap = (...keys: string[]) => {
+      keys.forEach(key => tapGarden(garden, key));
+      labels.length = 0;
+      garden.draw();
+    };
+    return { tap, garden, party: garden.party, labels };
+  };
+  const { tap, party, garden, labels } = boot();
+  const before = storage.getItem('tt_garden');
+  const book = () => readWheelBook(storage.getItem('tt_garden_wheel'));
+  party.invite({ day, moves: 4 });
+  tap('gardenWheel', 'wheelSeat0', 'wheelSeat1');
+  const seats = party.state!.seats;
+  tap('gardenBack', 'gardenWheel');
+  assert.deepEqual(party.state!.seats, seats);
+  assert.equal(party.state!.rival, 4);
+  tap('wheelWeekly', 'wheelSeat0', 'wheelSeat1', 'wheelDaily');
+  assert.deepEqual(party.state!.seats, seats);
+  tap('wheelWeekly');
+  assert.equal(party.state!.moves, 1);
+  assert.equal(party.state!.week, '2026-12-21');
+  assert.equal(party.state!.rival, null);
+  assert.ok(labels.some(s => s.includes('号星星座')));
+  tap('wheelReset', 'wheelHint');
+  // 用另一盘生成操作序列，验证玩家自己操作的局面不会误判为使用提示。
+  const solve = (mode: number | 'weekly') => {
+    const reference = new GardenWheel(day, mode);
+    for (let i = 0; i < 5 && !reference.done; i++) {
+      const [a, b] = reference.hint();
+      reference.swap(a, b);
+      tap('wheelSeat' + a, 'wheelSeat' + b);
+    }
+    assert.equal(party.state!.mode, 'result');
+    return reference.moves;
+  };
+  const weeklyMoves = solve('weekly');
+  assert.equal(book().weekly?.['2026-12-21'], weeklyMoves);
+  assert.equal(book().weeklySolo, undefined);
+  assert.deepEqual(book().stamps, []);
+  assert.equal(garden.controls.wheelShare, undefined);
+  tap('wheelAgain');
+  solve('weekly');
+  assert.equal(book().weeklySolo?.['2026-12-21'], weeklyMoves);
+  tap('wheelDaily', 'wheelReset');
+  const best = solve(0);
+  assert.equal(book().solo?.[day], best);
+  tap('wheelAgain', 'wheelSeat0', 'wheelSeat1', 'wheelSeat0', 'wheelSeat1', 'wheelHint');
+  solve(0);
+  assert.equal(party.state!.moves, best + 2);
+  assert.equal(party.result?.moves, best);
+  tap('gardenBack', 'gardenWheel');
+  assert.ok(garden.controls.wheelShare && garden.controls.wheelPractice);
+  assert.equal(party.state!.moves, best);
+  assert.equal(storage.getItem('tt_garden'), before);
+  const again = boot();
+  const sent: unknown[] = [];
+  again.party.onShare = result => sent.push(result);
+  again.tap('gardenWheel', 'wheelShare');
+  assert.deepEqual(sent, [{ day, moves: best }]);
+  assert.equal(again.party.state!.rival, 4);
+  day = '2026-12-28';
+  assert.equal(again.garden.controls.wheelShare, undefined);
+  again.tap('gardenBack', 'gardenWheel');
+  assert.equal(again.party.state!.rival, null);
+  assert.equal(again.party.state!.mode, 'play');
+  again.tap('wheelWeekly');
+  assert.equal(again.party.state!.week, day);
+  assert.equal(again.party.state!.mode, 'play');
+});
+
 test('同游画面和纪念册避开微信胶囊，指引可由主视图的触屏入口完成', () => {
   const { game, renderer, tapRect, view } = makePropView();
   game.goGarden();
   renderer.update(.01, .01);
   const { garden } = renderer;
   tapRect(garden.controls.gardenWheel);
-  for (const bottom of [9, 58, 70]) {
+  for (const bottom of [9, 58, 70, 82]) {
     renderer.setHomeMuteTop(bottom);
     for (let i = 0; i < 2; i++) {
       const cap = { x: 277, y: bottom - 32, w: 91, h: 32 };
@@ -2495,11 +2578,38 @@ test('未开放园区和未购买建筑不提供进入按钮，摆放后空房�
   garden.draw();
   assert.ok(!sprites.includes('park/dessert-1'));
   assert.equal(garden.controls.gardenBuilding_6, undefined);
+  garden.update(.5);
   tap('gardenFacility_1');
   tap('gardenBuilding_6');
   garden.draw();
   assert.equal(labels.filter(x => x === '空位').length, 4);
   assert.equal(game.coins, 400);
+});
+
+test('开园和加盖后连点不触发下一笔消费，过渡后可以再次购买', () => {
+  for (const [zone, cost, next, price] of [
+    ['spring', 2000, 'gardenFacility_0', 480], ['mushroom', 500, 'gardenFacility_0', 300],
+    ['dessert', 300, 'gardenFacility_1', 300], ['apartment', 600, 'gardenBuild', 200],
+  ] as const) {
+    const { game, renderer } = makeRenderer();
+    const g = renderer.garden;
+    game.goGarden(); game.coins = 3000; g.enter();
+    tapGarden(g, 'gardenZone_' + zone);
+    tapGarden(g, 'gardenUnlock');
+    g.update(.15);
+    tapGarden(g, next);
+    assert.equal(game.coins, 3000 - cost);
+    g.update(.35);
+    tapGarden(g, next);
+    assert.equal(game.coins, 3000 - cost - price);
+    if (zone === 'apartment') {
+      tapGarden(g, next);
+      assert.equal(game.gardenZone(zone).floors, 2);
+      g.update(.5);
+      tapGarden(g, next);
+      assert.equal(game.gardenZone(zone).floors, 3);
+    }
+  }
 });
 
 test('garden detail draws residents beyond the first four slots', t => {
@@ -4354,6 +4464,7 @@ test('航海地标从乐园主屏进入，建造邮局并让工坊入住的橘�
   press('gardenBasket');
   press('gardenDoll_0');
   press('gardenResidence_strawberry');
+  press('gardenCelebrateClose');
   press('gardenMap');
   press('gardenHarbor');
   press('landmark2');
@@ -4539,15 +4650,17 @@ test('小岛装修按景位试摆、取消、保存、重开和恢复默认，�
   assert.deepEqual(journalScreen(storage).garden.journal.life.style, { theme: 0, decor: [0, 0, 0] });
 });
 
+import { VisitExpiredError } from '../assets/scripts/core/wechat-cloud.ts';
+
 type VisitService = NonNullable<ReturnType<typeof journalScreen>['social']['service']>;
 function visitService() {
   const token = '0123456789abcdef0123456789abcdef';
-  const now = 1790000000000;
+  const now = Date.now();
   let expires = 0;
   let scene: Awaited<ReturnType<VisitService['readVisit']>> | undefined;
   const notes: Awaited<ReturnType<VisitService['leaveVisit']>>[] = [];
   function read(key: string) {
-    if (!scene || key !== token || !expires) throw new Error('邀请已过期或已收回');
+    if (!scene || key !== token || !expires) throw new VisitExpiredError();
     return scene;
   }
   const service: VisitService = {
@@ -4622,7 +4735,99 @@ test('小岛串门由岛主主动分享，访客带居民留言合影，收回�
   await guest.settle();
   assert.ok(guest.labels.includes('邀请已过期或已收回'));
   assert.equal(guest.garden.controls.visitLeave, undefined);
+  assert.equal(guest.social.pending, false);
+  guest.tap('gardenBack');
+  assert.ok(!guest.labels.includes('收到邀请卡'));
   assert.deepEqual([home.getItem('tt_garden'), away.getItem('tt_garden')], before);
+});
+
+test('原卡再次分享保留原岛景，换卡需明确确认，撤回后的卡不能分享', async () => {
+  const { token, service } = visitService();
+  const { tap, settle, labels, garden, social } = journalScreen();
+  const sent: string[] = [];
+  social.service = service;
+  social.onShare = key => sent.push(key);
+  tap('lifeSocial', 'visitMake', 'visitCreate');
+  await settle();
+  tap('visitSend', 'gardenBack', 'gardenBack', 'lifeStyle', 'styleTheme1', 'styleSave', 'lifeSocial');
+  assert.equal(garden.controls.visitMake.label, '继续分享原卡');
+  tap('visitMake');
+  await settle();
+  assert.equal(garden.controls.visitCreate, undefined);
+  tap('visitSend', 'visitReplace');
+  assert.deepEqual(sent, [token, token]);
+  assert.equal((await service.readVisit(token)).theme, 0);
+  assert.equal(garden.controls.visitCreate.label, '确认换卡，旧卡失效');
+  tap('visitCancel', 'visitMake');
+  await settle();
+  tap('visitReplace', 'visitCreate');
+  await settle();
+  assert.equal((await service.readVisit(token)).theme, 1);
+  tap('gardenBack');
+  await service.closeVisit();
+  tap('visitMake');
+  await settle();
+  assert.ok(labels.includes('邀请已过期或已收回'));
+  assert.equal(garden.controls.visitSend, undefined);
+  assert.ok(garden.controls.visitCreate);
+  assert.ok(!JSON.stringify(social.state).includes(token));
+});
+
+test('打开过期卡页面不再提供分享，临时断网保留重试，旧请求不会清除新邀请', async () => {
+  const { token, service } = visitService();
+  const { tap, settle, garden, social } = journalScreen();
+  social.service = { ...service, async createVisit() { return { token, expires: Date.now() - 10 }; } };
+  tap('lifeSocial', 'visitMake', 'visitCreate');
+  await settle();
+  assert.equal(garden.controls.visitSend, undefined);
+  tap('gardenBack');
+  social.receive(token);
+  social.service = { ...service, async readVisit() { throw new Error('暂时连不上小岛，请重试'); } };
+  tap('visitRead');
+  await settle();
+  assert.ok(social.pending && garden.controls.visitRead);
+  social.service = service;
+  tap('visitRead');
+  social.receive('0'.repeat(32));
+  await settle();
+  assert.ok(social.pending && garden.controls.visitRead);
+  tap('visitRead');
+  await settle();
+  assert.equal(social.pending, false);
+});
+
+test('同卡重访直接回看，重复提交不庆祝，留言板注明自己送出的贴纸', async () => {
+  const { token, service } = visitService();
+  const { tap, settle, garden, social, labels } = journalScreen();
+  const photo = { host: 'rabbit', guest: 'cat', sticker: 2, at: Date.now() } as const;
+  const scene = { theme: 0, decor: [0, 0, 0], zones: ['strawberry' as const], dolls: ['rabbit' as const] };
+  let cheers = 0;
+  const kit = garden.journal.kit;
+  kit.sfx.play = (name: string) => { if (name === 'sticker') cheers++; return true; };
+  social.service = {
+    ...service,
+    async readVisit() { return { ...scene, photo }; },
+    async leaveVisit() { return { ...photo, repeated: true }; },
+    async myVisits() { return { notes: [{ ...photo, sent: true }], expires: 0 }; },
+  };
+  social.receive(token);
+  tap('lifeSocial', 'visitRead');
+  await settle();
+  assert.ok(labels.includes('给你小星星'));
+  assert.equal(garden.controls.visitLeave, undefined);
+  assert.equal(social.pending, false);
+  tap('visitDone', 'visitBoard');
+  await settle();
+  assert.ok(labels.some(t => t.includes('我送出的贴纸')));
+  social.service.readVisit = async () => scene;
+  social.receive(token);
+  tap('gardenBack', 'visitRead');
+  await settle();
+  tap('sticker_1', 'visitLeave');
+  await settle();
+  assert.ok(labels.includes('给你小星星'));
+  assert.ok(labels.some(t => t.includes('已在这张卡留言')));
+  assert.equal(cheers, 0);
 });
 
 test('未接通云服务时只预览；生成中退出后旧响应不会触发分享或覆盖新页面', async () => {
@@ -4720,4 +4925,163 @@ test('空园可做甜品、找宝物，不生成虚构的伙伴关系', () => {
   assert.ok(garden.controls.forestHint);
   assert.equal(garden.controls.gardenPlay, undefined);
   assert.equal(journalScreen(storage).garden.journal.play.recipes.length, 1);
+});
+
+test('新手只有见面礼时地图给出入住快捷入口，工坊清空后改为陪吉祥物做甜品', () => {
+  const { game, renderer, labels } = makeRenderer();
+  game.goGarden();
+  renderer.update(.01, .01);
+  const { garden } = renderer;
+  garden.draw();
+  // 见面礼还在篮子里：引导去工坊，吉祥物在桥上散步陪玩。
+  assert.equal(garden.controls.gardenWelcome.label, '安排入住');
+  assert.ok(labels.includes('吉祥物'));
+  tapGarden(garden, 'gardenWelcome');
+  assert.ok(garden.inWorkshop);
+  assert.ok(garden.controls.gardenBasket);
+  // 交单后工坊和居民都为空：不发虚拟居民，改为和吉祥物做甜品。
+  const empty = new MemoryStorage();
+  empty.setItem('tt_garden', JSON.stringify({ visited: true }));
+  const fresh = makeRenderer(empty);
+  fresh.game.goGarden();
+  fresh.renderer.update(.01, .01);
+  const g = fresh.renderer.garden;
+  assert.equal(fresh.game.gardenBoard.basket.length, 0);
+  assert.equal(g.controls.gardenWelcome.label, '陪吉祥物玩');
+  const before = empty.getItem('tt_garden');
+  tapGarden(g, 'gardenWelcome');
+  assert.equal(g.journal.state.page, 'dessert');
+  assert.equal(fresh.game.gardenResidents.length, 0);
+  assert.equal(empty.getItem('tt_garden'), before);
+  // 伙伴页不再只剩返回键，且快捷按钮能回到工坊。
+  tapGarden(g, 'gardenBack');
+  tapGarden(g, 'lifeFriends');
+  assert.ok(g.controls.welcomeStart && g.controls.welcomePlay);
+});
+
+test('伙伴页的去工坊安排入住按钮关闭日记并进入工坊', () => {
+  const { tap, garden } = journalScreen();
+  tap('lifeFriends');
+  assert.equal(garden.controls.welcomeStart.label, '去工坊安排入住');
+  tap('welcomeStart');
+  assert.equal(garden.journal.active, false);
+  assert.ok(garden.inWorkshop);
+});
+
+test('首位居民入住弹出庆祝卡，首次互动赠送纪念品且不改金币和库存', async () => {
+  const { KEEPSAKE_KEY } = await import('../assets/scripts/core/garden-keepsake.ts');
+  const storage = new MemoryStorage();
+  const { game, renderer, labels } = makeRenderer(storage);
+  game.goGarden();
+  renderer.update(.01, .01);
+  const { garden } = renderer;
+  tapGarden(garden, 'gardenWorkshop');
+  tapGarden(garden, 'gardenBasket');
+  tapGarden(garden, 'gardenDoll_0');
+  tapGarden(garden, 'gardenResidence_strawberry');
+  assert.ok(garden.celebrating);
+  labels.length = 0;
+  garden.draw();
+  assert.ok(labels.includes('第一位居民入住啦！'));
+  // 模态卡只有两个按钮，点空白不会穿透到棋盘。
+  assert.deepEqual(Object.keys(garden.controls).sort(), ['gardenCelebrateClose', 'gardenCelebrateGo']);
+  garden.touchStart(10, 600, 1); garden.touchEnd(1);
+  assert.ok(garden.celebrating);
+  garden.update(1);
+  tapGarden(garden, 'gardenCelebrateGo');
+  assert.equal(garden.celebrating, false);
+  assert.ok(garden.controls.gardenResident_0);
+  // 第二位入住不再弹庆祝卡。
+  tapGarden(garden, 'gardenWorkshop');
+  tapGarden(garden, 'gardenBasket');
+  tapGarden(garden, 'gardenDoll_0');
+  tapGarden(garden, 'gardenResidence_strawberry');
+  assert.equal(garden.celebrating, false);
+  tapGarden(garden, 'gardenMap');
+  tapGarden(garden, 'gardenZone_strawberry');
+  const coins = game.coins, inventory = storage.getItem('tt_garden');
+  assert.equal(garden.keepsake.value, null);
+  tapGarden(garden, 'gardenResident_0');
+  const gift = garden.keepsake.value;
+  assert.ok(gift);
+  assert.equal(gift.day, game.dailyRec.day);
+  assert.equal(gift.doll, game.gardenZone('strawberry').residents[0].id);
+  const raw = storage.getItem(KEEPSAKE_KEY);
+  tapGarden(garden, 'gardenResident_1');
+  assert.equal(storage.getItem(KEEPSAKE_KEY), raw, '只送一次');
+  assert.equal(game.coins, coins);
+  assert.equal(storage.getItem('tt_garden'), inventory);
+  // 重开后纪念品仍在。
+  assert.deepEqual(makeRenderer(storage).renderer.garden.keepsake.value, gift);
+});
+
+test('纪念品存档容错，合并时保留较早的一张且与顺序无关', async () => {
+  const { readKeepsake, mergeKeepsakes } = await import('../assets/scripts/core/garden-keepsake.ts');
+  assert.equal(readKeepsake('{bad'), null);
+  assert.equal(readKeepsake(JSON.stringify({ day: '2026-12-25', doll: 'nope', uid: 'a' })), null);
+  const a = JSON.stringify({ day: '2026-12-24', doll: 'cat', uid: 'x' });
+  const b = JSON.stringify({ day: '2026-12-25', doll: 'rabbit', uid: 'y' });
+  assert.equal(mergeKeepsakes(a, b), a);
+  assert.equal(mergeKeepsakes(b, a), a);
+  assert.equal(mergeKeepsakes(null, b), b);
+  assert.equal(mergeKeepsakes('{bad', null), null);
+});
+
+test('地图按时段安排居民串门，信箱、脚印和心愿入口都可点', async () => {
+  const { mapPeriod } = await import('../assets/scripts/view/garden-map-life.ts');
+  assert.deepEqual([7, 13, 19, 23, 3].map(h => mapPeriod(h).id), ['morning', 'afternoon', 'evening', 'night', 'night']);
+  const store = () => {
+    const s = new MemoryStorage();
+    s.setItem('tt_garden', JSON.stringify({ visited: true, zones: {
+      strawberry: { open: true, residents: [{ id: 'cat', tier: 1 }, { id: 'rabbit', tier: 2 }] },
+      mushroom: { open: true, residents: [{ id: 'bear', tier: 1 }] },
+      spring: { open: true, facilities: [0], residents: [] },
+      dessert: { open: true, residents: [] },
+    } }));
+    return s;
+  };
+  const frame = (hour: number) => {
+    const { game, renderer, sprites, labels } = makeRenderer(store());
+    const { garden } = renderer;
+    garden.clock = () => new Date(2026, 11, 25, hour);
+    game.goGarden();
+    garden.enter();
+    renderer.update(.01, .01);
+    sprites.length = labels.length = 0;
+    garden.draw();
+    return { garden, sprites, labels };
+  };
+  const night = frame(23), morning = frame(8), afternoon = frame(15), evening = frame(19);
+  assert.ok(night.sprites.includes('voyage/lantern'), '夜里提着灯笼去蘑菇林');
+  assert.ok(!morning.sprites.includes('voyage/lantern'));
+  assert.ok(morning.sprites.includes('voyage/bloom'), '早晨在花园赏花');
+  assert.ok(afternoon.sprites.filter(s => s === 'voyage/cake').length >= 1);
+  assert.ok(evening.garden.controls.gardenMail);
+  // 有居民时不显示新手引导和吉祥物。
+  assert.equal(evening.garden.controls.gardenWelcome, undefined);
+  assert.ok(!evening.labels.includes('吉祥物'));
+  const { garden } = evening;
+  tapGarden(garden, 'gardenMail');
+  assert.equal(garden.journal.state.page, 'social');
+  tapGarden(garden, 'gardenBack');
+  tapGarden(garden, 'gardenBack');
+  tapGarden(garden, 'gardenTrail');
+  assert.equal(garden.journal.state.page, 'visit');
+  tapGarden(garden, 'gardenBack');
+  tapGarden(garden, 'gardenBack');
+  tapGarden(garden, 'gardenWish');
+  assert.equal(garden.journal.state.page, 'wish');
+});
+
+test('地图新增入口互不重叠，也不压住园区以外的按钮', () => {
+  const { game, renderer } = makeRenderer();
+  game.goGarden();
+  renderer.update(.01, .01);
+  const c = renderer.garden.controls;
+  const extras = ['gardenMail', 'gardenTrail', 'gardenWish', 'gardenWelcome', 'gardenWheel'];
+  extras.forEach((a, i) => extras.slice(i + 1).forEach(b => assert.ok(!overlap(c[a], c[b]), a + '/' + b)));
+  for (const [key, rect] of Object.entries(c)) {
+    if (extras.includes(key) || key.startsWith('gardenZone_') || key === 'gardenWorkshopIsland') continue;
+    extras.forEach(e => assert.ok(!overlap(c[e], rect), e + '/' + key));
+  }
 });

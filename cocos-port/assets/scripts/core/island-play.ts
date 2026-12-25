@@ -123,6 +123,14 @@ export class IslandPlay {
     return this.pairs.find(p => p.a === ids[0] && p.b === ids[1])?.points ?? 0;
   }
 
+  todayActivities(uidA: string, uidB: string): Activity[] {
+    const ids = ordered(uidA, uidB);
+    if (!ids) return [];
+    const day = this.today();
+    const pair = this.refresh().pairs.find(p => p.a === ids[0] && p.b === ids[1]);
+    return ACTIVITIES.filter((_, index) => pair?.events.includes(day + index));
+  }
+
   /** 调用方从当前在住团子中选两位。交换先后、换房或切换设备不会重复计入。 */
   meet(uidA: string, uidB: string, activity: Activity): boolean {
     const ids = ordered(uidA, uidB), day = this.today(), index = ACTIVITIES.indexOf(activity);

@@ -313,6 +313,8 @@ export class GameView extends Component {
         value: '来串门呀', caption: '带上团子，留一张合影',
         detail: '乐园 → 小岛日记 → 好友串门  ·  邀请有效期 72 小时', accent: 'mint', visitToken: token,
       }, text => renderer?.showToast(text));
+      // 后台核验发现邀请过期时刷新红点
+      social.onChange = () => renderer?.invalidate();
       if (isWeChat) {
         this.shareCards.attachMenu(() => this.currentShareCard());
         this.stopWheelInvites?.();
