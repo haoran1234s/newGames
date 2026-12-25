@@ -98,15 +98,17 @@ function recorder(game, storage, time, log) {
     createBufferSource: () => ({
       connect(node) { this.node = node; }, disconnect() {},
       playbackRate: { value: 1 },
-      start() {
+      start(when) {
         if (this.loop) throw Error('不应启动循环');
         const { key, duration } = this.buffer;
         const rate = this.playbackRate.value;
-        const rec = { t: time(), key: key.includes('/') ? key : 'sfx/' + key, rate, volume: this.node.gain.value, end: time() + duration / rate };
+        // 按上下文时间延迟起播的人声，起止时间与结束回调一并顺延。
+        const t = Math.max(time(), when ?? 0);
+        const rec = { t, key: key.includes('/') ? key : 'sfx/' + key, rate, volume: this.node.gain.value, end: t + duration / rate };
         if (key.startsWith('voice/')) log.voices.push(rec);
         else Object.assign(event, { clip: rec, played: true });
         this.rec = rec;
-        setTimeout(() => this.onended?.(), duration * 1000 / rate);
+        setTimeout(() => this.onended?.(), (rec.end - time()) * 1000);
       },
       stop(at) {
         if (!this.rec || this.rec.cut != null) return;

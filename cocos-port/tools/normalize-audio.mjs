@@ -211,7 +211,9 @@ const CRITICAL_SFX_MIN_PEAK = {
 /** 短音效峰值下限（dBTP）：操作/机关反馈默认值，手机外放低于此值基本听不清 */
 const SHORT_SFX_MIN_PEAK = -14.5;
 /** 有意偏轻的衬音按文件名前缀放宽下限 */
-const SOFT_SHORT_MIN_PEAK = { reel: -30, tap: -30, progressHit: -30, bonusTick: -30, drop: -18 };
+const SOFT_SHORT_MIN_PEAK = { reel: -30, tap: -30, progressHit: -30, bonusTick: -30, drop: -18,
+  // splash 是 effectLevel 0.4 的衬音；poke 仅比默认下限低零点几 dB，放宽 1 dB 仍能报出真正偏轻。
+  splash: -18, poke: -15.5 };
 
 /** 判断某文件是否满足对应分级契约，返回问题清单与建议增益 */
 export function evaluateAudio(metrics, tierName, fileName = '') {

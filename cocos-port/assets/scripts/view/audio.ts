@@ -30,8 +30,10 @@ export interface ClipPlayback {
   playEffect(name: SoundName, arg: number, pan?: number): void;
   playAccent?(name: SoundName, arg: number, pan: number): boolean;
   setEffectsVolume?(volume: number): void;
-  /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。interrupt 可打断普通人声，delay 为延迟起播秒数。 */
-  playVoice(key: string, opts?: { interrupt?: boolean; delay?: number }): boolean;
+  /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。rank 高于当前人声时打断，delay 为延迟起播秒数。 */
+  playVoice(key: string, opts?: { rank?: number; delay?: number }): boolean;
+  /** 当前是否有人声尚未播完 */
+  readonly speaking?: boolean;
   /** 上下文尚未恢复时暂存最后一个短音，恢复后限时补播一次 */
   deferEffect?(name: SoundName, arg: number, pan: number): void;
   resume(userGesture?: boolean): Promise<void>;
@@ -120,9 +122,9 @@ const SFX_COOLDOWN_BY_NAME: Partial<Record<SoundName, number>> = {
   tap: 45,
   poke: 50,
   progressHit: 45,
-  bonusTick: 75,
+  bonusTick: 55, // 结算计数音 70ms 续订一次。
   deposit: 90,
-  reel: 95,
+  reel: 60, // 棘轮续订间隔最短约 67ms。
   iceBreak: 60,
   iceClink: 60,
   iceKick: 60,
@@ -419,10 +421,13 @@ export class Sfx {
   }
 
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
-  voice(key: string, opts?: { interrupt?: boolean; delay?: number }): boolean {
+  voice(key: string, opts?: { rank?: number; delay?: number }): boolean {
     if (this.muted || this.hidden || !this.effectsVolume || !this.clips?.playVoice(key, opts)) return false;
     return true;
   }
+
+  /** 当前是否有鼓励人声尚未播完 */
+  get speaking(): boolean { return !!this.clips?.speaking; }
 
   /** 长进化配乐已移除。返回 false 让乐园继续播放一次性闪光提示。 */
   playAwakening(): boolean { return false; }

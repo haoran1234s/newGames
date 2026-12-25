@@ -1905,7 +1905,7 @@ test('短时间连续消除只播一句普通鼓励，救场仍有独立反馈',
   assert.equal(voice.mock.calls.at(-1)?.arguments[0], 'phew');
 });
 
-test('过关、狂热和救场人声带打断标记，精准抓取不打断也不延迟', t => {
+test('过关、狂热和救场人声带高等级并无视冷却，精准抓取按档位且不延迟', t => {
   const { game, renderer } = makeRenderer();
   const voice = t.mock.method(renderer.sfx, 'voice', () => true);
   game.startLevel(4);
@@ -1914,11 +1914,11 @@ test('过关、狂热和救场人声带打断标记，精准抓取不打断也�
     return renderer['encourage'](key, true);
   };
   for (const key of ['fever', 'welldone', 'justintime', 'phew']) assert.equal(say(key), true);
-  assert.ok(voice.mock.calls.every(call => (call.arguments as unknown[])[1] !== undefined
-    && (call.arguments as unknown as [string, { interrupt: boolean }])[1].interrupt));
+  assert.deepEqual(voice.mock.calls.map(call => (call.arguments as unknown as [string, { rank: number }])[1].rank),
+    [11, 12, 12, 10]);
   renderer.resetLevelFx();
   renderer.onEvent({ type: 'hookHit', item: game.items[0], precise: true, streak: 1, preciseStreak: 1 });
-  assert.deepEqual(voice.mock.calls.at(-1)?.arguments, ['nice', { interrupt: false, delay: 0 }]);
+  assert.deepEqual(voice.mock.calls.at(-1)?.arguments, ['nice', { rank: 1, delay: 0 }]);
 });
 
 test('印章落章的人声延迟 0.16 秒起播', t => {
@@ -1927,7 +1927,7 @@ test('印章落章的人声延迟 0.16 秒起播', t => {
   game.startLevel(4);
   renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult: 2 });
   for (let i = 0; i < 9; i++) renderer.update(.05, .05);
-  assert.deepEqual((voice.mock.calls[0].arguments as unknown[])[1], { interrupt: false, delay: 0.16 });
+  assert.deepEqual((voice.mock.calls[0].arguments as unknown[])[1], { rank: 2, delay: 0.16 });
 });
 
 test('狂热中人声被拒时仍播盖章音，播出时跳过', t => {
@@ -1944,9 +1944,11 @@ test('狂热中人声被拒时仍播盖章音，播出时跳过', t => {
   }
 });
 
-test('更高档位的夸奖打断低档人声，同档和更低档不打断', t => {
+test('上一句仍在播时更高档夸奖无视冷却，同档、更低档和播完后不算更高档', t => {
   const { game, renderer } = makeRenderer();
   const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  let speaking = true;
+  t.mock.getter(renderer.sfx, 'speaking', () => speaking);
   game.startLevel(4);
   const merge = (mult: number) => {
     renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult });
@@ -1955,10 +1957,14 @@ test('更高档位的夸奖打断低档人声，同档和更低档不打断', t 
   merge(2);
   merge(4);
   assert.equal(voice.mock.callCount(), 2, '冷却内的高档位仍能播出');
-  assert.deepEqual((voice.mock.calls[1].arguments as unknown[])[1], { interrupt: true, delay: 0.16 });
+  assert.deepEqual((voice.mock.calls[1].arguments as unknown[])[1], { rank: 4, delay: 0.16 });
   merge(4);
   merge(2);
   assert.equal(voice.mock.callCount(), 2);
+  speaking = false;
+  renderer['praiseVoiceCooldown'] = 9;
+  merge(5);
+  assert.equal(voice.mock.callCount(), 2, '上一句已播完，更高档也受冷却限制');
 });
 
 test('道具弹框打开时棘轮静音，关闭后自动恢复', t => {

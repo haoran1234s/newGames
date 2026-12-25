@@ -178,6 +178,8 @@ const PAUSE_PANEL = { x: 27, y: 155, w: 321, h: 355 };
 const WIN_PANEL = { x: 27, y: 139, w: 321, h: 411 };
 const FAIL_PANEL = { x: 26, y: 122, w: 323, h: 487 };
 
+/** 关键时刻人声的打断等级；普通鼓励用档位 1–5。过关与压哨同级，互不打断。 */
+const MAJOR_VOICE_RANK: Readonly<Record<string, number>> = { phew: 10, fever: 11, justintime: 12, welldone: 12 };
 /** 词条标签的色点颜色 */
 const MOD_COLOR: Record<ModId, string> = {
   tide: PAL.mintSpark, current: PAL.lavender, school: PAL.blush, golden: PAL.gold, fog: '#D9DDE8',
@@ -584,8 +586,8 @@ export class Renderer implements GardenKit, RankKit {
   /** 中文连击文案只显示次数，按实际播出的英文短句去重。 */
   private lastPraiseVoice = '';
   private praiseVoiceCooldown = 0;
-  /** 最近一句鼓励的档位；Infinity 表示没有可被高档位打断的普通鼓励。 */
-  private praiseVoiceTier = Infinity;
+  /** 最近一句播出的鼓励等级，仅在它仍在播放时参与冷却绕过判断。 */
+  private praiseVoiceRank = 0;
   private slotKick: number[] = Array(CONFIG.traySlots).fill(9);
   private slotRipple: number[] = Array(CONFIG.traySlots).fill(9);
   private btnKick = new Map<string, number>();
@@ -1400,21 +1402,22 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /**
-   * 精准和加时提示让位给消除印章，过关、狂热和救场可打断普通鼓励。
-   * 档位严格更高的印章也可打断低档鼓励。
+   * 精准和加时提示让位给消除印章；救场、狂热和过关无视冷却。
+   * 等级高于仍在播放的上一句时，印章也可无视冷却；能否打断由播放器按等级决定。
    * @param delay 延迟起播秒数
-   * @param tier 人声档位，缺省按 PRAISE_TIERS 中的人声归属推断
+   * @param tier 普通鼓励的档位（1–5），缺省按 PRAISE_TIERS 中的人声归属推断
    */
   private encourage(key: string, stamp = false, delay = 0,
-    tier = PRAISE_TIERS.find(p => p.voice.includes(key))?.minCombo ?? Infinity): boolean {
+    tier = PRAISE_TIERS.find(p => p.voice.includes(key))?.minCombo ?? 1): boolean {
     const g = this.game;
     if (g.scene !== 'play' || g.paused || g.intro) return false;
     if (!stamp && (g.clearT > 0 || this.merges.length || this.praise)) return false;
-    const major = key === 'fever' || key === 'welldone' || key === 'justintime' || key === 'phew';
-    const interrupt = major || (stamp && tier > this.praiseVoiceTier);
-    if ((!interrupt && this.praiseVoiceCooldown > 0) || !this.sfx.voice(key, { interrupt, delay })) return false;
+    const major = MAJOR_VOICE_RANK[key];
+    const rank = major ?? tier;
+    const bypass = major !== undefined || (stamp && this.sfx.speaking && rank > this.praiseVoiceRank);
+    if ((!bypass && this.praiseVoiceCooldown > 0) || !this.sfx.voice(key, { rank, delay })) return false;
     this.lastPraiseVoice = key;
-    this.praiseVoiceTier = major ? Infinity : tier;
+    this.praiseVoiceRank = rank;
     this.praiseVoiceCooldown = key === 'nice' || key === 'good' || key === 'cool' ? .85 : 1.15;
     return true;
   }
@@ -1452,7 +1455,7 @@ export class Renderer implements GardenKit, RankKit {
     this.hammers = []; this.chargeOrbs = []; this.vortices = [];
     this.explosions = []; this.fuseSparkAcc = 0; this.praise = null;
     this.praiseVoiceCooldown = 0;
-    this.praiseVoiceTier = Infinity;
+    this.praiseVoiceRank = 0;
     this.slotKick = Array(CONFIG.traySlots).fill(9);
     this.slotRipple = Array(CONFIG.traySlots).fill(9);
     this.displayScore = 0;

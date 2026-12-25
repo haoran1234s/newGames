@@ -131,4 +131,10 @@ test('体检能报出偏轻的操作短音，衬音放宽且 --apply 不代为�
   for (const file of ['reel-0_75.mp3', 'tap.mp3', 'progressHit-2.mp3', 'bonusTick-24.mp3']) {
     assert.deepEqual(at(-26, file).issues, [], file);
   }
+  // splash、poke 只放宽各自下限，明显偏轻仍要报出。
+  assert.deepEqual(at(-16.2, 'splash.mp3').issues, []);
+  assert.deepEqual(at(-14.9, 'poke-1.mp3').issues, []);
+  assert.ok(at(-19, 'splash.mp3').issues.length);
+  assert.ok(at(-17, 'poke-1.mp3').issues.length);
+  assert.ok(at(-18.9, 'pairHint-0.mp3').issues.length);
 });

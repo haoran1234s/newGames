@@ -8,8 +8,8 @@ export const SFX_DIR = 'audio/sfx';
 const HITS_DIR = 'audio/hits';
 /** 鼓励人声目录：文件名即人声 key（见 theme.ts 的 voice），缓存键加 voice/ 前缀，避免和同名音效（如 shiny）撞名 */
 export const VOICE_DIR = 'audio/voice';
-/** 人声居中，留出叠音余量。 */
-const VOICE_VOL = .72;
+/** 人声居中，略低于满幅；需高于奖励音（0.96）乘素材电平后的听感。 */
+const VOICE_VOL = .95;
 const MASTER_GAIN_COMPRESSED = .62;
 const MASTER_GAIN_SAFE = .54;
 const MAX_VOICES = 6;
@@ -24,6 +24,7 @@ const FIRST_SOUNDS = new Set([
   'pairHint-0', 'eliminate-1', 'eliminate-2', 'praise-1', 'reel-1',
   'progressHit-0', 'progressHit-1', 'progressHit-2', 'explode', 'feverOn',
   'coin', 'piggy', 'star', 'rankUp', 'shiny', 'heart-0', 'tick-1', 'tick-2', 'tick-3', 'starPop-0', 'starPop-1', 'starPop-2',
+  'tick-4', 'tick-5', 'tick-6', 'tick-7', 'tick-8', 'tick-9', 'tick-10', 'eliminate-3', 'eliminate-4', 'eliminate-5',
   'crisis', 'clear', 'win', 'fail', 'voice/nice', 'voice/nicestart', 'voice/welldone',
   'pairHint-1', 'pairHint-2', 'pairHint-3', 'pairHint-4', 'pairHint-5', 'pairHint-6',
   'reel-1_25', 'reel-1_5', 'reel-0_75',
@@ -43,6 +44,8 @@ export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
   'tap', 'splash', 'clamp', 'reel',
   'iceClink', 'iceBreak', 'iceKick', 'lotusFlip', 'boing', 'gardenNo', 'honey',
 ]);
+/** 缺片时允许借用相近变体的家族：音高不传达信息；其余家族宁可静音也不播错音高 */
+const FALLBACK_FAMILY = /^(pairHint|reel|progressHit|poke)-/;
 /** 播速微扰幅度（±3.5%，去机械重复感且不改变音色辨识度） */
 export const PITCH_JITTER = 0.035;
 /** 微信上下文 resume/suspend 超时上限（毫秒），防止 iOS 非手势恢复 Promise 永久挂起锁死音频 */
@@ -97,8 +100,8 @@ interface Playing {
   priority: number;
   freeAt: number;
   slot?: AudioSource;
-  /** 是否为打断类人声（打断类之间互不打断） */
-  interrupt?: boolean;
+  /** 人声等级，只有更高等级的人声可以打断它 */
+  rank?: number;
   /** 降级路径正在等待延迟起播 */
   pending?: boolean;
   stop(): void;
@@ -617,8 +620,8 @@ export class WeChatPlayback implements ClipPlayback {
 
   get speaking(): boolean { return !!this.activeVoice; }
 
-  /** 一次只播一句。interrupt 句可淡出打断普通句；delay 为延迟起播秒数。 */
-  playVoice(key: string, opts: { interrupt?: boolean; delay?: number } = {}): boolean {
+  /** 一次只播一句。rank 严格高于当前人声时淡出打断，否则丢弃；delay 为延迟起播秒数。 */
+  playVoice(key: string, opts: { rank?: number; delay?: number } = {}): boolean {
     if (!this.isPlayable()) {
       if (!this.isBlocked()) void this.resume(false);
       return false;
@@ -653,19 +656,21 @@ export class WeChatPlayback implements ClipPlayback {
     void this.ensureEntryLoading(entry);
   }
 
-  /** 只播已缓存的音频；缺片时回退变体，仅对加载失败过的条目发起重试。 */
+  /** 只播已缓存的音频；缺片时先对加载失败过的条目发起重试，再决定是否回退变体。 */
   private playKey(requested: string, volume: number, priority: number, rate: number, pan: number,
-    speech?: { interrupt?: boolean; delay?: number }): boolean {
+    speech?: { rank?: number; delay?: number }): boolean {
     if (!this.isPlayable() || !this.effectsVolume) return false;
-    const key = this.isCached(requested) ? requested : this.nearestVariant(requested);
-    if (!key) {
+    let key: string | undefined = requested;
+    if (!this.isCached(requested)) {
       this.retryLoad(requested);
-      return false;
+      key = FALLBACK_FAMILY.test(requested) ? this.nearestVariant(requested) : undefined;
     }
+    if (!key) return false;
     const buffer = this.buffers.get(key);
     const context = this.context;
     const clip = this.clips.get(key);
     const delay = Math.max(0, speech?.delay ?? 0);
+    const rank = speech ? speech.rank ?? 0 : undefined;
 
     // 在新事件到来时才扫描至多六槽。onended 漏发时给解码/设备延迟留出余量。
     const now = Date.now();
@@ -678,7 +683,7 @@ export class WeChatPlayback implements ClipPlayback {
       }
     }
     if (speech && this.activeVoice) {
-      if (!speech.interrupt || this.activeVoice.interrupt) return false;
+      if (rank! <= (this.activeVoice.rank ?? 0)) return false;
       this.finish(this.activeVoice, true);
     }
     // 优先让普通音腾位；只有结算号角可替换最早的奖励尾音，不抢人声。
@@ -693,7 +698,7 @@ export class WeChatPlayback implements ClipPlayback {
         const source = context.createBufferSource();
         const gain = context.createGain!();
         voice = {
-          priority, interrupt: !!speech?.interrupt, freeAt: now + ((buffer.duration || 3) / rate + delay) * 1000 + 150,
+          priority, rank, freeAt: now + ((buffer.duration || 3) / rate + delay) * 1000 + 150,
           setLevel: v => { gain.gain.value = volume * v; },
           stop: () => this.fadeOut(context, source, gain),
         };
@@ -728,7 +733,7 @@ export class WeChatPlayback implements ClipPlayback {
     const base = speech ? volume : volume * FALLBACK_SFX_VOL;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const voice: Playing = {
-      priority, slot, interrupt: !!speech?.interrupt, pending: delay > 0,
+      priority, slot, rank, pending: delay > 0,
       freeAt: now + ((duration > 0 ? duration : speech || priority === WIN_PRIORITY ? 3 : 1.2) + delay) * 1000 + 150,
       setLevel: v => { slot.volume = base * v; },
       stop: () => {

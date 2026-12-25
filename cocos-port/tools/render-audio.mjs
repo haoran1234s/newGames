@@ -61,6 +61,8 @@ const shortPeaks = {
   reel: -26, tap: -22, progressHit: -21, bonusTick: -20, tick: -10,
   // 操作与机关反馈：手机外放需听得清，但不盖过 grab / clamp。
   miss: -10, iceKick: -11, iceClink: -11, rock: -10.5, lotusFlip: -11, gardenNo: -12, honey: -11, iceBreak: -10,
+  // 找对提示代替 deposit 播放，各槽统一峰值；主操作反馈 -11，其余 -12。
+  pairHint: -11, slip: -11, shuffle: -11, unstash: -11, boing: -12, morph: -12, gardenPlace: -12,
 };
 function renderGain(dest, name, file) {
   const metrics = measureAudio(dest);

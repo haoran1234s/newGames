@@ -372,11 +372,15 @@ test('同音效节流：棘轮与落槽抑制连发，跳帧多颗星不合并�
   t.mock.method(Date, 'now', () => now);
   for (const name of ['reel', 'deposit'] as const) {
     sfx.play(name);
-    now += 65;
+    now += 30;
     sfx.play(name);
   }
   for (const arg of [0, 0, 1, 2]) sfx.play('starPop', arg);
   assert.equal(voices.length, 5);
+  // 棘轮最短续订间隔约 67ms，必须放行
+  now += 35;
+  sfx.play('reel');
+  assert.equal(voices.length, 6);
   assert.ok(voices.every(v => !v.stopped));
 });
 
@@ -421,7 +425,7 @@ test('鼓励人声只加载 audio/voice，缓存键加 voice/ 前缀，不和同
   const sfx = new Sfx(new MemoryStorage(), playback, true);
   sfx.voice('shiny');
   sfx.play('praiseShiny');   // 没加载音效目录：不会误播人声
-  assert.deepEqual(played, [{ path: 'audio/voice/shiny', vol: 0.72 }]);
+  assert.deepEqual(played, [{ path: 'audio/voice/shiny', vol: 0.95 }]);
   sfx.setMuted(true);
   sfx.voice('great');
   assert.equal(played.length, 1, '静音时不播人声');
@@ -1218,19 +1222,47 @@ function setupWeb(files: string[], options: { automation?: boolean; failures?: M
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test('interrupt 人声淡出打断普通人声，interrupt 之间互不打断，Sfx.voice 透传参数', async t => {
+test('人声只被更高等级淡出打断，同级与低级丢弃，Sfx.voice 透传参数', async t => {
   const { playback, sources } = setupWeb(['voice/good', 'voice/fever', 'voice/phew']);
   t.after(() => playback.destroy());
   await playback.prepare();
   await playback.resume();
   const sfx = new Sfx(new MemoryStorage(), playback, true);
-  assert.equal(sfx.voice('good'), true);
-  assert.equal(sfx.voice('fever'), false);
-  assert.equal(sfx.voice('fever', { interrupt: true }), true);
+  assert.equal(sfx.voice('good', { rank: 1 }), true);
+  assert.equal(sfx.speaking, true);
+  assert.equal(sfx.voice('fever'), false, '缺省等级为 0');
+  assert.equal(sfx.voice('good', { rank: 1 }), false, '同级不打断');
+  assert.equal(sfx.voice('fever', { rank: 11 }), true);
   assert.equal(sources[0].stopped, true);
-  assert.equal(sfx.voice('phew', { interrupt: true }), false);
-  assert.equal(sfx.voice('good'), false);
+  assert.equal(sfx.voice('phew', { rank: 10 }), false);
+  assert.equal(sfx.voice('good', { rank: 1 }), false);
   assert.equal(sources[1].stopped, false);
+});
+
+test('渲染器与播放器联动：升档夸奖不再挡住狂热与过关人声', async t => {
+  const keys = ['good', 'great', 'excellent', 'fever', 'welldone', 'justintime'];
+  const { playback, sources } = setupWeb(keys.map(key => 'voice/' + key));
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  const ranks: Record<string, number> = { good: 1, great: 2, excellent: 3, fever: 11, welldone: 12, justintime: 12 };
+  const say = (key: string) => playback.playVoice(key, { rank: ranks[key] });
+  const end = () => sources.at(-1)!.onended?.();
+
+  assert.ok(say('good') && say('great'));
+  assert.ok(say('welldone'), 'good → great 之后过关人声能打断');
+  end();
+  assert.ok(say('great'));
+  end();
+  assert.ok(say('excellent'));
+  assert.ok(say('fever'), '升档夸奖在播时狂热能打断');
+  assert.ok(say('welldone'), '过关能打断狂热');
+  assert.equal(say('fever'), false);
+  assert.equal(say('justintime'), false, '过关与压哨互不打断');
+  assert.equal(say('welldone'), false);
+  end();
+  assert.ok(say('justintime'));
+  assert.equal(say('welldone'), false);
 });
 
 test('人声 delay：WebAudio 按上下文时间起播并顺延 freeAt', async t => {
@@ -1366,7 +1398,8 @@ test('重建上下文失败后降级到 AudioSource', async t => {
 });
 
 test('首屏清单包含找对提示、收绳变速与常用人声', async t => {
-  const wanted = ['pairHint-1', 'pairHint-6', 'reel-0_75', 'reel-1_25', 'reel-1_5', 'deposit',
+  const wanted = [...[4, 5, 6, 7, 8, 9, 10].map(n => 'tick-' + n), 'eliminate-3', 'eliminate-4', 'eliminate-5',
+    'pairHint-1', 'pairHint-6', 'reel-0_75', 'reel-1_25', 'reel-1_5', 'deposit',
     'voice/good', 'voice/cool', 'voice/great', 'voice/fever', 'voice/justintime', 'voice/phew'];
   const { playback, reads } = setupWeb([...wanted, 'gardenPlace']);
   t.after(() => playback.destroy());
@@ -1385,6 +1418,34 @@ test('缺片时回退到最近的已缓存变体，无变体返回 false', async
   playback.playEffect('tap', 0);
   assert.deepEqual(sources.map(s => s.buffer!.key), ['reel-1', 'pairHint-0']);
   assert.equal(playback.playVoice('good'), false);
+});
+
+test('音高传达信息的家族缺片时不回退', async t => {
+  const cached = ['tick-1', 'eliminate-1', 'bonusTick-0', 'winCoin-0', 'starPop-0', 'praise-1', 'winBadge-0', 'heart-0',
+    'progressHit-0'];
+  const { playback, sources } = setupWeb(cached);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  for (const [name, arg] of [['tick', 5], ['eliminate', 4], ['bonusTick', 3], ['winCoin', 2], ['starPop', 2],
+    ['praise', 3], ['winBadge', 1], ['heart', 2]] as const) playback.playEffect(name, arg);
+  assert.equal(sources.length, 0);
+  playback.playEffect('progressHit', 3);
+  assert.deepEqual(sources.map(s => s.buffer!.key), ['progressHit-0']);
+});
+
+test('可回退家族缺片时仍重试原片段，重试成功后改播原片段', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const failures = new Map([['reel-1_5', 1]]);
+  const { playback, reads, sources } = setupWeb(['reel-1', 'reel-1_5'], { failures });
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  playback.playEffect('reel', 1.5);
+  await settle();
+  playback.playEffect('reel', 1.5);
+  assert.equal(reads.filter(k => k === 'reel-1_5').length, 2);
+  assert.deepEqual(sources.map(s => s.buffer!.key), ['reel-1', 'reel-1_5']);
 });
 
 test('加载失败的条目在再次请求时重试，最多两次且不补播', async t => {
