@@ -262,6 +262,8 @@ interface PraiseBanner {
   /** 盖章那一刻要播的音效与人声 */
   sound?: PraiseStyle['sound'];
   voice?: string;
+  /** 人声档位：档位更高的印章可打断正在播放的低档鼓励 */
+  tier?: number;
 }
 /** 魔法棒发射的星轨弧线 */
 interface WandArc { sx: number; sy: number; tx: number; ty: number; life: number; maxLife: number; dustAcc: number }
@@ -582,6 +584,8 @@ export class Renderer implements GardenKit, RankKit {
   /** 中文连击文案只显示次数，按实际播出的英文短句去重。 */
   private lastPraiseVoice = '';
   private praiseVoiceCooldown = 0;
+  /** 最近一句鼓励的档位；Infinity 表示没有可被高档位打断的普通鼓励。 */
+  private praiseVoiceTier = Infinity;
   private slotKick: number[] = Array(CONFIG.traySlots).fill(9);
   private slotRipple: number[] = Array(CONFIG.traySlots).fill(9);
   private btnKick = new Map<string, number>();
@@ -1384,35 +1388,45 @@ export class Renderer implements GardenKit, RankKit {
   }
 
   /** 按这次消除的情况选夸奖印章：特殊时刻优先，其次按连击数取档位 */
-  private pickPraise(m: Merge): PraiseStyle {
+  private pickPraise(m: Merge): PraiseStyle & { tier?: number } {
     if (m.rescue && m.source === 'match') return { ...PRAISE_SPECIAL.rescue, labels: ['漂亮救场！'] };
     const special: PraiseSpecial | null = m.rescue ? 'rescue' : m.shiny ? 'shiny' : m.golden ? 'golden'
       : m.source === 'wand' ? 'wand' : m.first && m.mult <= 1 ? 'first' : null;
-    if (special) return PRAISE_SPECIAL[special];
+    // 特殊印章按盖章音的档位参与比较，没有档位的专属音效视为 3 档。
+    if (special) return { ...PRAISE_SPECIAL[special], tier: PRAISE_SPECIAL[special].sound?.arg ?? 3 };
     const tier = PRAISE_TIERS.find(p => m.mult >= p.minCombo) ?? PRAISE_TIERS[PRAISE_TIERS.length - 1];
-    return { ...tier, labels: [m.mult > 1 ? `连击 ×${m.mult}` : '不错哦'], tilt: 0,
+    return { ...tier, tier: tier.minCombo, labels: [m.mult > 1 ? `连击 ×${m.mult}` : '不错哦'], tilt: 0,
       bg: m.mult > 1 ? PAL.blush : PAL.butter };
   }
 
-  /** 精准和加时提示让位给消除印章，过关、狂热和救场可打断普通鼓励。 */
-  private encourage(key: string, stamp = false): boolean {
+  /**
+   * 精准和加时提示让位给消除印章，过关、狂热和救场可打断普通鼓励。
+   * 档位严格更高的印章也可打断低档鼓励。
+   * @param delay 延迟起播秒数
+   * @param tier 人声档位，缺省按 PRAISE_TIERS 中的人声归属推断
+   */
+  private encourage(key: string, stamp = false, delay = 0,
+    tier = PRAISE_TIERS.find(p => p.voice.includes(key))?.minCombo ?? Infinity): boolean {
     const g = this.game;
     if (g.scene !== 'play' || g.paused || g.intro) return false;
     if (!stamp && (g.clearT > 0 || this.merges.length || this.praise)) return false;
     const major = key === 'fever' || key === 'welldone' || key === 'justintime' || key === 'phew';
-    if ((!major && this.praiseVoiceCooldown > 0) || !this.sfx.voice(key)) return false;
+    const interrupt = major || (stamp && tier > this.praiseVoiceTier);
+    if ((!interrupt && this.praiseVoiceCooldown > 0) || !this.sfx.voice(key, { interrupt, delay })) return false;
     this.lastPraiseVoice = key;
+    this.praiseVoiceTier = major ? Infinity : tier;
     this.praiseVoiceCooldown = key === 'nice' || key === 'good' || key === 'cool' ? .85 : 1.15;
     return true;
   }
 
-  private stampPraise(style: PraiseStyle): void {
+  /** 生成待盖章的夸奖印章，并挑选与上一句不重复的人声 */
+  private stampPraise(style: PraiseStyle & { tier?: number }): void {
     const { labels, en, voice } = style;
     const options = voice.map((_, i) => i).filter(i => voice.length === 1 || voice[i] !== this.lastPraiseVoice);
     const i = options[Math.floor(Math.random() * options.length)] ?? 0;
     this.praise = {
       text: labels[i % labels.length], en: en[i], bg: style.bg, tilt: style.tilt, t: 0, dur: style.dur, stamped: false,
-      small: style.small, sound: style.sound, voice: voice[i],
+      small: style.small, sound: style.sound, voice: voice[i], tier: style.tier,
     };
   }
 
@@ -1438,6 +1452,7 @@ export class Renderer implements GardenKit, RankKit {
     this.hammers = []; this.chargeOrbs = []; this.vortices = [];
     this.explosions = []; this.fuseSparkAcc = 0; this.praise = null;
     this.praiseVoiceCooldown = 0;
+    this.praiseVoiceTier = Infinity;
     this.slotKick = Array(CONFIG.traySlots).fill(9);
     this.slotRipple = Array(CONFIG.traySlots).fill(9);
     this.displayScore = 0;
@@ -1841,10 +1856,10 @@ export class Renderer implements GardenKit, RankKit {
       this.praise.t += raw;
       if (!this.praise.stamped && this.praise.t >= 0.13) {
         this.praise.stamped = true;
-        // 录音自带约 180ms 的前导，落章时启动，先听到消除起音再听到人声。
-        const { sound, small, voice } = this.praise;
-        const spoken = playFeedback && voice && this.encourage(voice, true);
-        if (sound && playFeedback && !(sound.name === 'praise' && (g.feverT > 0 || spoken))) {
+        // 录音前导很短，落章时延迟 0.16 秒起播，先听到消除起音再听到人声。
+        const { sound, small, voice, tier } = this.praise;
+        const spoken = playFeedback && voice && this.encourage(voice, true, 0.16, tier);
+        if (sound && playFeedback && !(sound.name === 'praise' && spoken)) {
           this.sfx.play(sound.name, sound.arg ?? 0);
         }
         if (!REDUCED && !small) {
@@ -2004,6 +2019,17 @@ export class Renderer implements GardenKit, RankKit {
     this.bonusTickTimer = undefined;
   }
 
+  /** 切回前台时恢复被 stopRecurringSfx 停掉的过关计数音与收线棘轮声 */
+  resumeRecurringSfx(): void {
+    const g = this.game;
+    if (g.scene !== 'play') return;
+    // 保留 bonusTickN，计数音从中断处的音高继续。
+    if (g.clearT > 0 && this.bonusTickTimer === undefined) {
+      this.bonusTickTimer = setTimeout(() => this.playBonusTick(), 70);
+    }
+    if (g.claws.some(c => c.state === 'RISE' && !!c.grabbed)) this.deferReel();
+  }
+
   private cancelReel(): void {
     if (this.reelTimer !== undefined) clearTimeout(this.reelTimer);
     this.reelTimer = undefined;
@@ -2024,7 +2050,8 @@ export class Renderer implements GardenKit, RankKit {
     if (!rising.length) return;
     const claw = rising.reduce((a, b) => ((b.grabbed?.type.weight ?? 0) > (a.grabbed?.type.weight ?? 0) ? b : a));
     const w = claw.powered ? 0.6 : claw.grabbed!.type.weight;
-    if (!g.intro && g.crisisT <= 0) {
+    // 道具弹框冻结爪子时静音但继续续订，关闭弹框后自动恢复。
+    if (!g.intro && g.crisisT <= 0 && !this.propPopup) {
       this.sfx.play('reel', w, ((claw.x / CONFIG.W) * 2 - 1) * 0.45);
     }
     this.reelTimer = setTimeout(() => this.playReelTick(), 50 + 35 * w);

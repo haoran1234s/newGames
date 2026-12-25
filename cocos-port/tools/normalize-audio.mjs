@@ -208,6 +208,11 @@ const CRITICAL_SFX_MIN_PEAK = {
   'lotusFlip.mp3': -30, 'morph.mp3': -28, 'rankUp.mp3': -24, 'vortexWarn.mp3': -28,
 };
 
+/** 短音效峰值下限（dBTP）：操作/机关反馈默认值，手机外放低于此值基本听不清 */
+const SHORT_SFX_MIN_PEAK = -14.5;
+/** 有意偏轻的衬音按文件名前缀放宽下限 */
+const SOFT_SHORT_MIN_PEAK = { reel: -30, tap: -30, progressHit: -30, bonusTick: -30, drop: -18 };
+
 /** 判断某文件是否满足对应分级契约，返回问题清单与建议增益 */
 export function evaluateAudio(metrics, tierName, fileName = '') {
   const tier = AUDIO_TIERS[tierName];
@@ -243,6 +248,11 @@ export function evaluateAudio(metrics, tierName, fileName = '') {
   }
 
   const needsApply = issues.length > 0 || Math.abs(gainDb) >= 0.8;
+  // 短音偏轻只告警：强弱层次由 render-audio.mjs 的 shortPeaks 决定，--apply 不代为加增益。
+  if (tierName === 'sfx' && isShort && !belowCriticalFloor && metrics.truePeakDbtp !== null) {
+    const floor = SOFT_SHORT_MIN_PEAK[fileName.replace(/(-[\d_]+)?\.mp3$/, '')] ?? SHORT_SFX_MIN_PEAK;
+    if (metrics.truePeakDbtp < floor) issues.push(`短音偏轻(${metrics.truePeakDbtp.toFixed(1)} < ${floor} dBTP)`);
+  }
   return { isShort, issues, gainDb: Number(gainDb.toFixed(2)), needsApply, belowCriticalFloor };
 }
 
@@ -282,6 +292,57 @@ export function normalizeAudioFile(filePath, tierName, opts = {}) {
   }
   const after = measureAudio(filePath);
   return { changed: true, before, after, verdict };
+}
+
+/**
+ * 裁掉人声首尾静音（需 ffmpeg）：解码后开口前约 20ms、收尾后约 30ms，首尾分别做 3ms / 10ms 淡入淡出。
+ * 低于 32kHz 时裁剪点直接落在起音处：重编码后 ffmpeg 解码会多出约 22ms 编码延迟，正好充当前导留白。
+ * 以 5ms 为窗：先找首个明显人声窗（>= -40 dB），再向前回溯到连续高于 -50 dB 的起点，
+ * 避免把开口前孤立的微弱底噪当成起音，也不切掉渐强的辅音。
+ * 保持原采样率、声道与码率，不改增益；首尾已达标的文件原样跳过，避免反复有损转码。
+ */
+export function trimVoiceSilence(filePath) {
+  const bin = resolveFfmpeg();
+  const run = (args, options) => {
+    const res = spawnSync(bin, args, { maxBuffer: 64 * 1024 * 1024, ...options });
+    if (res.error || res.status !== 0) throw res.error ?? new Error(String(res.stderr || 'ffmpeg 裁剪失败').trim());
+    return res;
+  };
+  const probe = spawnSync(bin, ['-hide_banner', '-i', filePath], { encoding: 'utf8' }).stderr ?? '';
+  const format = probe.match(/Audio:.*?(\d+) Hz, (mono|stereo).*?(\d+) kb\/s/);
+  if (!format) throw new Error(`无法识别人声格式: ${filePath}`);
+  const rate = Number(format[1]);
+  const channels = format[2] === 'mono' ? 1 : 2;
+  const raw = run(['-v', 'error', '-i', filePath, '-f', 's16le', '-ac', '1', 'pipe:1']).stdout;
+  const size = Math.round(rate * 0.005);
+  const peaks = Array.from({ length: Math.ceil(raw.length / 2 / size) }, (_, w) => {
+    const end = Math.min(raw.length / 2, (w + 1) * size);
+    let max = 0;
+    for (let i = w * size; i < end; i++) max = Math.max(max, Math.abs(raw.readInt16LE(i * 2)));
+    return max / 32768;
+  });
+  const speech = peaks.findIndex(p => p >= 0.01);
+  if (speech < 0) throw new Error(`人声文件近乎静音: ${filePath}`);
+  const floor = Math.pow(10, -50 / 20);
+  let onset = speech;
+  while (onset > 0 && peaks[onset - 1] >= floor) --onset;
+  const total = raw.length / 2 / rate;
+  const start = Math.max(0, onset * 0.005 - (rate < 32000 ? 0 : 0.02));
+  const end = Math.min(total, (peaks.findLastIndex(p => p >= floor) + 1) * 0.005 + 0.03);
+  if (start <= 0.03 && total - end <= 0.015) return { changed: false, start: 0, end: total };
+
+  const duration = end - start;
+  const tmpPath = `${filePath}.trim.tmp.mp3`;
+  const filter = `atrim=start=${start.toFixed(4)}:end=${end.toFixed(4)},asetpts=PTS-STARTPTS,`
+    + `afade=t=in:d=0.003,afade=t=out:st=${(duration - 0.01).toFixed(4)}:d=0.01`;
+  try {
+    run(['-v', 'error', '-y', '-i', filePath, '-vn', '-af', filter, '-ar', String(rate), '-ac', String(channels),
+      '-c:a', 'libmp3lame', '-b:a', `${format[3]}k`, '-map_metadata', '-1', tmpPath]);
+    renameSync(tmpPath, filePath);
+  } finally {
+    if (existsSync(tmpPath)) unlinkSync(tmpPath);
+  }
+  return { changed: true, start, end };
 }
 
 /** 加载 lamejs（用于无 ffmpeg 时回退重编码） */

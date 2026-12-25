@@ -658,24 +658,24 @@ test('小游戏首次手势前、中断与异步恢复期间不发声，不追�
   assert.equal(played, 0);
   unlock!();
   await firstResume;
+  assert.equal(played, 1, '恢复期间的最后一个短音补播一次');
   playback.playEffect('tap', 0);
-  assert.equal(played, 1);
+  assert.equal(played, 2);
   begins!();
   playback.playEffect('tap', 0);
   playback.suspend();
   ends!();
   assert.equal(suspended, 1);
-  assert.equal(played, 1);
+  assert.equal(played, 2);
   playback.show();
   const recovered = playback.resume(false);
   await new Promise<void>(resolve => setImmediate(resolve));
-  playback.playEffect('tap', 0);
-  assert.equal(played, 1);
+  assert.equal(played, 2);
   unlock!();
   await recovered;
-  assert.equal(played, 1, '恢复时不补播之前跳过的音效');
+  assert.equal(played, 2, '恢复时不补播中断、后台期间跳过的音效');
   playback.playEffect('drop', 0, -0.5);
-  assert.equal(played, 2);
+  assert.equal(played, 3);
   assert.equal(stereoPan.value, -0.5);
   playback.destroy();
   assert.equal(begins, undefined);
@@ -770,7 +770,7 @@ test('Web 切后台时在挂起前停止并断开正在播放和待播放的合�
 test('首屏音频等待有上限，首批完成后才加载人声且不重复加载', async () => {
   const loads: string[] = [];
   let finishInitial!: () => void;
-  const paths = ['audio/sfx/tap', 'audio/voice/great'];
+  const paths = ['audio/sfx/tap', 'audio/voice/amazing'];
   const bundle = {
     getDirWithPath: (dir: string) => paths.filter(p => p.startsWith(dir + '/')).map(path => ({ uuid: path, path })),
     load(path: string, _type: unknown, cb: (err: null, clip: { duration: number }) => void) {
@@ -986,7 +986,7 @@ test('WeChatPlayback 母带压限、无自动推子、连消保留尾音与超�
 test('直接进关仍优先加载人声，其他后台音效等退出繁忙后恢复', async () => {
   const loads: string[] = [];
   let finishInitial!: () => void;
-  const paths = ['audio/sfx/tap', 'audio/voice/great', 'audio/sfx/gardenPlace'];
+  const paths = ['audio/sfx/tap', 'audio/voice/amazing', 'audio/sfx/gardenPlace'];
   const bundle = {
     getDirWithPath: (dir: string) => paths.filter(p => p.startsWith(dir + '/')).map(path => ({ uuid: path, path })),
     load(path: string, _type: unknown, cb: (err: null, clip: { duration: number }) => void) {
@@ -1005,7 +1005,7 @@ test('直接进关仍优先加载人声，其他后台音效等退出繁忙后�
   finishInitial();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(loads, paths.slice(0, 2));
-  assert.equal(playback.playVoice('great'), true);
+  assert.equal(playback.playVoice('amazing'), true);
 
   // 离开繁忙态：立即恢复后台预加载
   playback.setGameplayBusy(false);
@@ -1137,4 +1137,284 @@ test('WeChatPlayback 通道细粒度隔离、中断恢复与多 worker 预加载
   now += 55;
   sfx.play('progressHit', 2);
   assert.deepEqual(played, ['progressHit', 'progressHit', 'progressHit'], '55ms 间距连续三颗进度球应全部发声');
+});
+
+/** 可控的 WebAudio 环境：记录起停时间、增益节点与上下文创建次数 */
+function setupWeb(files: string[], options: { automation?: boolean; failures?: Map<string, number> } = {}) {
+  const gains: Array<{ gain: Record<string, unknown> & { value: number }; target?: unknown }> = [];
+  const sources: Array<{ startAt?: number; stopAt?: number; stopped: boolean; released: boolean;
+    buffer: { key: string } | null; output?: unknown; onended: (() => void) | null }> = [];
+  const contexts: Array<{ state: string; closed: boolean }> = [];
+  const reads: string[] = [];
+  const ramps: number[][] = [];
+  const control = { resumeWorks: true, resumeCalls: 0, createFails: false };
+  const makeContext = () => {
+    const context = {
+      state: 'running', closed: false, currentTime: 2, destination: {},
+      resume() { control.resumeCalls++; if (control.resumeWorks) this.state = 'running'; return Promise.resolve(); },
+      close() { this.closed = true; },
+      createGain() {
+        const param: Record<string, unknown> & { value: number } = { value: 1 };
+        if (options.automation) Object.assign(param, {
+          setValueAtTime() {}, cancelScheduledValues() {},
+          linearRampToValueAtTime(v: number, at: number) { ramps.push([v, at]); },
+        });
+        const node = { gain: param, target: undefined as unknown, connect(t: unknown) { this.target = t; }, disconnect() {} };
+        gains.push(node);
+        return node;
+      },
+      createStereoPanner: () => ({ pan: { value: 0 }, connect() {}, disconnect() {} }),
+      createBufferSource() {
+        const source = {
+          startAt: undefined as number | undefined, stopAt: undefined as number | undefined,
+          stopped: false, released: false, buffer: null as { key: string } | null, output: undefined as unknown,
+          onended: null as (() => void) | null,
+          connect(t: unknown) { this.output = t; },
+          disconnect() { this.released = true; },
+          start(at: number) { this.startAt = at; sources.push(this); },
+          stop(at?: number) { this.stopped = true; this.stopAt = at; },
+        };
+        return source;
+      },
+      decodeAudioData(data: ArrayBuffer, ok: (b: object) => void) {
+        const key = files[new Uint8Array(data)[0]];
+        ok({ key, duration: 1, numberOfChannels: 1 });
+      },
+    };
+    contexts.push(context);
+    return context;
+  };
+  const wx = {
+    createWebAudioContext: () => {
+      if (control.createFails && contexts.length) throw new Error('create failed');
+      return makeContext();
+    },
+    getFileSystemManager: () => ({
+      readFile(o: { filePath: string; success(r: { data: ArrayBuffer }): void; fail(e: unknown): void }) {
+        const key = o.filePath.split('/native/')[1].slice(0, -4);
+        reads.push(key);
+        const left = options.failures?.get(key) ?? 0;
+        if (left) {
+          options.failures!.set(key, left - 1);
+          o.fail(new Error('read failed'));
+        } else o.success({ data: Uint8Array.of(files.indexOf(key)).buffer });
+      },
+    }),
+  };
+  const pathOf = (key: string) => key.startsWith('voice/') ? 'audio/' + key : 'audio/sfx/' + key;
+  const bundle = {
+    getDirWithPath: (dir: string) => files.map(key => ({ uuid: key, path: pathOf(key) }))
+      .filter(entry => entry.path.startsWith(dir + '/')),
+    load(path: string, _type: unknown, cb: (err: Error | null, clip?: object) => void) {
+      if (control.createFails) cb(null, { path, duration: 1 });
+      else cb(new Error('load failed'));
+    },
+  };
+  const node = { isValid: true, addComponent: (Ctor: new () => unknown) => new Ctor() };
+  const playback = new WeChatPlayback(node as unknown as Node, bundle as unknown as AssetManager.Bundle,
+    wx as unknown as ConstructorParameters<typeof WeChatPlayback>[2]);
+  return { playback, gains, sources, contexts, reads, ramps, control };
+}
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test('interrupt 人声淡出打断普通人声，interrupt 之间互不打断，Sfx.voice 透传参数', async t => {
+  const { playback, sources } = setupWeb(['voice/good', 'voice/fever', 'voice/phew']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  assert.equal(sfx.voice('good'), true);
+  assert.equal(sfx.voice('fever'), false);
+  assert.equal(sfx.voice('fever', { interrupt: true }), true);
+  assert.equal(sources[0].stopped, true);
+  assert.equal(sfx.voice('phew', { interrupt: true }), false);
+  assert.equal(sfx.voice('good'), false);
+  assert.equal(sources[1].stopped, false);
+});
+
+test('人声 delay：WebAudio 按上下文时间起播并顺延 freeAt', async t => {
+  const { playback, sources } = setupWeb(['voice/good']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  t.mock.method(Date, 'now', () => 1000);
+  assert.equal(playback.playVoice('good', { delay: .25 }), true);
+  assert.equal(sources[0].startAt, 2.25);
+  assert.equal([...playback['playing']][0].freeAt, 1000 + 1250 + 150);
+});
+
+test('人声 delay：降级路径定时起播，等待期间占槽，停止后不再起播', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { playback, sources } = setupPlayback(false);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  playback['clips'].set('voice/good', { path: 'voice/good', duration: 1 } as never);
+  assert.equal(playback.playVoice('good', { delay: .2 }), true);
+  assert.equal(playback['idleSlots'].length, 5);
+  assert.deepEqual(sources[0].events, []);
+  t.mock.timers.tick(200);
+  assert.deepEqual(sources[0].events, ['voice/good']);
+  playback.stop();
+  playback.playVoice('good', { delay: .2 });
+  playback.stop();
+  t.mock.timers.tick(200);
+  assert.deepEqual(sources.flatMap(s => s.events), ['voice/good']);
+  assert.equal(playback['idleSlots'].length, 6);
+});
+
+test('停止时增益 20ms 淡出再停源，onended 漏发由定时器断开', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { playback, sources, ramps } = setupWeb(['tap'], { automation: true });
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  playback.playEffect('tap', 0);
+  playback.stop();
+  assert.deepEqual(ramps, [[0, 2.02]]);
+  assert.equal(sources[0].stopAt, 2.02);
+  assert.equal(sources[0].released, false);
+  t.mock.timers.tick(100);
+  assert.equal(sources[0].released, true);
+});
+
+test('手势内重复调用 resume 会同步再次唤醒上下文', async t => {
+  const { playback, contexts, control } = setupWeb(['tap']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  let release!: () => void;
+  contexts[0].state = 'suspended';
+  Object.assign(contexts[0], { resume: () => {
+    control.resumeCalls++;
+    return new Promise<void>(resolve => { release = resolve; });
+  } });
+  const first = playback.resume(false);
+  const second = playback.resume(true);
+  assert.equal(control.resumeCalls, 2);
+  contexts[0].state = 'running';
+  release();
+  // 首个 Promise 被 mock 覆盖，由超时兜底结束
+  await Promise.all([first, second]);
+});
+
+test('恢复期间的短音只补播最后一个且不被冷却吞掉，过期丢弃', async t => {
+  const { playback, contexts, sources } = setupWeb(['tap', 'drop']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  const sfx = new Sfx(new MemoryStorage(), playback, true);
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  // resume 延后一拍才进入 running
+  Object.assign(contexts[0], { resume() {
+    return new Promise<void>(resolve => setImmediate(() => { this.state = 'running'; resolve(); }));
+  } });
+  contexts[0].state = 'suspended';
+  const resuming = sfx.resume();
+  sfx.play('tap');
+  sfx.play('drop');
+  await resuming;
+  assert.deepEqual(sources.map(s => s.buffer!.key), ['drop']);
+  sfx.play('tap');
+  assert.equal(sources.length, 2, '未发声的 tap 不写冷却');
+
+  contexts[0].state = 'suspended';
+  const later = playback.resume();
+  playback.playEffect('tap', 0);
+  now += 400;
+  await later;
+  assert.equal(sources.length, 2, '超过 150ms 不补播');
+});
+
+test('手势恢复连续失败两次后重建上下文并重新预加载', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const { playback, contexts, control, reads, sources } = setupWeb(['tap', 'voice/good']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  contexts[0].state = 'suspended';
+  control.resumeWorks = false;
+  await playback.resume();
+  assert.equal(contexts.length, 1);
+  await playback.resume();
+  assert.equal(contexts.length, 2);
+  assert.equal(contexts[0].closed, true);
+  await settle();
+  await new Promise<void>(resolve => setTimeout(resolve, 30));
+  assert.equal(reads.length, 4);
+  control.resumeWorks = true;
+  await playback.resume();
+  playback.playEffect('tap', 0);
+  assert.equal(sources.length, 1);
+});
+
+test('重建上下文失败后降级到 AudioSource', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const { playback, contexts, control } = setupWeb(['tap']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  contexts[0].state = 'suspended';
+  control.resumeWorks = false;
+  control.createFails = true;
+  await playback.resume();
+  await playback.resume();
+  await settle();
+  assert.equal(playback['context'], undefined);
+  assert.ok(playback['clips'].has('tap'));
+  assert.equal(playback.isPlayable(), true);
+});
+
+test('首屏清单包含找对提示、收绳变速与常用人声', async t => {
+  const wanted = ['pairHint-1', 'pairHint-6', 'reel-0_75', 'reel-1_25', 'reel-1_5', 'deposit',
+    'voice/good', 'voice/cool', 'voice/great', 'voice/fever', 'voice/justintime', 'voice/phew'];
+  const { playback, reads } = setupWeb([...wanted, 'gardenPlace']);
+  t.after(() => playback.destroy());
+  playback.setGameplayBusy(true);
+  await playback.prepareForBoot();
+  assert.deepEqual(wanted.filter(key => !reads.includes(key)), []);
+});
+
+test('缺片时回退到最近的已缓存变体，无变体返回 false', async t => {
+  const { playback, sources } = setupWeb(['reel-1', 'pairHint-0']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  playback.playEffect('reel', 1.5);
+  playback.playEffect('pairHint', 3);
+  playback.playEffect('tap', 0);
+  assert.deepEqual(sources.map(s => s.buffer!.key), ['reel-1', 'pairHint-0']);
+  assert.equal(playback.playVoice('good'), false);
+});
+
+test('加载失败的条目在再次请求时重试，最多两次且不补播', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const failures = new Map([['tap', 2], ['drop', 9]]);
+  const { playback, reads, sources } = setupWeb(['tap', 'drop'], { failures });
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  for (let i = 0; i < 4; i++) {
+    playback.playEffect('tap', 0);
+    playback.playEffect('drop', 0);
+    await settle();
+  }
+  assert.equal(reads.filter(k => k === 'tap').length, 3);
+  assert.equal(reads.filter(k => k === 'drop').length, 3);
+  assert.deepEqual(sources.map(s => s.buffer!.key), ['tap', 'tap'], '第二次重试成功后的请求才发声');
+});
+
+test('声像补偿：单声道经 StereoPanner 的主导声道增益与居中一致', async t => {
+  const { playback, sources } = setupWeb(['tap']);
+  t.after(() => playback.destroy());
+  await playback.prepare();
+  await playback.resume();
+  for (const pan of [-.65, -.3, -.05, .05, .3, .65]) {
+    playback.playEffect('tap', 0, pan);
+    const voiceGain = sources.at(-1)!.output as { target: { gain: { value: number } } };
+    const x = (pan + 1) * Math.PI / 4;
+    const dominant = voiceGain.target.gain.value * Math.max(Math.cos(x), Math.sin(x));
+    assert.ok(Math.abs(20 * Math.log10(dominant)) < 1, `pan ${pan}`);
+    sources.at(-1)!.onended?.();
+  }
 });

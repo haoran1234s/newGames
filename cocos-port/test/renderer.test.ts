@@ -1905,6 +1905,118 @@ test('短时间连续消除只播一句普通鼓励，救场仍有独立反馈',
   assert.equal(voice.mock.calls.at(-1)?.arguments[0], 'phew');
 });
 
+test('过关、狂热和救场人声带打断标记，精准抓取不打断也不延迟', t => {
+  const { game, renderer } = makeRenderer();
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  game.startLevel(4);
+  const say = (key: string) => {
+    renderer['praiseVoiceCooldown'] = 1;
+    return renderer['encourage'](key, true);
+  };
+  for (const key of ['fever', 'welldone', 'justintime', 'phew']) assert.equal(say(key), true);
+  assert.ok(voice.mock.calls.every(call => (call.arguments as unknown[])[1] !== undefined
+    && (call.arguments as unknown as [string, { interrupt: boolean }])[1].interrupt));
+  renderer.resetLevelFx();
+  renderer.onEvent({ type: 'hookHit', item: game.items[0], precise: true, streak: 1, preciseStreak: 1 });
+  assert.deepEqual(voice.mock.calls.at(-1)?.arguments, ['nice', { interrupt: false, delay: 0 }]);
+});
+
+test('印章落章的人声延迟 0.16 秒起播', t => {
+  const { game, renderer } = makeRenderer();
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  game.startLevel(4);
+  renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult: 2 });
+  for (let i = 0; i < 9; i++) renderer.update(.05, .05);
+  assert.deepEqual((voice.mock.calls[0].arguments as unknown[])[1], { interrupt: false, delay: 0.16 });
+});
+
+test('狂热中人声被拒时仍播盖章音，播出时跳过', t => {
+  for (const spoken of [false, true]) {
+    const { game, renderer } = makeRenderer();
+    const effect = t.mock.method(renderer.sfx, 'play', () => {});
+    t.mock.method(renderer.sfx, 'voice', () => spoken);
+    game.startLevel(4);
+    game.feverT = 5;
+    renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult: 4 });
+    for (let i = 0; i < 9; i++) renderer.update(.05, .05);
+    assert.deepEqual(effect.mock.calls.filter(call => call.arguments[0] === 'praise').map(call => call.arguments[1]),
+      spoken ? [] : [4]);
+  }
+});
+
+test('更高档位的夸奖打断低档人声，同档和更低档不打断', t => {
+  const { game, renderer } = makeRenderer();
+  const voice = t.mock.method(renderer.sfx, 'voice', () => true);
+  game.startLevel(4);
+  const merge = (mult: number) => {
+    renderer.onEvent({ type: 'merge', pts: [], cx: 180, cy: 520, mult });
+    for (let i = 0; i < 9; i++) renderer.update(.05, .05);
+  };
+  merge(2);
+  merge(4);
+  assert.equal(voice.mock.callCount(), 2, '冷却内的高档位仍能播出');
+  assert.deepEqual((voice.mock.calls[1].arguments as unknown[])[1], { interrupt: true, delay: 0.16 });
+  merge(4);
+  merge(2);
+  assert.equal(voice.mock.callCount(), 2);
+});
+
+test('道具弹框打开时棘轮静音，关闭后自动恢复', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { game, renderer } = makeRenderer();
+  t.after(() => renderer.stopRecurringSfx());
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  game.startLevel(0);
+  game.intro = false;
+  game.claw.state = 'RISE';
+  game.claw.grabbed = new PondItem(DOLL_IDS[0], 100, 300, 10);
+  renderer.onEvent({ type: 'sfx', name: 'grab' });
+  renderer.openPropPopup('power', 1);
+  play.mock.resetCalls();
+  for (let i = 0; i < 10; i++) t.mock.timers.tick(200);
+  assert.equal(play.mock.callCount(), 0);
+  renderer.closePropPopup();
+  t.mock.timers.tick(200);
+  assert.equal(play.mock.calls[0]?.arguments[0], 'reel');
+});
+
+test('过关收尾时切后台再回来，结算计数音接着响', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { game, renderer } = makeRenderer();
+  t.after(() => renderer.stopRecurringSfx());
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  const view = new GameView() as unknown as { game: ClawGame; renderer: typeof renderer; onShow(): void };
+  view.game = game;
+  view.renderer = renderer;
+  game.startLevel(0);
+  game.intro = false;
+  game.clearT = 1.3;
+  game.timeLeft = 10;
+  renderer.onEvent({ type: 'clear' });
+  t.mock.timers.tick(200);
+  renderer.stopRecurringSfx();
+  play.mock.resetCalls();
+  view.onShow();
+  view.onShow();
+  t.mock.timers.tick(70);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments), [['bonusTick', 1]]);
+});
+
+test('切回前台时为拉升中的爪子恢复棘轮声', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { game, renderer } = makeRenderer();
+  t.after(() => renderer.stopRecurringSfx());
+  const play = t.mock.method(renderer.sfx, 'play', () => {});
+  game.startLevel(0);
+  game.intro = false;
+  game.claw.state = 'RISE';
+  game.claw.grabbed = new PondItem(DOLL_IDS[0], 100, 300, 10);
+  renderer.stopRecurringSfx();
+  renderer.resumeRecurringSfx();
+  t.mock.timers.tick(110);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments[0]), ['reel']);
+});
+
 test('settled menu and level select retain their frame, but input and animation redraw', () => {
   const { game, renderer, ctx, frames } = makeRenderer();
   let trims = 0;

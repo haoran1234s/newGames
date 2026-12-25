@@ -21,20 +21,33 @@ if (!process.env.EDGE_PATH) {
 }
 const { openPage } = require('../../claw-machine-demo/test/cdp.js');
 
-function pcm(audio, stereo) {
+function pcm(audio, stereo, trimLead) {
   const left = audio.getChannelData(0);
   const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left;
   let samples = audio.length;
   while (samples > 1 && Math.max(Math.abs(left[samples - 1]), Math.abs(right[samples - 1])) < 0.00018) --samples;
   if (samples <= 1) throw new Error('Silent render; refusing to overwrite existing audio');
   samples = Math.min(audio.length, samples + Math.round(audio.sampleRate * 0.015));
+  // 起音偏晚的乐谱裁掉前导静音：阈值取峰值的 -46 dB，起点前留 4ms 并做 2ms 淡入。
+  let start = 0, fade = 0;
+  if (trimLead) {
+    const level = i => Math.max(Math.abs(left[i]), Math.abs(right[i]));
+    let max = 0;
+    for (let i = 0; i < samples; ++i) max = Math.max(max, level(i));
+    let first = 0;
+    while (first < samples - 1 && level(first) < max * 0.005) ++first;
+    start = Math.max(0, first - Math.round(audio.sampleRate * 0.004));
+    if (start) fade = Math.round(audio.sampleRate * 0.002);
+    samples -= start;
+  }
   const result = new Int16Array(samples * (stereo ? 2 : 1));
   const quantize = x => Math.round(Math.max(-1, Math.min(1, x)) * 32767);
   for (let i = 0; i < samples; ++i) {
+    const j = start + i, k = i < fade ? i / fade : 1;
     if (stereo) {
-      result[2 * i] = quantize(left[i]);
-      result[2 * i + 1] = quantize(right[i]);
-    } else result[i] = quantize(.5 * (left[i] + right[i]));
+      result[2 * i] = quantize(left[j] * k);
+      result[2 * i + 1] = quantize(right[j] * k);
+    } else result[i] = quantize(.5 * (left[j] + right[j]) * k);
   }
   const bytes = new Uint8Array(result.buffer);
   const chunks = [];
@@ -45,7 +58,9 @@ function pcm(audio, stereo) {
 // 短脉冲没有可靠的积分响度。主操作按峰值配平；普通短音共用预增益，保留原有强弱。
 const shortPeaks = {
   drop: -17, clamp: -9, grab: -8, deposit: -10, eliminate: -6, starPop: -11,
-  reel: -26, tap: -22, progressHit: -21, bonusTick: -20, tick: -19,
+  reel: -26, tap: -22, progressHit: -21, bonusTick: -20, tick: -10,
+  // 操作与机关反馈：手机外放需听得清，但不盖过 grab / clamp。
+  miss: -10, iceKick: -11, iceClink: -11, rock: -10.5, lotusFlip: -11, gardenNo: -12, honey: -11, iceBreak: -10,
 };
 function renderGain(dest, name, file) {
   const metrics = measureAudio(dest);
@@ -107,7 +122,7 @@ async function renderEffects() {
         window.AudioContext = Original;
         Math.random = random;
       }
-      return (${pcm.toString()})(await ctx.startRendering(), name === 'winConfetti');
+      return (${pcm.toString()})(await ctx.startRendering(), name === 'winConfetti', name === 'winBadge' || name === 'pairHint');
     };
   })()`);
   const skipNorm = process.argv.includes('--no-normalize');

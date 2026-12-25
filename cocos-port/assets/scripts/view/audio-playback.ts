@@ -25,6 +25,9 @@ const FIRST_SOUNDS = new Set([
   'progressHit-0', 'progressHit-1', 'progressHit-2', 'explode', 'feverOn',
   'coin', 'piggy', 'star', 'rankUp', 'shiny', 'heart-0', 'tick-1', 'tick-2', 'tick-3', 'starPop-0', 'starPop-1', 'starPop-2',
   'crisis', 'clear', 'win', 'fail', 'voice/nice', 'voice/nicestart', 'voice/welldone',
+  'pairHint-1', 'pairHint-2', 'pairHint-3', 'pairHint-4', 'pairHint-5', 'pairHint-6',
+  'reel-1_25', 'reel-1_5', 'reel-0_75',
+  'voice/good', 'voice/cool', 'voice/great', 'voice/fever', 'voice/justintime', 'voice/phew',
   'winDoll', 'winConfetti', 'winCash', 'piggy-1', 'winCoin-0', 'winCoin-1', 'winCoin-2', 'winCoin-3',
   'winBadge-0', 'winBadge-1', 'winBadge-2',
 ]);
@@ -44,6 +47,18 @@ export const PITCH_VARIED_SFX: ReadonlySet<SoundName> = new Set<SoundName>([
 export const PITCH_JITTER = 0.035;
 /** 微信上下文 resume/suspend 超时上限（毫秒），防止 iOS 非手势恢复 Promise 永久挂起锁死音频 */
 const CONTEXT_OP_TIMEOUT_MS = 1500;
+/** 停止时的淡出时长（秒），避免硬切产生咔哒声 */
+const FADE_OUT_S = .02;
+/** 淡出后 onended 漏发时的兜底断开余量（毫秒） */
+const FADE_CLEANUP_MARGIN_MS = 80;
+/** 恢复期间暂存短音的有效期（毫秒） */
+const DEFER_LIMIT_MS = 150;
+/** resume 不返回 Promise 时，等待状态切换的时间（毫秒） */
+const RESUME_SETTLE_MS = 200;
+/** 手势恢复连续失败达到该次数即重建上下文 */
+const MAX_RESUME_FAILURES = 2;
+/** 单个条目加载失败后的最大重试次数 */
+const MAX_LOAD_RETRIES = 2;
 
 function priorityOf(name: SoundName, arg: number): number {
   if (name === 'win') return WIN_PRIORITY;
@@ -82,6 +97,10 @@ interface Playing {
   priority: number;
   freeAt: number;
   slot?: AudioSource;
+  /** 是否为打断类人声（打断类之间互不打断） */
+  interrupt?: boolean;
+  /** 降级路径正在等待延迟起播 */
+  pending?: boolean;
   stop(): void;
   setLevel(level: number): void;
 }
@@ -99,7 +118,18 @@ export class WeChatPlayback implements ClipPlayback {
   private context?: WeChatContext;
   private masterGain?: GainNode;
   private compressor?: DynamicsCompressorNode;
-  private readonly panners = new Map<number, StereoPannerNode>();
+  /** 量化声像缓存：input 为单声道等功率补偿增益，panner 为声像节点 */
+  private readonly panners = new Map<number, { input: GainNode; panner: StereoPannerNode }>();
+  /** key 到资源条目的索引，用于失败重试 */
+  private readonly entries = new Map<string, AudioEntry>();
+  /** 加载失败过的条目及其已重试次数 */
+  private readonly loadRetries = new Map<string, number>();
+  /** 恢复期间暂存的最后一个短音 */
+  private pendingEffect?: { name: SoundName; arg: number; pan: number; at: number };
+  /** 当前恢复过程中是否收到过用户手势 */
+  private resumeGestured = false;
+  /** 手势恢复连续失败次数 */
+  private resumeFailures = 0;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly clips = new Map<string, AudioClip>();
   private readonly pendingLoads = new Map<string, Promise<void>>();
@@ -127,12 +157,15 @@ export class WeChatPlayback implements ClipPlayback {
   constructor(private readonly node: Node, private readonly bundle: AssetManager.Bundle,
     private readonly wx = (globalThis as { wx?: WeChatAudio }).wx) {}
 
+  /** 列出目录内的音频条目，并登记到 key 索引 */
   private list(dirs: readonly string[]): AudioEntry[] {
-    return dirs.flatMap(dir => this.bundle.getDirWithPath(dir, AudioClip)
+    const found = dirs.flatMap(dir => this.bundle.getDirWithPath(dir, AudioClip)
       .filter(entry => entry.path.startsWith(dir + '/'))
       .map(({ uuid, path }) => ({ uuid, path, name: path.slice((dir === SFX_DIR ? SFX_DIR : 'audio').length + 1) }))
       // 兼容仍缓存旧版资源目录的设备。
       .filter(entry => entry.name !== 'awakening' && !entry.name.startsWith('feverBeat-')));
+    found.forEach(entry => this.entries.set(entry.name, entry));
+    return found;
   }
 
   /** 构建微信端母带管线：单音增益 → masterGain → DynamicsCompressor → destination */
@@ -173,19 +206,27 @@ export class WeChatPlayback implements ClipPlayback {
   }
 
   /** 复用量化后的 StereoPannerNode（避免高频播音反复创建/销毁声像节点引发安卓杂音与 GC） */
-  private panNodeFor(context: WeChatContext, pan: number, fallbackTarget: AudioNode): AudioNode {
+  private panNodeFor(context: WeChatContext, pan: number, fallbackTarget: AudioNode, mono: boolean): AudioNode {
     if (!pan || !context.createStereoPanner) return fallbackTarget;
     const clamped = Math.max(-0.65, Math.min(0.65, pan));
     const bucket = Math.round(clamped * 20) / 20;
     if (Math.abs(bucket) < 0.02) return fallbackTarget;
     let node = this.panners.get(bucket);
     if (!node) {
-      node = context.createStereoPanner();
-      node.pan.value = bucket;
-      node.connect(fallbackTarget);
+      const panner = context.createStereoPanner();
+      panner.pan.value = bucket;
+      panner.connect(fallbackTarget);
+      // 单声道经 StereoPanner 的增益为 L=cos((p+1)π/4)、R=sin((p+1)π/4)；
+      // 补偿到主导声道增益为 1，与居中直连一致。
+      const angle = (bucket + 1) * Math.PI / 4;
+      const input = context.createGain!();
+      input.gain.value = 1 / Math.max(Math.cos(angle), Math.sin(angle));
+      input.connect(panner);
+      node = { input, panner };
       this.panners.set(bucket, node);
     }
-    return node;
+    // 立体声输入经声像节点不会衰减，无需补偿。
+    return mono ? node.input : node.panner;
   }
 
   private init(): void {
@@ -200,22 +241,60 @@ export class WeChatPlayback implements ClipPlayback {
       this.wx?.onAudioInterruptionBegin?.(this.onInterruptionBegin);
       this.wx?.onAudioInterruptionEnd?.(this.onInterruptionEnd);
       this.fs = this.wx?.getFileSystemManager?.();
-      const context = this.fs && this.wx?.createWebAudioContext?.();
-      if (context) {
-        const state = String(context.state);
-        if (context.createGain && (state === 'running' || ((state === 'suspended' || state === 'interrupted') && context.resume))) {
-          this.setupMasterGraph(context);
-          if (this.masterGain) this.context = context;
-        }
-        // 没有可用的增益节点时走 AudioSource，不能让原始录音满音量直通扬声器。
-        if (!this.context) {
-          void Promise.resolve(context.close?.()).catch(() => {});
-        }
-      }
+      this.openContext();
       if (this.hidden || this.interrupted) this.suspendOutput();
     } catch (error) {
       console.warn('小游戏音频初始化失败:', error);
     }
+  }
+
+  /** 创建 WebAudio 上下文与母带图；不可用时保持 context 为空，走 AudioSource 降级 */
+  private openContext(): void {
+    const context = this.fs && this.wx?.createWebAudioContext?.();
+    if (!context) return;
+    const state = String(context.state);
+    if (context.createGain && (state === 'running' || ((state === 'suspended' || state === 'interrupted') && context.resume))) {
+      this.setupMasterGraph(context);
+      if (this.masterGain) this.context = context;
+    }
+    // 没有可用的增益节点时走 AudioSource，不能让原始录音满音量直通扬声器。
+    if (!this.context) {
+      void Promise.resolve(context.close?.()).catch(() => {});
+    }
+  }
+
+  /** 断开声像节点与母带节点 */
+  private disconnectGraph(): void {
+    const nodes = [...this.panners.values()].flatMap(({ input, panner }) => [input, panner]);
+    for (const node of [...nodes, this.masterGain, this.compressor]) {
+      try { node?.disconnect(); } catch { /* 忽略 */ }
+    }
+    this.panners.clear();
+    this.masterGain = this.compressor = undefined;
+  }
+
+  /** 手势后仍无法恢复时丢弃旧上下文并重建，缓存按原条目重新预加载 */
+  private rebuildContext(): void {
+    const old = this.context;
+    console.warn('小游戏音频上下文无法恢复，尝试重建, state =', old?.state);
+    this.stop();
+    this.disconnectGraph();
+    this.context = undefined;
+    this.resumeFailures = 0;
+    try {
+      void Promise.resolve(old?.close?.()).catch(() => {});
+      this.openContext();
+    } catch (error) {
+      console.warn('小游戏音频重建失败:', error);
+    }
+    const entries = this.list([HITS_DIR, SFX_DIR, VOICE_DIR]);
+    this.buffers.clear();
+    this.pendingLoads.clear();
+    this.loadRetries.clear();
+    // 核心音排在前面
+    const ordered = [...entries.filter(e => FIRST_SOUNDS.has(e.name) || e.path.startsWith(HITS_DIR + '/')),
+      ...entries.filter(e => !FIRST_SOUNDS.has(e.name) && !e.path.startsWith(HITS_DIR + '/'))];
+    void this.preload(ordered, false, true).catch(error => console.warn('音频重新加载失败:', error));
   }
 
   setGameplayBusy(busy: boolean): void {
@@ -261,8 +340,14 @@ export class WeChatPlayback implements ClipPlayback {
     if (this.buffers.has(entry.name) || this.clips.has(entry.name)) return Promise.resolve();
     let load = this.pendingLoads.get(entry.name);
     if (!load) {
-      load = this.loadEntry(entry).catch(error => console.warn('音效加载失败:', entry.path, error))
-        .finally(() => this.pendingLoads.delete(entry.name));
+      const current: Promise<void> = this.loadEntry(entry).catch(error => {
+        if (!this.loadRetries.has(entry.name)) this.loadRetries.set(entry.name, 0);
+        console.warn('音效加载失败:', entry.path, error);
+      }).finally(() => {
+        // 重建上下文后同名条目可能已换成新任务
+        if (this.pendingLoads.get(entry.name) === current) this.pendingLoads.delete(entry.name);
+      });
+      load = current;
       this.pendingLoads.set(entry.name, load);
     }
     return load;
@@ -304,7 +389,8 @@ export class WeChatPlayback implements ClipPlayback {
         const buffer = await withTimeout(new Promise<AudioBuffer>((resolve, reject) => {
           context.decodeAudioData(data, resolve, reject);
         }), LOAD_TIMEOUT_MS);
-        if (this.destroyed) return;
+        // 解码期间上下文已重建时丢弃旧结果，重建流程会重新加载。
+        if (this.destroyed || context !== this.context) return;
         if (!buffer) throw new Error('解码超时');
         this.buffers.set(name, buffer);
         return;
@@ -343,8 +429,25 @@ export class WeChatPlayback implements ClipPlayback {
     }
     if (this.destroyed || this.hidden || this.interrupted || !this.unlocked) return;
     const context = this.context;
-    if (!context?.resume || (!this.suspending && String(context.state) === 'running')) return;
-    if (this.resuming) return this.resuming;
+    if (!context?.resume) return;
+    if (!this.suspending && String(context.state) === 'running') {
+      this.resumeFailures = 0;
+      return;
+    }
+    if (this.resuming) {
+      // iOS 只认手势调用栈内的 resume，已有挂起中的恢复也要同步再调一次。
+      if (userGesture && String(context.state) !== 'running') {
+        this.resumeGestured = true;
+        try {
+          void Promise.resolve(context.resume()).then(() => this.flushPendingEffect())
+            .catch(error => console.warn('小游戏音频恢复失败:', error));
+        } catch (error) {
+          console.warn('小游戏音频恢复失败:', error);
+        }
+      }
+      return this.resuming;
+    }
+    this.resumeGestured = userGesture;
     const generation = this.generation;
     const pending = (async () => {
       if (this.suspending) await withTimeout(this.suspending, CONTEXT_OP_TIMEOUT_MS);
@@ -352,6 +455,8 @@ export class WeChatPlayback implements ClipPlayback {
       const res = context.resume?.();
       if (res && typeof (res as Promise<void>).then === 'function') {
         await withTimeout(res as Promise<void>, CONTEXT_OP_TIMEOUT_MS);
+      } else if (String(context.state) !== 'running') {
+        await new Promise<void>(resolve => setTimeout(resolve, RESUME_SETTLE_MS));
       }
     })().catch(error => console.warn('小游戏音频恢复失败:', error));
     this.resuming = pending;
@@ -360,6 +465,31 @@ export class WeChatPlayback implements ClipPlayback {
     } finally {
       if (this.resuming === pending) this.resuming = undefined;
     }
+    // 期间发生过挂起或销毁时，本次结果不计数
+    if (this.destroyed || generation !== this.generation || context !== this.context) return;
+    if (String(context.state) === 'running') {
+      this.resumeFailures = 0;
+      this.flushPendingEffect();
+    } else if (this.resumeGestured && ++this.resumeFailures >= MAX_RESUME_FAILURES) {
+      this.rebuildContext();
+    }
+  }
+
+  /** 暂存恢复期间的短音（胜利号角另有 pendingWin 处理） */
+  deferEffect(name: SoundName, arg: number, pan = 0): void {
+    if (!this.effectsVolume || this.isBlocked() || !this.context) return;
+    if (String(this.context.state) === 'running') return;
+    // 漏掉系统事件时由播放请求触发自愈
+    void this.resume(false);
+    if (this.resuming && name !== 'win') this.pendingEffect = { name, arg, pan, at: Date.now() };
+  }
+
+  /** 恢复成功后补播一次，过期丢弃 */
+  private flushPendingEffect(): void {
+    const effect = this.pendingEffect;
+    if (!effect || !this.isPlayable()) return;
+    this.pendingEffect = undefined;
+    if (Date.now() - effect.at <= DEFER_LIMIT_MS) this.playEffect(effect.name, effect.arg, effect.pan);
   }
 
   show(): void {
@@ -421,9 +551,14 @@ export class WeChatPlayback implements ClipPlayback {
   /** GameView 旧调用兼容，不访问场景、不分配资源。 */
   updateMusic(_mix: unknown, _dt: number): void {}
 
-  /** 当前是否处于可即时发声状态（避免未解锁或挂起态提前写入 Sfx 冷却） */
+  /** 静音、销毁、后台、中断、挂起中或未解锁 */
+  private isBlocked(): boolean {
+    return !!(this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || (this.wx && !this.unlocked));
+  }
+
+  /** 当前是否处于可即时发声状态（有上下文时以 running 为准，避免提前写入 Sfx 冷却） */
   isPlayable(): boolean {
-    return !(this.muted || this.destroyed || this.hidden || this.interrupted || this.suspending || this.resuming || (this.wx && !this.unlocked));
+    return !this.isBlocked() && (!this.context || String(this.context.state) === 'running');
   }
 
   /** 连抓步进和精准闭爪使用固定音程，避免随机播速抵消升调。 */
@@ -442,12 +577,20 @@ export class WeChatPlayback implements ClipPlayback {
     const key = name === 'clamp' ? (arg ? 'hits/precise' : 'hits/pinch')
       : name === 'grab' && arg >= 1 && arg <= 7 ? 'hits/lift-' + arg
       : name === 'deposit' ? 'hits/land' : name === 'win' ? 'hits/victory' : '';
-    if (!key || (!this.buffers.has(key) && !this.clips.has(key))) return false;
+    if (!key) return false;
+    if (!this.buffers.has(key) && !this.clips.has(key)) {
+      this.retryLoad(key);
+      return false;
+    }
     return this.playKey(key, effectLevel(name, arg), priorityOf(name, arg), 1, pan);
   }
 
   playEffect(name: SoundName, arg: number, pan = 0): void {
-    if (!this.effectsVolume || !this.isPlayable() || this.playAccent(name, arg, pan)) return;
+    if (!this.isPlayable()) {
+      this.deferEffect(name, arg, pan);
+      return;
+    }
+    if (!this.effectsVolume || this.playAccent(name, arg, pan)) return;
     let key = soundFile(name, arg);
     if (name === 'win' && !this.buffers.has(key) && !this.clips.has(key)) {
       // 只接续已在解码的首屏音，不在播放路径读文件，也不补播过时的号角。
@@ -474,22 +617,55 @@ export class WeChatPlayback implements ClipPlayback {
 
   get speaking(): boolean { return !!this.activeVoice; }
 
-  /** 一次只播一句，未播完不打断，交由印章短音兜底。 */
-  playVoice(key: string): boolean {
-    return this.playKey(`voice/${key}`, VOICE_VOL, REWARD_PRIORITY, 1, 0, true);
+  /** 一次只播一句。interrupt 句可淡出打断普通句；delay 为延迟起播秒数。 */
+  playVoice(key: string, opts: { interrupt?: boolean; delay?: number } = {}): boolean {
+    if (!this.isPlayable()) {
+      if (!this.isBlocked()) void this.resume(false);
+      return false;
+    }
+    return this.playKey(`voice/${key}`, VOICE_VOL, REWARD_PRIORITY, 1, 0, { ...opts });
   }
 
-  /** 只读已预热的缓存。无论命中、缺片或系统中断，均不在事件路径读取/解码文件。 */
-  private playKey(key: string, volume: number, priority: number, rate: number, pan: number, speech = false): boolean {
+  /** 该 key 在当前播放路径上是否已缓存 */
+  private isCached(key: string): boolean {
+    return (!!this.context && this.buffers.has(key)) || this.clips.has(key);
+  }
+
+  /** 缺片时找同名数字变体中最接近的已缓存项 */
+  private nearestVariant(key: string): string | undefined {
+    const pattern = /^(.*)-(\d+(?:_\d+)?)$/;
+    const wanted = pattern.exec(key);
+    if (!wanted) return undefined;
+    const value = (text: string) => Number(text.replace('_', '.'));
+    const distance = (text: string) => Math.abs(value(text) - value(wanted[2]));
+    return [...this.buffers.keys(), ...this.clips.keys()]
+      .map(name => pattern.exec(name))
+      .filter((m): m is RegExpExecArray => !!m && m[1] === wanted[1] && this.isCached(m[0]))
+      .sort((a, b) => distance(a[2]) - distance(b[2]))[0]?.[0];
+  }
+
+  /** 加载失败过的条目在再次被请求时异步重试，本次不补播 */
+  private retryLoad(key: string): void {
+    const entry = this.entries.get(key);
+    const retries = this.loadRetries.get(key);
+    if (!entry || retries === undefined || retries >= MAX_LOAD_RETRIES || this.pendingLoads.has(key)) return;
+    this.loadRetries.set(key, retries + 1);
+    void this.ensureEntryLoading(entry);
+  }
+
+  /** 只播已缓存的音频；缺片时回退变体，仅对加载失败过的条目发起重试。 */
+  private playKey(requested: string, volume: number, priority: number, rate: number, pan: number,
+    speech?: { interrupt?: boolean; delay?: number }): boolean {
     if (!this.isPlayable() || !this.effectsVolume) return false;
+    const key = this.isCached(requested) ? requested : this.nearestVariant(requested);
+    if (!key) {
+      this.retryLoad(requested);
+      return false;
+    }
     const buffer = this.buffers.get(key);
     const context = this.context;
     const clip = this.clips.get(key);
-    if (buffer && context && String(context.state) !== 'running') {
-      void this.resume(false);
-      return false;
-    }
-    if (!(buffer && context) && !clip) return false;
+    const delay = Math.max(0, speech?.delay ?? 0);
 
     // 在新事件到来时才扫描至多六槽。onended 漏发时给解码/设备延迟留出余量。
     const now = Date.now();
@@ -501,7 +677,10 @@ export class WeChatPlayback implements ClipPlayback {
         victim = v;
       }
     }
-    if (speech && this.activeVoice) return false;
+    if (speech && this.activeVoice) {
+      if (!speech.interrupt || this.activeVoice.interrupt) return false;
+      this.finish(this.activeVoice, true);
+    }
     // 优先让普通音腾位；只有结算号角可替换最早的奖励尾音，不抢人声。
     if (this.playing.size >= MAX_VOICES) {
       if (!victim) return false;
@@ -514,18 +693,15 @@ export class WeChatPlayback implements ClipPlayback {
         const source = context.createBufferSource();
         const gain = context.createGain!();
         voice = {
-          priority, freeAt: now + (buffer.duration || 3) * 1000 / rate + 150,
+          priority, interrupt: !!speech?.interrupt, freeAt: now + ((buffer.duration || 3) / rate + delay) * 1000 + 150,
           setLevel: v => { gain.gain.value = volume * v; },
-          stop: () => {
-            source.onended = null;
-            try { source.stop(); } finally { source.disconnect(); gain.disconnect(); }
-          },
+          stop: () => this.fadeOut(context, source, gain),
         };
         source.buffer = buffer;
         if (rate !== 1 && source.playbackRate) source.playbackRate.value = rate;
         voice.setLevel(level);
         source.connect(gain);
-        gain.connect(this.panNodeFor(context, pan, this.masterGain!));
+        gain.connect(this.panNodeFor(context, pan, this.masterGain!, !(buffer.numberOfChannels > 1)));
         source.onended = () => {
           this.finish(voice!, false);
           source.onended = null;
@@ -534,7 +710,7 @@ export class WeChatPlayback implements ClipPlayback {
         };
         this.playing.add(voice);
         if (speech) this.activeVoice = voice;
-        source.start(0);
+        source.start(delay ? (context.currentTime ?? 0) + delay : 0);
         return true;
       } catch (error) {
         if (voice) this.finish(voice, true);
@@ -550,17 +726,32 @@ export class WeChatPlayback implements ClipPlayback {
     const legacy = 'duration' in clip && typeof clip.duration === 'number' ? clip.duration : 0;
     const duration = clip.getDuration?.() || legacy;
     const base = speech ? volume : volume * FALLBACK_SFX_VOL;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const voice: Playing = {
-      priority, slot, freeAt: now + (duration > 0 ? duration : speech || priority === WIN_PRIORITY ? 3 : 1.2) * 1000 + 150,
+      priority, slot, interrupt: !!speech?.interrupt, pending: delay > 0,
+      freeAt: now + ((duration > 0 ? duration : speech || priority === WIN_PRIORITY ? 3 : 1.2) + delay) * 1000 + 150,
       setLevel: v => { slot.volume = base * v; },
-      stop: () => { if (slot.isValid) slot.stop(); },
+      stop: () => {
+        clearTimeout(timer);
+        if (slot.isValid) slot.stop();
+      },
     };
     try {
       slot.clip = clip;
       voice.setLevel(level);
       this.playing.add(voice);
       if (speech) this.activeVoice = voice;
-      slot.play();
+      if (!delay) slot.play();
+      else timer = setTimeout(() => {
+        voice.pending = false;
+        if (!slot.isValid) return this.finish(voice, false);
+        try {
+          slot.play();
+        } catch (error) {
+          this.finish(voice, true);
+          console.warn('音效降级播放失败:', error);
+        }
+      }, delay * 1000);
       return true;
     } catch (error) {
       this.finish(voice, true);
@@ -571,12 +762,40 @@ export class WeChatPlayback implements ClipPlayback {
 
   private readonly onSlotEnded = (slot: AudioSource): void => {
     for (const v of this.playing) {
-      if (v.slot === slot && !slot.playing) {
+      // 等待延迟起播的槽位忽略上一段迟到的结束事件
+      if (v.slot === slot && !v.pending && !slot.playing) {
         this.finish(v, false);
         break;
       }
     }
   };
+
+  /** 短淡出后停止；上下文未运行或不支持自动化时立即停止 */
+  private fadeOut(context: WeChatContext, source: AudioBufferSourceNode, gain: GainNode): void {
+    const release = () => {
+      source.onended = null;
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.onended = null;
+    const now = context.currentTime;
+    const param = gain.gain;
+    if (now !== undefined && String(context.state) === 'running' && param.setValueAtTime && param.linearRampToValueAtTime) {
+      try {
+        param.cancelScheduledValues?.(now);
+        param.setValueAtTime(param.value, now);
+        param.linearRampToValueAtTime(0, now + FADE_OUT_S);
+        const timer = setTimeout(release, FADE_OUT_S * 1000 + FADE_CLEANUP_MARGIN_MS);
+        source.onended = () => {
+          clearTimeout(timer);
+          release();
+        };
+        source.stop(now + FADE_OUT_S);
+        return;
+      } catch { /* 退回立即停止 */ }
+    }
+    try { source.stop(); } finally { release(); }
+  }
 
   private finish(voice: Playing, stop: boolean): void {
     if (this.activeVoice === voice) this.activeVoice = undefined;
@@ -587,6 +806,7 @@ export class WeChatPlayback implements ClipPlayback {
 
   stop(): void {
     this.pendingWin = undefined;
+    this.pendingEffect = undefined;
     for (const voice of this.playing) this.finish(voice, true);
   }
 
@@ -595,14 +815,7 @@ export class WeChatPlayback implements ClipPlayback {
     this.generation++;
     this.setGameplayBusy(false);
     this.stop();
-    for (const panner of this.panners.values()) {
-      try { panner.disconnect(); } catch { /* 忽略 */ }
-    }
-    this.panners.clear();
-    for (const node of [this.masterGain, this.compressor]) {
-      try { node?.disconnect(); } catch { /* 忽略 */ }
-    }
-    this.masterGain = this.compressor = undefined;
+    this.disconnectGraph();
     this.wx?.offAudioInterruptionBegin?.(this.onInterruptionBegin);
     this.wx?.offAudioInterruptionEnd?.(this.onInterruptionEnd);
     void Promise.resolve(this.context?.close?.()).catch(() => {});

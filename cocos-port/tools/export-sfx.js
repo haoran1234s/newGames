@@ -3,6 +3,7 @@
  *  - 夸奖盖章音：把 audio.ts 里 praise / praiseShiny / praiseClutch / praisePhew 的合成音离线渲染成 mp3，
  *    文件名与参数档位按 audio-catalog.ts 的 soundFile 生成，格式与 render-audio.mjs 一致（32kHz 立体声 64kbps）
  *  - 鼓励人声：edge-tts 生成英文人声 → assets/game-art/audio/voice/<key>.mp3（key 与 theme.ts 的 voice 对应）
+ *    导出后自动裁掉首尾静音（需 ffmpeg，见 normalize-audio.mjs 的 trimVoiceSilence）
  *
  * 用法：node tools/export-sfx.js            → 导出夸奖音效 + 人声
  *       node tools/export-sfx.js --no-voice → 只导出夸奖音效（人声需联网）
@@ -141,6 +142,18 @@ function exportVoices() {
   return exportedFiles;
 }
 
+/** 裁掉刚导出人声的首尾静音；不受 --no-normalize 影响 */
+async function trimVoices(voiceFiles) {
+  if (!voiceFiles.length) return;
+  const { hasFfmpeg, trimVoiceSilence } = await import('./normalize-audio.mjs');
+  if (!hasFfmpeg()) {
+    console.warn('⚠ 未找到 ffmpeg，人声首尾静音未裁剪');
+    return;
+  }
+  const changed = voiceFiles.filter(filePath => trimVoiceSilence(filePath).changed).length;
+  console.log(`人声静音裁剪：调整 ${changed}/${voiceFiles.length} 个文件`);
+}
+
 /** 未传 --no-normalize 时，按分级标准自动归一化刚导出的文件（优先 ffmpeg，无则自动回退 WebAudio+lamejs） */
 async function maybeNormalize(sfxFiles, voiceFiles) {
   if (process.argv.includes('--no-normalize')) return;
@@ -162,5 +175,6 @@ async function maybeNormalize(sfxFiles, voiceFiles) {
     voiceFiles = exportVoices();
   }
   await maybeNormalize(sfxFiles, voiceFiles);
+  await trimVoices(voiceFiles);
   console.log('✓ 完成');
 })().catch(err => { console.error(err); process.exit(1); });

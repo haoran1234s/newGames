@@ -30,8 +30,10 @@ export interface ClipPlayback {
   playEffect(name: SoundName, arg: number, pan?: number): void;
   playAccent?(name: SoundName, arg: number, pan: number): boolean;
   setEffectsVolume?(volume: number): void;
-  /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。 */
-  playVoice(key: string): boolean;
+  /** 播放鼓励人声，未就绪时不占用下一次鼓励的冷却。interrupt 可打断普通人声，delay 为延迟起播秒数。 */
+  playVoice(key: string, opts?: { interrupt?: boolean; delay?: number }): boolean;
+  /** 上下文尚未恢复时暂存最后一个短音，恢复后限时补播一次 */
+  deferEffect?(name: SoundName, arg: number, pan: number): void;
   resume(userGesture?: boolean): Promise<void>;
   suspend(): void;
   show(): void;
@@ -417,8 +419,8 @@ export class Sfx {
   }
 
   /** 播放鼓励人声（只有录音文件，没有合成兜底） */
-  voice(key: string): boolean {
-    if (this.muted || this.hidden || !this.effectsVolume || !this.clips?.playVoice(key)) return false;
+  voice(key: string, opts?: { interrupt?: boolean; delay?: number }): boolean {
+    if (this.muted || this.hidden || !this.effectsVolume || !this.clips?.playVoice(key, opts)) return false;
     return true;
   }
 
@@ -432,7 +434,11 @@ export class Sfx {
     if (this.ac && this.master) {
       this.resumeSynth();
       if (String(this.ac.state) !== 'running') return;
-    } else if (this.clips?.isPlayable && !this.clips.isPlayable()) return;
+    } else if (this.clips?.isPlayable && !this.clips.isPlayable()) {
+      // 未真正发声，不写冷却；交给播放器决定是否补播。
+      this.clips.deferEffect?.(name, arg, pan);
+      return;
+    }
     const now = Date.now();
     // 飞珠约每 55 ms 一颗，棘轮让出这一拍，保留每一颗的上行音。
     if (name === 'reel' && now - (this.lastPlayed.get('progressHit') ?? -Infinity) < 60) return;
@@ -494,7 +500,10 @@ export class Sfx {
         break;
       }
       case 'miss':
-        this.tone({ f0: 290, f1: 170, dur: 0.18, type: 'triangle', vol: 0.09, attack: 0.01, filterType: 'lowpass', filterFreq: 900, pan });
+        this.tone({ f0: 290, f1: 170, dur: .165, type: 'triangle', vol: .1, attack: .008, filterType: 'lowpass', filterFreq: 900, pan });
+        // 500Hz 以上的短下滑音与轻气声，手机外放也能听出“抓空了”。
+        this.tone({ f0: 600, f1: 380, dur: .14, vol: .085, attack: .008, pan });
+        this.noise({ dur: .07, vol: .025, f0: 1500, f1: 700, q: 1.2, attack: .006, pan });
         break;
       case 'deposit':
         this.tone({ f0: 380, f1: 155, dur: .165, vol: .22, attack: .005, pan });

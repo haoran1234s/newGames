@@ -117,3 +117,18 @@ test('连消、领取、星星和结算都有完整尾音，奖励比普通操�
     assert.ok(effectLevel(name, arg) <= 1);
   }
 });
+
+test('体检能报出偏轻的操作短音，衬音放宽且 --apply 不代为加增益', async () => {
+  const { evaluateAudio } = await import('../tools/normalize-audio.mjs');
+  const at = (peak: number, file: string) => evaluateAudio(
+    { durationSec: .15, integratedLufs: -70, truePeakDbtp: peak, meanDb: peak - 10, maxDb: peak }, 'sfx', file);
+  const quiet = at(-24, 'iceClink.mp3');
+  assert.ok(quiet.issues.some((s: string) => s.includes('短音偏轻')));
+  assert.equal(quiet.gainDb, 0);
+  assert.equal(quiet.needsApply, false);
+  assert.ok(at(-19, 'tick-1.mp3').issues.length);
+  assert.deepEqual(at(-10, 'miss.mp3').issues, []);
+  for (const file of ['reel-0_75.mp3', 'tap.mp3', 'progressHit-2.mp3', 'bonusTick-24.mp3']) {
+    assert.deepEqual(at(-26, file).issues, [], file);
+  }
+});

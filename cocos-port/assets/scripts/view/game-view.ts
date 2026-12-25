@@ -483,6 +483,7 @@ export class GameView extends Component {
     this.hidden = false;
     if (this.renderer) this.renderer.sfx.show();
     else this.audio?.show();
+    this.renderer?.resumeRecurringSfx();
     this.renderer?.invalidate();
     if (this.renderer?.profileOpen) this.syncProfileButton();
     void this.cloudSave?.sync();
