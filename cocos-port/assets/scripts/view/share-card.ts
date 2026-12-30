@@ -275,10 +275,14 @@ export class ShareCards {
     catch { return undefined; }
   }
 
+  /** 玩家发起分享时回调，用于埋点 */
+  onTrack?: (channel: 'button' | 'menu') => void;
+
   attachMenu(current: () => ShareCard): void {
     const { wx } = this.env;
     if (!wx?.onShareAppMessage) return;
     const callback = () => {
+      this.onTrack?.('menu');
       const card = current();
       const key = JSON.stringify(card);
       const path = this.cached?.key === key ? this.cached.path : this.syncImage(this.canvas(card, true));
@@ -304,6 +308,7 @@ export class ShareCards {
 
   share(card: ShareCard, feedback?: (text: string) => void): boolean | 'saved' {
     if (this.disposed) return false;
+    this.onTrack?.('button');
     const { wx, tt, document } = this.env;
     const api = wx?.shareAppMessage ? wx : tt;
     const shareMessage = api?.shareAppMessage?.bind(api);

@@ -17,6 +17,7 @@ function makeGame(seed = 1) {
   const events: GameEvent[] = [];
   const storage = new MemoryStorage();
   const g = new ClawGame({ random: seededRandom(seed), storage, emit: e => events.push(e) });
+  g.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };   // 新存档背包为空，用例自带一套道具
   return { g, events, storage };
 }
 

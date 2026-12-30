@@ -64,7 +64,7 @@ function fieldTimes(raw: string | null | undefined, modified: number): Record<Mu
 
 function union(a: unknown, b: unknown): Array<string | number> {
   const items = (v: unknown) => Array.isArray(v) ? v.filter(x => typeof x === 'string' || Number.isSafeInteger(x)) : [];
-  return [...new Set<string | number>([...items(a), ...items(b)])];
+  return Array.from(new Set<string | number>([...items(a), ...items(b)]));
 }
 
 export function mergeSaves(local: SaveSnapshot, remote: SaveSnapshot | null): SaveSnapshot {

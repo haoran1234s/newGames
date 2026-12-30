@@ -9,7 +9,7 @@ import type { Sfx } from './audio';
 import { BUILDINGS, gardenPlaces, ROOMS } from './garden-layout';
 import {
   gardenAwning, gardenNote, gardenPanel, gardenPlayButton, gardenSign, gardenTabs, islandWater,
-  strawberryFlags, coinSticker, journalTabs, orderTicket, pinkButton, windowFrame, guideBinding,
+  strawberryFlags, coinSticker, journalTabs, pinkButton, windowFrame, guideBinding,
 } from './garden-skin';
 import { facilityIcon } from './garden-postcards';
 import { WheelParty } from './wheel-party';
@@ -18,7 +18,8 @@ import { decorateIsland, tintPark } from './island-style';
 import type { Seat } from './garden-layout';
 import { EVOLUTION } from './garden-evolution';
 import { GardenKeepsake } from '../core/garden-keepsake';
-import { MASCOT, mapPeriod, welcomeAction } from './garden-map-life';
+import { MASCOT, mapPeriod, gardenTaskKind } from './garden-map-life';
+import type { TaskKind } from './garden-map-life';
 import { AWAKENING_SECONDS, awakeningPending, awakeningReady, drawAwakening } from './awakening';
 import { PAL } from './theme';
 import { rounded, uiShell } from './ui-shell';
@@ -106,6 +107,12 @@ const MERGE_BTN: Button = { x: 188, y: 504, w: 171, h: 38, label: '一键合成'
 const LIFE_BTN: Button = { x: 10, y: 550, w: 128, h: 48, label: '小岛日记' };
 const PLAY_BTN: Button = { x: 148, y: 550, w: 217, h: 48, label: '去捞团子' };
 const DETAIL_PLAY = { ...PLAY_BTN, x: 42, y: 605, w: 291 };
+/** 地图上只有“去捞团子”一件事时，主按钮居中 */
+const MAP_PLAY = { ...PLAY_BTN, x: 42, w: 291 };
+const TASK_LABELS: Record<Exclude<TaskKind, 'catch'>, string> = { house: '让它入住', deliver: '交付订单', merge: '去合成' };
+/** 后期玩法按居民数逐个开放，避免新手地图堆满入口 */
+const SOCIAL_RESIDENTS = 2;
+const PARTY_RESIDENTS = 3;
 const STUDIO_PLAY = { x: 26, y: 600, w: 323, h: 43, label: PLAY_BTN.label };
 const STUDIO_COIN = { x: 266, y: 67, w: 90, h: 23 };
 const ORDER_ROW: Rect = { x: 16, y: 219, w: 343, h: 49 };
@@ -136,8 +143,6 @@ const RESIDENCE_CLOSE: Rect = { x: 305, y: 187, w: 29, h: 29 };
 const CELEBRATE_CARD: Rect = { x: 36, y: 168, w: 303, h: 300 };
 const CELEBRATE_GO: Rect = { x: 62, y: 362, w: 251, h: 44 };
 const CELEBRATE_CLOSE: Rect = { x: 98, y: 416, w: 179, h: 36 };
-/** 新手地图上的引导胶囊（位于工坊岛内，优先于工坊命中） */
-const WELCOME_PILL: Rect = { x: 33, y: 351, w: 93, h: 24 };
 /** 纪念品邮票的中心，在居民统计胶囊左侧 */
 const KEEPSAKE_AT = { x: 124, y: 455 };
 /** 串门居民在目的园区的落脚点 */
@@ -421,7 +426,47 @@ export class GardenView {
   get journalMuteRect(): Rect { return { ...this.backRect, x: 52 }; }
   private get codexRect(): Rect { return this.inWorkshop ? CODEX_PILL : this.hasFooter ? ZONE_TABS[3] : FACILITIES; }
   private get harborRect(): Rect { return this.compactHeader ? HARBOR_SMALL : HARBOR; }
-  private get playRect(): Button { return this.inWorkshop ? STUDIO_PLAY : this.hasFooter ? PLAY_BTN : DETAIL_PLAY; }
+  private get playRect(): Button {
+    if (this.inWorkshop) return STUDIO_PLAY;
+    if (this.page !== 'map') return this.hasFooter ? PLAY_BTN : DETAIL_PLAY;
+    // 有别的下一步时，“去捞团子”让出主按钮位置。
+    return this.task.kind === 'catch' ? MAP_PLAY : { ...LIFE_BTN, label: PLAY_BTN.label };
+  }
+
+  /** 地图任务卡：下一步做什么、要操作哪一格 */
+  private get task(): { kind: TaskKind; slot: number } {
+    const { slots, open, basket } = this.game.gardenBoard;
+    const order = this.game.gardenOrder;
+    const match = slots.findIndex(d => d?.id === order.id && d.tier === order.tier);
+    const kind = gardenTaskKind({
+      residents: this.game.gardenResidents.length,
+      dolls: slots.filter(Boolean).length,
+      emptySlots: slots.filter((d, i) => !d && open[i]).length,
+      basket: basket.length,
+      canMerge: this.game.gardenCanMerge,
+      orderReady: match >= 0,
+    });
+    if (kind === 'deliver') return { kind, slot: match };
+    let slot = -1;
+    slots.forEach((d, i) => { if (d && (slot < 0 || d.tier > slots[slot]!.tier)) slot = i; });
+    // 园区全住满时不再劝入住。
+    const full = GARDEN_ZONE_IDS.every(id => {
+      const z = this.game.gardenZone(id);
+      return !z.open || z.residents.length >= z.capacity;
+    });
+    return { kind: kind === 'house' && full ? 'catch' : kind, slot };
+  }
+
+  /** 地图上当前已开放的后期入口 */
+  private get mapOpen(): { social: boolean; party: boolean; harbor: boolean; visit: boolean } {
+    const n = this.game.gardenResidents.length;
+    return {
+      visit: n > 0,
+      social: n >= SOCIAL_RESIDENTS || this.journal.social.pending,
+      party: n >= PARTY_RESIDENTS || this.party.entry.label === '好友邀约',
+      harbor: LANDMARKS.some((_, i) => this.game.landmarkBuilt(i) || this.game.landmarkAvailable(i)),
+    };
+  }
   private get journalLink() {
     if (this.page !== 'map' && this.game.gardenZone(this.zone).open) {
       if (this.zone === 'dessert') return { page: 'dessert', label: '做甜品', icon: 'cake' } as const;
@@ -463,9 +508,14 @@ export class GardenView {
     }
     add('gardenBack', this.backRect, '返回');
     add('gardenCodex', this.codexRect, '图鉴');
-    add('gardenGuide', this.guideRect, '指南');
+    const onMap = this.page === 'map';
+    if (!onMap) add('gardenGuide', this.guideRect, '指南');
     add('gardenPlay', this.playRect, PLAY_BTN.label);
-    if (this.hasFooter) add('gardenLife', LIFE_BTN, this.journalLink.label);
+    if (onMap) {
+      const { kind } = this.task;
+      if (kind !== 'catch') add('gardenTask', PLAY_BTN, TASK_LABELS[kind]);
+      add('gardenLife', FACILITIES, LIFE_BTN.label);
+    } else if (this.hasFooter) add('gardenLife', LIFE_BTN, this.journalLink.label);
     if (game.gardenCoins > 0) add('gardenCoin', this.coinRect, '+' + game.gardenCoins + ' 领取');
     if (this.page === 'guide') return controls;
     if (this.page === 'harbor') {
@@ -480,13 +530,13 @@ export class GardenView {
       add('gardenBuildLandmark', BUILD, this.landmarkAction());
       return controls;
     }
-    if (this.page === 'map') add('gardenHarbor', this.harborRect, '航海地标');
+    if (onMap && this.mapOpen.harbor) add('gardenHarbor', this.harborRect, '航海地标');
     const zonePage = this.page === 'zone';
     const nav = this.inWorkshop ? TABS : ZONE_TABS;
     add('gardenMap', nav[0], '地图');
     add('gardenWorkshop', nav[1], '工坊');
     add('gardenApartment', nav[2], '公寓');
-    add('gardenFacilities', this.inWorkshop ? TABS[3] : FACILITIES, '摆设施');
+    if (!onMap) add('gardenFacilities', this.inWorkshop ? TABS[3] : FACILITIES, '摆设施');
     if (this.page === 'room') {
       const z = game.gardenZone(this.zone);
       this.roomResidents(z).forEach((d, i) => {
@@ -523,11 +573,13 @@ export class GardenView {
       return controls;
     }
     if (this.page === 'map') {
-      add('gardenWheel', this.party.entry, this.party.entry.label);
-      add('gardenMail', MAILBOX, this.journal.social.pending ? '收到好友邀请' : '好友信箱');
-      add('gardenTrail', TRAIL, this.journal.life.pending ? '跟着脚印找访客' : '回看今日访客');
-      add('gardenWish', STROLL, this.journal.life.wish.done ? '心愿邮票' : '今日心愿');
-      if (!game.gardenResidents.length) add('gardenWelcome', WELCOME_PILL, this.welcomeLabel());
+      const shown = this.mapOpen;
+      if (shown.party) add('gardenWheel', this.party.entry, this.party.entry.label);
+      if (shown.social) add('gardenMail', MAILBOX, this.journal.social.pending ? '收到好友邀请' : '好友信箱');
+      if (shown.visit) {
+        add('gardenTrail', TRAIL, this.journal.life.pending ? '跟着脚印找访客' : '回看今日访客');
+        add('gardenWish', STROLL, this.journal.life.wish.done ? '心愿邮票' : '今日心愿');
+      }
       GARDEN_ZONE_IDS.forEach(id => add('gardenZone_' + id, ZONES[id], GARDEN.zones[id].name));
       add('gardenWorkshopIsland', WORKSHOP, '合成工坊');
       add('gardenSummary', SUMMARY, '去工坊');
@@ -571,16 +623,7 @@ export class GardenView {
       this.selected = -1;
       for (const [i, id] of GARDEN_ZONE_IDS.entries()) {
         if (!hit(x, y, this.residenceRow(i))) continue;
-        const first = !game.gardenResidents.length;
-        const doll = game.gardenBoard.slots[slot];
-        const moved = game.gardenHouseDoll(slot, id);
-        if (first && moved && doll) {
-          // 首位居民：弹出庆祝卡并撒爱心，引导去新家看看。
-          kit.sfx.play('shiny');
-          this.celebrate = { doll: { id: doll.id, tier: doll.tier }, zone: moved, t: 0, spark: .8 };
-          kit.burst(W / 2, 250, [PAL.blush, PAL.gold, PAL.mint], REDUCED ? 8 : 18, 'heart', 145);
-          if (!REDUCED) kit.addRing(W / 2, 262, 74, PAL.gold, 4);
-        } else this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', !!moved);
+        this.house_(slot, id);
         return;
       }
       return;
@@ -592,7 +635,16 @@ export class GardenView {
       return;
     }
     if (game.gardenCoins > 0 && press('gardenCoin', this.coinRect, true)) { this.collect(); return; }
-    if (this.hasFooter && press('gardenLife', LIFE_BTN)) {
+    if (this.page === 'map') {
+      const task = this.task;
+      if (task.kind !== 'catch' && press('gardenTask', PLAY_BTN, task.kind !== 'merge')) {
+        if (task.kind === 'merge') this.page = 'workshop';
+        else if (task.kind === 'house') this.house_(task.slot);
+        else this.deliver(task.slot);
+        return;
+      }
+      if (press('gardenLife', FACILITIES)) { this.journal.open('home'); return; }
+    } else if (this.hasFooter && press('gardenLife', LIFE_BTN)) {
       this.focus = -1;
       this.journal.open(this.journalLink.page);
       return;
@@ -603,9 +655,9 @@ export class GardenView {
       return;
     }
     if (press('gardenCodex', this.codexRect)) { game.goCodex(); return; }
-    if (press('gardenGuide', this.guideRect)) { this.page = 'guide'; return; }
+    if (this.page !== 'map' && press('gardenGuide', this.guideRect)) { this.page = 'guide'; return; }
     if (this.page === 'guide') return;
-    if (this.page === 'map' && press('gardenHarbor', this.harborRect)) {
+    if (this.page === 'map' && this.mapOpen.harbor && press('gardenHarbor', this.harborRect)) {
       this.page = 'harbor';
       this.builtAt = -1;
       return;
@@ -643,16 +695,16 @@ export class GardenView {
     if (tab === 0) { this.page = 'map'; return; }
     if (tab === 1) { this.page = 'workshop'; return; }
     if (tab === 2) { this.openZone('apartment'); return; }
-    if (this.inWorkshop ? tab === 3 : hit(x, y, FACILITIES)) {
+    if (this.inWorkshop ? tab === 3 : this.page !== 'map' && hit(x, y, FACILITIES)) {
       this.openZone(this.zone === 'apartment' ? 'strawberry' : this.zone); return;
     }
     if (this.page === 'zone' || this.page === 'room') { this.touchZone(x, y); return; }
     if (this.page === 'map') {
-      if (press('gardenWheel', this.party.entry)) { this.party.open(); return; }
-      if (press('gardenMail', MAILBOX)) { this.journal.open('social'); return; }
-      if (press('gardenTrail', TRAIL)) { this.journal.open('visit'); return; }
-      if (press('gardenWish', STROLL)) { this.journal.open('wish'); return; }
-      if (!game.gardenResidents.length && press('gardenWelcome', WELCOME_PILL)) { this.welcome(); return; }
+      const shown = this.mapOpen;
+      if (shown.party && press('gardenWheel', this.party.entry)) { this.party.open(); return; }
+      if (shown.social && press('gardenMail', MAILBOX)) { this.journal.open('social'); return; }
+      if (shown.visit && press('gardenTrail', TRAIL)) { this.journal.open('visit'); return; }
+      if (shown.visit && press('gardenWish', STROLL)) { this.journal.open('wish'); return; }
       const zone = GARDEN_ZONE_IDS.find(id => hit(x, y, ZONES[id]));
       if (zone) { this.openZone(zone); return; }
       if (hit(x, y, WORKSHOP) || hit(x, y, SUMMARY)) { this.page = 'workshop'; return; }
@@ -668,9 +720,7 @@ export class GardenView {
     }
     if (hit(x, y, ORDER_ROW)) {
       const order = game.gardenOrder;
-      const slot = game.gardenBoard.slots.findIndex(d => d?.id === order.id && d.tier === order.tier);
-      const reward = game.gardenDeliverOrder(slot);
-      this.feedback(reward ? '已交付 · ' + this.rewardLabel(reward) : '先把订单团子放进棋盘', !!reward);
+      this.deliver(game.gardenBoard.slots.findIndex(d => d?.id === order.id && d.tier === order.tier));
       return;
     }
     if (press('gardenBasket', BASKET, true)) { this.place(); return; }
@@ -809,17 +859,24 @@ export class GardenView {
   private facilityReceipt(name: string): string { return `摆好了${name}！`; }
   private residenceRow(i: number): Rect { return { ...RESIDENCE_ROW, y: RESIDENCE_ROW.y + i * 37 }; }
 
-  /** 新手地图胶囊文案，与 welcome() 的去向一致 */
-  private welcomeLabel(): string {
-    return welcomeAction(this.game.gardenBoard) === 'mascot' ? '陪吉祥物玩' : '安排入住';
+  /** 入住一只团子；不指定园区时由核心挑有空位的园区。首位居民弹庆祝卡。 */
+  private house_(slot: number, preferred?: GardenZoneId): void {
+    const { game, kit } = this;
+    const first = !game.gardenResidents.length;
+    const doll = game.gardenBoard.slots[slot];
+    const moved = game.gardenHouseDoll(slot, preferred);
+    if (first && moved && doll) {
+      // 首位居民：弹出庆祝卡并撒爱心，引导去新家看看。
+      kit.sfx.play('shiny');
+      this.celebrate = { doll: { id: doll.id, tier: doll.tier }, zone: moved, t: 0, spark: .8 };
+      kit.burst(W / 2, 250, [PAL.blush, PAL.gold, PAL.mint], REDUCED ? 8 : 18, 'heart', 145);
+      if (!REDUCED) kit.addRing(W / 2, 262, 74, PAL.gold, 4);
+    } else this.feedback(moved ? '已入住' + GARDEN.zones[moved].name : '园区未开放或已经住满', !!moved);
   }
 
-  /** 新手快捷入口：有团子就去工坊安排入住，工坊空了就和吉祥物做甜品。不发虚拟居民。 */
-  private welcome(): void {
-    const action = welcomeAction(this.game.gardenBoard);
-    if (action === 'mascot') { this.journal.open('dessert'); return; }
-    this.page = 'workshop';
-    this.kit.showToast(action === 'house' ? '点棋盘上的团子安排入住' : '先点篮子，放一只团子到棋盘');
+  private deliver(slot: number): void {
+    const reward = this.game.gardenDeliverOrder(slot);
+    this.feedback(reward ? '已交付 · ' + this.rewardLabel(reward) : '先把订单团子放进棋盘', !!reward);
   }
 
   /**
@@ -1031,19 +1088,30 @@ export class GardenView {
       else this.drawZone();
     } else if (this.page === 'harbor') this.drawHarbor();
     else this.drawGuide();
+    const onMap = this.page === 'map';
     if (this.hasFooter) {
       const apartment = this.page !== 'map' && this.zone === 'apartment';
       journalTabs(ctx, ZONE_TABS, apartment ? 2 : 0, this.screenBottom);
       ZONE_TABS.forEach(b => this.label(b.label, b.x + b.w / 2, b.y + 32, { size: 14, weight: 900 }));
-      gardenPanel(ctx, LIFE_BTN, '#B7EDDA', 22, 3);
-      const link = this.journalLink;
-      this.sprite('voyage/' + link.icon, 36, 575, .82);
-      this.label(link.label, 90, 574, { size: 16, weight: 900 });
-      if (link.page === 'home' && this.journal.pending) kit.redDot(126, 556);
+      if (!onMap) {
+        gardenPanel(ctx, LIFE_BTN, '#B7EDDA', 22, 3);
+        const link = this.journalLink;
+        this.sprite('voyage/' + link.icon, 36, 575, .82);
+        this.label(link.label, 90, 574, { size: 16, weight: 900 });
+        if (link.page === 'home' && this.journal.pending) kit.redDot(126, 556);
+      }
     }
-    const play = this.playRect, cy = play.y + play.h / 2;
+    // 地图上有下一步时主按钮做这件事，“去捞团子”退为左侧小按钮。
+    const next = onMap ? this.task.kind : 'catch';
+    if (next !== 'catch') {
+      gardenPanel(ctx, LIFE_BTN, '#B7EDDA', 22, 3);
+      this.label(PLAY_BTN.label, LIFE_BTN.x + LIFE_BTN.w / 2, LIFE_BTN.y + LIFE_BTN.h / 2, { size: 17, weight: 900 });
+    }
+    const key = next === 'catch' ? 'gardenPlay' : 'gardenTask';
+    const play = next === 'catch' ? this.playRect : { ...PLAY_BTN, label: TASK_LABELS[next] };
+    const cy = play.y + play.h / 2;
     const cx = play.x + play.w / 2;
-    const scale = kit.btnScale('gardenPlay');
+    const scale = kit.btnScale(key);
     ctx.save();
     if (scale !== 1) { ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy); }
     if (this.inWorkshop) gardenPlayButton(ctx, play);
@@ -1100,14 +1168,20 @@ export class GardenView {
     ctx.drawStaticGraphics('journal-coins-' + coinY, () => coinSticker(ctx, 283, coinY, 82));
     const balance = String(game.coins);
     this.label(balance, 336, coinY + 12, { size: Math.min(16, 80 / balance.length), weight: 900 });
-    this.pill(this.guideRect, '指南', '#FFE8AF', 12);
-    this.pill(FACILITIES, this.hasFooter ? '摆设施' : '图鉴', '#FFF0CB', 12);
+    if (this.page !== 'map') {
+      this.pill(this.guideRect, '指南', '#FFE8AF', 12);
+      this.pill(FACILITIES, this.hasFooter ? '摆设施' : '图鉴', '#FFF0CB', 12);
+    } else {
+      this.pill(FACILITIES, LIFE_BTN.label, '#B7EDDA', 12);
+      if (this.journal.pending) kit.redDot(FACILITIES.x + FACILITIES.w - 5, FACILITIES.y + 3);
+    }
     const coins = game.gardenCoins;
     if (coins > 0) {
       const font = this.compactHeader ? 10 : 12;
       this.pill(this.coinRect, '+' + coins + ' 领取', PAL.butter, coins >= 10000 ? font - 1 : font);
     }
     if (this.page === 'map') {
+      if (!this.mapOpen.harbor) return;
       const r = this.harborRect;
       this.pill(r, '航海地标', '#B3E9D7', 12);
       if (LANDMARKS.some((_, i) => !game.landmarkBuilt(i) && game.landmarkAvailable(i))) kit.redDot(r.x + r.w - 5, r.y + 3);
@@ -1315,19 +1389,40 @@ export class GardenView {
     gardenSign(this.ctx, { x: 38, y: 409, w: 82, h: 22 }, '#FFE4AE');
     this.label('合成工坊', 79, 420, { size: 14, weight: 900, color: '#653320' });
     if (workshopReady) kit.redDot(116, 410);
-    this.party.drawEntry();
+    if (this.mapOpen.party) this.party.drawEntry();
     this.drawMapLife(walker, visitor);
     this.flowers.forEach(f => this.drawFlower(f));
+    this.drawTaskCard();
+  }
+
+  /** 地图底部唯一的任务卡：写清下一步要什么、得什么；点卡片进工坊。 */
+  private drawTaskCard(): void {
+    const { game, kit } = this;
+    const { kind, slot } = this.task;
+    const { slots, basket } = game.gardenBoard;
     const order = game.gardenOrder;
-    this.ctx.drawStaticGraphics('garden-map-order', () => {
-      orderTicket(this.ctx, SUMMARY);
+    const reward = this.rewardLabel(order.reward);
+    const orderName = '订单 · Lv' + order.tier + ' ' + ITEMS[order.id].name;
+    let doll: GardenDoll = order, title = orderName, detail = '奖励 ' + reward;
+    if (kind === 'house') {
+      doll = slots[slot]!;
+      title = '让' + ITEMS[doll.id].name + '住进小岛';
+      detail = '入住后会产金币';
+    } else if (kind === 'deliver') {
+      title = '订单团子凑齐啦';
+    } else if (kind === 'merge') {
+      detail += ' · 篮子 ' + basket.length;
+    } else if (!game.gardenResidents.length) {
+      title = '先去捞几只团子';
+      detail = '带回工坊合成，再入住小岛';
+    }
+    this.ctx.drawStaticGraphics('garden-map-task', () => {
+      gardenNote(this.ctx, SUMMARY);
       kit.washiTape(43, SUMMARY.y, 48, 12, -.16, PAL.mintSpark);
     });
-    this.resident(order, 48, 506, 56, false);
-    this.label('订单 · Lv' + order.tier + ' ' + ITEMS[order.id].name, 96, 492,
-      { size: ITEMS[order.id].name.length > 4 ? 13 : 14, align: 'left', weight: 900 });
-    this.label('奖励 ' + this.rewardLabel(order.reward), 96, 517, { size: 13, align: 'left', color: '#83523D' });
-    this.label('篮子 ' + game.gardenBoard.basket.length + ' · 去工坊', 302, 505, { size: 12, weight: 900 });
+    this.resident(doll, 48, 506, 56, false);
+    this.label(title, 96, 492, { size: title.length > 13 ? 13 : 15, align: 'left', weight: 900 });
+    this.label(detail, 96, 517, { size: 13, align: 'left', color: '#83523D' });
   }
 
 
@@ -1339,42 +1434,47 @@ export class GardenView {
       ctx.save(); ctx.translate(x, y); ctx.spriteFit(name, size); ctx.restore();
     };
     journal.social.warm();
+    const shown = this.mapOpen;
     const incoming = journal.social.pending;
-    this.pill({ x: 156, y: 106, w: 67, h: 29 }, '', incoming ? PAL.butter : PAL.paper);
-    icon('voyage/mail', 172, 120 - (incoming ? Math.abs(Math.sin(t * 3)) * 3 : 0), 23);
-    this.label(incoming ? '来信' : '信箱', 201, 121, { size: 12, weight: 900 });
-    if (incoming) kit.redDot(219, 107);
-    const pending = journal.life.pending;
-    if (pending) {
-      for (let i = 0; i < 3; i++) {
-        const x = 194 + i % 2 * 12, y = 290 - i * 15;
-        const pulse = REDUCED ? 1 : .9 + .14 * Math.sin(t * 4 - i * 1.7);
-        ctx.save(); ctx.translate(x, y); ctx.rotate(i % 2 ? .29 : -.27); ctx.scale(pulse, pulse);
-        this.oval(0, 2, 6, 4.8, '#FF8299', 1);
-        for (const j of [-1, 0, 1]) this.oval(j * 5, j ? -3 : -5, 2.5, 2.8, '#FF8299', .9);
-        ctx.restore();
-      }
-    } else icon('voyage/flag', 200, 281, 33);
-    this.pill({ x: 177, y: 301, w: 47, h: 21 }, pending ? '找访客' : '回忆', pending ? PAL.blush : PAL.paper, 11);
-
-    // 信箱贴纸：进园预读或打开留言板后，按好友合影数在信箱旁贴最多三张小贴纸。
-    const notes = Math.min(3, journal.social.state.notes);
-    for (let i = 0; i < notes; i++) icon('voyage/' + ['bloom', 'star', 'cake'][i], 160 + i * 9, 140, 13);
+    if (shown.social) {
+      this.pill({ x: 156, y: 106, w: 67, h: 29 }, '', incoming ? PAL.butter : PAL.paper);
+      icon('voyage/mail', 172, 120 - (incoming ? Math.abs(Math.sin(t * 3)) * 3 : 0), 23);
+      this.label(incoming ? '来信' : '信箱', 201, 121, { size: 12, weight: 900 });
+      if (incoming) kit.redDot(219, 107);
+      // 信箱贴纸：进园预读或打开留言板后，按好友合影数在信箱旁贴最多三张小贴纸。
+      const notes = Math.min(3, journal.social.state.notes);
+      for (let i = 0; i < notes; i++) icon('voyage/' + ['bloom', 'star', 'cake'][i], 160 + i * 9, 140, 13);
+    }
+    if (shown.visit) {
+      const pending = journal.life.pending;
+      if (pending) {
+        for (let i = 0; i < 3; i++) {
+          const x = 194 + i % 2 * 12, y = 290 - i * 15;
+          const pulse = REDUCED ? 1 : .9 + .14 * Math.sin(t * 4 - i * 1.7);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(i % 2 ? .29 : -.27); ctx.scale(pulse, pulse);
+          this.oval(0, 2, 6, 4.8, '#FF8299', 1);
+          for (const j of [-1, 0, 1]) this.oval(j * 5, j ? -3 : -5, 2.5, 2.8, '#FF8299', .9);
+          ctx.restore();
+        }
+      } else icon('voyage/flag', 200, 281, 33);
+      this.pill({ x: 177, y: 301, w: 47, h: 21 }, pending ? '找访客' : '回忆', pending ? PAL.blush : PAL.paper, 11);
+    }
 
     const wish = journal.life.wish;
     const period = mapPeriod(this.hour);
     const step = Math.sin(t * .69), x = 166 + 19 * step, y = 399 - 4 * step - Math.abs(Math.sin(t * 3.5)) * 4;
     const label = wish.done ? '看邮票' : walker && !REDUCED && t % 9 > 6 ? period.greeting : '心愿';
-    gardenPanel(ctx, { x: 133, y: 344, w: 67, h: 27 }, wish.done ? PAL.mint : PAL.paper, 13);
-    icon(wish.done ? 'voyage/star' : wish.activity === 'forest' ? 'voyage/key' : 'voyage/cake', 146, 357, 19);
-    this.label(label, 177, 358, { size: 11, weight: 900 });
+    if (shown.visit) {
+      gardenPanel(ctx, { x: 133, y: 344, w: 67, h: 27 }, wish.done ? PAL.mint : PAL.paper, 13);
+      icon(wish.done ? 'voyage/star' : wish.activity === 'forest' ? 'voyage/key' : 'voyage/cake', 146, 357, 19);
+      this.label(label, 177, 358, { size: 11, weight: 900 });
+    }
     this.oval(x, y + 14, 14, 3, '#66472E3D', 0);
     // 没有居民时由吉祥物在桥上散步陪玩，只借形象，不计入居民。
     if (walker) this.resident(walker, x, y, 34, false);
     else this.resident({ id: MASCOT, tier: 1 }, x, y, 34, false);
     if (!walker) this.label('吉祥物', x, y + 25, { size: 10, weight: 800, color: PAL.ink2 });
     this.drawVisitor(visitor, period);
-    this.drawWelcome();
     this.drawKeepsake();
   }
 
@@ -1395,18 +1495,6 @@ export class GardenView {
     } else {
       this.ctx.save(); this.ctx.translate(x + 15, y - 14); this.ctx.spriteFit('voyage/' + period.icon, 16); this.ctx.restore();
     }
-  }
-
-  /** 新手地图：还没有居民时，工坊岛上挂一枚引导胶囊，去向由真实库存决定。 */
-  private drawWelcome(): void {
-    if (this.game.gardenResidents.length) return;
-    const k = this.kit.btnScale('gardenWelcome');
-    const r = WELCOME_PILL, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    const lift = REDUCED ? 0 : Math.abs(Math.sin(this.t * 2.2)) * 2;
-    this.ctx.save();
-    this.ctx.translate(cx, cy - lift); this.ctx.scale(k, k); this.ctx.translate(-cx, -cy);
-    this.pill(r, this.welcomeLabel() + ' ›', PAL.blush, 11);
-    this.ctx.restore();
   }
 
   /** 乐园纪念品：领到后在居民统计旁贴一枚初见邮票。 */

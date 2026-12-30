@@ -171,7 +171,7 @@ function combine(...saves: Partial<LifeSave>[]): LifeSave {
       (changedAt === style.changedAt && JSON.stringify(candidate) > JSON.stringify(style))) style = candidate;
   }
   const dates = saves.flatMap(s => Array.isArray(s?.wishDays) ? s.wishDays.filter(validDay) : []);
-  const wishDays = [...new Set(dates)].sort().reverse().slice(0, 14);
+  const wishDays = Array.from(new Set(dates)).sort().reverse().slice(0, 14);
   return { current, photos, guests, style, wishDays };
 }
 

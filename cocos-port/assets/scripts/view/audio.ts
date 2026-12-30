@@ -316,7 +316,7 @@ export class Sfx {
   }
 
   private stopSynthSources(): void {
-    for (const [source, release] of [...this.synthSources]) {
+    for (const [source, release] of Array.from(this.synthSources)) {
       try { source.stop(); } catch { /* Safari/WebKit 对已结束或未启动音源 stop 可能抛 InvalidStateError */ }
       try { release(); } catch { /* 节点已断开 */ }
     }

@@ -269,7 +269,7 @@ export function journalTabs(ctx: Ctx2D, buttons: readonly Box[], active: number,
 
 export function pinkButton(ctx: Ctx2D, box: Box): void {
   const { x, y, w, h } = box, r = h / 2;
-  ctx.drawStaticGraphics('journal-play-' + y, () => {
+  ctx.drawStaticGraphics('journal-play-' + y + '-' + w, () => {
     capsule(ctx, x, y + 5, w, h, '#D9AC8380');
     capsule(ctx, x, y + 2.5, w, h, '#DB5D66', '#904339', 1.5);
     capsule(ctx, x, y, w, h, '#FF9CAD', '#B54654', 1.8);

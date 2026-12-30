@@ -13,6 +13,8 @@
 /* ================================ 配置 ================================ */
 
 /** 池塘矩形区域 */
+import type { TrackData, TrackEvent } from './analytics';
+
 export interface PondRect { x0: number; x1: number; y0: number; y1: number }
 
 /** 手感调参（数值与原型完全一致） */
@@ -277,8 +279,8 @@ export const PROPS: Record<PropId, PropDef> = {
   power:   { name: '超级强力抓', price: 60, desc: '3 抓优先吸附目标，避开普通障碍' },
   shuffle: { name: '幸运洗牌', price: 80, desc: '让需要的团子浮到前排' },
   undo:    { name: '智能暂存', price: 90, desc: '优先保留对子，凑齐自动消除' },
-  wand:    { name: '超级魔法棒', price: 120, desc: '自动消一组，优先完成目标' },
-  hammer:  { name: '全屏清障', price: 80, desc: '清除障碍、冰块和荷叶，目标上浮' },
+  wand:    { name: '超级魔法棒', price: 90, desc: '自动消一组，优先完成目标' },
+  hammer:  { name: '全屏清障', price: 60, desc: '清除障碍、冰块和荷叶，目标上浮' },
 };
 
 interface WandPlan {
@@ -300,10 +302,24 @@ export const PROP_TEACH: Partial<Record<number, PropId>> = {
   5: 'wand',      // 第 6 关：最后一个救场道具
 };
 
+/* ============================ 订单客人（原型） ============================ */
+export type GuestReward = 'time' | 'wild' | 'back';
+export interface Guest { id: DollId; reward: GuestReward }
+/** 只在少数几关试玩：两位客人各要一款团子，先凑齐谁的就拿谁的奖励 */
+export const GUESTS = {
+  levels: [3, 5, 7, 8],   // 第 4、6、8、9 关
+  patience: 14,
+  gap: 4,
+  time: 8,
+  hooks: 2,
+  back: 2,
+};
+
 /** 经济与初始背包常量 */
 export const ECONOMY = {
   startCoins: 200,
-  startProps: { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 } as Record<PropId, number>,
+  /** 开局背包是空的：每种道具在 PROP_TEACH 介绍到它时送 1 个 */
+  startProps: { power: 0, shuffle: 0, undo: 0, wand: 0, hammer: 0 } as Record<PropId, number>,
   shopDiscounts: [0.5, 0.7, 0.8, 1],
   /** 没攒够星星时，用金币换一张贴纸 */
   stickerPrice: 80,
@@ -565,7 +581,7 @@ function matchLegacyMoves(latest: GardenInventorySource, old: GardenInventorySou
 
 /** 合档前把材料还原到各自抓回时的等级，按子合成在前的顺序记下重放步骤。 */
 function expandMerges(source: GardenInventorySource) {
-  const original = [...source.positions.values()];
+  const original = Array.from(source.positions.values());
   const steps: GardenPosition[] = [];
   function expand(pos: GardenPosition) {
     const { id, tier, uid, inputs } = pos.doll;
@@ -1550,7 +1566,99 @@ function voyageLevel(idx: number, chapter: VoyageChapter): LevelDef {
   return lv;
 }
 
+/** 单关数值微调：在模板上做最小改动，让模拟胜率落进目标区间（由 tools/balance-sim.ts 验证） */
+export interface LevelTune {
+  time?: number;
+  hooks?: number;
+  wilds?: number;
+  /** 少一款团子，数量按三只一组分给其他款，总组数不变 */
+  fewerKind?: boolean;
+  goal?: number;
+  obstacles?: number;
+}
+
+export const LEVEL_TUNE: Partial<Record<number, LevelTune>> = {
+  6: { goal: -1 }, // 第 7 关
+  12: { goal: -1, wilds: 3 }, // 第 13 关
+  13: { time: 12, wilds: 1 }, // 第 14 关
+  14: { fewerKind: true, wilds: 1 }, // 第 15 关
+  17: { fewerKind: true }, // 第 18 关
+  18: { obstacles: -2 }, // 第 19 关
+  19: { fewerKind: true, wilds: 1 }, // 第 20 关
+  21: { wilds: 2, time: 7 }, // 第 22 关
+  22: { fewerKind: true, wilds: 2 }, // 第 23 关
+  23: { fewerKind: true, hooks: 4 }, // 第 24 关
+  24: { fewerKind: true, time: 12, wilds: 2 }, // 第 25 关
+  26: { fewerKind: true }, // 第 27 关
+  27: { fewerKind: true }, // 第 28 关
+  28: { fewerKind: true, wilds: 2, time: 7 }, // 第 29 关
+  29: { goal: -1 }, // 第 30 关
+  31: { wilds: 2 }, // 第 32 关
+  33: { time: 12 }, // 第 34 关
+  34: { time: 12, wilds: 1 }, // 第 35 关
+  38: { time: 18 }, // 第 39 关
+  39: { time: 11 }, // 第 40 关
+  44: { fewerKind: true, wilds: 1 }, // 第 45 关
+  48: { fewerKind: true, wilds: 1 }, // 第 49 关
+  49: { fewerKind: true, wilds: 1 }, // 第 50 关
+  51: { wilds: 2 }, // 第 52 关
+  52: { fewerKind: true }, // 第 53 关
+  53: { time: 10, wilds: 1 }, // 第 54 关
+  54: { fewerKind: true, time: 12, obstacles: -2 }, // 第 55 关
+  58: { fewerKind: true, goal: -1, wilds: 1, time: 12, obstacles: -2 }, // 第 59 关
+  59: { goal: -1, time: 12 }, // 第 60 关
+  69: { wilds: 1 }, // 第 70 关
+  71: { time: 17, wilds: 3 }, // 第 72 关
+  77: { hooks: 2 }, // 第 78 关
+  78: { wilds: 1 }, // 第 79 关
+  82: { wilds: 3, obstacles: -2 }, // 第 83 关
+  86: { wilds: 1 }, // 第 87 关
+  88: { goal: -1, time: 8 }, // 第 89 关
+  89: { fewerKind: true }, // 第 90 关
+  92: { goal: -1, wilds: 2, time: 5 }, // 第 93 关
+  94: { time: 6 }, // 第 95 关
+  96: { fewerKind: true, wilds: 1 }, // 第 97 关
+  98: { fewerKind: true, goal: -1, wilds: 1, time: 12, obstacles: -2 }, // 第 99 关
+  99: { fewerKind: true, time: 6 }, // 第 100 关
+};
+
+function tuneLevel(lv: LevelDef, t: LevelTune): LevelDef {
+  const dolls = { ...lv.dolls };
+  const ids = DOLL_IDS.filter(id => dolls[id]);
+  if (t.fewerKind && ids.length > 3) {
+    const drop = [...ids].sort((a, b) => (dolls[a] ?? 0) - (dolls[b] ?? 0) || ITEMS[b].weight - ITEMS[a].weight)[0];
+    const rest = ids.filter(id => id !== drop);
+    Array.from({ length: Math.ceil((dolls[drop] ?? 0) / 3) }).forEach((_, i) => {
+      const id = rest[i % rest.length];
+      dolls[id] = (dolls[id] ?? 0) + 3;
+    });
+    delete dolls[drop];
+  }
+  let less = -(t.obstacles ?? 0);
+  let { rocks, puffers } = lv;
+  let bubbles = lv.bubbles;
+  while (less > 0 && rocks + puffers + (bubbles ?? 0) > 0) {
+    if (bubbles) bubbles--;
+    else if (puffers > rocks || !rocks) puffers--;
+    else rocks--;
+    less--;
+  }
+  const hookLimited = (lv.hookLimit ?? 0) > 0;
+  return {
+    ...lv, dolls, rocks, puffers, ...(bubbles !== undefined ? { bubbles } : {}),
+    time: lv.time + (hookLimited ? 0 : t.time ?? 0),
+    ...(hookLimited ? { hookLimit: (lv.hookLimit ?? 0) + (t.hooks ?? 0) } : {}),
+    wilds: lv.wilds + (t.wilds ?? 0),
+    goal: t.goal && lv.goal.type !== 'combo' ? { ...lv.goal, n: lv.goal.n + t.goal } : lv.goal,
+  };
+}
+
 export function getLevelDef(idx: number): LevelDef {
+  const tune = LEVEL_TUNE[idx];
+  return tune ? tuneLevel(templateLevel(idx), tune) : templateLevel(idx);
+}
+
+function templateLevel(idx: number): LevelDef {
   const chapter = voyageFor(idx);
   if (chapter) return voyageLevel(idx, chapter);
   if (idx < HANDCRAFTED_LEVELS.length) {
@@ -2152,6 +2260,8 @@ export interface GameOptions {
   now?: () => number;
   /** 开局先弹关卡说明弹框，玩家点「开始」后才计时（界面层开启；测试与模拟缺省关闭，开局即开打） */
   intro?: boolean;
+  /** 数据埋点。缺省不上报 */
+  track?: (event: TrackEvent, data: TrackData) => void;
 }
 
 /** 游戏逻辑主体 */
@@ -2165,6 +2275,12 @@ export class ClawGame {
   preciseStreak = 0;
   quickRiseReady = false;
   sideGoal: SideGoal | null = null;
+  /** 正在等待的订单客人（没有客人为空数组） */
+  guests: Guest[] = [];
+  /** 当前这批客人还愿意等的秒数 */
+  guestT = 0;
+  private guestWait = 0;
+  private guestRound = 0;
   private rareCaught = 0;
   winChallengeCoins = 0;
   missCount = 0;
@@ -2405,6 +2521,9 @@ export class ClawGame {
   private emitFn: (e: GameEvent) => void;
   private todayFn: () => string;
   private shareFn: NonNullable<GameOptions['share']>;
+  private trackFn: NonNullable<GameOptions['track']>;
+  /** 本局实际进行的秒数（暂停和说明弹框不计），限钩关也适用 */
+  private runSec = 0;
   private nowFn: () => number;
   /** 是否启用开局说明弹框 */
   private introOn: boolean;
@@ -2421,6 +2540,7 @@ export class ClawGame {
     this.shareFn = opts.share ?? (() => false);
     this.storage = opts.storage ?? new MemoryStorage();
     this.emitFn = opts.emit ?? (() => {});
+    this.trackFn = opts.track ?? (() => {});
     this.todayFn = opts.today ?? localToday;
     this.nowFn = opts.now ?? (() => Date.now());
     this.introOn = opts.intro ?? false;
@@ -2465,6 +2585,18 @@ export class ClawGame {
   /* ------------------------------ 工具 ------------------------------ */
   private rand(a: number, b: number): number { return a + this.rng() * (b - a); }
   private emit(e: GameEvent): void { this.emitFn(e); }
+  private runData(): TrackData {
+    return { level: this.levelIdx + 1, daily: this.daily ? 1 : 0 };
+  }
+  private trackLevelEnd(result: 'win' | 'fail' | 'quit'): void {
+    const { cur, n } = this.goalProgress();
+    this.trackFn('level_end', {
+      ...this.runData(), result, reason: result === 'fail' ? this.failReason : '',
+      sec: Math.round(this.runSec), goal: this.level.goal.type, left: Math.max(0, n - cur),
+      revived: this.reviveUsed ? 1 : 0, aided: this.usedAnyAid ? 1 : 0,
+    });
+  }
+  private trackGarden(action: string): void { this.trackFn('garden_action', { action }); }
   private sfx(name: SfxName, arg?: number): void { this.emit({ type: 'sfx', name, arg }); }
   private buzz(ms: number): void { this.emit({ type: 'buzz', ms }); }
   private setScene(scene: SceneName): void {
@@ -2690,6 +2822,7 @@ export class ClawGame {
   }
   /** 放弃没打完的一局：连胜清零；这局凑三的团子带回一半进乐园 */
   private abandonRun(): void {
+    if (this.scene === 'play') this.trackLevelEnd('quit');
     const failed = this.scene === 'fail' || (this.scene === 'prep' && this.prepFrom === 'fail');
     if (failed || this.runCatch.length) {
       this.flushCatch(GARDEN.failKeep);
@@ -3041,6 +3174,7 @@ export class ClawGame {
     if (!z || z.open || cost === undefined || this.coins < cost) return false;
     this.coins -= cost;
     this.garden = this.unlockGardenZone(rec, id);
+    this.trackGarden('unlock_zone');
     return true;
   }
 
@@ -3055,6 +3189,7 @@ export class ClawGame {
     if (!z?.open || !facility || z.facilities.includes(index) || this.coins < facility.cost) return false;
     this.coins -= facility.cost;
     this.garden = this.grantGardenFacility(rec, id, index);
+    this.trackGarden('buy_facility');
     return true;
   }
 
@@ -3070,6 +3205,7 @@ export class ClawGame {
     if (!z.open || this.coins < cost) return false;
     this.coins -= cost;
     this.garden = { ...rec, zones: { ...rec.zones, apartment: { ...z, floors: z.floors + 1 } } };
+    this.trackGarden('build_floor');
     return true;
   }
 
@@ -3085,6 +3221,7 @@ export class ClawGame {
     const z = rec.zones[id];
     this.garden = { ...this.settled(rec), slots: rec.slots.map((d, i) => i === slot ? null : d),
       zones: { ...rec.zones, [id]: { ...z, residents: moveIn(z.residents, d) } } };
+    this.trackGarden('house');
     return id;
   }
 
@@ -3167,6 +3304,7 @@ export class ClawGame {
     else if (reward.kind === 'zone') next = this.unlockGardenZone(next, reward.zone);
     else this.coins += reward.coins;
     this.garden = { ...next, order: this.makeGardenOrder(next) };
+    this.trackGarden('deliver_order');
     return reward;
   }
 
@@ -3328,6 +3466,7 @@ export class ClawGame {
 
   /** 进入乐园：结算离线产出；第一次进来送见面礼（记录来源页以便原路返回） */
   goGarden(): void {
+    if (this.scene !== 'garden') this.trackGarden('open');
     if (this.landmarkAvailable(9) && !this.cosmetics.badges.includes('parade_500')) {
       const cos = this.cosmetics;
       this.cosmetics = { ...cos, badges: [...cos.badges, 'parade_500'] };
@@ -3360,6 +3499,7 @@ export class ClawGame {
     }
     this.garden = { ...rec, slots: rec.slots.map((d, i) => (i === slot ? moved(first) : d)), basket: rest };
     this.sfx('gardenPlace');
+    this.trackGarden('place');
     return slot;
   }
 
@@ -3399,6 +3539,7 @@ export class ClawGame {
     this.garden = next;
     this.sfx('gardenMerge', step.tier);
     this.mergeToast(rec, [step]);
+    this.trackGarden('merge');
     return step;
   }
 
@@ -3423,6 +3564,7 @@ export class ClawGame {
     const placed = { ...rec, slots: rec.slots.map((d, i) => d ?? fromBasket[free.indexOf(i)] ?? null), basket: rec.basket.slice(fromBasket.length) };
     this.garden = placed;
     this.mergeToast(start, steps);
+    this.trackGarden('merge_all');
     return steps;
   }
 
@@ -3443,6 +3585,7 @@ export class ClawGame {
     this.garden = { ...rec, pending: rec.pending - n };
     this.coins += n;
     this.sfx('piggy');
+    this.trackGarden('collect');
     return n;
   }
 
@@ -4336,9 +4479,12 @@ export class ClawGame {
     if (this.teachProp) {
       this.markPropSeen(this.teachProp);
       this.teachT = CONFIG.teachTime;
+      const bag = this.props;
+      this.props = { ...bag, [this.teachProp]: bag[this.teachProp] + 1 };
     }
     this.refreshAssist();   // 订单干扰：订单外的团子一开局就往浅水区游
     this.sideGoal = this.chooseSideGoal();
+    this.setupGuests();
 
     this.setScene('play');
     this.intro = this.introOn;
@@ -4359,10 +4505,13 @@ export class ClawGame {
       : giftProp ? `送你 1 个${PROPS[giftProp].name}，加油`
       : bonus.tier > 0 ? `${this.winStreak} 连胜奖励：${ClawGame.streakRewardText(this.winStreak, this.isHookLimited)}`
       : this.shinyIds.length > 0 ? `闪光${this.shinyIds.map(id => ITEMS[id].name).join('、')}出现了！`
+      : this.guests.length ? '客人来了：先凑齐谁要的团子，就拿谁的奖励'
       : '';
     // 有说明弹框时提示写在弹框里；没有弹框（测试 / 模拟）时照旧弹 toast
     if (this.introNote && !this.intro) this.emit({ type: 'toast', text: this.introNote });
     if (this.shinyIds.length > 0) this.sfx('shiny');
+    this.runSec = 0;
+    this.trackFn('level_start', { ...this.runData(), kind: this.level.kind ?? '' });
   }
 
   /** 关掉开局说明弹框，正式开打（倒计时从这一刻才开始走） */
@@ -5302,6 +5451,7 @@ export class ClawGame {
     if (this.scene !== 'fail' || this.reviveUsed) return false;
     this.reviveUsed = true;
     this.usedAnyAid = true;
+    this.trackFn('revive', { ...this.runData(), reason: this.failReason });
     const full = this.failReason === 'full';
     const plan = full ? this.wandPlan(true) : null;
     const benefit = this.revivePreview();
@@ -5673,6 +5823,7 @@ export class ClawGame {
     }
     this.usedAnyAid = true;
     this.markPropSeen(id);
+    this.trackFn('prop_use', { ...this.runData(), prop: id, source: fromAd ? 'ad' : 'bag' });
     if (this.teachProp === id) this.teachT = 0;
     this.emit({ type: 'prop', id });
     // 危机时刻里用魔法棒 / 挪一挪腾出了格子 → 解除危机，继续玩
@@ -5851,6 +6002,7 @@ export class ClawGame {
       sold: false,
     }));
     this.shopAdUsed = false;
+    this.trackLevelEnd('win');
     this.setScene('win');
     this.sfx('win');
     this.emit({ type: 'burst', preset: 'winConfetti', x: CONFIG.W / 2, y: 200 });
@@ -5872,6 +6024,7 @@ export class ClawGame {
       const s = this.streak;
       this.streak = s.lv === this.levelIdx ? { ...s, n: s.n + 1 } : { lv: this.levelIdx, n: 1, gift: false };
     }
+    this.trackLevelEnd('fail');
     this.setScene('fail');
     this.sfx('fail');
   }
@@ -5954,7 +6107,7 @@ export class ClawGame {
     const held = this.tray.filter((it): it is PondItem => !!it);
     const saved = this.stash.filter((it): it is PondItem => !!it);
     const wilds = [...held, ...saved].filter(it => it.typeId === 'wild');
-    const kinds = [...new Set([...held, ...saved].filter(it => it.type.kind === 'doll').map(it => it.typeId as DollId))];
+    const kinds = Array.from(new Set([...held, ...saved].filter(it => it.type.kind === 'doll').map(it => it.typeId as DollId)));
     kinds.sort((a, b) => Number(this.needsOrder(b)) - Number(this.needsOrder(a)));
     for (const id of kinds) {
       const same = [...held, ...saved].filter(it => it.typeId === id);
@@ -6036,7 +6189,91 @@ export class ClawGame {
     this.emit({ type: 'text', style: mult > 1 || fever ? 'scoreBig' : 'score', x: cx, y: CONFIG.trayY - 42, text: `+${gained}${comboTag}` });
     if (fever) this.feverT = Math.min(CONFIG.feverTime, this.feverT + CONFIG.feverExtend);
     else if (mult >= CONFIG.feverCombo) this.startFever();
+    if (kind) this.serveGuest(kind);
     this.checkGoal();
+  }
+
+  private setupGuests(): void {
+    this.guestRound = 0;
+    this.guestWait = 0;
+    this.guests = [];
+    this.guestT = 0;
+    if (!this.daily && GUESTS.levels.includes(this.levelIdx)) this.callGuests();
+  }
+
+  /** 场上（含槽位和暂存）这一款还有几只 */
+  private remaining(id: DollId): number {
+    // 构建是 loose 模式，[...set] 会编译错，这里用 forEach 遍历
+    let n = 0;
+    new Set([...this.items, ...this.tray, ...this.stash]).forEach(it => {
+      if (it && it.state !== 'gone' && it.typeId === id) n += it.twinPair ? 2 : 1;
+    });
+    return n;
+  }
+
+  /** 换一批客人。按轮次挑款式，不消耗关卡随机序列 */
+  private callGuests(): void {
+    const kinds = DOLL_IDS.filter(id => this.remaining(id) >= 3);
+    if (kinds.length < 2) { this.guests = []; return; }
+    const rewards: [GuestReward, GuestReward][] = [['time', 'wild'], ['wild', 'back'], ['back', 'time']];
+    const k = this.levelIdx + this.guestRound * 2;
+    const pair = rewards[this.guestRound % rewards.length];
+    this.guests = [0, 1].map(i => ({ id: kinds[(k + i) % kinds.length], reward: pair[i] }));
+    this.guestT = GUESTS.patience;
+    this.guestRound++;
+  }
+
+  private dismissGuests(): void {
+    this.guests = [];
+    this.guestT = 0;
+    this.guestWait = GUESTS.gap;
+  }
+
+  private stepGuests(dt: number): void {
+    if (this.crisisT > 0 || this.clearT > 0) return;
+    if (this.guests.length) {
+      this.guestT -= dt;
+      if (this.guestT <= 0 || this.guests.some(g => this.remaining(g.id) < 3)) this.dismissGuests();
+    } else if (this.guestWait > 0) {
+      this.guestWait -= dt;
+      if (this.guestWait <= 0) this.callGuests();
+    }
+  }
+
+  guestRewardText(reward: GuestReward): string {
+    if (reward === 'time') return this.isHookLimited ? `+${GUESTS.hooks} 钩` : `+${GUESTS.time} 秒`;
+    return reward === 'wild' ? '彩虹团子' : `退回 ${GUESTS.back} 只`;
+  }
+
+  private serveGuest(id: DollId): void {
+    const guest = this.guests.find(g => g.id === id);
+    if (!guest) return;
+    this.dismissGuests();
+    let reward = guest.reward;
+    if (reward === 'back') {
+      // 只退单张的团子；总数不变，每款仍是 3 的倍数
+      const count = (t: ItemId) => this.tray.filter(it => it?.typeId === t).length;
+      const singles = this.tray.filter((it): it is PondItem => !!it && it.type.kind === 'doll' && count(it.typeId) === 1)
+        .slice(0, GUESTS.back);
+      if (!singles.length) reward = 'time';
+      for (const it of singles) {
+        const i = this.tray.indexOf(it);
+        this.tray[i] = null;
+        if (!this.items.includes(it)) this.items.push(it);
+        it.x = slotX(i); it.y = CONFIG.trayY;
+        it.state = 'falling'; it.vx = 0; it.vy = -50;
+      }
+    }
+    if (reward === 'time') {
+      if (this.isHookLimited) this.hooksLeft += GUESTS.hooks;
+      else this.timeLeft += GUESTS.time;
+    } else if (reward === 'wild') {
+      const wild = new PondItem('wild', CONFIG.W / 2, CONFIG.pond.y0 + 30, 19, this.rng);
+      wild.state = 'falling';
+      this.items.push(wild);
+    }
+    this.sfx('coin');
+    this.emit({ type: 'toast', text: `客人很满意：${this.guestRewardText(reward)}` });
   }
 
   /** 检查关卡目标是否达成：达成后先进入庆祝收尾，结束时再结算 */
@@ -6098,7 +6335,7 @@ export class ClawGame {
     const counts = this.tray
       .filter((it): it is PondItem => !!it && it.type.kind === 'doll')
       .reduce((m, it) => m.set(it.typeId, (m.get(it.typeId) ?? 0) + 1), new Map<ItemId, number>());
-    return new Set([...counts].filter(([, n]) => n === 2).map(([id]) => id));
+    return new Set(Array.from(counts).filter(([, n]) => n === 2).map(([id]) => id));
   }
 
   /** 命中物品后的分流处理 */
@@ -6438,7 +6675,9 @@ export class ClawGame {
     // 暂停或开局说明弹框开着：逻辑整体冻结
     if (this.scene !== 'play' || this.paused || this.intro) return;
 
+    this.runSec += rawDt;
     this.teachT = Math.max(0, this.teachT - dt);
+    this.stepGuests(dt);
     // 整池重排时没有可抓目标。先完成动画，再处理这段时间内的出钩请求。
     if (this.shuffleT > CONFIG.shuffleHold) {
       this.shuffleT = Math.max(CONFIG.shuffleHold, this.shuffleT - dt);

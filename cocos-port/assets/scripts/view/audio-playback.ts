@@ -268,7 +268,7 @@ export class WeChatPlayback implements ClipPlayback {
 
   /** 断开声像节点与母带节点 */
   private disconnectGraph(): void {
-    const nodes = [...this.panners.values()].flatMap(({ input, panner }) => [input, panner]);
+    const nodes = Array.from(this.panners.values()).flatMap(({ input, panner }) => [input, panner]);
     for (const node of [...nodes, this.masterGain, this.compressor]) {
       try { node?.disconnect(); } catch { /* 忽略 */ }
     }
@@ -641,7 +641,7 @@ export class WeChatPlayback implements ClipPlayback {
     if (!wanted) return undefined;
     const value = (text: string) => Number(text.replace('_', '.'));
     const distance = (text: string) => Math.abs(value(text) - value(wanted[2]));
-    return [...this.buffers.keys(), ...this.clips.keys()]
+    return [...Array.from(this.buffers.keys()), ...Array.from(this.clips.keys())]
       .map(name => pattern.exec(name))
       .filter((m): m is RegExpExecArray => !!m && m[1] === wanted[1] && this.isCached(m[0]))
       .sort((a, b) => distance(a[2]) - distance(b[2]))[0]?.[0];

@@ -32,14 +32,26 @@ export function mapPeriod(hour: number): MapPeriod {
 }
 
 /**
- * 新手引导的下一步，只看真实库存，不虚构居民：
- * - house：棋盘上已有团子，去工坊点它入住
- * - place：只有篮子里有团子，先放到棋盘
- * - mascot：工坊没有团子，先陪吉祥物做甜品
+ * 地图任务卡的下一步，只看真实库存，从上到下取第一条成立的：
+ * - house：还没有居民、或棋盘摆满合不动时，让一只团子入住
+ * - deliver：订单团子已在棋盘上
+ * - merge：能合成、或篮子里的团子还放得下
+ * - catch：工坊没事可做，去池塘捞团子
  */
-export type WelcomeAction = 'house' | 'place' | 'mascot';
+export type TaskKind = 'house' | 'deliver' | 'merge' | 'catch';
 
-export function welcomeAction(board: { slots: ReadonlyArray<unknown>; basket: ReadonlyArray<unknown> }): WelcomeAction {
-  if (board.slots.some(Boolean)) return 'house';
-  return board.basket.length ? 'place' : 'mascot';
+export interface TaskState {
+  residents: number;
+  dolls: number;
+  emptySlots: number;
+  basket: number;
+  canMerge: boolean;
+  orderReady: boolean;
+}
+
+export function gardenTaskKind(s: TaskState): TaskKind {
+  if (!s.residents && s.dolls) return 'house';
+  if (s.orderReady) return 'deliver';
+  if (s.canMerge || (s.basket && s.emptySlots)) return 'merge';
+  return s.dolls && !s.emptySlots ? 'house' : 'catch';
 }

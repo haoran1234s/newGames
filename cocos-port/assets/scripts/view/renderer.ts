@@ -11,7 +11,7 @@ import {
   ClawGame, CONFIG, CAMPAIGN_COUNT, ITEMS, PROPS, PROP_IDS, DOLL_IDS, MODS, SIGN_REWARDS, BOOSTS, BOOST_IDS, ECONOMY,
   chapterName, voyageFor, themeIndex, SEAS, GATE_Y, LANDMARKS, LANDMARK_LEVELS,
   CHAPTER_ROSTERS, CHAPTER_BLUEPRINTS, newDollsOf, getLevelDef, rulesForLevel, DOLL_COLOR, RULES,
-  STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, SHAKE_MAX, MemoryStorage, stashX,
+  STICKERS_PER_PAGE, STICKER_STARS, DAILY_UNLOCK_LEVEL, SHAKE_MAX, MemoryStorage, stashX, GUESTS,
 } from '../core/game-core';
 import type { PondItem, GameEvent, ItemId, DollId, Rarity, PropId, MergePoint, SceneName, KVStorage, ClawStateName, ClawState, ModId, OrderLine, LevelGoal, SignReward, RuleId, BoostId } from '../core/game-core';
 import { LocalFriendBoardHost, LocalSimRankingProvider } from '../core/ranking';
@@ -980,6 +980,11 @@ export class Renderer implements GardenKit, RankKit {
   }
   get playPauseHit(): Rect { return this.playHudRect(PAUSE_HIT); }
   get playPauseButton(): Rect { return this.playHudRect(PAUSE_BTN); }
+
+  /** 首页开场动画进行中 */
+  get homeStarting(): boolean {
+    return this.homeStartT >= 0;
+  }
 
   get homeAudioButton(): Rect | null {
     if (this.game.scene !== 'menu' || this.profileOpen || this.homeStartT >= 0) return null;
@@ -2215,6 +2220,7 @@ export class Renderer implements GardenKit, RankKit {
       else if (showTag && game.level.feature) this.drawVoyageTag();
       else if (showTag && game.rules.length) this.drawRuleTag();
       if (showTag && game.mod) this.drawModTag(game.mod);
+      if (showTag && game.guests.length) this.drawGuests();
       if (game.scene === 'play' && game.aimGuideLeft > 0) this.drawAimBadge();
       this.drawTray();
       for (const it of sortedItems) if (it.state === 'deliver') {
@@ -2973,7 +2979,7 @@ export class Renderer implements GardenKit, RankKit {
   private drawAimBadge(): void {
     const { game } = this;
     const x = game.claws.length > 1 ? 145 : game.claw.x > CONFIG.W / 2 ? 32 : 258;
-    this.levelBadge(x, 181, 85, `精准虚线 ×${game.aimGuideLeft}`, '#FFF0CD', 19);
+    this.levelBadge(x, game.guests.length ? 222 : 181, 85, `精准虚线 ×${game.aimGuideLeft}`, '#FFF0CD', 19);
   }
 
   /** 第 idx 个钩子当前的倾斜角 */
@@ -4052,6 +4058,24 @@ export class Renderer implements GardenKit, RankKit {
     });
     // 3) 文字层
     this.label('点我放回', CONFIG.W / 2, top - 2.5, { size: 10, weight: 800, color: PAL.ink2 });
+  }
+
+  /** 订单客人：滑轨与水面之间的两张小卡，底部细条是剩余耐心 */
+  private drawGuests(): void {
+    const { ctx, game } = this;
+    const left = clamp01(game.guestT / GUESTS.patience);
+    game.guests.forEach((guest, i) => {
+      const x = 45 + i * 150, y = 188;
+      this.card(x, y, 135, 32, 11, PAL.paper, 2);
+      ctx.save();
+      ctx.translate(x + 19, y + 16);
+      ctx.scale(0.75, 0.75);
+      this.drawDoll({ typeId: guest.id, r: 16, blink: 1 }, left < 0.3 ? 'worried' : 'happy', 'dolls-tray');
+      ctx.restore();
+      this.label(`×3 → ${game.guestRewardText(guest.reward)}`, x + 80, y + 13, { size: 11, weight: 800, color: PAL.ink });
+      ctx.roundRect(x + 38, y + 23, Math.max(3, 86 * left), 4, 2);
+      ctx.fillStyle = left < 0.3 ? PAL.coral : PAL.mintDeep; ctx.fill();
+    });
   }
 
   /** 推荐和准备提示共用槽位与道具之间的空隙，不遮住池塘。 */

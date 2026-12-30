@@ -4,6 +4,7 @@ import { ClawGame, CONFIG, ITEMS, MemoryStorage, PondItem, seededRandom, type It
 
 function start(level = 7) {
   const g = new ClawGame({ random: seededRandom(401), storage: new MemoryStorage() });
+  g.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };
   g.startLevel(level - 1);
   g.beginPlay();
   return g;

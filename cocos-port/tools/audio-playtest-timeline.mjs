@@ -26,8 +26,8 @@ const [{ Renderer }, { WeChatPlayback }] = await Promise.all([
   import('../assets/scripts/view/renderer.ts'), import('../assets/scripts/view/audio-playback.ts'),
 ]).finally(() => hook.deregister());
 
-// 第 15 关每 22 帧决策一次，模拟观察与反应耗时；仍逐帧推进玩法和音频。
-export const cases = [[1, 1], [3, 1], [5, 1], [15, 15, 22]];
+// 第 15 关每 20 帧决策一次，模拟观察与反应耗时；仍逐帧推进玩法和音频。
+export const cases = [[1, 1], [3, 1], [5, 1], [15, 93, 20]];
 export const critical = ['eliminate', 'clear', 'win', 'feverOn', 'starPop'];
 export const audioDir = new URL('../assets/game-art/audio/', import.meta.url);
 // 从 LAME 的 Info 帧扣除首尾 padding，单测不依赖 FFmpeg。

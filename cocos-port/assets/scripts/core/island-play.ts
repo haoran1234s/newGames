@@ -21,7 +21,7 @@ function ordered(a: string, b: string): [string, string] | null {
 }
 
 function unique(values: number[], limit: number): number[] {
-  return [...new Set(values.filter(n => range(n, limit)))].sort((a, b) => a - b);
+  return Array.from(new Set(values.filter(n => range(n, limit)))).sort((a, b) => a - b);
 }
 
 function parse(raw: string | null): Partial<PlaySave> {
@@ -45,13 +45,13 @@ function normalize(...saves: Partial<PlaySave>[]): PlaySave {
         events.add(event);
       }
       if (events.size) {
-        pair.events = [...events].sort().reverse().slice(0, MAX_POINTS);
+        pair.events = Array.from(events).sort().reverse().slice(0, MAX_POINTS);
         history.set(key, pair);
       }
     }
   }
   // 旧快照重复合档也保持相同顺序。极端情况下先保留近期有互动的搭档。
-  const pairs = [...history.entries()].sort(([keyA, a], [keyB, b]) =>
+  const pairs = Array.from(history.entries()).sort(([keyA, a], [keyB, b]) =>
     a.events[0] === b.events[0] ? keyA < keyB ? -1 : 1 : a.events[0] > b.events[0] ? -1 : 1);
   return {
     recipes: unique(saves.flatMap(s => Array.isArray(s.recipes) ? s.recipes : []), 27),

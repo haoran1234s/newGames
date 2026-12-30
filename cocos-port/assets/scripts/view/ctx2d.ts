@@ -361,7 +361,7 @@ export class Ctx2D {
         this.persistentGfx.delete(key);
       }
     }
-    for (const key of [...this.textAtlases.keys()]) {
+    for (const key of Array.from(this.textAtlases.keys())) {
       if (!this.textBatchUsed.has(key)) this.releaseTextBatch(key);
     }
     this.spritePool.releaseUnused(({ s }) => {

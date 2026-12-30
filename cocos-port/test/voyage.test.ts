@@ -8,6 +8,7 @@ import { mergeSaves } from '../assets/scripts/core/cloud-save.ts';
 
 function start(level: number) {
   const game = new ClawGame({ storage: new MemoryStorage(), random: seededRandom(7) });
+  game.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };
   game.startLevel(level - 1);
   return game;
 }

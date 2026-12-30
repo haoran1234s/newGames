@@ -18,6 +18,7 @@ function makeGame(seed = 1) {
   const events: GameEvent[] = [];
   const storage = new MemoryStorage();
   const g = new ClawGame({ random: seededRandom(seed), storage, emit: e => events.push(e) });
+  g.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };   // 新存档背包为空，用例自带一套道具
   return { g, events, storage };
 }
 
@@ -359,24 +360,24 @@ test('100 关全量校验（富余 >= 2 组）与第 9/20/100 关试跑', () => 
   assert.ok(g.scene === 'win' || g.scene === 'fail');
 });
 
-test('新存档：初始金币 200 且四件套道具数量正确', () => {
-  const { g } = makeGame();
+test('新存档：初始金币 200 且背包为空', () => {
+  const g = new ClawGame({ storage: new MemoryStorage() });
   assert.equal(g.coins, 200);
-  assert.deepEqual(g.props, { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 });
+  assert.deepEqual(g.props, { power: 0, shuffle: 0, undo: 0, wand: 0, hammer: 0 });
 });
 
 class WeChatEmptyStorage extends MemoryStorage {
   override getItem(key: string): string { return super.getItem(key) ?? ''; }
 }
 
-test('微信新存档：第 1 关发放初始金币和道具，重进不补发', () => {
+test('微信新存档：第 1 关发放初始金币，重进不补发', () => {
   const storage = new WeChatEmptyStorage();
   const g = new ClawGame({ storage });
   assert.equal(g.unlock, 1);
   assert.deepEqual(g.stars, {});
   g.startLevel(0);
   assert.equal(g.coins, 200);
-  assert.deepEqual(g.props, { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 });
+  assert.deepEqual(g.props, ECONOMY.startProps);
   assert.equal(storage.getItem('tt_init2'), '1');
 
   g.coins = 0;
@@ -386,7 +387,7 @@ test('微信新存档：第 1 关发放初始金币和道具，重进不补发',
   assert.equal(reopened.props.power, 0);
 });
 
-test('微信旧存档迁移：保留已存的零金币，发放初始道具', () => {
+test('微信旧存档迁移：保留已存的零金币', () => {
   const storage = new WeChatEmptyStorage();
   storage.setItem('tt_coins', '0');
   const g = new ClawGame({ storage });
@@ -408,6 +409,7 @@ test('微信新存档：槽快满时按实际可用性推荐暂存，避免固�
   const storage = new WeChatEmptyStorage();
   const events: GameEvent[] = [];
   const g = new ClawGame({ storage, emit: e => events.push(e) });
+  g.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };
   g.startLevel(0);
   (['cat', 'rabbit', 'bear', 'shiba'] as const).forEach((id, i) => putTray(g, i, id));
   for (const [slot, id] of [[4, 'strawberry'], [5, 'unicorn']] as const) {
@@ -1157,6 +1159,7 @@ test('结伴：同款团子共用集合点，航点落在集合点附近，并�
 test('金色时刻：金光团子消除得双倍分并加时，其它款不受影响', () => {
   const { g, events } = makeGame(47);
   startWith(g, 8, 'golden');
+  g.guests = [];   // 本例只看金色时刻的加时
   g.checkGoal = () => {};
   const gold = g.goldenId!;
   assert.ok((g.level.dolls[gold] ?? 0) > 0, '金光款来自本局配比');

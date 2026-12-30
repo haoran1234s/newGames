@@ -8,6 +8,7 @@ import {
 function game(rules: LevelRule[] = [], level = 0) {
   const events: GameEvent[] = [];
   const g = new ClawGame({ storage: new MemoryStorage(), random: seededRandom(401), emit: e => events.push(e) });
+  g.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };
   g.forceRule = rules;
   g.forceMod = null;
   g.startLevel(level);

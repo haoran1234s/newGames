@@ -356,6 +356,7 @@ function runOne(level: number, seed: number, bot: Bot, prop?: PropId): RunResult
   g.forceMod = FORCE_MOD;
   g.forceRule = FORCE_RULE;
   g.startLevel(level);
+  if (prop) g.props = { ...g.props, [prop]: 1 };
   /** 每个钩子各自的等待 / 出手计时（双钩时两只手各管一个） */
   const hand = g.claws.map(() => ({ waited: 0, pending: -1, casualWait: 0.15 + rng() * 1.25 }));
   /** 夜晚：每只物品最后一次看得见的时间（机器人的记忆） */

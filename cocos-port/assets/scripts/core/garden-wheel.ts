@@ -205,7 +205,7 @@ export function mergeWheelBooks(...books: WheelBook[]): WheelBook {
   }
   const recent = (scores: Record<string, number>, count: number) =>
     Object.fromEntries(Object.keys(scores).sort().slice(-count).map(day => [day, scores[day]]));
-  const result: WheelBook = { best: recent(best, 8), stamps: [...stamps].sort().slice(-7) };
+  const result: WheelBook = { best: recent(best, 8), stamps: Array.from(stamps).sort().slice(-7) };
   // 旧版没有提示标记，不追授独立完成的金星。周票和金星各自按日期去重。
   if (Object.keys(solo).length) result.solo = recent(solo, 7);
   if (Object.keys(weekly).length) result.weekly = recent(weekly, 7);

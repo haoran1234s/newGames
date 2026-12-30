@@ -153,11 +153,19 @@ function overlap(a: ControlRect, b: ControlRect) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/** 让三位团子住进草莓花园，地图上的后期入口随之开放。 */
+function seedResidents(storage: { getItem(k: string): string | null; setItem(k: string, v: string): void }, count = 3) {
+  const rec = JSON.parse(storage.getItem('tt_garden') ?? '{}');
+  const residents = Array.from({ length: count }, (_, i) => ({ uid: 'seed' + i, id: 'cat', tier: 1, bed: i }));
+  storage.setItem('tt_garden', JSON.stringify({ ...rec, visited: true,
+    zones: { ...rec.zones, strawberry: { open: true, facilities: [], floors: 0, residents } } }));
+}
+
 function checkGardenHeader(renderer: InstanceType<typeof Renderer>, bottom: number) {
   const mute = renderer.muteRect, controls = renderer.garden.controls;
   const capsule = { x: 277, y: bottom - 32, w: 91, h: 32 };
   assert.ok(mute && mute.x + mute.w <= CONFIG.W / 2 && mute.y < CONFIG.H / 4, '静音按钮在乐园左上方');
-  assert.ok(controls.gardenGuide && controls.gardenBack);
+  assert.ok(controls.gardenBack && controls.gardenPlay);
   assert.ok(!overlap(mute, capsule), '静音按钮避开微信胶囊');
   for (const [key, rect] of Object.entries(controls)) {
     assert.ok(!overlap(rect, capsule), `${key} 避开微信胶囊`);
@@ -1151,7 +1159,7 @@ test('乐园地图展示订单，独立工坊支持合成与入住，园区保�
     garden.draw();
     for (const name of expected) assert.ok(labels.includes(name), name);
   };
-  draw('团子小岛', '合成工坊', '篮子 3 · 去工坊', '0 / 4 位');
+  draw('团子小岛', '合成工坊', '去合成', '0 / 4 位');
   assert.equal(buttons().gardenBasket, undefined);
   assert.ok(labels.some(text => text.startsWith('订单 · Lv')));
   // 地图上的空白处不能误触工坊或消耗篮子里的团子。
@@ -1204,7 +1212,6 @@ test('乐园地图展示订单，独立工坊支持合成与入住，园区保�
   tapButton('gardenBack');
   tapButton('gardenWorkshopIsland');
   draw('合成工坊', '明星团子展示台');
-  tap(34, 43);
   tapButton('gardenGuide');
   draw('玩法循环', '增加容量、产金币');
 });
@@ -1224,10 +1231,11 @@ test('乐园地图、园区和房间的主按钮在四个页签上方，图鉴�
     const c = garden.controls;
     const tabs = [c.gardenMap, c.gardenWorkshop, c.gardenApartment, c.gardenCodex];
     assert.deepEqual(tabs.map(b => b.label), ['地图', '工坊', '公寓', '图鉴']);
-    assert.ok(c.gardenFacilities && !overlap(c.gardenFacilities, c.gardenPlay));
+    if (title === '团子小岛') assert.equal(c.gardenFacilities, undefined);
+    else assert.ok(c.gardenFacilities && !overlap(c.gardenFacilities, c.gardenPlay));
     tabs.forEach((b, i) => {
       assert.ok(c.gardenPlay.y + c.gardenPlay.h <= b.y && b.y + b.h <= CONFIG.H, b.label);
-      assert.ok(!overlap(c.gardenFacilities, b), `摆设施与${b.label}分别可点`);
+      if (c.gardenFacilities) assert.ok(!overlap(c.gardenFacilities, b), `摆设施与${b.label}分别可点`);
       if (i > 0) assert.ok(tabs[i - 1].x + tabs[i - 1].w <= b.x, b.label);
     });
   };
@@ -1492,6 +1500,7 @@ test('同游误退保留邀约和座次，无提示金星与每周挑战独立�
   const { GardenWheel, readWheelBook } = await import('../assets/scripts/core/garden-wheel.ts');
   let day = '2026-12-25';
   const storage = new MemoryStorage();
+  seedResidents(storage);
   const boot = () => {
     const { game, renderer, labels } = makeRenderer(storage, { today: () => day });
     game.goGarden();
@@ -1568,7 +1577,8 @@ test('同游误退保留邀约和座次，无提示金星与每周挑战独立�
 });
 
 test('同游画面和纪念册避开微信胶囊，指引可由主视图的触屏入口完成', () => {
-  const { game, renderer, tapRect, view } = makePropView();
+  const { game, renderer, tapRect, view, storage } = makePropView();
+  seedResidents(storage);
   game.goGarden();
   renderer.update(.01, .01);
   const { garden } = renderer;
@@ -2456,9 +2466,11 @@ test('rank lists batch row cards, avatars, and rank labels within the clip', asy
 });
 
 function makePropView() {
-  const scene = makeRenderer();
+  const storage = new MemoryStorage();
+  const scene = makeRenderer(storage);
   const { game, renderer } = scene;
   game.forceMod = null;
+  game.props = { power: 2, shuffle: 2, undo: 1, wand: 1, hammer: 1 };
   game.startLevel(4);
   const view = new GameView() as unknown as {
     game: ClawGame;
@@ -2474,7 +2486,7 @@ function makePropView() {
     getUILocation: () => ({ x, y: CONFIG.H - y }),
   });
   const tapRect = (r: { x: number; y: number; w: number; h: number }) => tap(r.x + r.w / 2, r.y + r.h / 2);
-  return { ...scene, view, tap, tapRect };
+  return { ...scene, storage, view, tap, tapRect };
 }
 
 test('首关首通可由结算页直达乐园并获得合成材料', () => {
@@ -3375,6 +3387,8 @@ test('garden facility feedback is anchored to the purchased row', () => {
   game.coins = 1000;
   game.goGarden();
   renderer.garden.enter();
+  const sign = renderer.garden.controls.gardenZone_strawberry;
+  renderer.garden.touchStart(sign.x + 4, sign.y + 4);
   const facilities = renderer.garden.controls.gardenFacilities;
   renderer.garden.touchStart(facilities.x + 4, facilities.y + 4);
   const row = renderer.garden.controls.gardenFacility_0;
@@ -5045,36 +5059,57 @@ test('空园可做甜品、找宝物，不生成虚构的伙伴关系', () => {
   assert.equal(journalScreen(storage).garden.journal.play.recipes.length, 1);
 });
 
-test('新手只有见面礼时地图给出入住快捷入口，工坊清空后改为陪吉祥物做甜品', () => {
+test('新手地图只给一个下一步：去合成、让团子入住、去捞团子', () => {
   const { game, renderer, labels } = makeRenderer();
   game.goGarden();
   renderer.update(.01, .01);
   const { garden } = renderer;
   garden.draw();
-  // 见面礼还在篮子里：引导去工坊，吉祥物在桥上散步陪玩。
-  assert.equal(garden.controls.gardenWelcome.label, '安排入住');
+  for (const key of ['gardenWheel', 'gardenMail', 'gardenTrail', 'gardenWish', 'gardenHarbor', 'gardenGuide', 'gardenFacilities']) {
+    assert.equal(garden.controls[key], undefined, key);
+  }
+  // 见面礼还在篮子里：主按钮带去工坊。
+  assert.equal(garden.controls.gardenTask.label, '去合成');
   assert.ok(labels.includes('吉祥物'));
-  tapGarden(garden, 'gardenWelcome');
+  tapGarden(garden, 'gardenTask');
   assert.ok(garden.inWorkshop);
-  assert.ok(garden.controls.gardenBasket);
-  // 交单后工坊和居民都为空：不发虚拟居民，改为和吉祥物做甜品。
+  tapGarden(garden, 'gardenBasket');
+  tapGarden(garden, 'gardenBack');
+  // 篮子放空后，主按钮变成一键入住，首位居民弹庆祝卡。
+  for (let i = 0; i < 6 && garden.controls.gardenTask?.label === '去合成'; i++) {
+    tapGarden(garden, 'gardenTask');
+    tapGarden(garden, game.gardenBoard.basket.length ? 'gardenBasket' : 'gardenMerge');
+    tapGarden(garden, 'gardenBack');
+  }
+  if (garden.controls.gardenTask?.label === '让它入住') {
+    tapGarden(garden, 'gardenTask');
+    assert.equal(game.gardenResidents.length, 1);
+    assert.ok(garden.celebrating);
+  } else assert.fail('应出现入住任务：' + garden.controls.gardenTask?.label);
+});
+
+test('工坊和篮子都空时地图只剩去捞团子，居民越多开放的入口越多', () => {
   const empty = new MemoryStorage();
   empty.setItem('tt_garden', JSON.stringify({ visited: true }));
   const fresh = makeRenderer(empty);
   fresh.game.goGarden();
   fresh.renderer.update(.01, .01);
-  const g = fresh.renderer.garden;
-  assert.equal(fresh.game.gardenBoard.basket.length, 0);
-  assert.equal(g.controls.gardenWelcome.label, '陪吉祥物玩');
-  const before = empty.getItem('tt_garden');
-  tapGarden(g, 'gardenWelcome');
-  assert.equal(g.journal.state.page, 'dessert');
-  assert.equal(fresh.game.gardenResidents.length, 0);
-  assert.equal(empty.getItem('tt_garden'), before);
-  // 伙伴页不再只剩返回键，且快捷按钮能回到工坊。
-  tapGarden(g, 'gardenBack');
-  tapGarden(g, 'lifeFriends');
-  assert.ok(g.controls.welcomeStart && g.controls.welcomePlay);
+  assert.equal(fresh.renderer.garden.controls.gardenTask, undefined);
+  assert.equal(fresh.renderer.garden.controls.gardenPlay.label, '去捞团子');
+  for (const [count, shown, hidden] of [
+    [1, ['gardenTrail', 'gardenWish'], ['gardenMail', 'gardenWheel']],
+    [2, ['gardenMail'], ['gardenWheel']],
+    [3, ['gardenWheel'], []],
+  ] as const) {
+    const storage = new MemoryStorage();
+    seedResidents(storage, count);
+    const scene = makeRenderer(storage);
+    scene.game.goGarden();
+    scene.renderer.update(.01, .01);
+    const c = scene.renderer.garden.controls;
+    for (const key of shown) assert.ok(c[key], count + ' ' + key);
+    for (const key of hidden) assert.equal(c[key], undefined, count + ' ' + key);
+  }
 });
 
 test('伙伴页的去工坊安排入住按钮关闭日记并进入工坊', () => {
@@ -5192,11 +5227,13 @@ test('地图按时段安排居民串门，信箱、脚印和心愿入口都可�
 });
 
 test('地图新增入口互不重叠，也不压住园区以外的按钮', () => {
-  const { game, renderer } = makeRenderer();
+  const storage = new MemoryStorage();
+  seedResidents(storage);
+  const { game, renderer } = makeRenderer(storage);
   game.goGarden();
   renderer.update(.01, .01);
   const c = renderer.garden.controls;
-  const extras = ['gardenMail', 'gardenTrail', 'gardenWish', 'gardenWelcome', 'gardenWheel'];
+  const extras = ['gardenMail', 'gardenTrail', 'gardenWish', 'gardenLife', 'gardenWheel'];
   extras.forEach((a, i) => extras.slice(i + 1).forEach(b => assert.ok(!overlap(c[a], c[b]), a + '/' + b)));
   for (const [key, rect] of Object.entries(c)) {
     if (extras.includes(key) || key.startsWith('gardenZone_') || key === 'gardenWorkshopIsland') continue;
